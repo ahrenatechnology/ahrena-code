@@ -1,6 +1,8 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
+  AuthSessionId,
   CLIENT_GUARDED_RPC_SCOPES,
   FRAMEWORK_REVISION,
   ProjectId,
@@ -26,6 +28,7 @@ import * as Schema from "effect/Schema";
 
 import { pullRequestServiceTestLayer } from "../../testkit/PullRequestFixtures.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -122,21 +125,40 @@ const harness = (world: World = {}) => {
                   }),
                 )
               : Effect.succeed({
-                  threadId: ThreadId.make("thread:review"),
+                  threadId: input.threadId ?? ThreadId.make("thread:review"),
                   // The service reads only the thread id of a launch.
                   projection: {} as never,
                   resumed: false,
                 });
           },
         } satisfies Pick<ThreadLaunchService.ThreadLaunchService["Service"], "launch"> as never),
+        Layer.succeed(ThreadManagement.ThreadManagementService, {
+          getThreadShell: (threadId) => {
+            const thread = launched.find((input) => input.threadId === threadId);
+            // The service reads only these fields of a launched thread.
+            return Effect.succeed(thread ? ({ ...thread, deletedAt: null } as never) : null);
+          },
+        } satisfies Pick<
+          ThreadManagement.ThreadManagementService["Service"],
+          "getThreadShell"
+        > as never),
         ProviderRegistryMock.layer(world.providers ?? [provider("claudeAgent")]),
         ServerSettings.layerTest(world.settings ?? {}).pipe(Layer.orDie),
+        NodeCrypto.layer,
       ),
     ),
   );
-  const start = (url = URL_42) =>
+  const start = (url = URL_42, clientRequestId?: string) =>
     PullRequestReview.PullRequestReview.pipe(
-      Effect.flatMap((review) => review.startReview({ projectId, url, creationSource: "web" })),
+      Effect.flatMap((review) =>
+        review.startReview({
+          projectId,
+          url,
+          creationSource: "web",
+          sessionId: AuthSessionId.make("session:web"),
+          ...(clientRequestId === undefined ? {} : { clientRequestId }),
+        }),
+      ),
       Effect.provide(layer),
     );
   return { launched, start };
@@ -198,6 +220,17 @@ describe("PullRequestReview", () => {
     }),
   );
 
+  it.effect("#626/AC-1 replays a retried request onto its first thread, even once merged", () =>
+    Effect.gen(function* () {
+      const world: { state: PullRequestState } = { state: "open" };
+      const { launched, start } = harness(world);
+      const first = yield* start(URL_42, "retry-1");
+      world.state = "merged";
+      expect(yield* start(URL_42, "retry-1")).toEqual(first);
+      expect(new Set(launched.map((input) => input.commandId)).size).toBe(1);
+    }),
+  );
+
   it.effect.each([
     [
       "invalid-url",
@@ -207,8 +240,7 @@ describe("PullRequestReview", () => {
     ],
     ["project-not-found", "an unknown project", URL_42, { missingProject: true }],
     ["repository-not-linked", "a repository outside the project", URL_42, { linked: false }],
-    ["pull-request-not-open", "a merged pull request", URL_42, { state: "merged" }],
-    ["pull-request-not-open", "a closed pull request", URL_42, { state: "closed" }],
+    ["pull-request-not-open", "a merged or closed pull request", URL_42, { state: "merged" }],
   ] as const)("#626/AC-2 refuses with %s for %s and launches nothing", ([reason, , url, world]) =>
     Effect.gen(function* () {
       const { launched, start } = harness(world);

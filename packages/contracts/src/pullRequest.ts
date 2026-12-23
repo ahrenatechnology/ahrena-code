@@ -1181,6 +1181,9 @@ export class PullRequestOperationError extends Schema.TaggedError<PullRequestOpe
 export const PullRequestStartReviewInput = Schema.Struct({
   projectId: ProjectId,
   url: TrimmedNonEmptyString,
+  creationSource: Schema.optional(Schema.Literals(["web", "mobile"])),
+  /** Reuse it to retry the same request: the retry answers with the first thread. */
+  clientRequestId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
 });
 export type PullRequestStartReviewInput = typeof PullRequestStartReviewInput.Type;
 

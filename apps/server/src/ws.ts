@@ -4469,7 +4469,13 @@ export const layerWsRpc = (
           [WS_METHODS.pullRequestsRouting]: (input) => pullRequests.routing(input),
           [WS_METHODS.pullRequestsStartReview]: (input) =>
             startup
-              .enqueueCommand(pullRequestReview.startReview({ ...input, creationSource: "web" }))
+              .enqueueCommand(
+                pullRequestReview.startReview({
+                  ...input,
+                  creationSource: input.creationSource ?? "web",
+                  sessionId: currentSessionId,
+                }),
+              )
               .pipe(
                 Effect.tap(() =>
                   analytics

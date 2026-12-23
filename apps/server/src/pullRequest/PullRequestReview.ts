@@ -1,4 +1,5 @@
 import {
+  type AuthSessionId,
   CommandId,
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -9,6 +10,7 @@ import {
   PullRequestStartReviewError,
   resolveReportedProviderEnabled,
   supportsFrameworkAgents,
+  ThreadId,
   type ModelSelection,
   type OrchestrationProjectShell,
   type OrchestrationV2CreationSource,
@@ -23,12 +25,15 @@ import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -50,6 +55,8 @@ export class PullRequestReview extends Context.Service<
     readonly startReview: (
       input: PullRequestStartReviewInput & {
         readonly creationSource: OrchestrationV2CreationSource;
+        /** The caller's auth session, which keeps its `clientRequestId` apart from another's. */
+        readonly sessionId: AuthSessionId;
       },
     ) => Effect.Effect<PullRequestStartReviewResult, PullRequestStartReviewError>;
   }
@@ -120,6 +127,8 @@ const make = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const digest = yield* Digest.Digest;
 
   const requireProject = Effect.fn("PullRequestReview.requireProject")(function* (
     projectId: ProjectId,
@@ -182,24 +191,60 @@ const make = Effect.gen(function* () {
     return { modelSelection: selection, runtimeMode: defaults.defaultRuntimeMode };
   });
 
-  const startReview: PullRequestReview["Service"]["startReview"] = Effect.fn(
-    "PullRequestReview.startReview",
-  )(function* ({ projectId, url, creationSource }) {
+  // A retry with the same key derives the same ids, and the launch service replays
+  // a command it already accepted.
+  const retryableCommandId = Effect.fn("PullRequestReview.retryableCommandId")(function* (
+    parts: readonly [AuthSessionId, ProjectId, string],
+  ) {
+    // oxlint-disable-next-line effecttsgo/global-json-in-effect -- a JSON tuple keeps the parts apart.
+    const bytes = new TextEncoder().encode(JSON.stringify(parts));
+    const hash = yield* digest.digest(Digest.sha256, bytes);
+    return CommandId.make(`server:pull-request-review:${Hex.encode(hash)}`);
+  });
+
+  const planNewLaunch = Effect.fn("PullRequestReview.planNewLaunch")(function* (
+    projectId: ProjectId,
+    url: string,
+  ) {
     const review = yield* resolveReviewTarget({ projectId, url });
     const runtime = yield* resolveRuntime(yield* requireProject(projectId));
+    return { title: review.title, reviewPullRequest: review.target, ...runtime };
+  });
+
+  // As an MCP launch retry: it keeps what the thread started with and skips the
+  // checks only a new launch needs, since the pull request may have merged since.
+  const planReplay = Effect.fn("PullRequestReview.planReplay")(function* (threadId: ThreadId) {
+    const thread = yield* threads
+      .getThreadShell(threadId)
+      .pipe(Effect.catch((error) => dependencyFailed("read-thread", "review-unavailable", error)));
+    if (thread === null || thread.deletedAt !== null) return undefined;
+    const { title, modelSelection, runtimeMode } = thread;
+    return { title, modelSelection, runtimeMode };
+  });
+
+  const startReview: PullRequestReview["Service"]["startReview"] = Effect.fn(
+    "PullRequestReview.startReview",
+  )(function* ({ projectId, url, creationSource, sessionId, clientRequestId }) {
+    const commandId =
+      clientRequestId === undefined
+        ? CommandId.make(`server:pull-request-review:${yield* randomUuidV4}`)
+        : yield* retryableCommandId([sessionId, projectId, clientRequestId]);
+    const threadId = ThreadId.make(commandId);
+    const replay = clientRequestId === undefined ? undefined : yield* planReplay(threadId);
+    const plan = replay ?? (yield* planNewLaunch(projectId, url));
     const launched = yield* threadLaunch
       .launch({
-        commandId: CommandId.make(`server:pull-request-review:${yield* randomUuidV4}`),
+        commandId,
+        // Only a retry has to find its thread again; otherwise the launch allocates the id.
+        ...(clientRequestId === undefined ? {} : { threadId }),
         projectId,
-        title: review.title,
         titleRenamed: true,
-        reviewPullRequest: review.target,
         agentSelection: REVIEW_AGENT,
-        ...runtime,
+        ...plan,
         interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
         workspaceStrategy: { type: "root" },
         initialMessage: {
-          messageId: MessageId.make(`server:pull-request-review:${yield* randomUuidV4}`),
+          messageId: MessageId.make(commandId),
           text: url,
           attachments: [],
         },
