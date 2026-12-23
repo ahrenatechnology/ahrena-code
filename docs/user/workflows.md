@@ -40,6 +40,58 @@ export default workflow(
 - Filenames may use letters, digits, `-`, `_`, and `.`. Dot-files and subfolders are ignored (put shared helpers in a subfolder; edits to them reload the workflows that import them).
 - **Versioning**: Keep older workflow versions defined while they have unfinished runs; bump `version` to deploy new steps alongside active runs.
 
+## Built-in workflows
+
+The server ships five workflows for building and reviewing software. They run whenever workflows are enabled, beside your own, and need no file in the workflows folder. Their agents work with the Ahrena framework, so keep it on.
+
+| Name             | What it does                                                                  | Input                                           | Suggested key                   |
+| ---------------- | ----------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
+| `build-frontend` | Builds `wireframe`, `components`, `state`, `contract`, in that order          | `project`, `layers`, optional `base`            | `build-frontend:<issue URL>`    |
+| `build-backend`  | Builds `domain`, `use-cases`, `oltp`, `api`, in that order                    | `project`, `layers`, optional `base`            | `build-backend:<issue URL>`     |
+| `build-data`     | Builds `schema`, `medallion`, `expectations`, `marts`, in that order          | `project`, `layers`, optional `base`            | `build-data:<issue URL>`        |
+| `deliver-issue`  | Takes an issue, or a request in words, through plan, build, review, and merge | `project`, `request`, optional `base`           | `deliver-issue:<issue URL>`     |
+| `review-change`  | Reviews a pull request, fixes what it finds, and publishes the verdict        | `project`, `pullRequest` (URL), optional `base` | `review-change:<PR URL>:<head>` |
+
+`project` is a project id. `layers` lists only the layers the change touches, each with the URL of the issue it answers. `base` is the branch to build on, `main` by default.
+
+From an agent, call the `ahrena_workflow` tool:
+
+```json
+{
+  "action": "start",
+  "workflow": "build-backend",
+  "input": {
+    "project": "<project id>",
+    "layers": [
+      { "layer": "domain", "issue": "https://github.com/acme/shop/issues/12" },
+      { "layer": "api", "issue": "https://github.com/acme/shop/issues/13" }
+    ]
+  },
+  "idempotencyKey": "build-backend:https://github.com/acme/shop/issues/11"
+}
+```
+
+From a terminal:
+
+```sh
+ahrena workflow start deliver-issue \
+  --input '{"project":"<project id>","request":"https://github.com/acme/shop/issues/11"}' \
+  --key 'deliver-issue:https://github.com/acme/shop/issues/11'
+```
+
+Starting again with the same key returns the first run, so use a new key to run the same work again.
+
+- A pull request opens only when the local check passed and the review approved, both on the commit being opened. After three rounds without an approval, the run asks you what to do and ends.
+- Each pull request it opens gets the review posted on it, as a comment and an `argos/verdict` status.
+- `build-frontend` waits for you to approve the wireframe before it writes any code.
+- The `build-*` workflows end with open pull requests. `deliver-issue` also merges them, once you approve the merge.
+- In a stack, each pull request above the first is rebased onto the base after the one below merges, which force-pushes its branch. It is checked and reviewed again, and you approve its new commit before it merges. The run stops on a conflict, a failed check, or a review that does not approve.
+- `deliver-issue` merges only a commit that CI passed. A pull request with no CI checks is left open.
+- `review-change` only reads a pull request from a fork: it runs none of its code and pushes no fix.
+- Questions wait seven days. One left unanswered ends the run.
+
+These five names are reserved, at every version. A file that defines one of them is not loaded, and **Definitions** says which file and name to change; your other files keep running. The built-in workflows have no file, so **Definitions** does not list them and there is no graph to open.
+
 ## Wait for delegated work
 
 If a later step needs the result of delegated work, give `Ahrena Code.agent` a `returns` schema. In the `brief`, tell the agent to end its turn while it waits and call `ahrena_submit_output` when the result arrives.
