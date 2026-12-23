@@ -18,6 +18,7 @@ import {
   isClaudeDetailCategory,
 } from "./claudeContextBreakdown.ts";
 import { cdBeforeGitDenialReason, findCdBeforeGit } from "./claudeCdGitGuard.ts";
+import { findGhApiUse, ghApiGuardApplies, ghApiGuardRules } from "./claudeGhApiGuard.ts";
 import {
   commandDescription,
   dynamicToolTitle,
@@ -2845,6 +2846,34 @@ const denyToolCallUnderAnswer =
     };
   };
 
+const denyGhApiUse =
+  (context: {
+    readonly repository: ProviderAdapter.ProviderAdapterGitHubToolGuard["repository"];
+    readonly threadCwd: string | null;
+    readonly canWrite: boolean;
+  }): HookCallback =>
+  (hookInput) => {
+    if (hookInput.hook_event_name !== "PreToolUse" || !ghApiGuardApplies(hookInput)) {
+      return Promise.resolve({});
+    }
+    const command = (hookInput.tool_input as { readonly command?: unknown }).command;
+    const found =
+      typeof command === "string"
+        ? findGhApiUse(command, { ...context, shellCwd: hookInput.cwd })
+        : null;
+    return Promise.resolve(
+      found === null
+        ? {}
+        : {
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse" as const,
+              permissionDecision: "deny" as const,
+              permissionDecisionReason: found.reason,
+            },
+          },
+    );
+  };
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -2880,6 +2909,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onStop?: HookCallback;
   readonly autoAnswerGuard?: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
   readonly pullRequestGate?: ClaudePullRequestGate;
+  readonly githubToolGuard?: ProviderAdapter.ProviderAdapterGitHubToolGuard;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -2987,6 +3017,16 @@ export function makeClaudeQueryOptions(input: {
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
       : input.environment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
+  // Only a query that carries Ahrena's MCP server has a tool to point at.
+  const ghGuard =
+    input.githubToolGuard === undefined ||
+    input.mcpServers?.[CLAUDE_AHRENA_MCP_SERVER] === undefined
+      ? undefined
+      : {
+          repository: input.githubToolGuard.repository,
+          threadCwd: input.cwd,
+          canWrite: input.pullRequestGate !== "deny" && !input.githubToolGuard.linkFenced,
+        };
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // Ahrena Code names threads; a supplied title skips Claude's redundant naming request.
@@ -3056,6 +3096,7 @@ export function makeClaudeQueryOptions(input: {
                   })) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
+              (ghGuard === undefined ? "" : `\n${ghApiGuardRules(ghGuard.canWrite)}\n`) +
               (browserInstructions ? `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n` : "") +
               (deviceInstructions
                 ? `\n${AHRENA_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
@@ -3067,6 +3108,7 @@ export function makeClaudeQueryOptions(input: {
     hooks: {
       PreToolUse: [
         { matcher: "Bash", hooks: [denyCdBeforeGit] },
+        ...(ghGuard === undefined ? [] : [{ matcher: "Bash", hooks: [denyGhApiUse(ghGuard)] }]),
         ...(input.autoAnswerGuard === undefined
           ? []
           : [{ hooks: [denyToolCallUnderAnswer(input.autoAnswerGuard)] }]),
@@ -7289,6 +7331,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       function* (input: ProviderAdapter.ProviderAdapterOpenSessionInput) {
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
+        const readGitHubToolGuard = input.githubToolGuard ?? (() => Effect.undefined);
         const sessionScope = yield* Effect.scope;
         const now = yield* DateTime.now;
         const session = providerSession({
@@ -16132,6 +16175,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 autoPersona,
               ),
           );
+          const githubToolGuard =
+            mcpSession?.capabilities?.has("pull-requests") === true &&
+            mcpSession.capabilities.has("issues")
+              ? yield* readGitHubToolGuard(turnInput.threadId)
+              : undefined;
           const queryOptions = makeClaudeQueryOptions({
             frameworkInstructions: roleInstructions,
             frameworkRole: turnInput.appThread.agentSelection != null,
@@ -16185,6 +16233,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 }),
             canUseTool,
             ...(pullRequestGate === undefined ? {} : { pullRequestGate }),
+            ...(githubToolGuard === undefined ? {} : { githubToolGuard }),
             onUserDialog,
             onElicitation,
             onStop,

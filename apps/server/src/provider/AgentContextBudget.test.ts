@@ -326,6 +326,11 @@ const claudeSystemAppend = () => {
     resume: false,
     cwd: null,
     mcpServers: { "ahrena-code": { type: "http", url: "http://127.0.0.1/mcp" } },
+    // On by default, so a GitHub thread pays for this rule.
+    githubToolGuard: {
+      repository: { host: "github.com", owner: "acme", name: "app" },
+      linkFenced: false,
+    },
   });
   return typeof systemPrompt === "object" && "append" in systemPrompt ? systemPrompt.append : "";
 };
