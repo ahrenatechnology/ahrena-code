@@ -20203,6 +20203,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.proposal.action;
         let context: string;
         let sendDraft: AutoSendDraft | undefined;
+        let requestedThreadSend = false;
         const directAnswerContext =
           "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
         // Held follow-ups and runs a user started directly in the child keep it busy too.
@@ -20376,6 +20377,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = directAnswerContext;
           const { approvedSend, approvedDraftId } = command.proposal;
+          // Only a person can ask: an agent, notification or scheduled message is never the user's ask.
+          if (command.proposal.requestedThreadSend === true && isWrittenByPerson(message)) {
+            requestedThreadSend = true;
+            context = `${context}\nThe user asked for a message to another of their threads: send it with ahrena_thread_send, with no draft and no further ok.`;
+          }
           if (approvedSend === true && approvedDraftId != null) {
             const { messages: recent } = yield* loadProjectionForCommand(command, ["messages"], {
               messageRoles: ["user", "assistant"],
@@ -20604,6 +20610,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 context,
                 ...(sendDraft !== undefined && action === "answer"
                   ? { approvedSend: true as const, sendDraft }
+                  : {}),
+                ...(requestedThreadSend && action === "answer"
+                  ? { requestedThreadSend: true as const }
                   : {}),
               },
             },
