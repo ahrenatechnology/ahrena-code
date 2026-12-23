@@ -1,44 +1,52 @@
 import type { ReactElement } from "react";
 
 import { useAwsCloudAvailable } from "../../hooks/useAwsCloudAvailable";
-import { AwsSettingsSection } from "./AwsSettingsSection";
+import type { MachineAwsEnvironmentsSource } from "./machineAwsEnvironments";
+import { MachineAwsSessions } from "./MachineAwsSessions";
 import { SsmSettingsSection } from "./SsmSettingsSection";
-import { withOpenTunnels } from "./SsmConnections.logic";
 import { useAwsConnections } from "./useAwsConnections";
+import { useMachineAwsEnvironments } from "./useMachineAwsEnvironments";
+import { useMachineAwsSessions } from "./useMachineAwsSessions";
 import { useSsmConnections } from "./useSsmConnections";
 
 /** The AWS and SSM sections of the Connections screen, driven by the desktop bridge. */
-export function CloudConnectionsSettings(): ReactElement | null {
+export function CloudConnectionsSettings({
+  machineAws,
+}: {
+  /**
+   * Stands in for the connected environments' AWS sessions; without it they come over the machine
+   * AWS RPC. The Mac's always come from the desktop.
+   */
+  readonly machineAws?: MachineAwsEnvironmentsSource;
+}): ReactElement | null {
   const available = useAwsCloudAvailable();
   if (!available) return null;
-  return <CloudConnectionsContent />;
+  return machineAws === undefined ? (
+    <ConnectedCloudConnections />
+  ) : (
+    <CloudConnectionsContent machineAws={machineAws} />
+  );
 }
 
-/**
- * One AWS subscription serves both sections: the SSM tunnels follow the sessions, and a session
- * cannot sign out or leave while its tunnels are open without closing them first.
- */
-function CloudConnectionsContent(): ReactElement | null {
+/** Mounted only where AWS is usable, so no environment is asked for its sessions otherwise. */
+function ConnectedCloudConnections(): ReactElement {
+  const machineAws = useMachineAwsEnvironments();
+  return <CloudConnectionsContent machineAws={machineAws} />;
+}
+
+/** One AWS subscription serves both sections: the SSM tunnels follow the sessions. */
+function CloudConnectionsContent({
+  machineAws,
+}: {
+  readonly machineAws: MachineAwsEnvironmentsSource;
+}): ReactElement | null {
   const aws = useAwsConnections();
   const ssm = useSsmConnections(aws);
+  const sessions = useMachineAwsSessions({ aws, machines: machineAws });
   if (aws.view === null) return null;
-  const awsView = withOpenTunnels(aws.view, ssm.state);
-  const awsActions = {
-    ...aws.actions,
-    onSignOut: (sessionName: string) => {
-      void ssm.stopTunnelsOf(sessionName).then((stopped) => {
-        if (stopped) aws.actions.onSignOut(sessionName);
-      });
-    },
-    onRemoveSession: (sessionName: string) => {
-      void ssm.stopTunnelsOf(sessionName).then((stopped) => {
-        if (stopped) aws.actions.onRemoveSession(sessionName);
-      });
-    },
-  };
   return (
     <>
-      <AwsSettingsSection view={awsView} actions={awsActions} />
+      <MachineAwsSessions view={sessions.view} actions={sessions.actions} />
       {ssm.view === null ? null : <SsmSettingsSection view={ssm.view} actions={ssm.actions} />}
     </>
   );

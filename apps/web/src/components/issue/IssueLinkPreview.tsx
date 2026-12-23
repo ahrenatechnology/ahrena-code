@@ -1,17 +1,32 @@
 import type { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 import type { EnvironmentId, IssueDetail, IssueRef } from "@t3tools/contracts";
 import { T, Var } from "gt-react";
-import { useRef, useState, type ComponentPropsWithoutRef, type ReactElement } from "react";
+import {
+  lazy,
+  Suspense,
+  useRef,
+  useState,
+  type ComponentPropsWithoutRef,
+  type ReactElement,
+} from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
+import { loadOptionalChunk } from "~/lib/chunkReloadGuard";
 import { issueEnvironment } from "~/state/issues";
 import { useEnvironmentQuery } from "~/state/query";
 import { textDirection } from "~/textDirection";
 
 import { PullRequestActorAvatar } from "../pullRequest/pullRequestPresentation";
+import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { issueStatePresentation } from "./issuePresentation";
+
+const LazyIssueDevelopmentContainer = lazy(() =>
+  loadOptionalChunk(() => import("./IssueDevelopmentContainer")).then((module) => ({
+    default: module.IssueDevelopmentContainer,
+  })),
+);
 
 export interface IssueLinkPreviewTarget {
   readonly environmentId: EnvironmentId;
@@ -53,6 +68,7 @@ export function IssueLinkPreview({
           <div className="p-3">
             <IssuePreviewCardBody detail={detail} />
           </div>
+          <IssuePreviewDevelopment detail={detail} target={target} />
         </PreviewCardPopup>
       )}
     </PreviewCard>
@@ -71,7 +87,34 @@ export function IssueLinkPreviewFallback({
   return detail === null ? (
     <p className="break-all text-xs text-muted-foreground">{originalUrl}</p>
   ) : (
-    <IssuePreviewCardBody detail={detail} />
+    <>
+      <IssuePreviewCardBody detail={detail} />
+      <div className="-mx-3 mt-3 -mb-3 empty:hidden">
+        <IssuePreviewDevelopment detail={detail} target={target} />
+      </div>
+    </>
+  );
+}
+
+function IssuePreviewDevelopment({
+  detail,
+  target,
+}: {
+  detail: IssueDetail;
+  target: IssueLinkPreviewTarget;
+}) {
+  return (
+    <RenderErrorBoundary fallback={null}>
+      <Suspense fallback={null}>
+        <LazyIssueDevelopmentContainer
+          key={`${target.environmentId}:${detail.url}`}
+          surface="preview"
+          environmentId={target.environmentId}
+          reference={target.input}
+          detail={detail}
+        />
+      </Suspense>
+    </RenderErrorBoundary>
   );
 }
 

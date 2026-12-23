@@ -95,7 +95,7 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent with `task`. Optional `agentSelection` applies a canonical Ahrena role. A same-role child needs `lane` with a distinct objective, reason and expectedOutcome, returning results to its parent. Never use delegation to continue the same task or reduce context. Ahrena Auto requires it and `handoff` (objective, decisions, artifacts, remaining work); omit target. No automatic parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "Start one child agent with `task`. `title` is required: a short title naming the subject, plus the issue number when there is one, in the user's language; it is the child's sidebar name. Optional `agentSelection` applies a canonical Ahrena role. A same-role child needs `lane` with a distinct objective, reason and expectedOutcome, returning results to its parent. Never use delegation to continue the same task or reduce context. Ahrena Auto requires it and `handoff` (objective, decisions, artifacts, remaining work); omit target. No automatic parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
   parameters: OrchestratorMcpDelegateTaskInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
@@ -117,7 +117,11 @@ const TaskStatusTool = Tool.make("task_status", {
   dependencies,
 })
   .annotate(Tool.Title, "Get delegated task status")
-  .annotate(Tool.Readonly, false)
+  // Pre-approved: it marks a child result read and records the caller's own Auto interaction for
+  // the task, with its resolution (coordination or blocked) when completeCoordination:true. That
+  // moves only the caller's run, and the specialist-action check still refuses a resolution after
+  // specialist work.
+  .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
@@ -232,7 +236,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
-    "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `ahrena_thread_launch`. Project, branch, and worktree inherit.",
+    "Create new top-level threads in this checkout, each with a subject `title` or a `prompt`. Not delegation. One thread or its own worktree: `ahrena_thread_launch`. Project, branch, and worktree inherit.",
   parameters: OrchestratorMcpCreateThreadsInput,
   success: OrchestratorMcpCreateThreadsResult,
   failure: OrchestratorMcpFailure,
@@ -269,13 +273,15 @@ const ThreadReadTool = Tool.make("ahrena_thread_read", {
 })
   .annotate(Tool.Title, "Read a Ahrena Code thread")
   .annotate(Tool.Strict, true)
-  .annotate(Tool.Readonly, false)
+  // Its only effects are the caller's own bookkeeping: marking a child result read and recording
+  // the caller's Auto interaction (through readTask).
+  .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
 const ThreadUpdateTool = Tool.make("ahrena_thread_update", {
   description:
-    "Rename a thread (`action:'rename'` with `title`) or regenerate its title. Omit `threadId` for this thread. Workspace and branch cannot change here.",
+    "Rename a thread (`action:'rename'` with `title`), regenerate its title, or tag and untag it (`action:'update_tags'` with `tags:{add,remove}`). Omit `threadId` for this thread. Workspace and branch cannot change here.",
   // Keeps the input's action/field check, which rebuilding the struct would drop.
   parameters: ThreadMetadataMcpUpdateInput.mapFields(
     Struct.assign({ environmentId: OrchestratorMcpEnvironmentTarget }),

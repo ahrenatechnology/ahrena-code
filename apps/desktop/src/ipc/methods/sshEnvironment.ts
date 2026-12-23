@@ -35,6 +35,7 @@ import * as DesktopIpc from "../DesktopIpc.ts";
 import * as SshOnboardingClaims from "../SshOnboardingClaims.ts";
 import * as DesktopSshEnvironment from "../../ssh/DesktopSshEnvironment.ts";
 import * as DesktopSshPasswordPrompts from "../../ssh/DesktopSshPasswordPrompts.ts";
+import { DesktopSshAwsSessionExpiredError } from "../../ssh/DesktopSshSsmSignIn.ts";
 
 const DesktopSshEnvironmentRequestOperation = Schema.Literals([
   "fetch-environment-descriptor",
@@ -54,6 +55,7 @@ const isRemoteEnvironmentAuthUndeclaredStatusError = Schema.is(
   RemoteEnvironmentAuthUndeclaredStatusError,
 );
 const isSshHttpBridgeError = Schema.is(SshHttpBridgeError);
+const isAwsSessionExpired = Schema.is(DesktopSshAwsSessionExpiredError);
 
 function readSshHttpStatus(cause: DesktopSshEnvironmentRequestCause): number | null {
   if (isRemoteEnvironmentAuthUndeclaredStatusError(cause) || isSshHttpBridgeError(cause)) {
@@ -154,6 +156,14 @@ export const ensureSshEnvironment = DesktopIpc.makeIpcMethod({
           : SshOnboardingClaims.track(renderer, document, token, finish);
       }),
       Effect.catchIf(DesktopSshEnvironment.isDesktopSshPasswordPromptCancellation, (error) =>
+        Effect.succeed({
+          type: DesktopSshPasswordPromptCancelledType,
+          message: error.message,
+        }),
+      ),
+      // A cancelled AWS sign-in is the same "the person cancelled authentication on connect": the web keys
+      // "blocked, not transient" on this result and waits for a wake-up, where a rejection would be retried.
+      Effect.catchIf(isAwsSessionExpired, (error) =>
         Effect.succeed({
           type: DesktopSshPasswordPromptCancelledType,
           message: error.message,

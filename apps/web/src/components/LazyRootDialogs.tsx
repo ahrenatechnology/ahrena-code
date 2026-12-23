@@ -1,12 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 
 import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
 import { DialogWindow } from "./DialogWindow";
+import { startDevelopmentTargetAtom } from "./issue/startDevelopmentDialogStore";
 import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
 
 const LazyCustomSnoozeDialog = lazy(() =>
   import("./CustomSnoozeDialog").then((module) => ({ default: module.CustomSnoozeDialog })),
+);
+const LazyStartDevelopmentDialog = lazy(() =>
+  import("./issue/StartDevelopmentDialogContainer").then((module) => ({
+    default: module.StartDevelopmentDialogContainer,
+  })),
 );
 const LazyUseInAnotherAppDialog = lazy(() =>
   import("./mcp/UseInAnotherAppDialog").then((module) => ({
@@ -35,6 +41,16 @@ export function UseInAnotherAppDialogHost() {
   return (
     <Suspense fallback={null}>
       <LazyUseInAnotherAppDialog requested={request.environmentId} />
+    </Suspense>
+  );
+}
+
+export function StartDevelopmentDialogHost(): ReactNode {
+  const open = useAtomValue(startDevelopmentTargetAtom, (target) => target !== null);
+  if (!open) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyStartDevelopmentDialog />
     </Suspense>
   );
 }

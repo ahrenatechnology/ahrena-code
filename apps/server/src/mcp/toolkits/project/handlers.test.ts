@@ -138,6 +138,14 @@ const clientLaunchHarness = (input: {
     Effect.map(ThreadManagement.ThreadManagementService, (real) =>
       ThreadManagement.ThreadManagementService.of({
         ...real,
+        // The seeded caller has no stored messages; the launch gate reads none for it.
+        getThreadRecords: (threadId, ...rest) =>
+          threadId === input.callerThread?.id
+            ? // The gate reads only `messages`, so the other record sections are left out of the stub.
+              (Effect.succeed({ messages: [] }) as unknown as ReturnType<
+                typeof real.getThreadRecords
+              >)
+            : real.getThreadRecords(threadId, ...rest),
         // A thread exists once a launch started it.
         getThreadShell: (threadId) => {
           if (threadId === input.callerThread?.id) return Effect.succeed(input.callerThread);
@@ -485,6 +493,145 @@ it.effect("a launch steps an inherited mode down to the provider's, and refuses 
   ),
 );
 
+it.effect("#551/AC-2 refuses a launch titled after a role or an agent and creates no thread", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      for (const title of ["Tech lead", "Athena", "Ahrena Auto"]) {
+        const result = yield* call("ahrena_thread_launch", { projectId, title });
+        expect(result.at(-1)?.result).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("names a role or an agent"),
+        });
+      }
+      expect(launched).toHaveLength(0);
+      // a title that names the work is the thread's name.
+      const named = yield* call("ahrena_thread_launch", { projectId, title: "Fix login (#12)" });
+      expect(launched.map((launch) => launch.title)).toEqual(["Fix login (#12)"]);
+      expect(named.at(-1)?.result).not.toMatchObject({ code: "invalid_request" });
+    }),
+  ),
+);
+
+it.effect("#551/AC-1 refuses a launch with no title or a blank one and creates no thread", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      for (const params of [{ projectId }, { projectId, title: "   " }]) {
+        const result = yield* call("ahrena_thread_launch", params);
+        expect(result.at(-1)?.result).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("`title` is required"),
+        });
+      }
+      expect(launched).toHaveLength(0);
+    }),
+  ),
+);
+
+it.effect("#551/AC-5 launches without a title only when the title is generated from the task", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      const result = yield* call("ahrena_thread_launch", {
+        projectId,
+        generateTitle: true,
+        message: "Diagnose the WS connection (#551)",
+      });
+      expect(result.at(-1)?.result).not.toMatchObject({ code: "invalid_request" });
+      expect(launched.map((launch) => launch.title)).toEqual(["New thread"]);
+    }),
+  ),
+);
+
+const workflowRun = {
+  environmentId: EnvironmentId.make("env-a"),
+  runId: RunId.make("run-1"),
+  workflow: "fix",
+  step: "write",
+};
+
+it.effect(
+  "#551/AC-1 #551/AC-2 a local launch cannot skip the title gate by naming a workflow run",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const { projectId, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched,
+        });
+        for (const params of [
+          { projectId, workflowRun },
+          { projectId, workflowRun, title: "   " },
+          { projectId, workflowRun, title: "Tech lead" },
+        ]) {
+          const result = yield* call("ahrena_thread_launch", params as never);
+          expect(result.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+        }
+        expect(launched).toHaveLength(0);
+      }),
+    ),
+);
+
+it.effect("#551/AC-1 a linked workflow step with a blank or missing title is refused", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        linked: true,
+        launched,
+      });
+      for (const params of [
+        { projectId, workflowRun },
+        { projectId, workflowRun, title: "  " },
+      ]) {
+        const result = yield* call("ahrena_thread_launch", params as never);
+        expect(result.at(-1)?.result).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("`title` is required"),
+        });
+      }
+      expect(launched).toHaveLength(0);
+      // the step's own name is not a role or a copy: it is its title.
+      yield* call("ahrena_thread_launch", { projectId, workflowRun, title: "fix: write" } as never);
+      expect(launched.map((launch) => launch.title)).toEqual(["fix: write"]);
+    }),
+  ),
+);
+
+it.effect("#551/AC-5 a blank title never becomes the name of a generated-title thread", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      yield* call("ahrena_thread_launch", {
+        projectId,
+        generateTitle: true,
+        title: "  ",
+        message: "Diagnose the WS connection (#551)",
+      });
+      expect(launched.map((launch) => launch.title)).toEqual(["New thread"]);
+    }),
+  ),
+);
+
 it.effect("launches a review only with PR access and a recognized URL", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -500,7 +647,7 @@ it.effect("launches a review only with PR access and a recognized URL", () =>
           call("ahrena_thread_launch", {
             projectId,
             modelSelection,
-            title: "Review",
+            title: "Review PR 42",
             reviewPullRequest,
           });
         if (!pullRequests) {
@@ -546,7 +693,11 @@ it.effect("a worker launched by a thread starts with that thread's tool override
           toolOverrides,
         },
       });
-      yield* call("ahrena_thread_launch", { projectId, title: "Worker", modelSelection });
+      yield* call("ahrena_thread_launch", {
+        projectId,
+        title: "Check the tool overrides",
+        modelSelection,
+      });
 
       expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
     }),

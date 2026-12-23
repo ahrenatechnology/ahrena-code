@@ -578,6 +578,21 @@ export class ProviderAdapterRuntimeRequestResponseError extends Schema.TaggedErr
   }
 }
 
+/**
+ * Why a provider event stream ended, as a fixed literal. It becomes the failure `code`, so it never
+ * carries cause text. Adapters that cannot tell may leave it unset.
+ */
+export const ProviderAdapterEventStreamReason = Schema.Literals([
+  "session_released_idle_timeout",
+  "session_released_manual_shutdown",
+  "session_released_runtime_error",
+  "session_detached",
+  "stream_ended_unexpectedly",
+  "stream_ended_without_terminal",
+  "event_ingest_failed",
+]);
+export type ProviderAdapterEventStreamReason = typeof ProviderAdapterEventStreamReason.Type;
+
 export class ProviderAdapterEventStreamError extends Schema.TaggedError<ProviderAdapterEventStreamError>()(
   "ProviderAdapterEventStreamError",
   {
@@ -587,6 +602,8 @@ export class ProviderAdapterEventStreamError extends Schema.TaggedError<Provider
     detachedThreadId: Schema.optional(ThreadId),
     /** Set when Ahrena raised this itself; unset when the adapter reported its runtime failing. */
     raisedByT3: Schema.optional(Schema.Boolean),
+    /** Which release or stream end closed the stream; unset when the adapter reported it failing. */
+    reason: Schema.optional(ProviderAdapterEventStreamReason),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -684,6 +701,19 @@ export interface ProviderAdapterEnsureThreadInput {
   readonly forceNewNativeThread?: boolean;
 }
 
+/**
+ * What an Auto pre-call guard decides for one tool call: nothing (null), a refusal reason, or an
+ * approved send whose arguments the adapter must replace before it runs.
+ */
+export type AutoAnswerVerdict =
+  | string
+  | null
+  | {
+      readonly updatedInput: Record<string, unknown>;
+      /** The model's arguments left out of `updatedInput`. */
+      readonly omitted: ReadonlyArray<string>;
+    };
+
 export interface ProviderAdapterTurnInput {
   /** Internal recovery gate. Never serialized into a prompt or accepted from client RPC. */
   readonly recoveryEligibility?: {
@@ -696,7 +726,7 @@ export interface ProviderAdapterTurnInput {
    * Internal. Set for an Auto turn the runtime recorded as `answer`: returns why a tool call must be
    * refused before it runs, or null. Adapters with a pre-execution hook that names the tool call it.
    */
-  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<string | null>;
+  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<AutoAnswerVerdict>;
   readonly agentFeedback?: AgentFeedbackMode;
   readonly appThread: OrchestrationV2AppThread;
   /** Canonical application-owned role, resolved by the shared session manager. */

@@ -493,6 +493,16 @@ export function createIssueEnvironmentAtoms<R, E>(
       tag: WS_METHODS.issuesCandidates,
       staleTimeMs: 60_000,
     }),
+    startDevelopment: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:issues:start-development",
+      tag: WS_METHODS.issuesStartDevelopment,
+      scheduler: commandScheduler,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.host, input.scope, input.key]),
+      },
+    }),
     create: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:issues:create",
       tag: WS_METHODS.issuesCreate,

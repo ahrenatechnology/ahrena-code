@@ -1,4 +1,5 @@
 import type {
+  DesktopAwsState,
   DesktopDiscoveredSshHost,
   DesktopSshEnvironmentBootstrap,
   DesktopSshEnvironmentTarget,
@@ -26,16 +27,20 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Option from "effect/Option";
 import serverPackageJson from "../../../server/package.json" with { type: "json" };
 
-import type * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { DesktopAwsCloud } from "../cloud/DesktopAwsCloud.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 
 import * as DesktopSshPasswordPrompts from "./DesktopSshPasswordPrompts.ts";
+import * as DesktopSshSsmSignIn from "./DesktopSshSsmSignIn.ts";
 
 export type DesktopSshEnvironmentRuntimeServices =
   | ChildProcessSpawner.ChildProcessSpawner
@@ -53,6 +58,7 @@ export type DesktopSshEnvironmentOperationError =
   | SshPairingError
   | SshReadinessError
   | SshPasswordPromptError
+  | DesktopSshSsmSignIn.DesktopSshAwsSessionExpiredError
   | NetService.NetError;
 
 export type DesktopSshEnvironmentDiscoverError = SshHostDiscoveryError;
@@ -186,6 +192,17 @@ export const make = Effect.gen(function* () {
   const runtimeContext = yield* Effect.context<DesktopSshEnvironmentRuntimeServices>();
   const passwordPrompt = SshAuth.SshPasswordPrompt.of(makePasswordPrompt(prompts));
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const cloud = yield* DesktopAwsCloud;
+  const dialog = yield* ElectronDialog.ElectronDialog;
+  const awsStates = yield* PubSub.unbounded<DesktopAwsState>();
+  yield* cloud.subscribe((state) => PubSub.publish(awsStates, state).pipe(Effect.asVoid));
+  const ensureSsmSignIn = DesktopSshSsmSignIn.makeEnsureSsmSignIn({
+    home: environment.homeDirectory,
+    cloud,
+    states: awsStates,
+    dialog,
+  });
   const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   yield* powerMonitor.onSimpleEvent("resume", () => {
     runSync(manager.markTunnelsUnverified);
@@ -200,6 +217,7 @@ export const make = Effect.gen(function* () {
     }, Effect.provide(runtimeContext)),
     ensureEnvironment: Effect.fn("desktop.ssh.ensureEnvironment")(
       function* (target, ensureOptions) {
+        yield* ensureSsmSignIn(target);
         return yield* manager.ensureEnvironment(target, ensureOptions);
       },
       Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
@@ -217,7 +235,18 @@ export const make = Effect.gen(function* () {
   });
 });
 
-export const layer = (options: DesktopSshEnvironmentLayerOptions = {}) =>
+export const layer = (
+  options: DesktopSshEnvironmentLayerOptions = {},
+): Layer.Layer<
+  DesktopSshEnvironment,
+  never,
+  | DesktopEnvironment.DesktopEnvironment
+  | DesktopAwsCloud
+  | ElectronDialog.ElectronDialog
+  | ElectronPowerMonitor.ElectronPowerMonitor
+  | DesktopSshPasswordPrompts.DesktopSshPasswordPrompts
+  | DesktopSshEnvironmentRuntimeServices
+> =>
   Layer.effect(DesktopSshEnvironment, make).pipe(
     Layer.provide(
       SshTunnel.SshEnvironmentManager.layer({

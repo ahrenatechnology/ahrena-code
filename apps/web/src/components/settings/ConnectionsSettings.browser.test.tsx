@@ -41,7 +41,7 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => ({
 const idleAws: DesktopAwsState = {
   status: "idle",
   sessions: [],
-  importable: [],
+  outOfScope: [],
   flow: null,
   problem: null,
 };
@@ -162,9 +162,6 @@ const awsFlow = (flow: Partial<DesktopAwsFlow>): DesktopAwsFlow => ({
   sessionId: "acme",
   step: "working",
   deviceCode: null,
-  accounts: [],
-  selectedAccountId: null,
-  roles: [],
   ...flow,
 });
 const awsState = (input: {
@@ -173,7 +170,7 @@ const awsState = (input: {
 }): DesktopAwsState => ({
   status: input.flow ? "signing-in" : "idle",
   sessions: [{ ...awsSession, ...input.session }],
-  importable: [],
+  outOfScope: [],
   flow: input.flow ?? null,
   problem: null,
 });
@@ -232,7 +229,7 @@ it("connects an imported VPN profile: credentials, then Conectando, then Conecta
   expect(await auditAccessibility(screen.container)).toEqual([]);
 });
 
-it("signs an expired AWS session in again with the device code, then shows CONTA E PAPEL and the expiry", async () => {
+it("signs an expired AWS session in again with the device code, then shows CONTA E PAPEL", async () => {
   using desktop = installDesktop({
     aws: awsState({ session: { status: "expired", expiresAt: "2026-12-19T12:15:00.000Z" } }),
   });
@@ -246,7 +243,7 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
   expect(await auditAccessibility(screen.container)).toEqual([]);
 
   // State 15: Entrar starts the sign-in; the row waits with the device code.
-  await userEvent.click(screen.getByRole("button", { name: "Entrar", exact: true }));
+  await userEvent.click(screen.getByRole("button", { name: "Entrar de novo", exact: true }));
   expect(desktop.controlAws).toHaveBeenCalledOnce();
   expect(desktop.controlAws).toHaveBeenCalledWith({ action: "sign-in", sessionId: "acme" });
   await act(async () =>
@@ -257,7 +254,7 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
           step: "device-code",
           deviceCode: {
             userCode: "ABCD-EFGH",
-            verificationUri: "https://device.sso.sa-east-1.amazonaws.com/",
+            verificationUri: "https://us-east-2.signin.aws/platform/authorize",
             expiresAt: "2100-01-01T00:00:00.000Z",
           },
         }),
@@ -273,25 +270,7 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
     .element(screen.getByRole("button", { name: "Abrir navegador", exact: true }))
     .toBeVisible();
 
-  // State 16: after the browser step, the account and role are picked from what AWS lists.
-  await act(async () =>
-    desktop.push.aws?.(
-      awsState({
-        session: { status: "signing-in" },
-        flow: awsFlow({
-          step: "choosing-role",
-          accounts: [{ accountId: "123456789012", accountName: "acme-producao" }],
-          selectedAccountId: "123456789012",
-          roles: ["AdministratorAccess", "ReadOnlyAccess"],
-        }),
-      }),
-    ),
-  );
-  await expect
-    .element(screen.getByRole("button", { name: "Continuar", exact: true }))
-    .toBeVisible();
-
-  // State 17: signed in, with the account and role in use and when the session expires.
+  // State 17: signed in, with the account and role in use.
   await act(async () =>
     desktop.push.aws?.(
       awsState({
@@ -299,19 +278,14 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
           status: "valid",
           expiresAt: "2026-12-19T22:02:00.000Z",
           profiles: [],
-          activeProfile: {
-            accountId: "123456789012",
-            roleName: "AdministratorAccess",
-            accountName: "acme-producao",
-          },
+          activeProfile: { accountId: "123456789012", roleName: "AdministratorAccess" },
         },
       }),
     ),
   );
   await expect.element(screen.getByText("CONTA E PAPEL", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Válida", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("acme-producao · AdministratorAccess")).toBeVisible();
-  await expect.element(screen.getByText(/expira às/)).toBeVisible();
+  await expect.element(screen.getByText("123456789012 · AdministratorAccess")).toBeVisible();
   expect(await auditAccessibility(screen.container)).toEqual([]);
 });
 

@@ -492,6 +492,10 @@
       "types": "./src/state/issueTrackers.ts",
       "default": "./src/state/issueTrackers.ts"
     },
+    "./state/machine-aws": {
+      "types": "./src/state/machineAws.ts",
+      "default": "./src/state/machineAws.ts"
+    },
     "./state/source-control": {
       "types": "./src/state/sourceControl.ts",
       "default": "./src/state/sourceControl.ts"
@@ -543,6 +547,10 @@
     "./state/thread-list": {
       "types": "./src/state/threadList.ts",
       "default": "./src/state/threadList.ts"
+    },
+    "./state/thread-tags": {
+      "types": "./src/state/threadTags.ts",
+      "default": "./src/state/threadTags.ts"
     },
     "./state/thread-selection": {
       "types": "./src/state/threadSelection.ts",

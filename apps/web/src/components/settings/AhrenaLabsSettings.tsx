@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
 import { Fragment } from "react";
+import { ScopedAutoDisplayNameRow } from "./ScopedAutoDisplayNameRow";
 import { ScopedAutoPersonaRow } from "./ScopedAutoPersonaRow";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { SettingsRow } from "./settingsLayout";
@@ -47,7 +48,12 @@ export function AhrenaLabsSettings() {
           />
         }
       />
-      {key === "frameworkAutoEnabled" ? <ScopedAutoPersonaRow /> : null}
+      {key === "frameworkAutoEnabled" ? (
+        <>
+          <ScopedAutoPersonaRow />
+          <ScopedAutoDisplayNameRow />
+        </>
+      ) : null}
     </Fragment>
   ));
 }

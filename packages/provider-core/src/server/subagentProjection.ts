@@ -26,30 +26,102 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Struct from "effect/Struct";
 import { derive } from "./IdAllocator.ts";
-import { isOrchestrationV2WorkActive, latestProviderTurnForAttempt } from "@t3tools/contracts";
+import {
+  AHRENA_AUTO_ID,
+  FRAMEWORK_AGENTS,
+  isOrchestrationV2WorkActive,
+  latestProviderTurnForAttempt,
+  OrchestratorMcpTaskRole,
+} from "@t3tools/contracts";
 
 function trimmed(value: string | null | undefined): string | undefined {
   const result = value?.trim();
   return result && result.length > 0 ? result : undefined;
 }
 
-export function subagentThreadTitle(input: {
-  readonly parentTitle: string;
-  readonly title?: string | null;
-  readonly prompt: string;
-  readonly ordinal: number;
-}): string {
-  const detail = trimmed(input.title) ?? trimmed(input.prompt);
-  if (detail === undefined) {
-    return `${input.parentTitle} subagent ${input.ordinal}`;
-  }
-  if (detail.length <= 72) return detail;
+/** For names: "Tech lead", "tech-lead" and "TechLead" are one name, so separators vanish. */
+const comparableName = (text: string): string =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s_-]+/gu, "")
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+
+const afterColon = (id: string) => id.slice(id.lastIndexOf(":") + 1);
+
+const roleKeys = (autoDisplayName: string | undefined): ReadonlySet<string> =>
+  new Set(
+    [
+      ...FRAMEWORK_AGENTS.flatMap((agent) => [
+        agent.id,
+        afterColon(agent.id),
+        agent.name,
+        agent.role,
+      ]),
+      ...OrchestratorMcpTaskRole.literals,
+      AHRENA_AUTO_ID,
+      afterColon(AHRENA_AUTO_ID),
+      ...(autoDisplayName === undefined ? [] : [autoDisplayName]),
+    ].map(comparableName),
+  );
+
+/**
+ * Whether a title only repeats a role or agent name (case, spacing and hyphens do not matter).
+ * Role names come from the framework's own agent list and, when given, the person's Auto name.
+ */
+export function namesRoleOrAgent(title: string, autoDisplayName?: string): boolean {
+  return roleKeys(autoDisplayName).has(comparableName(title));
+}
+
+/** A provider agent address such as `/root/alpha`: it locates the agent, it does not name the work. */
+const isProviderAgentPath = (text: string): boolean => /^\/root(?:\/|$)/u.test(text);
+
+/** A fallback title: `Subagent 1`, or `Subagent 1.1` when it is a child of that fallback. */
+const FALLBACK_TITLE = /^Subagent \d+(?:\.\d+)*$/u;
+
+/** Shortens a title to 72 characters, cutting at a grapheme boundary and ending in `...`. */
+function shortenTitle(title: string): string {
+  if (title.length <= 72) return title;
   let prefix = "";
-  for (const { segment } of graphemeSegmenter().segment(detail)) {
+  for (const { segment } of graphemeSegmenter().segment(title)) {
     if (prefix.length + segment.length > 69) break;
     prefix += segment;
   }
   return `${prefix}...`;
+}
+
+export function subagentThreadTitle(input: {
+  readonly title?: string | null;
+  readonly prompt: string;
+  readonly ordinal: number;
+  /** The parent thread's title, so a fallback never repeats it. */
+  readonly parentTitle?: string | null;
+}): string {
+  // A candidate that repeats the parent's title would read as the same session twice in the sidebar.
+  // It is compared in its final, shortened form, because that is the form the sidebar shows.
+  const parentTitle = trimmed(input.parentTitle);
+  const shownParentTitle = parentTitle === undefined ? undefined : shortenTitle(parentTitle);
+  const notParentTitle = (candidate: string | undefined): string | undefined => {
+    const shaped = candidate === undefined ? undefined : shortenTitle(candidate);
+    return shaped === shownParentTitle ? undefined : shaped;
+  };
+  // A provider's own label for a child can be its role or agent name, which says nothing about the work.
+  const providerTitle = trimmed(input.title);
+  const detail =
+    notParentTitle(
+      providerTitle !== undefined &&
+        !namesRoleOrAgent(providerTitle) &&
+        !isProviderAgentPath(providerTitle)
+        ? providerTitle
+        : undefined,
+    ) ?? notParentTitle(trimmed(input.prompt));
+  if (detail === undefined) {
+    // A child of a fallback parent extends its ordinal, so nesting stays readable.
+    return parentTitle !== undefined && FALLBACK_TITLE.test(parentTitle)
+      ? `${parentTitle}.${input.ordinal}`
+      : `Subagent ${input.ordinal}`;
+  }
+  return detail;
 }
 
 export function makeSubagentChildThread(input: {

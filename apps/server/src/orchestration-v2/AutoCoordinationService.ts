@@ -14,6 +14,12 @@ import {
   latestQuestionTask,
   shortReplyBypassesModel,
 } from "../ahrena/autoCoordination.ts";
+import {
+  autoDraftsIn,
+  isWrittenByPerson,
+  lastAutoReply,
+  readAutoRequest,
+} from "../ahrena/autoDraft.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -87,11 +93,29 @@ export const layer = Layer.effect(
             messageRoles: ["user", "assistant"],
             recentMessageLimit: RECENT_CONVERSATION_MESSAGES,
           });
-          const conversation: ReadonlyArray<ConversationTurn> = recent.messages
+          // A comment on an older reply needs that reply, or its drafts have no id to name.
+          const quoted = readAutoRequest(message).quotes.flatMap((quote) => {
+            const id = quote.commentedMessageId;
+            return id === undefined || recent.messages.some((item) => item.id === id) ? [] : [id];
+          });
+          const older =
+            quoted.length === 0
+              ? []
+              : (yield* projections.getThreadRecords(threadId, ["messages"], {
+                  messageIds: quoted,
+                })).messages;
+          const conversation: ReadonlyArray<ConversationTurn> = [...older, ...recent.messages]
             .filter((item) => item.id !== message.id && item.text.trim() !== "")
             .flatMap((item) =>
               item.role === "user" || item.role === "assistant"
-                ? [{ role: item.role, text: item.text }]
+                ? [
+                    {
+                      id: item.id,
+                      role: item.role,
+                      text: item.text,
+                      automated: item.role === "user" && !isWrittenByPerson(item),
+                    },
+                  ]
                 : [],
             );
           let sourceRunId = run.restartContinuationOfRunId;
@@ -133,7 +157,10 @@ export const layer = Layer.effect(
             });
           const asked = latestQuestionTask(tasks);
           let questionTaskId: (typeof tasks)[number]["id"] | null = null;
-          if (asked !== undefined) {
+          const draftPending = lastAutoReply(conversation).some(
+            (turn) => autoDraftsIn(turn).length > 0,
+          );
+          if (asked !== undefined && !draftPending) {
             const recent = yield* projections.getThreadRecords(threadId, ["messages"], {
               messageRoles: ["user"],
               recentMessageLimit: RECENT_USER_MESSAGES,

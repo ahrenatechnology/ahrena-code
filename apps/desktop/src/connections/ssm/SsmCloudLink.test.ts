@@ -1,12 +1,12 @@
-import * as DateTime from "effect/DateTime";
 import { assert, describe, it } from "@effect/vitest";
 import type { DesktopAwsSessionEntry, DesktopAwsState } from "@t3tools/contracts";
 
-import { cloudLookup, endOf, signInVerdict } from "./SsmCloudLink.ts";
+import { cloudLookup, credentialsLive, endOf, signInVerdict } from "./SsmCloudLink.ts";
 
 const entry = (
   status: DesktopAwsSessionEntry["status"],
   expiresAt: string | null = null,
+  problem: DesktopAwsSessionEntry["problem"] = null,
 ): DesktopAwsSessionEntry => ({
   id: "acme",
   setup: { startUrl: "https://acme.awsapps.com/start", region: "sa-east-1" },
@@ -14,7 +14,7 @@ const entry = (
   expiresAt,
   profiles: [],
   activeProfile: { accountId: "111111111111", roleName: "Admin" },
-  problem: null,
+  problem,
 });
 const state = (
   sessions: ReadonlyArray<DesktopAwsSessionEntry>,
@@ -22,86 +22,55 @@ const state = (
 ): DesktopAwsState => ({
   status: flowFor === null ? "idle" : "signing-in",
   sessions,
-  importable: [],
-  flow:
-    flowFor === null
-      ? null
-      : {
-          sessionId: flowFor,
-          step: "device-code",
-          deviceCode: null,
-          accounts: [],
-          selectedAccountId: null,
-          roles: [],
-        },
+  outOfScope: [],
+  flow: flowFor === null ? null : { sessionId: flowFor, step: "device-code", deviceCode: null },
   problem: null,
 });
-const NOW = Date.parse("2026-01-01T12:00:00.000Z");
 
 describe("#444/AC-4 the linked AWS session as the connection sees it", () => {
   it.each([
     [state([]), "not-found", false],
-    [state([entry("storage-unavailable")]), "unavailable", false],
     [state([entry("signed-out")]), "never", true],
+    [state([entry("signed-out", null, "unreachable")]), "unknown", true],
     [state([entry("expired")]), "expired", true],
     [state([entry("signing-in")]), "unknown", true],
-    [state([entry("valid", "2026-01-01T12:05:00.000Z")]), "expiring", true],
-    [state([entry("valid", "2026-01-01T20:00:00.000Z")]), "valid", true],
+    [state([entry("valid", "2020-01-01T00:00:00.000Z")]), "valid", true],
   ] as const)("#444/AC-4 %# maps to %s", (aws, wanted, loginPossible) => {
-    const found = cloudLookup(aws, "acme", NOW);
+    const found = cloudLookup(aws, "acme");
     assert.equal(found.cloud.state, wanted);
     assert.equal(found.loginPossible, loginPossible);
     assert.equal(found.cloud.sessionId, "acme");
   });
-});
 
-describe("#445/AC-2 a session about to expire", () => {
-  const at = (offsetMs: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW + offsetMs));
-  it.each([
-    [15 * 60_000 + 1, "valid"],
-    [15 * 60_000, "expiring"],
-    [60_000, "expiring"],
-    [1, "expiring"],
-    [0, "expired"],
-    [-60_000, "expired"],
-  ] as const)("expires in %d ms is %s, whatever status the session reports", (offset, wanted) => {
-    const found = cloudLookup(state([entry("valid", at(offset))]), "acme", NOW);
-    assert.equal(found.cloud.state, wanted);
-    assert.isTrue(found.loginPossible);
-  });
-
-  it("keeps the expiry readable while it is expired or the person signs in again", () => {
-    const expiry = at(-60_000);
-    assert.equal(
-      cloudLookup(state([entry("expired", expiry)]), "acme", NOW).cloud.expiresAt,
-      expiry,
-    );
-    assert.equal(
-      cloudLookup(state([entry("signing-in", expiry)]), "acme", NOW).cloud.expiresAt,
-      expiry,
-    );
+  it("#518/AC-2 keeps a valid session valid when the cached access token's own end has passed", () => {
+    const aws = state([entry("valid", "2020-01-01T00:00:00.000Z")]);
+    assert.isTrue(credentialsLive(aws, "acme"));
+    assert.isNull(endOf(aws, "acme"));
   });
 });
 
-describe("#445/AC-2 the end of a session's credentials, by the wall clock", () => {
-  const at = (offsetMs: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW + offsetMs));
+describe("#445/AC-2 the end of a session's credentials", () => {
   it.each([
-    ["expired", null, true],
-    ["valid", at(-1), true],
-    ["valid", at(0), true],
-    ["valid", at(1), false],
-    ["signing-in", at(-60_000), true],
-    ["signing-in", at(60_000), false],
-    ["signed-out", null, false],
-    ["valid", "not a date", false],
-  ] as const)("a %s session expiring at %s has ended: %s", (status, expiresAt, ended) => {
-    const found = endOf(state([entry(status, expiresAt)]), "acme", NOW);
+    ["expired", true],
+    ["valid", false],
+    ["signing-in", false],
+  ] as const)("a %s session has ended: %s", (status, ended) => {
+    const found = endOf(state([entry(status, "2026-01-01T10:00:00.000Z")]), "acme");
     assert.equal(found !== null, ended);
-    if (found !== null) assert.deepEqual(found, { sessionId: "acme", expiredAt: expiresAt });
+    if (found !== null)
+      assert.deepEqual(found, { sessionId: "acme", expiredAt: "2026-01-01T10:00:00.000Z" });
+  });
+
+  it("#539/AC-1 a signed-out session has ended, and one the CLI could not be asked about has not", () => {
+    assert.deepEqual(endOf(state([entry("signed-out")]), "acme"), {
+      sessionId: "acme",
+      expiredAt: null,
+    });
+    assert.isNull(endOf(state([entry("signed-out", null, "unreachable")]), "acme"));
   });
 
   it("is not an end when the session is unknown", () => {
-    assert.isNull(endOf(state([]), "acme", NOW));
+    assert.isNull(endOf(state([]), "acme"));
   });
 });
 

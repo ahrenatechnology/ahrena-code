@@ -1,7 +1,7 @@
 import { AHRENA_AUTO_ID, MessageId, NodeId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { mayExportFromPath } from "./handlers.ts";
+import { mayExportFromPath, previewNetworkFor } from "./handlers.ts";
 
 const SUPERVISED = ["approval-required", "auto-accept-edits", "auto"] as const;
 
@@ -84,5 +84,14 @@ describe("mayExportFromPath", () => {
 
   it("#501/AC-3 refuses a caller that is no thread", () => {
     expect(mayExportFromPath({ caller: undefined, run: undefined, userFiles: true })).toBe(false);
+  });
+});
+
+describe("previewNetworkFor", () => {
+  it("#536/AC-1 cuts the preview's network for an approval-required thread only", () => {
+    expect(previewNetworkFor("approval-required")).toBe("none");
+    for (const runtimeMode of ["full-access", "auto-accept-edits", "auto"] as const) {
+      expect(previewNetworkFor(runtimeMode), runtimeMode).toBe("public");
+    }
   });
 });

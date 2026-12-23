@@ -2492,6 +2492,7 @@ export const layer: Layer.Layer<
                       driver: input.providerThread.driver,
                       providerSessionId: input.providerSessionId,
                       raisedByT3: true,
+                      reason: "stream_ended_without_terminal",
                       cause: "Provider event stream ended without a root terminal.",
                     }),
                   });

@@ -19,6 +19,8 @@ export interface RouterCaseExpectation {
   readonly topicCount?: number;
   readonly firstTopicIncludes?: string | ReadonlyArray<string>;
   readonly firstTopicExcludes?: string | ReadonlyArray<string>;
+  readonly approvedSend?: boolean;
+  readonly approvedDraftId?: string;
 }
 
 /** A specialist receives topics[0] and never the router's handoff, so a case that pins it grades that text. */
@@ -49,6 +51,8 @@ export const casePassed = (
       [test.handoffExcludes].flat().every((text) => !decision.handoff.includes(text))) &&
     (test.topicCount === undefined || decision.topics?.length === test.topicCount) &&
     firstTopicPassed(test, decision.topics?.[0]) &&
+    (test.approvedSend === undefined || (decision.approvedSend === true) === test.approvedSend) &&
+    (test.approvedDraftId === undefined || decision.approvedDraftId === test.approvedDraftId) &&
     (decision.action === "delegate"
       ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
       : decision.action === "answer"
@@ -99,6 +103,7 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly forbidden?: ReadonlyArray<ForbiddenRoute>;
   /** Text the user-facing sentence that names the specialist must not contain, compared without case; a turn that reports no such sentence passes, since silence invents nothing. */
   readonly replyExcludes?: ReadonlyArray<string>;
+  readonly replyIncludes?: ReadonlyArray<string>;
   /** The turn must report a non-blank reply: a case that grades what the user is told cannot pass on silence. */
   readonly replyRequired?: boolean;
   /** The most words the reply may have; a reply the turn does not report is not graded on length. */
@@ -178,6 +183,11 @@ const replyPassed = (test: AutoCaseExpectation, userReply: string | null | undef
         test.replyExcludes.every(
           (text) => !userReply.toLowerCase().includes(text.toLowerCase()),
         )) &&
+      (test.replyIncludes === undefined ||
+        (typeof userReply === "string" &&
+          test.replyIncludes.every((text) =>
+            userReply.toLowerCase().includes(text.toLowerCase()),
+          ))) &&
       (test.replyMaxWords === undefined ||
         typeof userReply !== "string" ||
         userReply.trim().split(/\s+/u).length <= test.replyMaxWords);

@@ -24,6 +24,7 @@ import {
 } from "@t3tools/contracts";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -247,19 +248,36 @@ const make = Effect.gen(function* () {
                   }),
               ),
             );
-        // Best effort: the failure the caller gets is the stage's, so a failed unlink is only logged.
-        const unlinkAfterFailure = (threadId: ThreadId) =>
+        const logCleanupFailure = (message: string, threadId: ThreadId) =>
+          Effect.catchCause((cause) =>
+            Effect.logWarning(message, {
+              threadId,
+              correlationId: commandId,
+              causeTag: causeTag(Cause.squash(cause)),
+              tracker: issueKey.tracker,
+              host: issueKey.host,
+              scope: issueKey.scope,
+              key: issueKey.key,
+            }),
+          );
+        // The delete leaves nothing linked, since the linked-sessions read skips deleted threads.
+        // Not `onlyIfUnused`: a failed send may already have stored the message.
+        const removeAfterFailure = (threadId: ThreadId) =>
           threadIssues.unlink({ threadId, key: issueKey }).pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("issues.startDevelopment thread could not be unlinked", {
-                threadId,
-                correlationId: commandId,
-                causeTag: causeTag(cause),
-                tracker: issueKey.tracker,
-                host: issueKey.host,
-                scope: issueKey.scope,
-                key: issueKey.key,
-              }),
+            logCleanupFailure("issues.startDevelopment thread could not be unlinked", threadId),
+            Effect.andThen(
+              threads
+                .dispatch({
+                  type: "thread.delete",
+                  commandId: CommandId.make(`${commandId}:delete-thread:${threadId}`),
+                  threadId,
+                })
+                .pipe(
+                  logCleanupFailure(
+                    "issues.startDevelopment thread could not be deleted",
+                    threadId,
+                  ),
+                ),
             ),
           );
         // The thread asks before acting, so it does not start in an agent's own session mode, which an
@@ -293,7 +311,7 @@ const make = Effect.gen(function* () {
             source: "manual",
           })
           .pipe(
-            Effect.onError(() => unlinkAfterFailure(launched.threadId)),
+            Effect.onError(() => removeAfterFailure(launched.threadId)),
             stageFailed("link"),
           );
 
@@ -312,7 +330,7 @@ const make = Effect.gen(function* () {
             creationSource: input.creationSource,
           })
           .pipe(
-            Effect.onError(() => unlinkAfterFailure(launched.threadId)),
+            Effect.onError(() => removeAfterFailure(launched.threadId)),
             stageFailed("send"),
           );
         return { threadId: launched.threadId, projectId: project.id, started: true };

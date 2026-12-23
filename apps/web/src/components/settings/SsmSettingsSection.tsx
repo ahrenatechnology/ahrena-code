@@ -26,6 +26,9 @@ type Gt = ReturnType<typeof useGT>;
 
 function stopDescription(connection: SsmConnectionView | null, gt: Gt): string {
   const count = connection?.ports.length ?? 0;
+  if (count === 0) {
+    return gt`The tunnel stops. What runs on the machine keeps running, but you lose access to it from here until you start the tunnel again.`;
+  }
   return gt`${plural(
     { count },
     {
@@ -78,7 +81,7 @@ export function SsmSettingsSection({
   const editedConnection = form?.editingId
     ? view.connections.find((connection) => connection.id === form.editingId)
     : undefined;
-  const empty = view.connections.length === 0 && !view.unreadable;
+  const empty = view.connections.length === 0 && view.machines.length === 0 && !view.unreadable;
   const entryButtons = (
     <div className="flex flex-wrap items-center gap-2">
       <DisabledReason reason={gateReason}>
@@ -116,7 +119,7 @@ export function SsmSettingsSection({
     <SettingsSection
       id="connections-ssm"
       title={gt`SSM`}
-      description={gt`Connections to machines on AWS, opened through AWS Systems Manager. You do not need the AWS CLI or the Session Manager plugin installed.`}
+      description={gt`Connections to machines on AWS, opened through AWS Systems Manager. They use the AWS CLI session of the profile you choose, so the AWS CLI v2 must be installed and signed in. You do not need the Session Manager plugin installed.`}
       headerAction={empty || view.unreadable ? null : entryButtons}
     >
       {view.unreadable ? (
@@ -151,7 +154,7 @@ export function SsmSettingsSection({
           />
         )
       ) : null}
-      {view.connections.map((connection) => (
+      {[...view.connections, ...view.machines].map((connection) => (
         <SsmConnectionCard
           key={connection.id}
           connection={connection}

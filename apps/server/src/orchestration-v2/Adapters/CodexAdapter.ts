@@ -4308,10 +4308,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ),
               },
               title: subagentThreadTitle({
-                parentTitle: input.context.projectionAppThread.title,
                 prompt: task.prompt,
                 title: task.title,
                 ordinal: input.ordinal,
+                parentTitle: input.context.projectionAppThread.title,
               }),
               now,
               createdBy: "agent",
@@ -4562,7 +4562,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 nativeItemId: `${input.item.id}:${input.item.agentThreadId}`,
                 nativeToolCallId: input.item.id,
                 prompt: "",
-                title: input.item.agentPath,
+                // The agent path (`/root/alpha`) is an address, not a name for the work.
+                title: null,
                 model: null,
                 ordinal,
                 emitInitialPrompt: false,

@@ -1140,6 +1140,7 @@ const seedParent = (
 const delegateToBox = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>) =>
   laptopEnv
     .call("delegate_task", {
+      title: "Run the suite",
       task: "Run the full suite on the box.",
       target: {
         environmentId: box.environmentId,
@@ -1245,9 +1246,9 @@ it.effect("a task delegated to the box wakes the laptop's parent when it ends th
       });
       // The box launched it in the project with the same repository.
       expect(yield* Ref.get(thread.launched)).toBe(delegated.remoteChild.threadId);
-      // Its link opens the thread there, so the parent can mention it like any other.
+      // Its link opens the thread there, named as the caller titled it, never for the parent.
       expect(delegated.link).toBe(
-        `[Laptop parent](t3-thread://v2/${box.environmentId}/${delegated.remoteChild.threadId})`,
+        `[Run the suite](t3-thread://v2/${box.environmentId}/${delegated.remoteChild.threadId})`,
       );
       // ...naming the parent here, so the thread there links back to it.
       expect(yield* Ref.get(thread.delegatedFrom)).toEqual({
@@ -1426,6 +1427,32 @@ it.effect("preserves remote observation guards with no active parent run", () =>
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect.each([
+  ["no title", {}, "`title` is required"],
+  ["a blank title", { title: "  " }, "`title` is required"],
+  ["only the role's name", { title: "Tech lead" }, "names a role or an agent"],
+] as const)(
+  "#551/AC-1 #551/AC-2 a task to the box with %s is refused and starts no thread there",
+  ([, title, refusal]) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* setupDelegation();
+
+        const result = yield* a.call("delegate_task", {
+          task: "Run the suite on the box.",
+          target: { environmentId: box.environmentId },
+          ...title,
+        });
+        expect(result.isError).toBe(true);
+        expect(JSON.stringify(result.content)).toContain(refusal);
+        expect(yield* Ref.get(thread.launched)).toBeNull();
+        expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(
+          0,
+        );
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("a task named only by environment inherits the parent's model, within the link", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1444,6 +1471,7 @@ it.effect("a task named only by environment inherits the parent's model, within 
       });
 
       const result = yield* a.call("delegate_task", {
+        title: "Run the suite",
         task: "Run the suite on the box.",
         target: { environmentId: box.environmentId },
       });
@@ -1457,6 +1485,7 @@ it.effect("a task named only by environment inherits the parent's model, within 
 
       // Asking for more than the link allows is still refused there.
       const broader = yield* a.call("delegate_task", {
+        title: "Run the suite",
         task: "Run the suite on the box.",
         target: { environmentId: box.environmentId },
         runtimeMode: "full-access",
@@ -1483,6 +1512,7 @@ it.effect.each([
         });
 
         const result = yield* a.call("delegate_task", {
+          title: "Run the suite",
           task: "Run the suite on the box.",
           target: { environmentId: box.environmentId },
         });
@@ -1500,6 +1530,7 @@ it.effect("a task naming another driver there never runs its model on the parent
       const { thread, a } = yield* setupDelegation();
 
       const result = yield* a.call("delegate_task", {
+        title: "Run the suite",
         task: "Run the suite on the box.",
         target: {
           environmentId: box.environmentId,
@@ -1580,6 +1611,7 @@ it.effect("fails the task when the box revokes the link, and cancel interrupts i
       // A second task, then the box revokes the link before it ends.
       const revoked = yield* a
         .call("delegate_task", {
+          title: "Run the suite",
           task: "Another one.",
           target: {
             environmentId: box.environmentId,
@@ -1607,6 +1639,7 @@ it.effect("a task's result is its own run's whole last reply, not a later run's"
       const { thread, a } = yield* setupDelegation();
 
       const result = yield* a.call("delegate_task", {
+        title: "Run the suite",
         task: "Review the diff.",
         role: "review",
         target: { environmentId: box.environmentId },
@@ -1687,6 +1720,7 @@ it.effect("the same key from another provider session is another task", () =>
       const later = yield* a.call(
         "delegate_task",
         {
+          title: "Run the suite",
           task: "Run the full suite on the box.",
           target: { environmentId: box.environmentId },
           clientRequestId: "suite-on-box",
@@ -1955,6 +1989,7 @@ it.effect("fails the task when its thread there is gone, or the link here is", (
       yield* Ref.set(thread.gone, false);
       const forgotten = yield* a
         .call("delegate_task", {
+          title: "Run the suite",
           task: "Another one.",
           target: { environmentId: box.environmentId },
           clientRequestId: "forgotten",
@@ -2719,6 +2754,7 @@ const delegateRole = (
   input: Record<string, unknown>,
 ) =>
   a.call("delegate_task", {
+    title: "Run the suite",
     task: "Write the API layer.",
     target: {
       environmentId: box.environmentId,

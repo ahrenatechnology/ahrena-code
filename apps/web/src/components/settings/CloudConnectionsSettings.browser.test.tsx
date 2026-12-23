@@ -1,5 +1,6 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
+  EnvironmentId,
   type DesktopAwsAction,
   type DesktopAwsFlow,
   type DesktopAwsSessionEntry,
@@ -7,16 +8,21 @@ import {
   type DesktopBridge,
   type DesktopSsmAction,
   type DesktopSsmState,
+  type MachineAwsLogin,
 } from "@t3tools/contracts";
+import type { AwsConnectorView } from "@t3tools/shared/machineAws";
+import { useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { auditAccessibility } from "../../../test/axe";
+
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
-import { act, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import { toastManager } from "../ui/toast";
 import { CloudConnectionsSettings } from "./CloudConnectionsSettings";
+import type { MachineAwsEnvironmentsSource } from "./machineAwsEnvironments";
+import type { MachineAwsEnvironment } from "./MachineAwsSessions.logic";
 
 /** Sets the device-local Labs flag through the settings store the section reads. */
 const setCloudConnectionsEnabled = (cloudConnectionsEnabled: boolean) =>
@@ -47,16 +53,13 @@ const flow = (overrides: Partial<DesktopAwsFlow> = {}): DesktopAwsFlow => ({
   sessionId: "acme",
   step: "working",
   deviceCode: null,
-  accounts: [],
-  selectedAccountId: null,
-  roles: [],
   ...overrides,
 });
 
 const awsState = (overrides: Partial<DesktopAwsState> = {}): DesktopAwsState => ({
   status: "idle",
   sessions: [],
-  importable: [],
+  outOfScope: [],
   flow: null,
   problem: null,
   ...overrides,
@@ -65,12 +68,8 @@ const awsState = (overrides: Partial<DesktopAwsState> = {}): DesktopAwsState => 
 const signedIn = entry({
   status: "valid",
   expiresAt: "2100-01-01T00:00:00.000Z",
-  profiles: [
-    { name: "acme-producao / Admin", accountId: "123456789012", roleName: "Admin" },
-    { name: "acme-producao / ReadOnly", accountId: "123456789012", roleName: "ReadOnly" },
-    { name: "sandbox / Admin", accountId: "210987654321", roleName: "Admin" },
-  ],
-  activeProfile: { accountId: "123456789012", roleName: "Admin", accountName: "acme-producao" },
+  profiles: [{ name: "acme-producao", accountId: "123456789012", roleName: "Admin" }],
+  activeProfile: { accountId: "123456789012", roleName: "Admin" },
 });
 
 function installDesktop(
@@ -148,42 +147,6 @@ describe("CloudConnectionsSettings availability", () => {
 });
 
 describe("CloudConnectionsSettings sign-in drives the desktop through its contract", () => {
-  it("adds a session named after the start URL and signs it in, in that order", async () => {
-    using desktop = installDesktop(awsState());
-    await using screen = await renderSection();
-    await userEvent.fill(screen.getByLabelText("URL de início"), "https://acme.awsapps.com/start");
-    await userEvent.click(page.getByRole("combobox", { name: "Região" }));
-    await userEvent.click(page.getByRole("option", { name: "sa-east-1" }));
-    await userEvent.click(button("Entrar"));
-    await vi.waitFor(() => expect(desktop.controlAws).toHaveBeenCalledTimes(2));
-    expect(desktop.controlAws.mock.calls.map(([action]) => action)).toEqual([
-      {
-        action: "add-session",
-        sessionId: "acme",
-        startUrl: "https://acme.awsapps.com/start",
-        region: "sa-east-1",
-      },
-      { action: "sign-in", sessionId: "acme" },
-    ]);
-  });
-
-  it("does not sign in a session the desktop refused to add", async () => {
-    using desktop = installDesktop(awsState(), {
-      reply: () => awsState({ problem: "session-exists" }),
-    });
-    const toast = vi.spyOn(toastManager, "add");
-    await using screen = await renderSection();
-    await userEvent.fill(screen.getByLabelText("URL de início"), "https://acme.awsapps.com/start");
-    await userEvent.click(page.getByRole("combobox", { name: "Região" }));
-    await userEvent.click(page.getByRole("option", { name: "sa-east-1" }));
-    await userEvent.click(button("Entrar"));
-    await vi.waitFor(() => expect(toast).toHaveBeenCalled());
-    expect(desktop.controlAws).toHaveBeenCalledOnce();
-    expect(toast.mock.calls[0]?.[0]).toMatchObject({
-      title: "Já existe uma sessão com esse nome.",
-    });
-  });
-
   it("shows the device code from the desktop, opens only its https address and cancels on request", async () => {
     using _clock = setNow(CODE_ISSUED_AT);
     using desktop = installDesktop(awsState({ sessions: [entry()] }));
@@ -196,7 +159,7 @@ describe("CloudConnectionsSettings sign-in drives the desktop through its contra
           step: "device-code",
           deviceCode: {
             userCode: "ABCD-EFGH",
-            verificationUri: "https://device.sso.sa-east-1.amazonaws.com/",
+            verificationUri: "https://us-east-2.signin.aws/platform/authorize",
             expiresAt: CODE_EXPIRES_AT,
           },
         }),
@@ -206,15 +169,15 @@ describe("CloudConnectionsSettings sign-in drives the desktop through its contra
     await expect.element(screen.getByText(/O código vale por mais 10:00\./)).toBeVisible();
     await userEvent.click(button("Abrir navegador"));
     expect(desktop.openExternal).toHaveBeenCalledExactlyOnceWith(
-      "https://device.sso.sa-east-1.amazonaws.com/",
+      "https://us-east-2.signin.aws/platform/authorize",
     );
     await userEvent.click(button("Cancelar"));
     expect(desktop.controlAws).toHaveBeenLastCalledWith({ action: "cancel", sessionId: "acme" });
   });
 
-  it("refuses to open an address that is not https", async () => {
+  it("never shows a code whose address is not an AWS https link, so there is nothing to open", async () => {
     using desktop = installDesktop(awsState({ sessions: [entry()] }));
-    await using _screen = await renderSection();
+    await using screen = await renderSection();
     await desktop.pushState(
       awsState({
         status: "signing-in",
@@ -229,145 +192,27 @@ describe("CloudConnectionsSettings sign-in drives the desktop through its contra
         }),
       }),
     );
-    await userEvent.click(button("Abrir navegador"));
-    expect(desktop.openExternal).not.toHaveBeenCalled();
+    await expect
+      .element(screen.getByText("Aguardando o código de Este Mac.", { exact: true }))
+      .toBeVisible();
+    await expect.element(screen.getByText("ABCD-EFGH", { exact: true })).not.toBeInTheDocument();
+    await expect.element(button("Abrir navegador")).not.toBeInTheDocument();
   });
 
-  it("picks the account, then the role, and sends each choice to the desktop", async () => {
-    using desktop = installDesktop(awsState({ sessions: [entry()] }));
+  it("reads the AWS config again on request", async () => {
+    using desktop = installDesktop(awsState({ sessions: [signedIn] }));
     await using _screen = await renderSection();
-    await desktop.pushState(
-      awsState({
-        status: "signing-in",
-        sessions: [entry({ status: "signing-in" })],
-        flow: flow({
-          step: "choosing-account",
-          accounts: [
-            { accountId: "123456789012", accountName: "acme-producao" },
-            { accountId: "210987654321", accountName: "acme-sandbox" },
-          ],
-        }),
-      }),
-    );
-    await userEvent.click(page.getByRole("combobox", { name: "Conta" }));
-    await userEvent.click(page.getByRole("option", { name: "acme-producao" }));
-    expect(desktop.controlAws).toHaveBeenLastCalledWith({
-      action: "select-account",
-      sessionId: "acme",
-      accountId: "123456789012",
-    });
-    await desktop.pushState(
-      awsState({
-        status: "signing-in",
-        sessions: [entry({ status: "signing-in" })],
-        flow: flow({
-          step: "choosing-role",
-          accounts: [{ accountId: "123456789012", accountName: "acme-producao" }],
-          selectedAccountId: "123456789012",
-          roles: ["AdministratorAccess", "ReadOnlyAccess"],
-        }),
-      }),
-    );
-    await userEvent.click(page.getByRole("combobox", { name: "Papel" }));
-    await userEvent.click(page.getByRole("option", { name: "ReadOnlyAccess" }));
-    await userEvent.click(button("Continuar"));
-    expect(desktop.controlAws).toHaveBeenLastCalledWith({
-      action: "select-role",
-      sessionId: "acme",
-      accountId: "123456789012",
-      roleName: "ReadOnlyAccess",
-    });
-  });
-
-  it("signs out, removes a session and imports from the AWS config", async () => {
-    using desktop = installDesktop(
-      awsState({
-        sessions: [signedIn],
-        importable: [
-          {
-            name: "corp",
-            startUrl: "https://corp.awsapps.com/start",
-            region: "eu-west-1",
-            profiles: [],
-          },
-        ],
-      }),
-    );
-    await using _screen = await renderSection();
-    await userEvent.click(button("Importar da configuração da AWS"));
+    await userEvent.click(button("Atualizar"));
     expect(desktop.controlAws).toHaveBeenLastCalledWith({ action: "import" });
-    await userEvent.click(button("Mais ações"));
-    await userEvent.click(page.getByRole("menuitem", { name: "Sair" }));
-    expect(desktop.controlAws).toHaveBeenLastCalledWith({ action: "sign-out", sessionId: "acme" });
-    await userEvent.click(button("Mais ações"));
-    await userEvent.click(page.getByRole("menuitem", { name: "Remover sessão" }));
-    expect(desktop.controlAws).toHaveBeenLastCalledWith({
-      action: "remove-session",
-      sessionId: "acme",
-    });
-  });
-});
-
-describe("CloudConnectionsSettings change account or role", () => {
-  it("offers the pairs the session knows and sends the choice without signing in again", async () => {
-    using desktop = installDesktop(awsState({ sessions: [signedIn] }));
-    await using _screen = await renderSection();
-    await userEvent.click(button("Mais ações"));
-    await userEvent.click(page.getByRole("menuitem", { name: "Trocar conta ou papel" }));
-    expect(desktop.controlAws).not.toHaveBeenCalled();
-    await userEvent.click(page.getByRole("combobox", { name: "Conta" }));
-    await userEvent.click(page.getByRole("option", { name: "sandbox" }));
-    expect(desktop.controlAws).not.toHaveBeenCalled();
-    await userEvent.click(page.getByRole("combobox", { name: "Papel" }));
-    await userEvent.click(page.getByRole("option", { name: "Admin" }));
-    await userEvent.click(button("Continuar"));
-    expect(desktop.controlAws).toHaveBeenCalledExactlyOnceWith({
-      action: "select-role",
-      sessionId: "acme",
-      accountId: "210987654321",
-      roleName: "Admin",
-    });
-  });
-
-  it("goes back to the row without a call when it is cancelled", async () => {
-    using desktop = installDesktop(awsState({ sessions: [signedIn] }));
-    await using screen = await renderSection();
-    await userEvent.click(button("Mais ações"));
-    await userEvent.click(page.getByRole("menuitem", { name: "Trocar conta ou papel" }));
-    await userEvent.click(button("Cancelar"));
-    await expect.element(screen.getByText("Válida", { exact: true })).toBeVisible();
-    expect(desktop.controlAws).not.toHaveBeenCalled();
   });
 });
 
 describe("CloudConnectionsSettings states from the desktop", () => {
-  it("says the sign-in is not saved when the OS cannot store it, and has no accessibility violation", async () => {
-    using _desktop = installDesktop(
-      awsState({
-        sessions: [
-          entry({
-            status: "storage-unavailable",
-            problem: "storage-unavailable",
-            expiresAt: "2100-01-01T00:00:00.000Z",
-            activeProfile: { accountId: "123456789012", roleName: "Admin" },
-          }),
-        ],
-      }),
-    );
-    await using screen = await renderSection();
-    await expect.element(screen.getByText("Não salva", { exact: true })).toBeVisible();
-    await expect
-      .element(screen.getByText("Não foi possível guardar a sessão com segurança neste Mac"))
-      .toBeVisible();
-    await expect.element(screen.getByText("123456789012 · Admin")).toBeVisible();
-    expect(await auditAccessibility(screen.container)).toEqual([]);
-  });
-
   it("names a sign-in the desktop could not finish, without any detail of why", async () => {
     using _desktop = installDesktop(awsState({ sessions: [entry({ problem: "failed" })] }));
     await using screen = await renderSection();
     await expect.element(screen.getByText("O login não foi concluído")).toBeVisible();
-    await expect.element(button("Gerar novo código")).toBeVisible();
+    await expect.element(button("Entrar")).toBeVisible();
   });
 });
 
@@ -420,70 +265,421 @@ describe("CloudConnectionsSettings when the desktop call fails", () => {
   });
 });
 
-const upTunnel = (id: string, sessionId: string): DesktopSsmState["connections"][number] => ({
-  config: {
-    id,
-    label: id,
-    kind: "port-forward",
-    sessionId,
-    region: "sa-east-1",
-    targetId: "i-0a1b2c3d4e5f67890",
-    remotePort: 3000,
-  },
-  state: "up",
-  since: "2026-12-19T06:11:00.000Z",
-  ports: [{ localPort: 51000, remotePort: 3000, label: null, probe: "responding", holder: null }],
-  cloud: { sessionId, state: "valid", expiresAt: "2100-01-01T00:00:00.000Z" },
-  lastError: null,
-  actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
-  job: null,
-  tunnel: { sessionId, since: "2026-12-19T06:11:00.000Z", ended: false, stopFailed: false },
-});
-
-const awsRowMenu = () =>
-  page.getByRole("row", { name: /^AWS acme/ }).getByRole("button", { name: "Mais ações" });
-
-describe("CloudConnectionsSettings closes the open tunnels of a session first", () => {
-  const withTunnels: DesktopSsmState = {
-    status: "idle",
-    connections: [upTunnel("web", "acme"), upTunnel("api", "acme"), upTunnel("other", "lab")],
-    problem: null,
-    storeUnreadable: false,
+describe("CloudConnectionsSettings sessions of every machine", () => {
+  const RENDER = EnvironmentId.make("render-scenarios");
+  const PORTAL_URI = "https://example-portal.awsapps.com/start/#/device?user_code=ABCD-EFGH";
+  const SECRET = "AccessDeniedException: token=abc123 arn:aws:iam::123456789012:role/Secret";
+  const idleLogin: MachineAwsLogin = {
+    state: "idle",
+    mode: null,
+    startedAt: null,
+    endedAt: null,
+    timeoutSeconds: 300,
+    exitCode: null,
+    deviceCode: null,
   };
-
-  it("stops each tunnel of the session, then signs out, after the person confirms", async () => {
-    using desktop = installDesktop(awsState({ sessions: [signedIn] }), { ssm: withTunnels });
-    await using _screen = await renderSection();
-    await userEvent.click(awsRowMenu());
-    await userEvent.click(page.getByRole("menuitem", { name: "Sair" }));
-    await userEvent.click(button("Sair e fechar túneis"));
-    await vi.waitFor(() =>
-      expect(desktop.controlAws).toHaveBeenCalledWith({ action: "sign-out", sessionId: "acme" }),
-    );
-    expect(desktop.controlSsm.mock.calls.map(([action]) => action)).toEqual([
-      { action: "stop", id: "web" },
-      { action: "stop", id: "api" },
-    ]);
-    const signOut = desktop.controlAws.mock.calls.findIndex(([a]) => a.action === "sign-out");
-    expect(Math.max(...desktop.controlSsm.mock.invocationCallOrder)).toBeLessThan(
-      desktop.controlAws.mock.invocationCallOrder[signOut] ?? 0,
-    );
+  const runningLogin = (withCode: boolean): MachineAwsLogin => ({
+    ...idleLogin,
+    state: "running",
+    mode: "device-code",
+    deviceCode: withCode
+      ? {
+          verificationUri: PORTAL_URI,
+          userCode: "ABCD-EFGH",
+          expiresAt: "2100-01-01T00:10:00.000Z",
+        }
+      : null,
+  });
+  const endedLogin = (state: MachineAwsLogin["state"]): MachineAwsLogin => ({
+    ...idleLogin,
+    state,
   });
 
-  it("stops the tunnels before it removes the session", async () => {
-    using desktop = installDesktop(awsState({ sessions: [signedIn] }), { ssm: withTunnels });
-    await using _screen = await renderSection();
-    await userEvent.click(awsRowMenu());
-    await userEvent.click(page.getByRole("menuitem", { name: "Remover sessão" }));
-    await vi.waitFor(() =>
-      expect(desktop.controlAws).toHaveBeenCalledWith({
-        action: "remove-session",
-        sessionId: "acme",
-      }),
+  const connectorOf = (state: "expired" | "valid"): AwsConnectorView => ({
+    state,
+    cli: { found: true, version: 2, deviceCodeSupported: true },
+    configFile: { status: "ok" },
+    sessions: [
+      {
+        name: "acme",
+        kind: "sso-session",
+        startUrlHost: "example-portal.awsapps.com",
+        region: "us-east-2",
+        loginSupported: true,
+        state,
+        expiresAt: state === "valid" ? "2100-01-01T21:44:00.000Z" : "2026-12-19T09:15:00.000Z",
+        checkedAt: "2026-12-19T14:00:00.000Z",
+        profiles: [],
+        login: idleLogin,
+      },
+    ],
+    outOfScope: [],
+  });
+  const environmentOf = (read: MachineAwsEnvironment["read"]): MachineAwsEnvironment => ({
+    environmentId: RENDER,
+    label: "Render scenarios",
+    isLocal: false,
+    read,
+  });
+  const expiredEnvironment = environmentOf({ status: "ready", connector: connectorOf("expired") });
+  const validEnvironment = environmentOf({ status: "ready", connector: connectorOf("valid") });
+
+  /** A data seam the test drives: its reads change through `set`, its commands answer as the test says. */
+  function fakeMachines(initial: ReadonlyArray<MachineAwsEnvironment>) {
+    let environments = initial;
+    const listeners = new Set<() => void>();
+    const source = {
+      refresh: vi.fn<MachineAwsEnvironmentsSource["refresh"]>(),
+      signIn: vi.fn<MachineAwsEnvironmentsSource["signIn"]>(),
+      waitForSignIn: vi.fn<MachineAwsEnvironmentsSource["waitForSignIn"]>(),
+      cancelSignIn: vi.fn<MachineAwsEnvironmentsSource["cancelSignIn"]>(async () => undefined),
+    };
+    return {
+      source,
+      set: (next: ReadonlyArray<MachineAwsEnvironment>) => {
+        environments = next;
+        for (const listener of listeners) listener();
+      },
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+      snapshot: () => environments,
+    };
+  }
+  type FakeMachines = ReturnType<typeof fakeMachines>;
+
+  function WithMachines({ machines }: { readonly machines: FakeMachines }) {
+    const environments = useSyncExternalStore(machines.subscribe, machines.snapshot);
+    return <CloudConnectionsSettings machineAws={{ ...machines.source, environments }} />;
+  }
+  const renderWith = (machines: FakeMachines) =>
+    render(<WithMachines machines={machines} />, { locale: "pt-BR" });
+  const environmentRow = () => page.getByRole("row", { name: /^Render scenarios/ });
+
+  it("signs in on the environment, never on the Mac, and shows its code and link until the sign-in ends", async () => {
+    using desktop = installDesktop(awsState({ sessions: [signedIn] }));
+    const machines = fakeMachines([expiredEnvironment]);
+    const started = Promise.withResolvers<MachineAwsLogin>();
+    const ended = Promise.withResolvers<MachineAwsLogin>();
+    machines.source.signIn.mockReturnValue(started.promise);
+    machines.source.waitForSignIn.mockReturnValue(ended.promise);
+    machines.source.refresh.mockImplementation(() => machines.set([validEnvironment]));
+    await using screen = await renderWith(machines);
+
+    await userEvent.click(
+      environmentRow().getByRole("button", { name: "Entrar de novo", exact: true }),
     );
-    expect(desktop.controlSsm.mock.calls.map(([action]) => action)).toEqual([
-      { action: "stop", id: "web" },
-      { action: "stop", id: "api" },
-    ]);
+    expect(machines.source.signIn).toHaveBeenCalledExactlyOnceWith(RENDER, "acme");
+    expect(desktop.controlAws).not.toHaveBeenCalled();
+    await expect
+      .element(screen.getByText("Aguardando o código de Render scenarios.", { exact: true }))
+      .toBeVisible();
+
+    await act(async () => started.resolve(runningLogin(true)));
+    await expect
+      .element(screen.getByText("O login está sendo feito em Render scenarios, não neste Mac."))
+      .toBeVisible();
+    await expect.element(screen.getByText("ABCD-EFGH", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(PORTAL_URI, { exact: true })).toBeVisible();
+    await userEvent.click(button("Abrir navegador"));
+    expect(desktop.openExternal).toHaveBeenCalledExactlyOnceWith(PORTAL_URI);
+
+    await act(async () => ended.resolve(endedLogin("succeeded")));
+    expect(machines.source.refresh).toHaveBeenCalledWith(RENDER);
+    await expect.element(environmentRow()).toMatchTextContent("Válida");
+    await expect.element(screen.getByText("ABCD-EFGH", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { how: "is refused", title: "Não foi possível começar o login em Render scenarios" },
+    { how: "fails", title: "O login não foi concluído", ends: "failed" as const },
+    { how: "times out", title: "O código expirou", ends: "timed-out" as const },
+  ])(
+    "keeps the row and says so, without the machine's own text, when the sign-in $how",
+    async (outcome) => {
+      using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+      const machines = fakeMachines([expiredEnvironment]);
+      if (outcome.ends === undefined) {
+        machines.source.signIn.mockRejectedValue(new Error(SECRET));
+      } else {
+        machines.source.signIn.mockResolvedValue(runningLogin(false));
+        machines.source.waitForSignIn.mockResolvedValue(endedLogin(outcome.ends));
+      }
+      await using screen = await renderWith(machines);
+
+      await userEvent.click(
+        environmentRow().getByRole("button", { name: "Entrar de novo", exact: true }),
+      );
+
+      await expect.element(screen.getByText(outcome.title, { exact: true })).toBeVisible();
+      await expect
+        .element(environmentRow().getByRole("button", { name: "Entrar de novo", exact: true }))
+        .toBeVisible();
+      expect(screen.container.textContent).not.toContain("abc123");
+      expect(screen.container.textContent).not.toContain("AccessDenied");
+    },
+  );
+
+  it.each([
+    { ends: "succeeded" as const, shows: "Válida" },
+    { ends: "failed" as const, shows: "O login não foi concluído" },
+  ])(
+    "waits on a sign-in already running when the page opens, and its end ($ends) is drawn",
+    async ({ ends, shows }) => {
+      using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+      const idle = connectorOf("expired");
+      const alreadyRunning = environmentOf({
+        status: "ready",
+        connector: {
+          ...idle,
+          sessions: idle.sessions.map((session) => ({
+            ...session,
+            login: { ...idleLogin, state: "running", mode: "device-code" },
+          })),
+        },
+      });
+      const machines = fakeMachines([alreadyRunning]);
+      const ended = Promise.withResolvers<MachineAwsLogin>();
+      machines.source.waitForSignIn.mockReturnValue(ended.promise);
+      machines.source.refresh.mockImplementation(() => machines.set([validEnvironment]));
+      await using screen = await renderWith(machines);
+
+      await vi.waitFor(() =>
+        expect(machines.source.waitForSignIn).toHaveBeenCalledExactlyOnceWith(
+          RENDER,
+          "acme",
+          expect.any(AbortSignal),
+        ),
+      );
+      expect(machines.source.signIn).not.toHaveBeenCalled();
+
+      await act(async () => ended.resolve(endedLogin(ends)));
+      if (ends === "succeeded") {
+        expect(machines.source.refresh).toHaveBeenCalledWith(RENDER);
+        await expect.element(environmentRow()).toMatchTextContent(shows);
+      } else {
+        await expect.element(screen.getByText(shows, { exact: true })).toBeVisible();
+      }
+      expect(machines.source.waitForSignIn).toHaveBeenCalledOnce();
+    },
+  );
+
+  const runningEnvironment = () => {
+    const idle = connectorOf("expired");
+    return environmentOf({
+      status: "ready",
+      connector: {
+        ...idle,
+        sessions: idle.sessions.map((session) => ({
+          ...session,
+          login: { ...idleLogin, state: "running", mode: "device-code" },
+        })),
+      },
+    });
+  };
+
+  it("reads the machine again when the wait drops, and waits once more only if it still shows the sign-in running", async () => {
+    using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+    const machines = fakeMachines([runningEnvironment()]);
+    const ended = Promise.withResolvers<MachineAwsLogin>();
+    machines.source.waitForSignIn
+      .mockRejectedValueOnce(new Error(SECRET))
+      .mockReturnValue(ended.promise);
+    machines.source.refresh.mockImplementation(() => machines.set([runningEnvironment()]));
+    await using screen = await renderWith(machines);
+
+    await vi.waitFor(() => expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(2), {
+      timeout: 3_000,
+    });
+    expect(machines.source.refresh).toHaveBeenCalledExactlyOnceWith(RENDER);
+    expect(screen.container.textContent).not.toContain("abc123");
+    expect(screen.container.textContent).not.toContain("AccessDenied");
+
+    machines.source.refresh.mockImplementation(() => machines.set([validEnvironment]));
+    await act(async () => ended.resolve(endedLogin("succeeded")));
+    await expect.element(environmentRow()).toMatchTextContent("Válida");
+    expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(2);
+  });
+
+  /** A source that maps its environments again on every render: a new array around the same reads. */
+  function WithRemappedMachines({ machines }: { readonly machines: FakeMachines }) {
+    const environments = useSyncExternalStore(machines.subscribe, machines.snapshot);
+    return (
+      <CloudConnectionsSettings
+        machineAws={{ ...machines.source, environments: [...environments] }}
+      />
+    );
+  }
+
+  it("does not poll a failing machine again until that environment is read again", async () => {
+    using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+    const failing = runningEnvironment();
+    const other: MachineAwsEnvironment = {
+      ...expiredEnvironment,
+      environmentId: EnvironmentId.make("build-box"),
+      label: "Build box",
+    };
+    const machines = fakeMachines([failing, other]);
+    const reopened = Promise.withResolvers<MachineAwsLogin>();
+    // Bounded, so a loop shows as extra calls instead of a test that never ends.
+    machines.source.waitForSignIn
+      .mockRejectedValueOnce(new Error(SECRET))
+      .mockReturnValue(reopened.promise);
+    machines.source.refresh.mockImplementation(() => machines.set([runningEnvironment(), other]));
+    await using screen = await render(<WithRemappedMachines machines={machines} />, {
+      locale: "pt-BR",
+    });
+    await expect
+      .element(screen.getByText("O login não foi concluído", { exact: true }))
+      .toBeVisible();
+
+    // The other environment is read again; the failing one is not.
+    await act(async () => machines.set([failing, { ...other, read: { ...other.read } }]));
+    expect(machines.source.waitForSignIn).toHaveBeenCalledOnce();
+    expect(machines.source.refresh).not.toHaveBeenCalled();
+    expect(screen.container.textContent).not.toContain("abc123");
+
+    await vi.waitFor(() => expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(2), {
+      timeout: 3_000,
+    });
+    expect(machines.source.refresh).toHaveBeenCalledExactlyOnceWith(RENDER);
+  });
+
+  it("gives a dropping wait three tries, backing off, until the person asks again", async () => {
+    using _timers = fakeTimers();
+    using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+    const machines = fakeMachines([runningEnvironment()]);
+    machines.source.waitForSignIn.mockRejectedValue(new Error(SECRET));
+    machines.source.refresh.mockImplementation(() => machines.set([runningEnvironment()]));
+    await using screen = await renderWith(machines);
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    const waits = () => machines.source.waitForSignIn.mock.calls.length;
+
+    await pass(999);
+    expect(waits()).toBe(1);
+    await pass(1);
+    expect(waits()).toBe(2);
+    await pass(1_999);
+    expect(waits()).toBe(2);
+    await pass(1);
+    expect(waits()).toBe(3);
+    await pass(60_000);
+    expect(waits()).toBe(3);
+    expect(machines.source.refresh).toHaveBeenCalledTimes(2);
+    await expect
+      .element(screen.getByText("O login não foi concluído", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(environmentRow().getByRole("button", { name: "Entrar de novo", exact: true }))
+      .toBeVisible();
+    expect(screen.container.textContent).not.toContain("abc123");
+
+    await userEvent.click(button("Atualizar"));
+    expect(waits()).toBe(4);
+    const reads = machines.source.refresh.mock.calls.length;
+
+    // Leaving the page drops the pending re-read.
+    await screen.unmount();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(machines.source.refresh).toHaveBeenCalledTimes(reads);
+  });
+
+  it.each([{ how: "the cancel fails" }, { how: "the sign-in is refused" }])(
+    "waits again when $how and the machine still shows the sign-in running",
+    async ({ how }) => {
+      using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+      const machines = fakeMachines([expiredEnvironment]);
+      const ended = Promise.withResolvers<MachineAwsLogin>();
+      const refused = how === "the sign-in is refused";
+      if (refused) {
+        machines.source.signIn.mockRejectedValue(new Error(SECRET));
+      } else {
+        machines.source.signIn.mockResolvedValue(runningLogin(true));
+        machines.source.cancelSignIn.mockRejectedValue(new Error(SECRET));
+      }
+      machines.source.waitForSignIn.mockReturnValue(ended.promise);
+      machines.source.refresh.mockImplementation(() => machines.set([runningEnvironment()]));
+      await using screen = await renderWith(machines);
+
+      await userEvent.click(
+        environmentRow().getByRole("button", { name: "Entrar de novo", exact: true }),
+      );
+      if (!refused) await userEvent.click(button("Cancelar"));
+
+      const waits = refused ? 1 : 2;
+      await vi.waitFor(() => expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(waits));
+      expect(machines.source.refresh).toHaveBeenCalledExactlyOnceWith(RENDER);
+      expect(machines.source.waitForSignIn.mock.calls.at(-1)?.[2].aborted).toBe(false);
+      expect(screen.container.textContent).not.toContain("abc123");
+      expect(screen.container.textContent).not.toContain("AccessDenied");
+
+      machines.source.refresh.mockImplementation(() => machines.set([validEnvironment]));
+      await act(async () => ended.resolve(endedLogin("succeeded")));
+      await expect.element(environmentRow()).toMatchTextContent("Válida");
+    },
+  );
+
+  it("releases the wait when the page goes away, and nothing it settles later reaches the machine", async () => {
+    using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+    const machines = fakeMachines([runningEnvironment()]);
+    const ended = Promise.withResolvers<MachineAwsLogin>();
+    machines.source.waitForSignIn.mockReturnValue(ended.promise);
+    await using screen = await renderWith(machines);
+    await vi.waitFor(() => expect(machines.source.waitForSignIn).toHaveBeenCalledOnce());
+    const waitSignal = machines.source.waitForSignIn.mock.calls[0]?.[2];
+    expect(waitSignal?.aborted).toBe(false);
+
+    await screen.unmount();
+    expect(waitSignal?.aborted).toBe(true);
+
+    ended.resolve(endedLogin("succeeded"));
+    await Promise.resolve();
+    expect(machines.source.refresh).not.toHaveBeenCalled();
+    await screen[Symbol.asyncDispose]();
+  });
+
+  it("returns the row to its earlier state, without an alert, when the person cancels", async () => {
+    using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+    const machines = fakeMachines([expiredEnvironment]);
+    const ended = Promise.withResolvers<MachineAwsLogin>();
+    machines.source.signIn.mockResolvedValue(runningLogin(true));
+    machines.source.waitForSignIn.mockReturnValue(ended.promise);
+    await using screen = await renderWith(machines);
+    await userEvent.click(
+      environmentRow().getByRole("button", { name: "Entrar de novo", exact: true }),
+    );
+    await expect.element(screen.getByText("ABCD-EFGH", { exact: true })).toBeVisible();
+
+    const waitSignal = machines.source.waitForSignIn.mock.calls[0]?.[2];
+    expect(waitSignal?.aborted).toBe(false);
+
+    await userEvent.click(button("Cancelar"));
+    await act(async () => ended.resolve(endedLogin("canceled")));
+
+    expect(waitSignal?.aborted).toBe(true);
+    expect(machines.source.cancelSignIn).toHaveBeenCalledExactlyOnceWith(RENDER, "acme");
+    expect(machines.source.refresh).toHaveBeenCalledWith(RENDER);
+    await expect.element(screen.getByText("ABCD-EFGH", { exact: true })).not.toBeInTheDocument();
+    await expect.element(environmentRow()).toMatchTextContent("Expirada");
+    expect(screen.container.textContent).not.toContain("O login não foi concluído");
+    expect(screen.container.textContent).not.toContain("O código expirou");
+  });
+
+  it("reads every machine again on Atualizar and only the unreadable one on Tentar de novo", async () => {
+    using desktop = installDesktop(awsState({ sessions: [signedIn] }));
+    const machines = fakeMachines([environmentOf({ status: "unreadable" })]);
+    await using screen = await renderWith(machines);
+    await expect
+      .element(screen.getByText(/Não foi possível ler as sessões de Render scenarios\./))
+      .toBeVisible();
+
+    await userEvent.click(button("Tentar de novo"));
+    expect(machines.source.refresh).toHaveBeenCalledExactlyOnceWith(RENDER);
+    expect(desktop.controlAws).not.toHaveBeenCalled();
+
+    await userEvent.click(button("Atualizar"));
+    expect(desktop.controlAws).toHaveBeenLastCalledWith({ action: "import" });
+    expect(machines.source.refresh).toHaveBeenLastCalledWith();
   });
 });

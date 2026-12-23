@@ -59,6 +59,14 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
+/** What every `title` a model gives a new child or thread is asked to be. */
+export const CHILD_TITLE_DESCRIPTION =
+  "A short title naming the subject of the work, plus the issue number when there is one, in the user's language. Never a role or agent name, nor the user's message.";
+// Blank must reach the server, which refuses it with the retryable error that says how to fix it;
+// a schema failure here would only report a decoding error.
+const OrchestratorMcpChildTitle = Schema.String.check(Schema.isMaxLength(512)).annotate({
+  description: `Required. ${CHILD_TITLE_DESCRIPTION}`,
+});
 export const OrchestratorMcpClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLength(256))
   .check(
     Schema.makeFilter((value) =>
@@ -202,7 +210,8 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   target: Schema.optional(
     Schema.Union([OrchestratorMcpTarget, Schema.fromJsonString(OrchestratorMcpTarget)]),
   ),
-  title: Schema.optional(OrchestratorMcpTitle),
+  // Optional on the wire so a call without one reaches the server's own refusal.
+  title: Schema.optional(OrchestratorMcpChildTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
@@ -345,7 +354,12 @@ export type OrchestratorMcpTaskCancelResult = typeof OrchestratorMcpTaskCancelRe
 
 export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   prompt: Schema.optional(OrchestratorMcpPrompt),
-  title: Schema.optional(OrchestratorMcpTitle),
+  // Optional on the wire so a blank one reaches the server's own refusal, not a decode error.
+  title: Schema.optional(
+    Schema.String.check(Schema.isMaxLength(512)).annotate({
+      description: `${CHILD_TITLE_DESCRIPTION} Required without \`prompt\`.`,
+    }),
+  ),
   target: Schema.optional(OrchestratorMcpTarget),
   runtimeMode: Schema.optional(OrchestratorMcpRuntimeMode),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),

@@ -6401,6 +6401,34 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
   );
 
   it.effect(
+    "#551/AC-5 never names a native child after its agent path when Codex gives no task text",
+    () =>
+      Effect.gen(function* () {
+        const { harness, thread } = yield* openCodexHarness({
+          scenario: "codex-native-child-title",
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                yield* controller.emitSubagentStarted({
+                  parentThreadId: threadId,
+                  parentTurnId: turnId,
+                  childThreadId: "native-child-title",
+                  childTurnId: "native-child-title-turn",
+                  agentPath: "/root/alpha",
+                });
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+          },
+        });
+        yield* thread.startTurn("Spawn child.");
+        const created = yield* harness.awaitEventOf("app_thread.created");
+        assert.notInclude(created.appThread.title, "alpha");
+        assert.notInclude(created.appThread.title, "/root");
+        assert.strictEqual(created.appThread.title, "Subagent 1");
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
     "contains descendant subagent commands and keeps Stop authoritative over late child completion",
     () =>
       Effect.gen(function* () {

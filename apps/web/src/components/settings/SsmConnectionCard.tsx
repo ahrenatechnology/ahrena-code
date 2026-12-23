@@ -19,6 +19,7 @@ import type {
   SsmSessionCell,
   SsmState,
 } from "./connectionsView";
+import { isMacPlatform } from "../../lib/utils";
 import { SettingsRow } from "./settingsLayout";
 
 type Gt = ReturnType<typeof useGT>;
@@ -168,7 +169,7 @@ function sessionCell(
           };
     case "none":
     case "error":
-      return { value: gt`No session`, detail: cell.name };
+      return { value: gt`No session`, detail: cell.name === "" ? null : cell.name };
     case "removed":
       return { value: gt`Session removed`, detail: null };
   }
@@ -196,6 +197,29 @@ function portStateLabel(state: SsmPortState, gt: Gt): string {
       return gt`Busy on this Mac`;
     case "outside-tunnel":
       return gt`Outside the tunnel`;
+  }
+}
+
+/** Why Stop is disabled when the machine's source cannot be read; null when it can. */
+function stopBlockedReason(blockedBy: SsmConnectionView["stopBlockedBy"], gt: Gt): string | null {
+  switch (blockedBy) {
+    case null:
+      return null;
+    case "machines-json":
+      return gt`~/.ahrena-console/machines.json is invalid. Fix it to stop this tunnel from here.`;
+    case "ssh-config":
+      return gt`Could not read ~/.ssh/config. Fix it to stop this tunnel from here.`;
+  }
+}
+
+function startBlockedReason(blockedBy: SsmConnectionView["stopBlockedBy"], gt: Gt): string | null {
+  switch (blockedBy) {
+    case null:
+      return null;
+    case "machines-json":
+      return gt`~/.ahrena-console/machines.json is invalid. Fix it to start this tunnel from here.`;
+    case "ssh-config":
+      return gt`Could not read ~/.ssh/config. Fix it to start this tunnel from here.`;
   }
 }
 
@@ -265,6 +289,7 @@ function ReasonAlert({
   reason,
   canLoginAndStart,
   canReconnect,
+  startBlockedReason: blockedReason,
   sessionName,
   connectionId,
   actions,
@@ -272,6 +297,7 @@ function ReasonAlert({
   readonly reason: SsmReason;
   readonly canLoginAndStart: boolean;
   readonly canReconnect: boolean;
+  readonly startBlockedReason: string | null;
   readonly sessionName: string;
   readonly connectionId: string;
   readonly actions: SsmSectionActions;
@@ -298,9 +324,15 @@ function ReasonAlert({
               <Button size="sm" variant="outline" onClick={() => actions.onSignInOnly(sessionName)}>
                 <T>Sign in only</T>
               </Button>
-              <Button size="sm" onClick={() => actions.onLoginAndStart(connectionId)}>
-                <T>Sign in to AWS and start the tunnel</T>
-              </Button>
+              <DisabledReason reason={blockedReason}>
+                <Button
+                  size="sm"
+                  disabled={blockedReason !== null}
+                  onClick={() => actions.onLoginAndStart(connectionId)}
+                >
+                  <T>Sign in to AWS and start the tunnel</T>
+                </Button>
+              </DisabledReason>
             </>
           ) : (
             <Button size="sm" variant="outline" onClick={() => actions.onReconnect(connectionId)}>
@@ -377,9 +409,7 @@ function JobBand({
           ))}
         </ol>
       )}
-      {connection.signIn &&
-      (connection.signIn.state.kind === "signing-in" ||
-        connection.signIn.state.kind === "choosing") ? (
+      {connection.signIn && connection.signIn.state.kind === "signing-in" ? (
         <AwsSignInPanel
           sessionName={connection.signIn.sessionName}
           state={connection.signIn.state}
@@ -399,7 +429,7 @@ function PortsTable({ connection }: { readonly connection: SsmConnectionView }):
         <TableHeader>
           <TableRow>
             <TableHead className="whitespace-normal">
-              <T>ON THIS MAC</T>
+              {isMacPlatform(navigator.platform) ? <T>ON THIS MAC</T> : <T>ON THIS MACHINE</T>}
             </TableHead>
             <TableHead className="whitespace-normal">
               <T>ON THE MACHINE</T>
@@ -449,7 +479,9 @@ export function SsmConnectionCard({
   readonly onEdit: () => void;
 }): ReactElement {
   const gt = useGT();
-  const sessionRemoved = connection.session.state === "removed";
+  const readOnly = connection.origin === "machine";
+  // A machine is not edited here, so a removed session leaves nothing to choose.
+  const sessionRemoved = connection.session.state === "removed" && !readOnly;
   const available = connection.actions;
   const running = connection.state === "starting" || connection.state === "stopping";
   const signInPending = connection.state === "starting" && connection.job?.step === "login";
@@ -468,38 +500,59 @@ export function SsmConnectionCard({
             </Button>
           ) : null}
           {available.stop ? (
-            <Button size="sm" variant="outline" onClick={onAskStop}>
-              <T>Stop the tunnel</T>
-            </Button>
+            <DisabledReason reason={stopBlockedReason(connection.stopBlockedBy, gt)}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={connection.stopBlockedBy !== null}
+                onClick={onAskStop}
+              >
+                <T>Stop the tunnel</T>
+              </Button>
+            </DisabledReason>
           ) : null}
         </>
       ) : null}
       {!reasonAlertHoldsSignIn && !running && connection.state !== "up" ? (
         available.loginAndStart ? (
-          <Button size="sm" onClick={() => actions.onLoginAndStart(connection.id)}>
-            <T>Sign in to AWS and start the tunnel</T>
-          </Button>
+          <DisabledReason reason={startBlockedReason(connection.stopBlockedBy, gt)}>
+            <Button
+              size="sm"
+              disabled={connection.stopBlockedBy !== null}
+              onClick={() => actions.onLoginAndStart(connection.id)}
+            >
+              <T>Sign in to AWS and start the tunnel</T>
+            </Button>
+          </DisabledReason>
         ) : available.start ? (
-          <Button size="sm" onClick={() => actions.onStart(connection.id)}>
-            <T>Start the tunnel</T>
-          </Button>
+          <DisabledReason reason={startBlockedReason(connection.stopBlockedBy, gt)}>
+            <Button
+              size="sm"
+              disabled={connection.stopBlockedBy !== null}
+              onClick={() => actions.onStart(connection.id)}
+            >
+              <T>Start the tunnel</T>
+            </Button>
+          </DisabledReason>
         ) : null
       ) : null}
-      <DisabledReason reason={running ? gt`Wait for the tunnel to finish.` : null}>
-        <RowMenu disabled={running}>
-          <MenuItem onClick={onEdit}>
-            <T>Edit connection</T>
-          </MenuItem>
-          {connection.kind === "ssh-over-ssm" ? (
-            <MenuItem onClick={() => actions.onCopyProxyCommand(connection.id)}>
-              <T>Copy ProxyCommand line</T>
+      {readOnly ? null : (
+        <DisabledReason reason={running ? gt`Wait for the tunnel to finish.` : null}>
+          <RowMenu disabled={running}>
+            <MenuItem onClick={onEdit}>
+              <T>Edit connection</T>
             </MenuItem>
-          ) : null}
-          <MenuItem variant="destructive" onClick={onAskRemove}>
-            <T>Remove connection</T>
-          </MenuItem>
-        </RowMenu>
-      </DisabledReason>
+            {connection.kind === "ssh-over-ssm" ? (
+              <MenuItem onClick={() => actions.onCopyProxyCommand(connection.id)}>
+                <T>Copy ProxyCommand line</T>
+              </MenuItem>
+            ) : null}
+            <MenuItem variant="destructive" onClick={onAskRemove}>
+              <T>Remove connection</T>
+            </MenuItem>
+          </RowMenu>
+        </DisabledReason>
+      )}
     </div>
   );
   return (
@@ -510,9 +563,11 @@ export function SsmConnectionCard({
           <Badge variant={STATE_BADGE[connection.state]} size="sm">
             {stateLabel(connection.state, gt)}
           </Badge>
-          <Badge variant="outline" size="sm">
-            {connection.kind === "ssh-over-ssm" ? gt`SSH over SSM` : gt`Forwarded port`}
-          </Badge>
+          {readOnly ? null : (
+            <Badge variant="outline" size="sm">
+              {connection.kind === "ssh-over-ssm" ? gt`SSH over SSM` : gt`Forwarded port`}
+            </Badge>
+          )}
         </span>
       }
       description={detailLine(connection, gt)}
@@ -557,6 +612,7 @@ export function SsmConnectionCard({
             reason={connection.reason}
             canLoginAndStart={available.loginAndStart}
             canReconnect={available.reconnect}
+            startBlockedReason={startBlockedReason(connection.stopBlockedBy, gt)}
             sessionName={connection.session.name}
             connectionId={connection.id}
             actions={actions}

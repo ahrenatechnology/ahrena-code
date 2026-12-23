@@ -27,7 +27,7 @@ const state: DesktopAwsState = {
       problem: null,
     },
   ],
-  importable: [],
+  outOfScope: [],
   flow: null,
   problem: null,
 };
@@ -59,7 +59,7 @@ describe("AWS cloud IPC methods", () => {
   it.effect("controlAws passes the action to the service and returns its state", () =>
     Effect.gen(function* () {
       const received: DesktopAwsAction[] = [];
-      const action: DesktopAwsAction = { action: "verify", sessionId: "corp" };
+      const action: DesktopAwsAction = { action: "sign-in", sessionId: "corp" };
       const result = yield* controlAws.handler(action).pipe(
         Effect.provide(
           cloudLayer({

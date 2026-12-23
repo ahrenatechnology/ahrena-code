@@ -13,11 +13,13 @@ import {
 } from "../ahrena/autoCoordination.ts";
 import {
   autoInteractionAllowsCompletion,
+  autoInteractionApprovedDraft,
   AUTO_COORDINATION_ACTION_TYPES,
   autoOffersUserFiles,
   autoRestrictedInstructions,
   hasAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
+import { approvedAutoDraft, isWrittenByPerson, readAutoRequest } from "../ahrena/autoDraft.ts";
 import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import {
   AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
@@ -35,6 +37,7 @@ import {
   FRAMEWORK_REVISION,
   AHRENA_AUTO_ID,
   AHRENA_AUTO_MAX_HANDOFFS,
+  type AutoSendDraft,
   supportsFrameworkAgents,
 } from "@t3tools/contracts";
 import type {
@@ -11873,8 +11876,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const previousRole =
         FRAMEWORK_AGENTS.find((agent) => agent.id === parentProjection.thread.agentSelection?.id)
           ?.name ?? autoName;
+      // An Auto handoff with no caller title carries the person's own words as its task, so the
+      // child is not named from them: it starts with a neutral name and the thread-title generator
+      // names its subject from the first message.
+      const generatedTitle = auto && command.title === undefined;
       // Who runs it shows on the row's agent badge, so the title says only what the work is.
-      const delegationTitle = titleDelegatedTask(command);
+      const delegationTitle = generatedTitle ? undefined : titleDelegatedTask(command);
       const delegationTask = delegatedTaskText({
         task: command.task,
         parentThreadId: command.parentThreadId,
@@ -11896,10 +11903,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
       });
       const taskTitle = subagentThreadTitle({
-        parentTitle: parentProjection.thread.title,
-        prompt: delegationTask,
+        prompt: generatedTitle ? "" : delegationTask,
         ...(delegationTitle === undefined ? {} : { title: delegationTitle }),
         ordinal: (yield* subagentCount(command.parentThreadId)) + 1,
+        parentTitle: parentProjection.thread.title,
       });
       const childThread: OrchestrationV2AppThread = {
         ...makeSubagentChildThread({
@@ -12078,6 +12085,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         text: delegationTask,
         attachments: originalRequest?.attachments ?? [],
         ...(originalRequest?.context === undefined ? {} : { context: originalRequest.context }),
+        ...(generatedTitle ? { titleSeed: taskTitle } : {}),
         modelSelection: command.modelSelection,
         dispatchMode:
           command.workspaceStrategy === undefined
@@ -12723,10 +12731,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       commandId: command.commandId,
     });
     const taskTitle = subagentThreadTitle({
-      parentTitle: parentProjection.thread.title,
       prompt: command.task,
       ...(command.title === undefined ? {} : { title: command.title }),
       ordinal: (yield* subagentCount(command.parentThreadId)) + 1,
+      parentTitle: parentProjection.thread.title,
     });
     const common = {
       threadId: command.parentThreadId,
@@ -20194,6 +20202,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         let action: "answer" | "consult" | "continue" | "delegate" | "blocked" =
           command.proposal.action;
         let context: string;
+        let sendDraft: AutoSendDraft | undefined;
         const directAnswerContext =
           "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
         // Held follow-ups and runs a user started directly in the child keep it busy too.
@@ -20366,6 +20375,42 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = directAnswerContext;
+          const { approvedSend, approvedDraftId } = command.proposal;
+          if (approvedSend === true && approvedDraftId != null) {
+            const { messages: recent } = yield* loadProjectionForCommand(command, ["messages"], {
+              messageRoles: ["user", "assistant"],
+              recentMessageLimit: 16,
+            });
+            const quoted = readAutoRequest(message).quotes.flatMap(
+              (quote) => quote.commentedMessageId ?? [],
+            );
+            const { messages: cited } =
+              quoted.length === 0
+                ? { messages: [] }
+                : yield* loadProjectionForCommand(command, ["messages"], { messageIds: quoted });
+            const approved = approvedAutoDraft({
+              draftId: approvedDraftId,
+              message,
+              history: recent
+                .filter(
+                  (item) =>
+                    item.id !== message.id &&
+                    !item.streaming &&
+                    item.text.trim() !== "" &&
+                    DateTime.isLessThan(item.createdAt, message.createdAt),
+                )
+                .map((item) => ({
+                  ...item,
+                  automated: item.role === "user" && !isWrittenByPerson(item),
+                })),
+              cited: cited.filter((item) => !item.streaming),
+            });
+            if (approved !== undefined) {
+              const { messageId: _messageId, ...draft } = approved;
+              sendDraft = draft;
+              context = `${context}\nThe user approved draft ${draft.id}. Call the send tool once, to whom it was drafted for: the runtime sends the draft's stored text as the message body.`;
+            }
+          }
         } else if (action === "consult" && command.proposal.taskId === null && !active) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = withRemainingTopics(
@@ -20553,7 +20598,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             runId: run.id,
             interaction: {
               ...interaction,
-              runtimeDecision: { requestId: run.userMessageId, action, context },
+              runtimeDecision: {
+                requestId: run.userMessageId,
+                action,
+                context,
+                ...(sendDraft !== undefined && action === "answer"
+                  ? { approvedSend: true as const, sendDraft }
+                  : {}),
+              },
             },
           },
         });
@@ -20634,6 +20686,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               scratchRoot,
               memoryRoot,
               memoryProject,
+              sendDraft: autoInteractionApprovedDraft(
+                run.autoSpecialistInteraction,
+                run.userMessageId,
+              ),
             })
           )
             return yield* new OrchestratorDispatchError({

@@ -92,4 +92,10 @@ describe("titleDelegatedTask", () => {
     expect(task.startsWith(`${kept} `)).toBe(true);
     expect(titleDelegatedTask({ task: "  \n " })).toBeUndefined();
   });
+
+  it("#551/AC-5 names an untitled delegation from its task alone, never from a blank title", () => {
+    expect(
+      titleDelegatedTask({ title: "   ", task: "Diagnose the WS connection\nthen report" }),
+    ).toBe("Diagnose the WS connection");
+  });
 });

@@ -7885,6 +7885,16 @@
   "c5411f9b4e5753a8": "Search projects...",
   "a39800db88f2d5c6": ["Project settings for ", ["project"]],
   "67869bdb794465ef": "Thread search results",
+  "71fbb3b5632387ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more chat has this tag"],
+        "other": [["count"], " more chats have this tag"]
+      }
+    ]
+  ],
   "234faf7d865dd9e7": "Couldn't search thread messages",
   "783b07af89f80cc1": "No threads found",
   "ca631f58b4dc43da": "No active threads in these projects",
@@ -8323,6 +8333,7 @@
     " more in Linked items"
   ],
   "4d6f7abb7c73b034": "Stack",
+  "9576921fa60d6fcb": "Couldn't update tags",
   "0c48e9d021669ff5": [
     [
       "count",
@@ -8607,6 +8618,7 @@
   "1ec1d0e5f1f3b568": "Continue in a new chat…",
   "3c857a9759c68dc6": "Regenerating…",
   "a63790d180d14271": "Regenerate title",
+  "b0682a61894cc9c4": "Tags…",
   "9d28d58651b90271": "Mark unread",
   "6e877b0f8c1cf78e": "Ungrouped",
   "37217296b2d03faf": "Move to project…",
@@ -11695,6 +11707,8 @@
   "47858a23ae75e538": "Checkout switched, but the thread could not be updated",
   "61538f025c25d18f": "Failed to stop background work.",
   "7675677d0e0f3d4d": "This thread is no longer available",
+  "ca7645829cd588b4": "This thread is hidden by the tag filter",
+  "75bb2b0c280ce872": "Could not load this thread",
   "28b9ab2fb372233a": ["Snoozed, ", ["remaining"], " left"],
   "5d941e754e3b1b2f": "Snoozed",
   "4a837115df4980bb": "Waking...",
@@ -12790,11 +12804,63 @@
   "7a35b2050efbd057": ["Activity (", ["count"], ")"],
   "7bab2b82defa0500": "You cannot comment here.",
   "516def6f5a881e00": "Closes this issue",
+  "e0854c63dd764d38": "The issue tracker is limiting requests. Try again later.",
+  "241053ea144cc19c": "The issue tracker is not available on this environment.",
+  "3a1a7a2c38964671": "The issue tracker has no working credentials. Check the account in Settings.",
+  "5b85c72ea26b44b3": "The issue tracker request failed.",
+  "b069c5989bb8e679": ["No project is mapped to the repository ", ["repository"], "."],
+  "55e1aa43775df892": [
+    "Creates a thread in the project ",
+    ["project"],
+    " and sends the issue to Athena."
+  ],
+  "193c7c513496e8a6": ["Add a local copy of ", ["repository"], " as a project and start again."],
+  "896193a7deec60fb": "This project has no default model. Choose a model to continue.",
+  "7beb5f5865d759b4": "The default model's provider is not available on this environment. Choose another.",
+  "79896b3022f50f65": ["Account: ", ["account"], " · project default"],
+  "1a52bef06dea988c": [
+    "Account: ",
+    ["account"],
+    " · this thread only; the project default does not change"
+  ],
+  "21827046383a713a": "Could not start",
+  "7cf1e574b538aab8": "The selected model's provider is disabled. Choose another model or account.",
+  "49303b039e7e7739": ["The thread was not created. Code: ", ["id"]],
+  "1cead994d216a146": ["The development did not start and nothing was left behind. Code: ", ["id"]],
+  "df230ae760f07b47": "Issue too long",
+  "40a6ae70bc73d0a6": "The issue does not fit in the first message. Shorten the issue and try again.",
+  "3d123a64e21a8e57": "Issue closed",
+  "37f980781e87f090": "Development cannot start on a closed issue.",
   "fd93f4720ff70aaf": "None",
   "b6a29fff7c7c0808": "None",
   "54420465784bb1bd": "Load older comments",
   "a315f1af55e1949b": "Comments could not be loaded.",
   "9d82ebf35bfb4043": "Nothing has happened here yet.",
+  "34bcd5afe3f15bb6": "Completed",
+  "9cf081dbd1cf227d": "Development",
+  "53721492eb075947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more pull request"],
+        "other": [["count"], " more pull requests"]
+      }
+    ]
+  ],
+  "2e4c9e60bbdd1543": "You do not have permission to start threads on this environment.",
+  "80200ff4322d249c": "Could not load the threads of this issue.",
+  "db84a4045d990811": "Try again",
+  "7a45875c1cadaf11": "No threads yet.",
+  "6484ce4d1d6b8ce8": [
+    "See all threads (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "9b4dc845e7cc8735": "Start development",
   "72676bb6ee0259c2": "State",
   "b41dac24853bef0c": "Involvement",
   "5bcb1854d06fdb27": [["hidden"], " hidden"],
@@ -15997,6 +16063,12 @@
   "cbff27b770de81c2": "Setup required",
   "1c5879d287821457": "Set as default",
   "4082cde5252183e6": "Reachable at",
+  "9eff526e3f181894": "Auto name",
+  "08b7b82f275493f8": [
+    "The name Auto shows in the composer, the agent shelf and the sidebar. Leave it empty to use Ahrena Auto. Up to ",
+    ["max"],
+    " characters. Applies to every client of this server."
+  ],
   "d64b34892912ad5c": "Neutral",
   "f492ce04ea9b4965": "Product Manager",
   "057a9523528dfadf": "Tech Lead",
@@ -16004,92 +16076,34 @@
   "bbb132fa3d1b96f5": "Auto persona",
   "bb45f1f3e73b1a88": "Mixed",
   "73ae213e9dd0e4ad": "Valid",
-  "100b09abb69f786c": "Not saved",
   "4e5f462e72515eca": "Expired",
   "10341f538c324db4": "No session",
   "a069b8e067b76254": "Waiting for you",
-  "3e6433fd2b144d66": "Choose account",
   "921e608e5fef7ef6": "Error",
-  "dd00a1ae7e29294b": ["expires at ", ["time"], " (in ", ["duration"], ")"],
   "81f117fc04288ace": ["expired at ", ["time"]],
-  "a6627181f510aa24": "https://my-org.awsapps.com/start",
   "937b7f25a549ac5a": "Region",
-  "40b865f7f3f22560": "Choose the region",
   "4f1c7fdfd093a841": "AWS",
-  "4f7b3858eaff555e": "Sign in through your organization's IAM Identity Center. You do not need the AWS CLI installed.",
-  "453bc3e3ef2bdb32": "Sign out of AWS?",
-  "366bf979d02d5e30": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Signing out ends the session on this computer and closes the ",
-          ["count"],
-          " open SSM tunnel of session ",
-          ["session"],
-          ". The servers on the nodes keep running."
-        ],
-        "other": [
-          "Signing out ends the session on this computer and closes the ",
-          ["count"],
-          " open SSM tunnels of session ",
-          ["session"],
-          ". The servers on the nodes keep running."
-        ]
-      }
-    ]
-  ],
-  "66716f12b6afb42f": "Sign out and close tunnels",
   "f2c751af35c5bd06": "The code expired",
-  "0b78d8668772c095": "The AWS page was not confirmed in time. Generate a new code and try again.",
-  "0ebb4cfe895d535c": "Access was denied in the browser",
-  "6b5934a59e980e2c": "Sign-in was cancelled or refused on the AWS page. Try again.",
-  "ba24947f7bd27615": "Could not reach AWS",
-  "050f1ebb04ddec9a": "Check your internet connection and try again.",
-  "16d5ef626591686c": "AWS did not recognize this start URL or region",
-  "be109f9ad0514403": "Check both with whoever manages your AWS access.",
   "a5c928e2b1fe40ff": "The sign-in did not finish",
-  "5c3765486016814c": "AWS could not complete the request. Try signing in again.",
-  "009262130d94258e": "Your AWS session expired",
-  "d1a4b464b98fcf21": "SSM tunnels that use this session drop with it. To bring them up again, sign in again.",
-  "267c7e4523dcc108": "Could not store the session securely on this Mac",
-  "26d4faca8e59c766": "The sign-in lasts until you quit the app and will not be kept afterwards.",
-  "c4827349af46a4fa": "Generate new code",
   "cdb33d4b3f4289df": "Sign in",
   "3da86cef81e602b8": "Sign in again",
-  "76e554d2a25e067f": "Change account or role",
   "78a1a02732fc74e8": "Sign out",
-  "b09fd4084983ad18": "Remove session",
-  "2381137e1d750e76": "Sessions found in ~/.aws/config",
-  "ddf98d2cedac167b": "Import from AWS config",
-  "5f2232bfd64fe3e1": "Start URL",
-  "9d7972eab91ae593": "The address of your organization's access portal. The session name comes from it.",
-  "3f227dd7770f2208": "Enter an https address, like https://my-org.awsapps.com/start",
   "b56c8c003c79841d": "Region",
-  "f26c9abaaf0e7332": "Add session",
-  "7152049df70ee8d3": "No AWS session. Use Add session to enter the start URL and region.",
-  "95be2cd408b68de0": "CLOUD",
   "8e3ffbc72c781c0b": "SESSION",
   "d47e4552498e7c8d": "ACCOUNT AND ROLE",
   "67afd65df1946e7b": "STATE",
   "8fd76fb760f07d7b": "Actions",
-  "b840d228f6a86d55": "Sign in opens this Mac's browser and completes the login through the AWS SDK, without the AWS CLI.",
+  "d41f23ffc0b8e8cf": "Profiles without IAM Identity Center",
+  "e4c530bae9471ee1": "They are not managed here.",
   "17cdfdd56d10330a": [
     "Open the browser, sign in and check that the code on the page is this one. The code is valid for ",
     ["time"],
     " more."
   ],
+  "b6c2fec3cefce10f": "Finish signing in on the page the AWS CLI opened in your browser.",
   "fc4d22d805be5987": "Account",
-  "ba8341d11497781a": "Role",
   "366e370da9d8b04c": "Open browser",
   "daf8daec701f0863": "Account",
-  "5c9d8e78473e997d": "Accounts you can use in this portal.",
-  "22c0520e4b53450c": "Fetching accounts…",
-  "882899ce03a4baa3": "Role",
-  "731833c63daa24aa": "What Ahrena Code can do in that account.",
-  "82388185acf46839": "Fetching roles…",
-  "cc56a3f531a20c49": "You can change the account or role later without signing in again.",
   "61918b75e76d6335": "Balanced",
   "60be730d7d5032dc": "Performance",
   "1cf82eac83527dee": "Battery saver",
@@ -17935,6 +17949,35 @@
     }
   ],
   "846db57c25342778": "All models",
+  "858a6f929e866c52": "Expiring",
+  "8ffed26e5fede38e": "Not checked",
+  "c63e0724ea81fa5f": ["until ", ["time"]],
+  "b4cf7f9fb3dbce53": [
+    "This session cannot sign in from here. Sign in from the terminal of ",
+    ["machine"],
+    "."
+  ],
+  "91d606a3584cf5be": ["The sign-in is running on ", ["machine"], ", not on this Mac."],
+  "7318da75ef4e044a": ["Waiting for the code from ", ["machine"], "."],
+  "f867924bd1cc58d4": "AWS could not complete the request. Try signing in again.",
+  "fc26b2ed6de4d6ba": ["Could not start the sign-in on ", ["machine"]],
+  "7dd0df29c5b6cd99": "The AWS CLI on that machine refused the request. Check its installation and try again.",
+  "6f6ba6aae9213e05": "The AWS page was not confirmed in time. Sign in again to generate another code.",
+  "702e2615dfbf208c": ["Reading the sessions of ", ["machine"]],
+  "a03a9a092c4983f4": [
+    "Could not read the sessions of ",
+    ["machine"],
+    ". Its sessions stay out until it answers."
+  ],
+  "21f08d294a92be6c": ["The AWS CLI v2 is not installed on ", ["machine"], "."],
+  "f935d0c406ff9526": [["machine"], " has no IAM Identity Center session in its AWS config."],
+  "17c16d1c5dcc1b87": "IAM Identity Center sessions found in the AWS config of this Mac and of every connected environment. They use the AWS CLI, so the sign-in runs on each session's machine.",
+  "5b7851c25acdca4e": "This Mac",
+  "8755e3f40da87981": "Try again",
+  "16fb9a1f1a97e8d3": "No IAM Identity Center session on this Mac or on a connected environment.",
+  "80fc6df49a3d2c86": "MACHINE",
+  "ee27818aa1fa1c7c": "EXPIRES",
+  "567f925f93e7cb7f": "The sign-in runs the AWS CLI on the session's machine, and the session stays in the CLI's own cache.",
   "46d479d1b152442f": ["Saved ", ["server"]],
   "d4a54e392cc7b9aa": ["Added ", ["server"]],
   "f59c4eab59b5c8dd": "Add an MCP server",
@@ -20523,6 +20566,10 @@
   "64cef57996ed069d": "Session removed",
   "146520b52fc8d0d7": "No reading",
   "6d8f6e9da7fd82ad": [["responding"], " of ", ["total"], " responding"],
+  "3e73f585a7a44e40": "~/.ahrena-console/machines.json is invalid. Fix it to stop this tunnel from here.",
+  "9f31a41c21621894": "Could not read ~/.ssh/config. Fix it to stop this tunnel from here.",
+  "a2e095f129eef7da": "~/.ahrena-console/machines.json is invalid. Fix it to start this tunnel from here.",
+  "b8dd9eb5b809a38e": "Could not read ~/.ssh/config. Fix it to start this tunnel from here.",
   "2387097a46df6261": "Connected",
   "3c1fd8b29e97d7ba": "No connection",
   "fa0da20aa706aa45": "Starting the tunnel",
@@ -20545,6 +20592,7 @@
   "fcefe6476137fd72": "Sign in only",
   "fe4ba28687af8e38": "Sign in to AWS and start the tunnel",
   "06a7949fac7f45c9": "ON THIS MAC",
+  "be6e2e0c979e1079": "ON THIS MACHINE",
   "9cde2da1e1b694f5": "ON THE MACHINE",
   "dc3ef55865bdafc7": "WHAT IT IS",
   "a4421fc77e993e09": "Stop the tunnel",
@@ -20643,12 +20691,13 @@
   "d64b83181f09705f": "What will be filled in",
   "39339c3999b33525": "Their format was not recognized. Add those ports by hand.",
   "e3c7ffb7765c1405": "Reading ~/.ssh/config…",
+  "8d7f76be6436f65d": "Every host from ~/.ssh/config is already in the list.",
   "86b018e54a7f7923": "Import from ~/.ssh/config",
   "6afd8ef3d9dc0b8a": "Ahrena Code only reads this file and never changes it. Pick a Host to fill in the connection.",
   "e30b840393c5dc4c": "Import",
   "b353654c23407cf0": "Sign in to AWS first, in the section above.",
   "4c3795171e2992a6": "SSM",
-  "29e5a801436744d5": "Connections to machines on AWS, opened through AWS Systems Manager. You do not need the AWS CLI or the Session Manager plugin installed.",
+  "65c26316902204f0": "Connections to machines on AWS, opened through AWS Systems Manager. They use the AWS CLI session of the profile you choose, so the AWS CLI v2 must be installed and signed in. You do not need the Session Manager plugin installed.",
   "076a5a5782841070": "Could not read the saved SSM connections. Try again.",
   "79ca15a1fb79879b": "Sign in to AWS first",
   "509861772dba555c": "A connection uses an AWS session. Sign in in the section above.",
@@ -20659,6 +20708,7 @@
   "97c2a69992d1df69": ["Remove connection ", ["name"], "?"],
   "e6b721ad5e50ce4c": "The tunnel is stopped if it is up, and the connection leaves this computer. Your ~/.ssh/config is not changed.",
   "4941155566a0ed44": "Remove connection",
+  "8132dab639be1b8c": "The tunnel stops. What runs on the machine keeps running, but you lose access to it from here until you start the tunnel again.",
   "76bfeac63b0468c2": [
     [
       "count",
@@ -21819,6 +21869,7 @@
   "e43e8519d72ec060": "beta tabs chat browser documents workspace",
   "535729964a8eaf25": "Ahrena experimental agents continuation",
   "c4a42d5471320ac7": "Auto voice style tone product manager tech lead neutral themis athena",
+  "b39f2a5432e9beb3": "Auto name rename call assistant coordinator display label",
   "743dda5e37bdd614": "beta folders project tree classic sidebar",
   "43eeee8c6cc810b8": "beta boring sidebar folder rows multiline branch pull request details",
   "87826b0c9c56666e": "hide tool calls commands edits searches work log activity quiet chat zen final answers only",
@@ -22019,13 +22070,9 @@
   "ff7de17df4c78208": "Clipboard API is unavailable while copying the AWS code.",
   "f40df651bc5d3503": "Failed to copy the AWS code to the clipboard.",
   "fba368ff0369d797": "Could not copy the code",
-  "7f6f6a8f67be4383": "You signed out of AWS",
   "b8470add23e5f263": "Could not reach the desktop app.",
   "918b35e730fabe40": "Another AWS action is in progress.",
-  "cebcea4a94843958": "That account or role is no longer available. Sign in again.",
   "48d238512b58104a": "That session no longer exists.",
-  "66ce024a9397767c": "A session with that name already exists.",
-  "ed480e77064a0205": "You can keep up to 32 sessions.",
   "1591611d81463719": "This connection cannot test device hosts.",
   "abf442f5d96ccc55": "Failed to save project actions",
   "6e3ed65e6d847101": "No available machine, or another action change is saving.",
@@ -22771,6 +22818,17 @@
   "acf04563f65f2f57": ["Brightness ", ["value"], "%"],
   "9c015d3d034316cb": "Use arrow keys to adjust the focused value. Hold Shift for larger steps. Use Home and End for the minimum and maximum. Press Tab to move between saturation and brightness.",
   "d1e37949be64f38d": "Close",
+  "ef504ed071f69a44": "Starting...",
+  "6f2635e2ffcfa3c2": "Try again",
+  "b72e8f72cbb9e9b3": "Start",
+  "b1ac0f7c1bfe83ca": "Repository without a project",
+  "373c9ca7ccd07879": "How to add it",
+  "410fbbc80e6d7daf": "No provider available",
+  "08e3804ba08f93fb": "Turn on a provider on this environment to start development.",
+  "b3df0e61d64738a1": "Model and account",
+  "2c700863462170e4": "Set up providers",
+  "dee0cb477770e05a": "The thread started, but it has not reached this client yet.",
+  "cd4a70c05d3bb23c": "This issue already had an active thread.",
   "38f796092bf8ccab": "Close",
   "3d47d465b2ca37d7": [
     "Could not read ",
@@ -24126,6 +24184,7 @@
   "d1f5354a78226035": "This thread is in its own window",
   "8f854df0cff4fba4": "Bring back here",
   "42b160509203f90d": "Show window",
+  "25a950d77f966619": "This thread is archived",
   "4e4aef4304d3d46b": "Return to main window",
   "fdce7a834dd0dc4e": "Pop out into window",
   "1fc9a5b50f2757e7": "Could not open the thread window",
@@ -24497,6 +24556,54 @@
   "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
   "1c62629150f90c20": "All of this owner's repositories",
   "d474542c17ada902": "Add override",
+  "a9c744b211a180ea": "Tags",
+  "969bda42a0c00b71": ["A tag can have at most ", ["max"], " characters."],
+  "af04ffe503bc271c": "A tag must be a single line of text.",
+  "f88f0d7b775ee1db": ["This chat already has the tag ", ["tag"], "."],
+  "2b68ff9d4c1a01a0": "Search #tag in the sidebar to list the chats that use it.",
+  "85d9e6e1590f3bf5": "This chat has no tags yet",
+  "c1fdf153780cfba3": ["Remove tag ", ["tag"]],
+  "cb0336321f37a909": "Saving tag…",
+  "2e4b3bd04932b653": "Add a tag",
+  "ec70556525118ca9": ["A tag ", ["tag"], " already exists, with different capitalization."],
+  "0aa9f4d764968a61": "Used in other chats",
+  "994985765c9d39a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " chat"],
+        "other": [["count"], " chats"]
+      }
+    ]
+  ],
+  "d38ae2f7d4dd9f4c": "Done",
+  "42898b2442a34c25": ["Show chats tagged ", ["tag"]],
+  "bbe8744dcc9663e0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more tag: ", ["tags"]],
+        "other": [["count"], " more tags: ", ["tags"]]
+      }
+    ]
+  ],
+  "1ac4d5c1f542ad84": "No tags yet. Add one from a chat's menu: Tags…",
+  "b6571c5313f6baf4": "Pick a tag to list its chats",
+  "0a890f48b065ebb4": "Tags in use",
+  "544809a1c9ac274f": [
+    "No chats tagged",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
   "90f1d23f6384747c": "Could not save the VPN link. Try again.",
   "4ad03c9432bfc532": "Subagents under sessions",
   "79f74730c0b17def": "Reset subagents under sessions to default",

@@ -95,4 +95,5 @@ export * from "./agentCatalog.ts";
 export * from "./desktopVpn.ts";
 
 export * from "./desktopCloud.ts";
+export * from "./machineAws.ts";
 export * from "./desktopSsm.ts";

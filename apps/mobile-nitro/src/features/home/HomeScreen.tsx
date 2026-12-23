@@ -62,7 +62,7 @@ import { createThreadRowProviderInstanceResolver } from "@t3tools/client-runtime
 import {
   MOBILE_DEFAULT_STORED_LAYOUT,
   resolveSidebarRowLayout,
-  withoutSidebarRowItem,
+  withoutMobileUntrackedRowItems,
 } from "@t3tools/client-runtime/thread-row-layout";
 import {
   type EnvironmentId,
@@ -1159,9 +1159,8 @@ function ChatsContent() {
   );
   const threadRowLayout = useMemo(
     () =>
-      withoutSidebarRowItem(
+      withoutMobileUntrackedRowItems(
         resolveSidebarRowLayout(preferences.threadRowLayout, MOBILE_DEFAULT_STORED_LAYOUT),
-        "terminals",
       ),
     [preferences.threadRowLayout],
   );

@@ -2,6 +2,7 @@ import {
   autoAnswerGuardFor,
   autoOffersUserFiles,
   autoInteractionAllowsCompletion,
+  autoInteractionApprovedDraft,
   autoInteractionPermitsCoordinatorWork,
   AUTO_ANSWER_GUARD_UNENFORCED,
   AUTO_COORDINATION_ACTION_TYPES,
@@ -23,6 +24,7 @@ import {
   CommandId,
   type MessageId,
   AHRENA_AUTO_ID,
+  type AutoSendDraft,
   isOrchestrationV2WorkActive,
   ModelSelection,
   type OrchestrationV2AppThread,
@@ -189,6 +191,27 @@ export const ProviderSessionReleaseReason = Schema.Literals([
   "server_shutdown",
 ]);
 export type ProviderSessionReleaseReason = typeof ProviderSessionReleaseReason.Type;
+
+/**
+ * The reason subscribers are told when Ahrena fails their stream for a release. A detach wins
+ * over the release reason that carries it; a server shutdown interrupts instead of failing.
+ */
+function releasedStreamReason(
+  reason: ProviderSessionReleaseReason,
+  detachedThreadId: ThreadId | undefined,
+): ProviderAdapter.ProviderAdapterEventStreamReason | undefined {
+  if (detachedThreadId !== undefined) return "session_detached";
+  switch (reason) {
+    case "idle_timeout":
+      return "session_released_idle_timeout";
+    case "manual_shutdown":
+      return "session_released_manual_shutdown";
+    case "runtime_error":
+      return "session_released_runtime_error";
+    case "server_shutdown":
+      return undefined;
+  }
+}
 
 // Tool calls that only a live provider process can end.
 const releasedToolCallTypes: ReadonlyArray<OrchestrationV2TurnItem["type"]> = [
@@ -547,6 +570,8 @@ export const layerWithOptions = (
       const scratchRoot = Option.isSome(frameworkConfig)
         ? scratchFolderRootOf(frameworkConfig.value.baseDir)
         : undefined;
+      // Send approvals already used, by request: a resumed turn builds a new guard for the same one.
+      const spentSendApprovals = new Set<string>();
       const autoRuns = new Map<
         string,
         {
@@ -1093,17 +1118,23 @@ export const layerWithOptions = (
 
       const failSubscribers = Effect.fn("ProviderSessionManager.failSubscribers")(function* (
         entry: LiveSessionEntry,
-        detail: string,
-        afterDrain: Effect.Effect<void>,
-        cause?: Cause.Cause<ProviderAdapter.ProviderAdapterError>,
-        detachedThreadId?: ThreadId,
+        input: {
+          readonly detail: string;
+          readonly afterDrain: Effect.Effect<void>;
+          readonly reason: ProviderSessionReleaseReason;
+          readonly cause?: Cause.Cause<ProviderAdapter.ProviderAdapterError>;
+          readonly detachedThreadId?: ThreadId;
+        },
       ) {
+        const { afterDrain, cause, detachedThreadId } = input;
+        const streamReason = releasedStreamReason(input.reason, detachedThreadId);
         const error = new ProviderAdapter.ProviderAdapterEventStreamError({
           driver: entry.runtime.driver,
           providerSessionId: entry.runtime.providerSessionId,
           raisedByT3: true,
+          ...(streamReason === undefined ? {} : { reason: streamReason }),
           ...(detachedThreadId === undefined ? {} : { detachedThreadId }),
-          cause: detail,
+          cause: input.detail,
         });
         const subscribers = yield* Ref.getAndSet(entry.eventSubscribers, new Map());
         const cleanup = shareAfterDrain(afterDrain, subscribers.size);
@@ -1972,13 +2003,17 @@ export const layerWithOptions = (
                   } else if (input.reason === "server_shutdown") {
                     yield* interruptSubscribers(entry);
                   } else {
-                    yield* failSubscribers(
-                      entry,
-                      input.detail ?? `Provider session released: ${input.reason}.`,
+                    yield* failSubscribers(entry, {
+                      detail: input.detail ?? `Provider session released: ${input.reason}.`,
                       afterDrain,
-                      input.eventStreamCause,
-                      input.detachedThreadId,
-                    );
+                      reason: input.reason,
+                      ...(input.eventStreamCause === undefined
+                        ? {}
+                        : { cause: input.eventStreamCause }),
+                      ...(input.detachedThreadId === undefined
+                        ? {}
+                        : { detachedThreadId: input.detachedThreadId }),
+                    });
                   }
                   const closeExit = yield* closeScopeWithin(entry.scope, {
                     providerSessionId: input.providerSessionId,
@@ -3193,6 +3228,7 @@ export const layerWithOptions = (
                           attachmentsDir,
                           scratchRoot,
                           { userFiles: autoOffersUserFiles(runtime.driver) },
+                          spentSendApprovals,
                           runtime.autoMemoryRoot,
                           runtime.autoMemoryProject,
                         );
@@ -3306,6 +3342,7 @@ export const layerWithOptions = (
                           attachmentsDir,
                           scratchRoot,
                           { userFiles: autoOffersUserFiles(runtime.driver) },
+                          spentSendApprovals,
                           runtime.autoMemoryRoot,
                           runtime.autoMemoryProject,
                         );
@@ -3668,6 +3705,7 @@ export const layerWithOptions = (
                 const key = `${event.providerThreadId}:${event.runOrdinal}`;
                 const auto = autoRuns.get(key);
                 autoRuns.delete(key);
+                let sendDraft: AutoSendDraft | undefined;
                 if (auto && event.status === "completed") {
                   const accepted = yield* Effect.gen(function* () {
                     const thread = yield* projectionStore.getThread(auto.threadId);
@@ -3678,6 +3716,7 @@ export const layerWithOptions = (
                       { messageIds: [auto.messageId], runIds: [auto.runId] },
                     );
                     const interaction = records.runs[0]?.autoSpecialistInteraction;
+                    sendDraft = autoInteractionApprovedDraft(interaction, auto.messageId);
                     if (
                       (interaction?.resolution !== undefined ||
                         interaction?.runtimeDecision !== undefined) &&
@@ -3698,6 +3737,7 @@ export const layerWithOptions = (
                           scratchRoot,
                           memoryRoot: entry.runtime.autoMemoryRoot,
                           memoryProject: entry.runtime.autoMemoryProject,
+                          sendDraft,
                         })
                       )
                         return false;
@@ -3760,6 +3800,7 @@ export const layerWithOptions = (
                             scratchRoot,
                             memoryRoot: entry.runtime.autoMemoryRoot,
                             memoryProject: entry.runtime.autoMemoryProject,
+                            sendDraft,
                           }),
                         ),
                         Effect.orElseSucceed(() => false),
@@ -3812,6 +3853,7 @@ export const layerWithOptions = (
                       driver: entry.runtime.driver,
                       providerSessionId: entry.runtime.providerSessionId,
                       raisedByT3: true,
+                      reason: "event_ingest_failed",
                       cause,
                     }),
                 ),
@@ -3909,6 +3951,7 @@ export const layerWithOptions = (
                                 driver: entry.runtime.driver,
                                 providerSessionId: entry.runtime.providerSessionId,
                                 raisedByT3: true,
+                                reason: "event_ingest_failed",
                                 cause,
                               }),
                           ),
@@ -3967,6 +4010,7 @@ export const layerWithOptions = (
                         driver: entry.runtime.driver,
                         providerSessionId: entry.runtime.providerSessionId,
                         raisedByT3: true,
+                        reason: "stream_ended_unexpectedly",
                         cause: "Provider event stream ended unexpectedly.",
                       }),
                     );

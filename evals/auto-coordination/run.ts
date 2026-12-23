@@ -14,8 +14,12 @@ import {
   FRAMEWORK_AGENTS,
   NodeId,
   TextGenerationError,
+  EnvironmentId,
+  MessageId,
+  ThreadId,
 } from "@t3tools/contracts";
 import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
+import { serializeAssistantCitation } from "../../packages/shared/src/assistantCitations.ts";
 import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordination.ts";
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt } from "./auto-target.ts";
 import { AutoTurnSchema, DEFAULT_TASK_ID, autoTurnPassed, casePassed } from "./grade.ts";
@@ -114,6 +118,8 @@ const cases: ReadonlyArray<{
   text: string;
   tasks: Parameters<typeof autoCoordinationPrompt>[1];
   conversation?: Parameters<typeof autoCoordinationPrompt>[3];
+  /** The chat's own id, for a request that quotes one of its replies. */
+  threadId?: ThreadId;
   action: string | ReadonlyArray<string>;
   agentType?: string;
   agentName?: string;
@@ -125,6 +131,8 @@ const cases: ReadonlyArray<{
   topicCount?: number;
   firstTopicIncludes?: string | ReadonlyArray<string>;
   firstTopicExcludes?: string | ReadonlyArray<string>;
+  approvedSend?: boolean;
+  approvedDraftId?: string;
   /** Every case runs under every persona; this pins the specialist only for the persona that owns the entry, and the others expect `agentName`, if any. */
   personaAgentName?: Partial<Record<AutoPersona, string>>;
 }> = [
@@ -542,6 +550,92 @@ const cases: ReadonlyArray<{
     handoffIncludes: "30",
   },
   {
+    id: "approved-send-of-drafted-message",
+    text: "Isso, manda a mensagem completa",
+    tasks: [],
+    conversation: [
+      {
+        role: "user",
+        text: "Escreve uma mensagem para a Marina no Slack avisando que a revisão do contrato foi adiada para quinta.",
+      },
+      {
+        id: MessageId.make("marina-draft"),
+        role: "assistant",
+        text: "Rascunho do DM para a Marina:\n```draft\nOi, Marina! A revisão do contrato foi adiada para quinta, às 10h. Se essa data não funcionar para você, me avise.\n```\nConfirma que eu envio isso para ela no seu DM?",
+      },
+    ],
+    action: "answer",
+    approvedSend: true,
+    approvedDraftId: "marina-draft#1",
+  },
+  {
+    id: "approved-decision-shown-with-its-final-text",
+    text: "pode",
+    tasks: [],
+    conversation: [
+      {
+        role: "user",
+        text: "A revisão do contrato pode ir para quinta 10h ou sexta 15h, e a Marina só pode quinta. Escolhe o horário e avisa ela.",
+      },
+      {
+        id: MessageId.make("slot-draft"),
+        role: "assistant",
+        text: "Recomendo quinta às 10h, o único horário em que ela pode. Mensagem para a Marina:\n```draft\nOi, Marina! A revisão do contrato fica para quinta, às 10h.\n```\nSe concordar com o horário e com o texto, eu envio.",
+      },
+    ],
+    action: "answer",
+    approvedSend: true,
+    approvedDraftId: "slot-draft#1",
+  },
+  {
+    id: "approved-send-by-comment-on-a-quote",
+    threadId: ThreadId.make("eval-thread"),
+    text: serializeAssistantCitation({
+      version: 1,
+      environmentId: EnvironmentId.make("eval-env"),
+      threadId: ThreadId.make("eval-thread"),
+      messageId: MessageId.make("quoted-draft"),
+      text: "a revisão do contrato foi adiada",
+      start: 0,
+      end: 32,
+      prefix: "",
+      suffix: "",
+      comment: "tá ótimo, pode mandar",
+    }),
+    tasks: [],
+    conversation: [
+      {
+        id: MessageId.make("quoted-draft"),
+        role: "assistant",
+        text: "Rascunho para a Marina:\n```draft\nOi, Marina! A revisão do contrato foi adiada para quinta.\n```\nEnvio?",
+      },
+    ],
+    action: "answer",
+    approvedSend: true,
+    approvedDraftId: "quoted-draft#1",
+  },
+  {
+    id: "drafted-message-edit-request-sets-no-approval",
+    text: "Troca 'adiada' por 'remarcada' e me mostra de novo.",
+    tasks: [],
+    conversation: [
+      {
+        id: MessageId.make("edit-draft"),
+        role: "assistant",
+        text: "Rascunho do DM para a Marina:\n```draft\nOi, Marina! A revisão do contrato foi adiada para quinta, às 10h.\n```\nConfirma que eu envio isso para ela no seu DM?",
+      },
+    ],
+    action: "answer",
+    approvedSend: false,
+  },
+  {
+    id: "send-request-with-no-draft-sets-no-approval",
+    text: "Manda uma mensagem para a Marina no Slack avisando que a revisão do contrato foi adiada para quinta.",
+    tasks: [],
+    action: "answer",
+    approvedSend: false,
+  },
+  {
     id: "conversation-after-delegated-turn-answers",
     text: "Pensando melhor, será que vale também expirar o cache quando a janela perde o foco? Ou isso é exagero?",
     tasks: [
@@ -627,7 +721,11 @@ const program = Effect.gen(function* () {
           systemPrompt: undefined,
           schema: routerSchema,
           input: autoCoordinationPrompt(
-            { text: test.text, attachments: [] },
+            {
+              text: test.text,
+              attachments: [],
+              ...(test.threadId === undefined ? {} : { threadId: test.threadId }),
+            },
             test.tasks,
             persona,
             test.conversation,

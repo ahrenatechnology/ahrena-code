@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -29,6 +30,7 @@ import { type AgentResult, WorkflowAgents } from "./WorkflowAgents.ts";
 import * as WorkflowEngine from "./WorkflowEngine.ts";
 import * as WorkflowRuntime from "./WorkflowRuntime.ts";
 import * as Workflows from "./Workflows.ts";
+import { type WorkflowDefinition, workflow } from "./workflow.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 
 /** Waits to be let go. */
@@ -105,6 +107,8 @@ const setup = Effect.fn("setup")(function* (
     readonly wrap?: (fileSystem: FileSystem.FileSystem) => FileSystem.FileSystem;
     readonly agents?: WorkflowAgents["Service"];
     readonly store?: typeof WorkflowStore.layer;
+    readonly builtIn?: ReadonlyArray<WorkflowDefinition>;
+    readonly directory?: string;
   } = {},
 ) {
   const { fileSystem, path, home, directory, at } = yield* makeFolder();
@@ -130,8 +134,9 @@ const setup = Effect.fn("setup")(function* (
         Layer.provide(NodeCrypto.layer),
       ),
     ),
-    directory,
+    options.directory ?? directory,
     Effect.succeed(true),
+    Effect.succeed(options.builtIn ?? []),
   ).pipe(
     Effect.provideService(
       FileSystem.FileSystem,
@@ -890,5 +895,88 @@ it.effect("#126/AC-6 a file that no longer loads is read from the version that d
       Effect.scoped,
       Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
     );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+const shippedWith = (version: number) =>
+  workflow("built-in", { version, payload: Schema.Struct({}), returns: Schema.String }, () =>
+    Effect.succeed("ours"),
+  );
+const named = (name: string, version = 1) =>
+  `Ahrena.workflow("${name}", { version: ${version}, payload: Schema.Struct({}), returns: Schema.String }, () => Effect.succeed("theirs"));\n`;
+
+it.effect("#605/AC-5 a file cannot take a built-in's name, and everything else keeps loading", () =>
+  Effect.gen(function* () {
+    const { fileSystem, at, runtime } = yield* setup({ builtIn: [shippedWith(1)] });
+    // A newer version would be the one a start by name runs, so no version is free.
+    yield* fileSystem.writeFileString(at("mine.ts"), named("built-in", 2));
+    yield* fileSystem.writeFileString(at("other.ts"), named("other"));
+    yield* Effect.gen(function* () {
+      const workflows = yield* Workflows.Workflows;
+      const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      const resultOf = Effect.fnUntraced(function* (name: string) {
+        const { runId } = yield* workflows.start(name, {}, { idempotencyKey: name });
+        return (yield* workflows.waitFor(runId, (run) => run.endedAt !== null)).result;
+      });
+      assert.strictEqual(yield* resultOf("built-in"), "ours");
+      assert.strictEqual(yield* resultOf("other"), "theirs");
+      const { files, problem } = yield* definitions.read;
+      const refused = files.find((file) => file.name === "mine.ts");
+      assert.deepStrictEqual(refused?.workflows, []);
+      assert.include(refused?.problems[0]?.message ?? "", "built-in@2 in mine.ts");
+      assert.include(problem ?? "", "mine.ts");
+      const saved = yield* definitions.save("again.ts", named("built-in"));
+      assert.isFalse(saved.changed);
+      assert.include(saved.problems[0]?.message ?? "", "ships with the server");
+      const drawn = yield* Effect.flip(definitions.graph("built-in", 1));
+      assert.include(drawn.message, "ships with the server");
+      // A run of a built-in is a run of something defined, so it holds no file back.
+      assert.isTrue((yield* definitions.save("more.ts", named("more"))).changed);
+      assert.strictEqual(yield* resultOf("more"), "theirs");
+      assert.strictEqual(yield* resultOf("built-in"), "ours");
+    }).pipe(
+      Effect.provide(runtime),
+      Effect.scoped,
+      Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("#605/AC-1 built-ins run with no user folder, an empty one or one that cannot run", () =>
+  Effect.gen(function* () {
+    const starts = (made: Effect.Success<ReturnType<typeof setup>>, name = "built-in") =>
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const { runId } = yield* workflows.start(name, {}, { idempotencyKey: name });
+        return (yield* workflows.waitFor(runId, (run) => run.endedAt !== null)).result;
+      }).pipe(
+        Effect.provide(made.runtime),
+        Effect.scoped,
+        Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
+      );
+    const builtIn = [shippedWith(1)];
+
+    const empty = yield* setup({ builtIn });
+    yield* empty.fileSystem.remove(empty.at("hold.ts"));
+    assert.strictEqual(yield* starts(empty), "ours");
+
+    const missing = yield* setup({ builtIn, directory: "/proc/no-workflows-here" });
+    assert.strictEqual(yield* starts(missing), "ours");
+
+    const broken = yield* setup({ builtIn });
+    yield* broken.fileSystem.writeFileString(broken.at("hold.ts"), "Ahrena.workflow(\n");
+    assert.strictEqual(yield* starts(broken), "ours");
+
+    // Each of these the engine refuses to start with, so what it can run without them runs.
+    const unstartable = { ...shippedWith(1), payload: undefined } as never;
+    const refusedFile = yield* setup({ builtIn });
+    yield* refusedFile.fileSystem.writeFileString(
+      refusedFile.at("hold.ts"),
+      "export default { ...Ahrena.workflow('bad', { version: 1, payload: Schema.Struct({}) }, () => Effect.void), payload: undefined };\n",
+    );
+    assert.strictEqual(yield* starts(refusedFile), "ours");
+    const refusedBuiltIn = yield* setup({ builtIn: [unstartable] });
+    yield* refusedBuiltIn.fileSystem.writeFileString(refusedBuiltIn.at("mine.ts"), named("mine"));
+    assert.strictEqual(yield* starts(refusedBuiltIn, "mine"), "theirs");
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

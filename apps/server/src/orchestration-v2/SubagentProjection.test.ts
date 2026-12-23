@@ -133,11 +133,39 @@ it("starts a subagent child with none of the parent's issue links", () => {
 
 it("truncates long subagent titles at a grapheme boundary", () => {
   const title = subagentThreadTitle({
-    parentTitle: "Parent",
     prompt: `${"a".repeat(67)}\u{1F1FA}\u{1F1F8} and more prompt text`,
     ordinal: 1,
   });
   assert.strictEqual(title, `${"a".repeat(67)}...`);
+});
+
+it("#551/AC-5 never names a subagent after its parent when the provider gave no title or prompt", () => {
+  const title = subagentThreadTitle({ prompt: "  ", ordinal: 2 });
+  assert.strictEqual(title, "Subagent 2");
+});
+
+it.each(["Tech lead", "tech-lead", "Athena", "  ATHENA  "])(
+  "#551/AC-5 ignores the provider title %j that only names a role and names the child after its prompt",
+  (title) => {
+    assert.strictEqual(
+      subagentThreadTitle({ title, prompt: "Diagnose the WS connection (#551)", ordinal: 1 }),
+      "Diagnose the WS connection (#551)",
+    );
+  },
+);
+
+it("#551/AC-5 falls back to the placeholder when a role-only provider title has no prompt", () => {
+  assert.strictEqual(
+    subagentThreadTitle({ title: "Tech lead", prompt: "", ordinal: 3 }),
+    "Subagent 3",
+  );
+});
+
+it("#551/AC-4 keeps a provider title that names the work", () => {
+  assert.strictEqual(
+    subagentThreadTitle({ title: "Fix login (#12)", prompt: "Do the thing", ordinal: 1 }),
+    "Fix login (#12)",
+  );
 });
 
 it("waits for nested work and retains the report across monitor acknowledgements", () => {

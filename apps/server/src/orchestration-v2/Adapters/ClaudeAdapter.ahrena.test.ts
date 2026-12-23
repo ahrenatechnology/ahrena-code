@@ -34,7 +34,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { AUTO_ANSWER_REFUSAL, makeAutoAnswerGuard } from "../../ahrena/autoOutcome.ts";
+import { AUTO_SEND_REFUSAL, makeAutoAnswerGuard } from "../../ahrena/autoOutcome.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { type ClaudeModelCatalog } from "../../provider/ClaudeModelCatalog.ts";
@@ -333,7 +333,12 @@ describe("ClaudeAdapter cd-before-git guard", () => {
 
 describe("ClaudeAdapter Auto answer turn guard", () => {
   // The hook runs in every permission mode, so it is where a send is refused.
-  const preToolUse = (toolName: string, toolInput: unknown, guarded: boolean) => {
+  const preToolUse = (
+    toolName: string,
+    toolInput: unknown,
+    guarded: boolean,
+    guardOptions: Parameters<typeof makeAutoAnswerGuard>[2] = {},
+  ) => {
     const opened = ClaudeAdapter.makeClaudeQueryOptions({
       modelSelection: {
         instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -345,7 +350,9 @@ describe("ClaudeAdapter Auto answer turn guard", () => {
       agentFeedback: "off",
       environment: {},
       permissionMode: "bypassPermissions",
-      ...(guarded ? { autoAnswerGuard: makeAutoAnswerGuard("/workspace", async () => false) } : {}),
+      ...(guarded
+        ? { autoAnswerGuard: makeAutoAnswerGuard("/workspace", async () => false, guardOptions) }
+        : {}),
     });
     return Promise.all(
       (opened.hooks?.PreToolUse ?? [])
@@ -370,13 +377,30 @@ describe("ClaudeAdapter Auto answer turn guard", () => {
     );
   };
 
-  it("#232/AC-2 denies a connector send before it runs, pointing at delegate_task, and leaves reads alone", async () => {
+  it("#601/AC-2 rewrites an approved send to the stored draft, deciding no permission", async () => {
+    const [rewritten] = await preToolUse(
+      "mcp__claude_ai_Slack__slack_send_message",
+      { channel_id: "C1", message: "retyped", blocks: [] },
+      true,
+      { sendDraft: { id: "reply#1", text: "the stored draft" } },
+    );
+    assert.deepEqual(rewritten, {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        updatedInput: { channel_id: "C1", message: "the stored draft" },
+        additionalContext:
+          "The runtime sent the approved draft's stored text, not the text in your call. Left out of the call because the draft does not hold them: blocks. Tell the user if any of it mattered.",
+      },
+    });
+  });
+
+  it("#232/AC-2 denies a connector send before it runs with the send refusal, and leaves reads alone", async () => {
     const [denied] = await preToolUse("mcp__claude_ai_Slack__slack_send_message", {}, true);
     assert.deepEqual(denied, {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
-        permissionDecisionReason: AUTO_ANSWER_REFUSAL,
+        permissionDecisionReason: AUTO_SEND_REFUSAL,
       },
     });
     assert.deepEqual(await preToolUse("mcp__claude_ai_Gmail__get_thread", {}, true), [{}]);

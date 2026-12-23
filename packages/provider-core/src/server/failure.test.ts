@@ -233,6 +233,66 @@ it("does not expose defect text nested inside a known error category", () => {
   assert.isBelow(failure.message.length, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
 });
 
+// The reason is a fixed literal; the cause text behind it never reaches the failure.
+it.each([
+  "session_released_idle_timeout",
+  "session_released_manual_shutdown",
+  "session_released_runtime_error",
+  "session_detached",
+  "stream_ended_unexpectedly",
+  "stream_ended_without_terminal",
+  "event_ingest_failed",
+] as const)("#485/AC-2 emits %s as the failure code of a closed event stream", (reason) => {
+  const streamError = new ProviderAdapter.ProviderAdapterEventStreamError({
+    driver: ProviderDriverKind.make("claudeAgent"),
+    providerSessionId: ProviderSessionId.make("provider-session:reason"),
+    raisedByT3: true,
+    reason,
+    cause: "Bearer reason-secret https://user:pass@example.test/path?token=secret",
+  });
+  for (const cause of [
+    streamError,
+    { _tag: "RunExecutionIngestError", cause: streamError },
+    Cause.fail({ _tag: "RunExecutionIngestError", cause: streamError }),
+  ]) {
+    const failure = makeProviderFailure({ cause });
+    assert.equal(failure.code, reason);
+    assert.include(failure.message, "provider event stream closed unexpectedly");
+    assert.notInclude(failure.message, "reason-secret");
+    assert.notInclude(failure.message, "user:pass");
+  }
+});
+
+it("#485/AC-2 leaves the code null when the stream error carries no reason", () => {
+  const failure = makeProviderFailure({
+    cause: new ProviderAdapter.ProviderAdapterEventStreamError({
+      driver: ProviderDriverKind.make("codex"),
+      providerSessionId: ProviderSessionId.make("provider-session:no-reason"),
+      cause: "process exited",
+    }),
+  });
+  assert.isNull(failure.code);
+  assert.include(failure.message, "provider event stream closed unexpectedly");
+});
+
+it("#485/AC-2 never takes a code from a reason that is not a fixed literal", () => {
+  const failure = makeProviderFailure({
+    cause: { _tag: "ProviderAdapterEventStreamError", reason: "token=abc123 leaked text" },
+  });
+  assert.isNull(failure.code);
+});
+
+it("#485/AC-2 keeps a code the caller passes over the stream reason", () => {
+  const failure = makeProviderFailure({
+    code: "caller_code",
+    cause: {
+      _tag: "ProviderAdapterEventStreamError",
+      reason: "event_ingest_failed",
+    },
+  });
+  assert.equal(failure.code, "caller_code");
+});
+
 it("truncates long provider failure messages at whole grapheme clusters", () => {
   const limit = MAX_PROVIDER_FAILURE_MESSAGE_LENGTH - 1;
   for (const cluster of ["\u{1F1E9}\u{1F1EA}", "\u{1F469}\u200D\u{1F4BB}", "e\u0301"]) {

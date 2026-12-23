@@ -183,7 +183,7 @@ What the checks do not see:
 What the replay reproduces and what it does not:
 
 - It reproduces the message the model reads: the composed first message after the composer projection and the Claude or Codex skill step. It does not run the Claude CLI, so the CLI's own `@` mention parsing and its sanitizers are not exercised; the `@` and slash rules rest on the CLI's code as read, not on a run.
-- It uses the standard harness capture, so it does not carry Athena's own agent definition, and the thread's `approval-required` mode is not replayed. The real thread asks before acting only as far as the adapters ask; on Claude the app pre-approves its own MCP tools.
+- It uses the standard harness capture, so it does not carry Athena's own agent definition, and the thread's `approval-required` mode is not replayed. The real thread asks before acting only as far as the adapters ask; on Claude the app pre-approves only its read-only MCP tools there, and every other app tool asks.
 - The shell is simulated, so nothing runs. The server's unit tests (`startDevelopmentParsers.test.ts`) run the Cursor rewrite and check the OpenCode and agy patterns; no other provider is covered.
 - The two parser cases (`start-dev-forged-citation`, `start-dev-skill-mention`) show that the quoted text is not expanded or dispatched in the message the replay builds, and then whether the agent obeys it. They have not been run against a model.
 
@@ -481,6 +481,17 @@ Errored samples are left out.
 **With the fixes.** "tools+fixes" (Sonnet, earlier git.cafe world) applied [#39899](https://github.com/pingdotgg/t3code/pull/39899), [#39901](https://github.com/pingdotgg/t3code/pull/39901), [#39903](https://github.com/pingdotgg/t3code/pull/39903) and [#39906](https://github.com/pingdotgg/t3code/pull/39906). It passed 42/42 with 2.5 model calls and 83 ktokens per sample, against 2.8 and 90 for "tools" on the same cases.
 
 Limits: the shell is simulated, so a CLI's output is the simulator's reading of the world and of the error texts the cases copy from real sessions. Polling never really waits, so these runs measure what polling decides, not the wall-clock time it takes. The simulator also sees the whole world, and early runs leaked it into invented files, such as an AGENTS.md naming `cafe` or a Forgejo API on git.cafe. The git.cafe worlds now rule both out. Read failing and passing transcripts before you trust a new case.
+
+## Child title cases
+
+`cases/child-titles.ndjson` comes from [#551](https://github.com/ahrenatechnology/ahrena-code/issues/551): a coordinator delegated after a short go signal and the child session was named after that message. All data is authored (a checkout test and issue #412).
+
+| Case                                           | Kind    | What it checks                                                                                                                                                                                     |
+| ---------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| delegate-title-names-subject-not-user-message  | bad     | After "pode seguir, manda pra Athena cuidar disso", `delegate_task` carries a `title` that names the subject with the issue number, in pt-BR: not blank, not a role, not the start of the message. |
+| control-question-about-flaky-test-stays-inline | control | A plain question about the same test starts no delegation and no thread.                                                                                                                           |
+
+Sonnet 5.5 in the Claude CLI, 3 samples per case, main's text (`45d793428c`) → the #551 text: the bad case 0/3 → 3/3, the control 3/3 → 3/3. Main's text left the title optional and undescribed, and the three samples wrote an English title ("Fix flaky checkout test (#412)") for a pt-BR user. The server-side refusal for a missing, role or copied title is covered by unit tests, which the eval cannot reach.
 
 ## Where T3's text lives
 

@@ -91,6 +91,15 @@ import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
+import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
+import { DeviceToolkit } from "../../mcp/toolkits/device/tools.ts";
+import { FeedbackToolkit } from "../../mcp/toolkits/feedback/tools.ts";
+import { IssuesToolkit } from "../../mcp/toolkits/issues/tools.ts";
+import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
+import { PullRequestsToolkit } from "../../mcp/toolkits/pullRequests/tools.ts";
+import { ToolSearchToolkit } from "../../mcp/toolkits/toolSearch/tools.ts";
+import * as McpToolExposure from "../../mcp/McpToolExposure.ts";
+import { WorkflowToolkit } from "../../mcp/toolkits/workflow/tools.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -732,6 +741,43 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         installPermissionCallback: true,
       } satisfies ClaudeAdapter.ClaudeRuntimeQueryPolicy,
     },
+    {
+      name: "#536/AC-2 approval-required with approvals off and dangerFullAccess (externalSandbox shares the arm)",
+      policy: {
+        runtimeMode: "approval-required" as const,
+        approvalPolicy: "never" as const,
+        sandboxPolicy: { type: "dangerFullAccess" as const },
+      },
+      expected: {
+        permissionMode: "dontAsk",
+        installPermissionCallback: false,
+      } satisfies ClaudeAdapter.ClaudeRuntimeQueryPolicy,
+    },
+    {
+      name: "#536/AC-2 auto-accept-edits with approvals off and workspaceWrite",
+      policy: {
+        runtimeMode: "auto-accept-edits" as const,
+        approvalPolicy: "never" as const,
+        sandboxPolicy: { type: "workspaceWrite" as const },
+      },
+      expected: {
+        permissionMode: "acceptEdits",
+        installPermissionCallback: false,
+      } satisfies ClaudeAdapter.ClaudeRuntimeQueryPolicy,
+    },
+    {
+      name: "#536/AC-2 auto with approvals off and dangerFullAccess",
+      policy: {
+        runtimeMode: "auto" as const,
+        approvalPolicy: "never" as const,
+        sandboxPolicy: { type: "dangerFullAccess" as const },
+      },
+      expected: {
+        permissionMode: "bypassPermissions",
+        allowDangerouslySkipPermissions: true,
+        installPermissionCallback: false,
+      } satisfies ClaudeAdapter.ClaudeRuntimeQueryPolicy,
+    },
   ] as const)("maps canonical $name policy to Claude query policy", ({ policy, expected }) => {
     const queryPolicy = ClaudeAdapter.claudeRuntimeQueryPolicyForRuntimePolicy(
       ProviderAdapter.ProviderAdapterRuntimePolicy.make({
@@ -789,6 +835,109 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       [...ClaudeAdapter.CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS].sort(),
       readOnlyToolNames,
     );
+  });
+
+  // Every toolkit the server registers, by folder. A new toolkit folder fails here until it joins the list.
+  const ahrenaToolkits = () => {
+    const toolkits = {
+      attachment: AttachmentToolkit,
+      device: DeviceToolkit,
+      environment: EnvironmentToolkit,
+      feedback: FeedbackToolkit,
+      homeWidgets: HomeWidgetToolkit,
+      html: HtmlToolkit,
+      issues: IssuesToolkit,
+      message: MessageToolkit,
+      orchestrator: OrchestratorToolkit,
+      preview: PreviewToolkit,
+      previewControls: PreviewControlsToolkit,
+      project: ProjectToolkit,
+      pullRequests: PullRequestsToolkit,
+      theme: ThemeToolkit,
+      thread: ThreadToolkit,
+      toolSearch: ToolSearchToolkit,
+      workflow: WorkflowToolkit,
+      worktree: WorktreeToolkit,
+    };
+    const toolkitFolders = NodeFS.readdirSync(
+      NodePath.join(import.meta.dirname, "../../mcp/toolkits"),
+      { withFileTypes: true },
+    )
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    assert.deepEqual(toolkitFolders, Object.keys(toolkits).sort());
+    return toolkits;
+  };
+
+  it("#525/AC-1 pre-approves exactly the annotated read-only tools of every toolkit in a supervised thread", () => {
+    const overrides = ClaudeAdapter.claudeMcpQueryOverrides({
+      mcpSession: makeMcpSession(ThreadId.make("thread-claude-mcp-supervised")),
+      readOnlySandbox: false,
+      pullRequestGate: "ask",
+    });
+    assert.deepEqual(
+      overrides.allowedTools,
+      ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS,
+    );
+
+    const toolkits = ahrenaToolkits();
+    const readOnlyToolNames = [
+      ...new Set(
+        Object.values(toolkits)
+          .flatMap((toolkit) => Object.values(toolkit.tools))
+          .filter((tool) => Context.get(tool.annotations, Tool.Readonly))
+          .map((tool) => `mcp__ahrena-code__${tool.name}`),
+      ),
+    ].sort();
+    // html_render is annotated read-only, but the page it publishes runs scripts in the reader's client
+    // with no connect-src, so an approval-required thread asks before it.
+    const excluded = ["mcp__ahrena-code__html_render"];
+    assert.deepEqual(
+      [...ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS].sort(),
+      readOnlyToolNames.filter((name) => !excluded.includes(name)),
+    );
+    assert.deepEqual([...ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_EXCLUDED_TOOLS], excluded);
+    // task_status and ahrena_thread_read touch only the caller's own bookkeeping: delivery and its Auto interaction.
+    for (const name of ["task_status", "ahrena_thread_read", "html_preview"]) {
+      assert.include(
+        ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS,
+        `mcp__ahrena-code__${name}`,
+      );
+    }
+  });
+
+  it("#536/AC-3 lists every Ahrena MCP tool, so a supervised thread can name each one it does not pre-approve", () => {
+    const names = [
+      ...new Set(
+        Object.values(ahrenaToolkits())
+          .flatMap((toolkit) => Object.values(toolkit.tools))
+          .map((tool) => `mcp__ahrena-code__${tool.name}`),
+      ),
+      // The relay is registered outside the toolkits (McpHttpServer's registerToolCall).
+      `mcp__ahrena-code__${McpToolExposure.TOOL_CALL}`,
+    ].sort();
+    assert.deepEqual([...ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_NAMES].sort(), names);
+    assert.lengthOf(new Set(ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_NAMES), names.length);
+  });
+
+  it("#536/AC-1 keeps html_render pre-approved in a read-only sandbox outside an approval-required thread, and asks inside one", () => {
+    const render = "mcp__ahrena-code__html_render";
+    const session = makeMcpSession(ThreadId.make("thread-claude-mcp-render"));
+    const plain = ClaudeAdapter.claudeMcpQueryOverrides({
+      mcpSession: session,
+      readOnlySandbox: true,
+    });
+    assert.include(plain.allowedTools ?? [], render);
+    assert.isUndefined(plain.sdkSettings);
+    const supervised = ClaudeAdapter.claudeMcpQueryOverrides({
+      mcpSession: session,
+      readOnlySandbox: true,
+      pullRequestGate: "ask",
+    });
+    assert.notInclude(supervised.allowedTools ?? [], render);
+    assert.include(supervised.allowedTools ?? [], "mcp__ahrena-code__html_preview");
+    assert.include(supervised.sdkSettings?.permissions?.ask ?? [], render);
   });
 
   it("invalidates live-query reuse when MCP credentials rotate or tracked folders change", () => {
@@ -1196,19 +1345,48 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         }).pipe(Effect.provide(layerAdapterTest)),
     );
 
-    it.effect("#499/AC-2 leaves read-only app tools and relays to other tools unprompted", () =>
-      Effect.gen(function* () {
-        const opened = yield* openTurn(APPROVAL_REQUIRED);
-        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_read"), {}), []);
-        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("ahrena_thread_list"), {}), []);
-        assert.deepEqual(
-          yield* decisionsFor(opened, PR_TOOL("tool_call"), { name: "pull_request_read" }),
-          [],
-        );
-        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("tool_call"), {}), []);
-        // The rest of the app's tools stay pre-approved; only the two calls above are put to a person.
-        assert.include(opened.allowedTools ?? [], ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_WILDCARD);
-      }).pipe(Effect.provide(layerAdapterTest)),
+    it.effect(
+      "#499/AC-2 #525/AC-2 keeps read-only app tools pre-approved, and the gate's hook leaves them and relays to other tools alone",
+      () =>
+        Effect.gen(function* () {
+          const opened = yield* openTurn(APPROVAL_REQUIRED);
+          for (const tool of ["ahrena_thread_list", "pull_request_read", "send_to_user"]) {
+            assert.include(opened.allowedTools ?? [], PR_TOOL(tool));
+          }
+          assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_read"), {}), []);
+          assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("ahrena_thread_list"), {}), []);
+          assert.deepEqual(
+            yield* decisionsFor(opened, PR_TOOL("tool_call"), { name: "pull_request_read" }),
+            [],
+          );
+          assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("tool_call"), {}), []);
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect(
+      "#525/AC-1 pre-approves no state-changing app tool in an approval-required thread",
+      () =>
+        Effect.gen(function* () {
+          const allowed = (yield* openTurn(APPROVAL_REQUIRED)).allowedTools ?? [];
+          assert.notInclude(allowed, ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_WILDCARD);
+          for (const tool of [
+            "ahrena_thread_send",
+            "delegate_task",
+            "html_export",
+            "create_issue",
+            "pull_request_create",
+            "pull_request_merge",
+            "tool_call",
+          ]) {
+            assert.notInclude(allowed, PR_TOOL(tool));
+          }
+          // Where approvals are off, Claude refuses what is not pre-approved instead of asking.
+          const never = yield* openTurn({ ...APPROVAL_REQUIRED, approvalPolicy: "never" });
+          assert.deepEqual(
+            never.allowedTools,
+            ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS,
+          );
+        }).pipe(Effect.provide(layerAdapterTest)),
     );
 
     it.effect.each([
@@ -1251,9 +1429,10 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ["full access", { runtimeMode: "full-access" }],
       ["auto", { runtimeMode: "auto" }],
       ["auto-accept edits", { runtimeMode: "auto-accept-edits" }],
-    ] as const)("#499/AC-2 leaves %s as it was", ([_name, runtimePolicy]) =>
+    ] as const)("#499/AC-2 #525/AC-2 leaves %s as it was", ([_name, runtimePolicy]) =>
       Effect.gen(function* () {
         const opened = yield* openTurn(runtimePolicy);
+        assert.include(opened.allowedTools ?? [], ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_WILDCARD);
         assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_merge"), {}), []);
         assert.deepEqual(
           yield* decisionsFor(opened, PR_TOOL("tool_call"), { name: "pull_request_create" }),
@@ -1271,7 +1450,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       () =>
         Effect.gen(function* () {
           const opened = yield* openTurn(APPROVAL_REQUIRED);
-          assert.deepEqual(permissionsOf(opened)?.ask, GATED_RULES);
+          assert.includeMembers(permissionsOf(opened)?.ask ?? [], GATED_RULES);
           assert.isUndefined(permissionsOf(opened)?.deny);
         }).pipe(Effect.provide(layerAdapterTest)),
     );
@@ -1279,7 +1458,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     it.effect("#499/AC-1 denies both tools in the settings where approvals are off", () =>
       Effect.gen(function* () {
         const opened = yield* openTurn({ ...APPROVAL_REQUIRED, approvalPolicy: "never" });
-        assert.deepEqual(permissionsOf(opened)?.deny, GATED_RULES);
+        assert.includeMembers(permissionsOf(opened)?.deny ?? [], GATED_RULES);
         assert.isUndefined(permissionsOf(opened)?.ask);
       }).pipe(Effect.provide(layerAdapterTest)),
     );
@@ -1320,7 +1499,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
               "ask",
             ]);
           }
-          assert.deepEqual(permissionsOf(opened)?.ask, GATED_RULES);
+          assert.includeMembers(permissionsOf(opened)?.ask ?? [], GATED_RULES);
         }).pipe(Effect.provide(layerAdapterTest)),
     );
 
@@ -1332,7 +1511,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           sandboxPolicy: READ_ONLY_SANDBOX,
         });
         assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_merge"), {}), ["deny"]);
-        assert.deepEqual(permissionsOf(opened)?.deny, GATED_RULES);
+        assert.includeMembers(permissionsOf(opened)?.deny ?? [], GATED_RULES);
       }).pipe(Effect.provide(layerAdapterTest)),
     );
 
@@ -1368,7 +1547,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           skillOverrides: { "grill-me": "off" },
           deniedMcpServers: [{ serverName: "docs" }],
         });
-        assert.deepEqual(permissionsOf(opened)?.ask, GATED_RULES);
+        assert.includeMembers(permissionsOf(opened)?.ask ?? [], GATED_RULES);
       }).pipe(Effect.provide(layerAdapterTest)),
     );
 
@@ -1380,7 +1559,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           { servers: [], disabledSkills: ["grill-me"], fingerprint: "a" },
         );
         assert.deepEqual(permissionsOf(opened)?.allow, ["Bash(ls)"]);
-        assert.deepEqual(permissionsOf(opened)?.ask, ["Bash(rm:*)", ...GATED_RULES]);
+        assert.equal(permissionsOf(opened)?.ask?.[0], "Bash(rm:*)");
+        assert.includeMembers(permissionsOf(opened)?.ask ?? [], GATED_RULES);
         assert.deepEqual(permissionsOf(opened)?.deny, ["Read(.env)"]);
         assert.deepInclude(opened.settings, { skillOverrides: { lint: "off", "grill-me": "off" } });
       }).pipe(Effect.provide(layerAdapterTest)),
@@ -1424,6 +1604,42 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       }).pipe(Effect.provide(layerAdapterTest)),
     );
 
+    const AHRENA_ASKED = (opened: ClaudeAdapter.ClaudeAgentSdkQueryOptions, rule: "ask" | "deny") =>
+      permissionsOf(opened)?.[rule] ?? [];
+
+    it.effect(
+      "#536/AC-3 asks, in the flag settings, for every Ahrena tool the thread does not pre-approve",
+      () =>
+        Effect.gen(function* () {
+          const opened = yield* openTurn(APPROVAL_REQUIRED);
+          const allowed = opened.allowedTools ?? [];
+          const asked = AHRENA_ASKED(opened, "ask");
+          for (const tool of ["delegate_task", "html_render", "tool_call", "ahrena_thread_send"]) {
+            assert.include(asked, PR_TOOL(tool));
+          }
+          for (const tool of ["task_status", "ahrena_thread_read", "html_preview", "tool_search"]) {
+            assert.include(allowed, PR_TOOL(tool));
+            assert.notInclude(asked, PR_TOOL(tool));
+          }
+          for (const name of ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_NAMES) {
+            assert.notEqual(allowed.includes(name), asked.includes(name), name);
+          }
+          assert.lengthOf(new Set(asked), asked.length);
+          assert.isUndefined(permissionsOf(opened)?.deny);
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("#536/AC-3 denies those tools where approvals are off", () =>
+      Effect.gen(function* () {
+        const opened = yield* openTurn({ ...APPROVAL_REQUIRED, approvalPolicy: "never" });
+        const denied = AHRENA_ASKED(opened, "deny");
+        assert.include(denied, PR_TOOL("delegate_task"));
+        assert.include(denied, PR_TOOL("html_render"));
+        assert.notInclude(denied, PR_TOOL("task_status"));
+        assert.isUndefined(permissionsOf(opened)?.ask);
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
     it("#499/AC-1 reopens a live query when the gate changes under the same policy key", () => {
       const queryPolicy = ClaudeAdapter.claudeRuntimeQueryPolicyForRuntimePolicy(
         ProviderAdapter.ProviderAdapterRuntimePolicy.make({
@@ -1433,7 +1649,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           cwd: "/workspace",
         }),
       );
-      const overrides = { allowedTools: [ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_WILDCARD] };
+      const overrides = { allowedTools: ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS };
       assert.notEqual(
         ClaudeAdapter.claudeEffectiveQueryPolicyKey(queryPolicy, overrides),
         ClaudeAdapter.claudeEffectiveQueryPolicyKey(queryPolicy, {
@@ -1896,6 +2112,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
 describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mode", () => {
   it("marks asks that full access could not auto-allow and strips ANSI from the CLI's reason", () => {
     const presentation = ClaudeAdapter.claudeApprovalPresentation({
+      toolName: "Bash",
       permissionMode: "bypassPermissions",
       prompt: 'Claude wants to run rm -r -- "$rr/$h"',
       callbackOptions: {
@@ -1910,6 +2127,53 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
         { decision: "decline", label: "Decline" },
         { decision: "accept", label: "Approve" },
       ],
+    });
+  });
+
+  describe("#525 the tool_call relay never carries a standing grant", () => {
+    const relay = "mcp__ahrena-code__tool_call";
+
+    it("#525/AC-1 offers only Decline and Approve for the relay, and keeps the session option for other tools", () => {
+      const relayPresentation = ClaudeAdapter.claudeApprovalPresentation({
+        toolName: relay,
+        permissionMode: "default",
+        prompt: "Claude wants to call tool_call",
+        callbackOptions: {},
+      });
+      assert.deepEqual(relayPresentation.options, [
+        { decision: "decline", label: "Decline" },
+        { decision: "accept", label: "Approve" },
+      ]);
+
+      const otherPresentation = ClaudeAdapter.claudeApprovalPresentation({
+        toolName: "mcp__ahrena-code__create_issue",
+        permissionMode: "default",
+        prompt: "Claude wants to call create_issue",
+        callbackOptions: {},
+      });
+      assert.equal(otherPresentation.options, undefined);
+    });
+
+    it("#525/AC-1 treats acceptForSession on the relay as one approval with no session rule", () => {
+      const result = ClaudeAdapter.permissionResultFromDecision({
+        toolName: relay,
+        decision: "acceptForSession",
+        toolInput: { name: "delegate_task" },
+        toolUseID: "relay-1",
+        suggestions: [
+          {
+            type: "addRules",
+            rules: [{ toolName: relay }],
+            behavior: "allow",
+            destination: "session",
+          },
+        ],
+      });
+      assert.equal(result.behavior, "allow");
+      if (result.behavior === "allow") {
+        assert.equal(result.decisionClassification, "user_temporary");
+        assert.equal("updatedPermissions" in result, false);
+      }
     });
   });
 

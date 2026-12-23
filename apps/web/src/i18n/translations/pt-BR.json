@@ -8018,6 +8018,16 @@
   "c5411f9b4e5753a8": "Pesquisar projetos...",
   "a39800db88f2d5c6": ["Configurações do projeto ", ["project"]],
   "67869bdb794465ef": "Resultados da pesquisa de threads",
+  "71fbb3b5632387ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Mais ", ["count"], " chat tem esta tag"],
+        "other": ["Mais ", ["count"], " chats têm esta tag"]
+      }
+    ]
+  ],
   "234faf7d865dd9e7": "Não foi possível pesquisar nas mensagens das threads",
   "783b07af89f80cc1": "Nenhuma thread encontrada",
   "ca631f58b4dc43da": "Nenhuma thread ativa nestes projetos",
@@ -8488,6 +8498,7 @@
     " mais em Itens vinculados"
   ],
   "4d6f7abb7c73b034": "Pilha",
+  "9576921fa60d6fcb": "Não foi possível atualizar as tags",
   "0c48e9d021669ff5": [
     [
       "count",
@@ -8779,6 +8790,7 @@
   "1ec1d0e5f1f3b568": "Continuar em novo chat…",
   "3c857a9759c68dc6": "Gerando novamente…",
   "a63790d180d14271": "Gerar título novamente",
+  "b0682a61894cc9c4": "Tags…",
   "9d28d58651b90271": "Marcar como não lida",
   "6e877b0f8c1cf78e": "Sem grupo",
   "37217296b2d03faf": "Mover para projeto…",
@@ -11911,6 +11923,8 @@
   "47858a23ae75e538": "Checkout trocado, mas não foi possível atualizar a thread",
   "61538f025c25d18f": "Falha ao parar o trabalho em segundo plano.",
   "7675677d0e0f3d4d": "Esta thread não está mais disponível",
+  "ca7645829cd588b4": "Esta thread está oculta pelo filtro de tags",
+  "75bb2b0c280ce872": "Não foi possível carregar esta thread",
   "28b9ab2fb372233a": ["Adiada, faltam ", ["remaining"]],
   "5d941e754e3b1b2f": "Adiadas",
   "4a837115df4980bb": "Despertando...",
@@ -13019,11 +13033,66 @@
   "7a35b2050efbd057": ["Atividade (", ["count"], ")"],
   "7bab2b82defa0500": "Você não pode comentar aqui.",
   "516def6f5a881e00": "Fecha esta issue",
+  "e0854c63dd764d38": "O rastreador de issues está limitando as requisições. Tente de novo mais tarde.",
+  "241053ea144cc19c": "O rastreador de issues não está disponível neste ambiente.",
+  "3a1a7a2c38964671": "O rastreador de issues está sem credenciais válidas. Confira a conta nas Configurações.",
+  "5b85c72ea26b44b3": "A requisição ao rastreador de issues falhou.",
+  "b069c5989bb8e679": ["Nenhum projeto está ligado ao repositório ", ["repository"], "."],
+  "55e1aa43775df892": [
+    "Cria uma thread no projeto ",
+    ["project"],
+    " e envia a issue para a Athena."
+  ],
+  "193c7c513496e8a6": [
+    "Adicione como projeto uma cópia local de ",
+    ["repository"],
+    " e inicie de novo."
+  ],
+  "896193a7deec60fb": "Este projeto não tem modelo padrão. Escolha um modelo para continuar.",
+  "7beb5f5865d759b4": "O provedor do modelo padrão não está disponível neste ambiente. Escolha outro.",
+  "79896b3022f50f65": ["Conta: ", ["account"], " · padrão do projeto"],
+  "1a52bef06dea988c": ["Conta: ", ["account"], " · só nesta thread; o padrão do projeto não muda"],
+  "21827046383a713a": "Não foi possível iniciar",
+  "7cf1e574b538aab8": "O provedor do modelo escolhido está desativado. Escolha outro modelo ou conta.",
+  "49303b039e7e7739": ["A thread não foi criada. Código: ", ["id"]],
+  "1cead994d216a146": [
+    "O desenvolvimento não foi iniciado e nada ficou para trás. Código: ",
+    ["id"]
+  ],
+  "df230ae760f07b47": "Issue longa demais",
+  "40a6ae70bc73d0a6": "A issue não cabe na primeira mensagem. Encurte a issue e tente de novo.",
+  "3d123a64e21a8e57": "Issue fechada",
+  "37f980781e87f090": "Não dá para iniciar o desenvolvimento em uma issue fechada.",
   "fd93f4720ff70aaf": "Nenhum",
   "b6a29fff7c7c0808": "Nenhum",
   "54420465784bb1bd": "Carregar comentários mais antigos",
   "a315f1af55e1949b": "Não foi possível carregar os comentários.",
   "9d82ebf35bfb4043": "Nada aconteceu aqui ainda.",
+  "34bcd5afe3f15bb6": "Concluída",
+  "9cf081dbd1cf227d": "Desenvolvimento",
+  "53721492eb075947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Mais ", ["count"], " pull request"],
+        "other": ["Mais ", ["count"], " pull requests"]
+      }
+    ]
+  ],
+  "2e4c9e60bbdd1543": "Você não tem permissão para iniciar threads neste ambiente.",
+  "80200ff4322d249c": "Não foi possível carregar as threads desta issue.",
+  "db84a4045d990811": "Tentar de novo",
+  "7a45875c1cadaf11": "Nenhuma thread ainda.",
+  "6484ce4d1d6b8ce8": [
+    "Ver todas as threads (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "9b4dc845e7cc8735": "Iniciar desenvolvimento",
   "72676bb6ee0259c2": "Estado",
   "b41dac24853bef0c": "Envolvimento",
   "5bcb1854d06fdb27": [["hidden"], " ocultos"],
@@ -16222,6 +16291,12 @@
   "cbff27b770de81c2": "Configuração necessária",
   "1c5879d287821457": "Definir como padrão",
   "4082cde5252183e6": "Acessível em",
+  "9eff526e3f181894": "Nome do Auto",
+  "08b7b82f275493f8": [
+    "O nome com que o Auto aparece no compositor, na prateleira de agentes e na barra lateral. Deixe vazio para usar Ahrena Auto. Até ",
+    ["max"],
+    " caracteres. Vale para todos os clientes deste servidor."
+  ],
   "d64b34892912ad5c": "Neutro",
   "f492ce04ea9b4965": "Product Manager",
   "057a9523528dfadf": "Tech Lead",
@@ -16229,92 +16304,34 @@
   "bbb132fa3d1b96f5": "Personalidade do Auto",
   "bb45f1f3e73b1a88": "Misto",
   "73ae213e9dd0e4ad": "Válida",
-  "100b09abb69f786c": "Não salva",
   "4e5f462e72515eca": "Expirada",
   "10341f538c324db4": "Sem sessão",
   "a069b8e067b76254": "Aguardando você",
-  "3e6433fd2b144d66": "Escolher conta",
   "921e608e5fef7ef6": "Erro",
-  "dd00a1ae7e29294b": ["expira às ", ["time"], " (em ", ["duration"], ")"],
   "81f117fc04288ace": ["expirou às ", ["time"]],
-  "a6627181f510aa24": "https://minha-org.awsapps.com/start",
   "937b7f25a549ac5a": "Região",
-  "40b865f7f3f22560": "Escolha a região",
   "4f1c7fdfd093a841": "AWS",
-  "4f7b3858eaff555e": "Entre pelo IAM Identity Center da sua organização. Não é preciso ter o AWS CLI instalado.",
-  "453bc3e3ef2bdb32": "Sair da AWS?",
-  "366bf979d02d5e30": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Sair encerra a sessão neste computador e fecha o ",
-          ["count"],
-          " túnel SSM aberto com a sessão ",
-          ["session"],
-          ". Os servidores nos nós continuam rodando."
-        ],
-        "other": [
-          "Sair encerra a sessão neste computador e fecha os ",
-          ["count"],
-          " túneis SSM abertos com a sessão ",
-          ["session"],
-          ". Os servidores nos nós continuam rodando."
-        ]
-      }
-    ]
-  ],
-  "66716f12b6afb42f": "Sair e fechar túneis",
   "f2c751af35c5bd06": "O código expirou",
-  "0b78d8668772c095": "A página da AWS não foi confirmada a tempo. Gere um novo código e tente de novo.",
-  "0ebb4cfe895d535c": "O acesso foi negado no navegador",
-  "6b5934a59e980e2c": "O login foi cancelado ou recusado na página da AWS. Tente de novo.",
-  "ba24947f7bd27615": "Não foi possível alcançar a AWS",
-  "050f1ebb04ddec9a": "Confira sua conexão com a internet e tente de novo.",
-  "16d5ef626591686c": "A AWS não reconheceu esta URL de início ou região",
-  "be109f9ad0514403": "Confira os dois com quem cuida do seu acesso à AWS.",
   "a5c928e2b1fe40ff": "O login não foi concluído",
-  "5c3765486016814c": "A AWS não conseguiu concluir a solicitação. Tente entrar novamente.",
-  "009262130d94258e": "Sua sessão da AWS expirou",
-  "d1a4b464b98fcf21": "Os túneis SSM que usam esta sessão caem junto. Para subi-los de novo, entre de novo.",
-  "267c7e4523dcc108": "Não foi possível guardar a sessão com segurança neste Mac",
-  "26d4faca8e59c766": "O login vale até você sair do app e não será mantido depois.",
-  "c4827349af46a4fa": "Gerar novo código",
   "cdb33d4b3f4289df": "Entrar",
   "3da86cef81e602b8": "Entrar de novo",
-  "76e554d2a25e067f": "Trocar conta ou papel",
   "78a1a02732fc74e8": "Sair",
-  "b09fd4084983ad18": "Remover sessão",
-  "2381137e1d750e76": "Sessões encontradas em ~/.aws/config",
-  "ddf98d2cedac167b": "Importar da configuração da AWS",
-  "5f2232bfd64fe3e1": "URL de início",
-  "9d7972eab91ae593": "O endereço do portal de acesso da sua organização. O nome da sessão vem dele.",
-  "3f227dd7770f2208": "Informe um endereço https, como https://minha-org.awsapps.com/start",
   "b56c8c003c79841d": "Região",
-  "f26c9abaaf0e7332": "Adicionar sessão",
-  "7152049df70ee8d3": "Nenhuma sessão da AWS. Use Adicionar sessão para informar a URL de início e a região.",
-  "95be2cd408b68de0": "NUVEM",
   "8e3ffbc72c781c0b": "SESSÃO",
   "d47e4552498e7c8d": "CONTA E PAPEL",
   "67afd65df1946e7b": "ESTADO",
   "8fd76fb760f07d7b": "Ações",
-  "b840d228f6a86d55": "Entrar abre o navegador deste Mac e conclui o login pelo SDK da AWS, sem a AWS CLI.",
+  "d41f23ffc0b8e8cf": "Perfis sem IAM Identity Center",
+  "e4c530bae9471ee1": "Eles não são gerenciados aqui.",
   "17cdfdd56d10330a": [
     "Abra o navegador, entre e confirme que o código da página é este. O código vale por mais ",
     ["time"],
     "."
   ],
+  "b6c2fec3cefce10f": "Conclua o login na página que a AWS CLI abriu no navegador.",
   "fc4d22d805be5987": "Conta",
-  "ba8341d11497781a": "Papel",
   "366e370da9d8b04c": "Abrir navegador",
   "daf8daec701f0863": "Conta",
-  "5c9d8e78473e997d": "Contas a que você tem acesso neste portal.",
-  "22c0520e4b53450c": "Buscando contas…",
-  "882899ce03a4baa3": "Papel",
-  "731833c63daa24aa": "O que o Ahrena Code pode fazer nessa conta.",
-  "82388185acf46839": "Buscando papéis…",
-  "cc56a3f531a20c49": "Você pode trocar a conta ou o papel depois, sem entrar de novo.",
   "61918b75e76d6335": "Equilibrado",
   "60be730d7d5032dc": "Desempenho",
   "1cf82eac83527dee": "Economia de bateria",
@@ -18173,6 +18190,38 @@
     }
   ],
   "846db57c25342778": "Todos os modelos",
+  "858a6f929e866c52": "Expirando",
+  "8ffed26e5fede38e": "Não verificada",
+  "c63e0724ea81fa5f": ["até ", ["time"]],
+  "b4cf7f9fb3dbce53": [
+    "Esta sessão não pode entrar por aqui. Entre pelo terminal de ",
+    ["machine"],
+    "."
+  ],
+  "91d606a3584cf5be": ["O login está sendo feito em ", ["machine"], ", não neste Mac."],
+  "7318da75ef4e044a": ["Aguardando o código de ", ["machine"], "."],
+  "f867924bd1cc58d4": "A AWS não conseguiu concluir o pedido. Tente entrar de novo.",
+  "fc26b2ed6de4d6ba": ["Não foi possível começar o login em ", ["machine"]],
+  "7dd0df29c5b6cd99": "A AWS CLI dessa máquina recusou o pedido. Confira a instalação dela e tente de novo.",
+  "6f6ba6aae9213e05": "A página da AWS não foi confirmada a tempo. Entre de novo para gerar outro código.",
+  "702e2615dfbf208c": ["Lendo as sessões de ", ["machine"]],
+  "a03a9a092c4983f4": [
+    "Não foi possível ler as sessões de ",
+    ["machine"],
+    ". As sessões de lá ficam de fora até ela responder."
+  ],
+  "21f08d294a92be6c": ["A AWS CLI v2 não está instalada em ", ["machine"], "."],
+  "f935d0c406ff9526": [
+    ["machine"],
+    " não tem sessões do IAM Identity Center na configuração da AWS."
+  ],
+  "17c16d1c5dcc1b87": "Sessões do IAM Identity Center encontradas na configuração da AWS deste Mac e de cada ambiente conectado. Elas usam a AWS CLI, então o login é feito na máquina de cada sessão.",
+  "5b7851c25acdca4e": "Este Mac",
+  "8755e3f40da87981": "Tentar de novo",
+  "16fb9a1f1a97e8d3": "Nenhuma sessão do IAM Identity Center neste Mac nem em um ambiente conectado.",
+  "80fc6df49a3d2c86": "MÁQUINA",
+  "ee27818aa1fa1c7c": "EXPIRA",
+  "567f925f93e7cb7f": "O login roda a AWS CLI na máquina da sessão, e a sessão fica no cache da própria CLI.",
   "46d479d1b152442f": [["server"], " salvo"],
   "d4a54e392cc7b9aa": [["server"], " adicionado"],
   "f59c4eab59b5c8dd": "Adicionar um servidor MCP",
@@ -20770,6 +20819,10 @@
   "64cef57996ed069d": "Sessão removida",
   "146520b52fc8d0d7": "Sem leitura",
   "6d8f6e9da7fd82ad": [["responding"], " de ", ["total"], " respondendo"],
+  "3e73f585a7a44e40": "O ~/.ahrena-console/machines.json é inválido. Corrija-o para parar o túnel por aqui.",
+  "9f31a41c21621894": "Não foi possível ler o ~/.ssh/config. Corrija-o para parar o túnel por aqui.",
+  "a2e095f129eef7da": "O ~/.ahrena-console/machines.json é inválido. Corrija-o para subir este túnel por aqui.",
+  "b8dd9eb5b809a38e": "Não foi possível ler o ~/.ssh/config. Corrija-o para subir este túnel por aqui.",
   "2387097a46df6261": "Conectada",
   "3c1fd8b29e97d7ba": "Sem conexão",
   "fa0da20aa706aa45": "Subindo o túnel",
@@ -20792,6 +20845,7 @@
   "fcefe6476137fd72": "Só entrar",
   "fe4ba28687af8e38": "Entrar na AWS e subir o túnel",
   "06a7949fac7f45c9": "NO MAC",
+  "be6e2e0c979e1079": "NESTA MÁQUINA",
   "9cde2da1e1b694f5": "NA MÁQUINA",
   "dc3ef55865bdafc7": "O QUE É",
   "a4421fc77e993e09": "Parar o túnel",
@@ -20890,12 +20944,13 @@
   "d64b83181f09705f": "O que será preenchido",
   "39339c3999b33525": "Não reconhecemos o formato. Adicione essas portas manualmente.",
   "e3c7ffb7765c1405": "Lendo o ~/.ssh/config…",
+  "8d7f76be6436f65d": "Todos os hosts do ~/.ssh/config já estão na lista.",
   "86b018e54a7f7923": "Importar do ~/.ssh/config",
   "6afd8ef3d9dc0b8a": "O Ahrena Code só lê este arquivo e nunca o altera. Escolha um Host para preencher a conexão.",
   "e30b840393c5dc4c": "Importar",
   "b353654c23407cf0": "Entre antes na AWS, na seção acima.",
   "4c3795171e2992a6": "SSM",
-  "29e5a801436744d5": "Conexões com máquinas na AWS, abertas pelo AWS Systems Manager. Não é preciso ter o AWS CLI nem o plugin do Session Manager instalados.",
+  "65c26316902204f0": "Conexões com máquinas na AWS, abertas pelo AWS Systems Manager. Elas usam a sessão da AWS CLI do perfil escolhido, então a AWS CLI v2 precisa estar instalada e com o login feito. Não é preciso ter o plugin do Session Manager instalado.",
   "076a5a5782841070": "Não foi possível ler as conexões SSM salvas. Tente de novo.",
   "79ca15a1fb79879b": "Entre antes na AWS",
   "509861772dba555c": "Uma conexão usa uma sessão da AWS. Entre na seção acima.",
@@ -20906,6 +20961,7 @@
   "97c2a69992d1df69": ["Remover a conexão ", ["name"], "?"],
   "e6b721ad5e50ce4c": "O túnel é parado, se estiver no ar, e a conexão sai deste computador. O seu ~/.ssh/config não é alterado.",
   "4941155566a0ed44": "Remover conexão",
+  "8132dab639be1b8c": "O túnel para. O que roda na máquina continua rodando, mas você perde o acesso por aqui até subir o túnel de novo.",
   "76bfeac63b0468c2": [
     [
       "count",
@@ -22108,6 +22164,7 @@
   "e43e8519d72ec060": "beta abas chat navegador documentos área de trabalho",
   "535729964a8eaf25": "Ahrena agentes experimentais continuação",
   "c4a42d5471320ac7": "Auto voz estilo tom product manager tech lead neutro themis athena",
+  "b39f2a5432e9beb3": "Auto nome renomear chamar assistente coordenador rótulo",
   "743dda5e37bdd614": "beta pastas projeto árvore barra lateral clássica",
   "43eeee8c6cc810b8": "beta barra lateral sem graça pasta linhas várias linhas branch pull request detalhes",
   "87826b0c9c56666e": "ocultar chamadas de ferramentas comandos edições pesquisas registro de trabalho atividade chat silencioso zen só respostas finais",
@@ -22312,13 +22369,9 @@
   "ff7de17df4c78208": "A API da área de transferência não está disponível para copiar o código da AWS.",
   "f40df651bc5d3503": "Não foi possível copiar o código da AWS para a área de transferência.",
   "fba368ff0369d797": "Não foi possível copiar o código",
-  "7f6f6a8f67be4383": "Você saiu da AWS",
   "b8470add23e5f263": "Não foi possível acessar o aplicativo desktop.",
   "918b35e730fabe40": "Outra ação AWS está em andamento.",
-  "cebcea4a94843958": "Essa conta ou perfil de acesso não está mais disponível. Entre novamente.",
   "48d238512b58104a": "Essa sessão não existe mais.",
-  "66ce024a9397767c": "Já existe uma sessão com esse nome.",
-  "ed480e77064a0205": "Você pode manter até 32 sessões.",
   "1591611d81463719": "Esta conexão não pode testar hosts de dispositivos.",
   "abf442f5d96ccc55": "Falha ao salvar as ações do projeto",
   "6e3ed65e6d847101": "Nenhuma máquina disponível, ou outra alteração de ações está sendo salva.",
@@ -23077,6 +23130,17 @@
   "acf04563f65f2f57": ["Brilho ", ["value"], "%"],
   "9c015d3d034316cb": "Use as setas para ajustar o valor em foco. Segure Shift para passos maiores. Use Home e End para o mínimo e o máximo. Pressione Tab para alternar entre saturação e brilho.",
   "d1e37949be64f38d": "Fechar",
+  "ef504ed071f69a44": "Iniciando...",
+  "6f2635e2ffcfa3c2": "Tentar de novo",
+  "b72e8f72cbb9e9b3": "Iniciar",
+  "b1ac0f7c1bfe83ca": "Repositório sem projeto",
+  "373c9ca7ccd07879": "Como adicionar",
+  "410fbbc80e6d7daf": "Nenhum provedor disponível",
+  "08e3804ba08f93fb": "Ative um provedor neste ambiente para iniciar o desenvolvimento.",
+  "b3df0e61d64738a1": "Modelo e conta",
+  "2c700863462170e4": "Configurar provedores",
+  "dee0cb477770e05a": "A thread foi iniciada, mas ainda não chegou a este cliente.",
+  "cd4a70c05d3bb23c": "Esta issue já tinha uma thread ativa.",
   "38f796092bf8ccab": "Fechar",
   "3d47d465b2ca37d7": [
     "Não foi possível ler ",
@@ -24441,6 +24505,7 @@
   "d1f5354a78226035": "Esta thread está em sua própria janela",
   "8f854df0cff4fba4": "Trazer de volta para cá",
   "42b160509203f90d": "Mostrar janela",
+  "25a950d77f966619": "Esta thread está arquivada",
   "4e4aef4304d3d46b": "Voltar para a janela principal",
   "fdce7a834dd0dc4e": "Abrir em janela separada",
   "1fc9a5b50f2757e7": "Não foi possível abrir a janela da thread",
@@ -24818,6 +24883,54 @@
   "4b0d04596075e4c8": "Todos os repositórios usam a conta padrão. Adicione uma substituição para usar outro login em um proprietário ou repositório.",
   "1c62629150f90c20": "Todos os repositórios deste proprietário",
   "d474542c17ada902": "Adicionar substituição",
+  "a9c744b211a180ea": "Tags",
+  "969bda42a0c00b71": ["Uma tag pode ter no máximo ", ["max"], " caracteres."],
+  "af04ffe503bc271c": "Uma tag deve ser uma única linha de texto.",
+  "f88f0d7b775ee1db": ["Este chat já tem a tag ", ["tag"], "."],
+  "2b68ff9d4c1a01a0": "Busque por #tag na barra lateral para listar os chats que a usam.",
+  "85d9e6e1590f3bf5": "Este chat ainda não tem tags",
+  "c1fdf153780cfba3": ["Remover a tag ", ["tag"]],
+  "cb0336321f37a909": "Salvando a tag…",
+  "2e4b3bd04932b653": "Adicionar uma tag",
+  "ec70556525118ca9": ["Já existe a tag ", ["tag"], ", com maiúsculas e minúsculas diferentes."],
+  "0aa9f4d764968a61": "Usadas em outros chats",
+  "994985765c9d39a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " chat"],
+        "other": [["count"], " chats"]
+      }
+    ]
+  ],
+  "d38ae2f7d4dd9f4c": "Concluir",
+  "42898b2442a34c25": ["Mostrar chats com a tag ", ["tag"]],
+  "bbe8744dcc9663e0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Mais ", ["count"], " tag: ", ["tags"]],
+        "other": ["Mais ", ["count"], " tags: ", ["tags"]]
+      }
+    ]
+  ],
+  "1ac4d5c1f542ad84": "Nenhuma tag ainda. Adicione uma no menu de um chat: Tags…",
+  "b6571c5313f6baf4": "Escolha uma tag para listar os chats",
+  "0a890f48b065ebb4": "Tags em uso",
+  "544809a1c9ac274f": [
+    "Nenhum chat com a tag",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
   "90f1d23f6384747c": "Não foi possível guardar o vínculo com a VPN. Tente novamente.",
   "4ad03c9432bfc532": "Subagentes sob as threads",
   "79f74730c0b17def": "Redefinir subagentes sob as threads para o padrão",

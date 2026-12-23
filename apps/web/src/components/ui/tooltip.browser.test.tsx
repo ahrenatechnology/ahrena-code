@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
@@ -21,6 +22,32 @@ function TimelineAction({ shared }: { shared: boolean }) {
       <TooltipTrigger>Timeline action</TooltipTrigger>
       <TooltipPopup>Description</TooltipPopup>
     </Tooltip>
+  );
+}
+
+/**
+ * Shifts on native pointerenter/leave, not a CSS `:hover` class: Tailwind gates hover variants behind
+ * `@media (hover: hover)`. Native leave also fires for the portaled popup; React's would not.
+ */
+function ShiftingRow({ children }: { children: (shifted: boolean) => ReactNode }) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [shifted, setShifted] = useState(false);
+  useEffect(() => {
+    const row = rowRef.current;
+    if (row === null) return;
+    const shift = () => setShifted(true);
+    const unshift = () => setShifted(false);
+    row.addEventListener("pointerenter", shift);
+    row.addEventListener("pointerleave", unshift);
+    return () => {
+      row.removeEventListener("pointerenter", shift);
+      row.removeEventListener("pointerleave", unshift);
+    };
+  }, []);
+  return (
+    <div ref={rowRef} className="flex w-64 justify-end p-2">
+      {children(shifted)}
+    </div>
   );
 }
 
@@ -158,40 +185,43 @@ it("opens the next menu item's tooltip when the menu moves focus to it", async (
 it("keeps a held side popup in place when its trigger moves as the pointer enters the popup", async () => {
   await using screen = await render(
     <SharedTooltipProvider>
-      <div className="group flex w-64 justify-end p-2">
-        {/* Like a sidebar row whose hover actions push its badge aside, then hide when the row loses hover.
-            The badge moves less than half its width, so the pointer stays on it and off the popup. */}
-        <SharedTooltipTrigger
-          label="Linked pull request"
-          side="right"
-          align="start"
-          sideOffset={0}
-          holdPositionOnExit
-          render={<button type="button" className="w-24 group-hover:mr-8" />}
-        >
-          Badge
-        </SharedTooltipTrigger>
-      </div>
+      {/* Like a sidebar row whose hover actions push its badge aside, then hide when the row loses hover.
+          The badge moves less than half its width, so the pointer stays on it and off the popup. */}
+      <ShiftingRow>
+        {(shifted) => (
+          <SharedTooltipTrigger
+            label="Linked pull request"
+            side="right"
+            align="start"
+            sideOffset={0}
+            holdPositionOnExit
+            render={<button type="button" className={shifted ? "mr-8 w-24" : "w-24"} />}
+          >
+            Badge
+          </SharedTooltipTrigger>
+        )}
+      </ShiftingRow>
     </SharedTooltipProvider>,
   );
 
   const trigger = screen.getByRole("button", { name: "Badge" });
+  const restLeft = trigger.element().getBoundingClientRect().left;
   await userEvent.hover(trigger);
   const label = page.getByText("Linked pull request");
   await expect.element(label).toBeVisible();
   const popup = label.element().closest<HTMLElement>('[data-slot="tooltip-popup"]')!;
-  const triggerLeft = trigger.element().getBoundingClientRect().left;
-  await vi.waitFor(() =>
-    expect(popup.getBoundingClientRect().left).toBeCloseTo(
-      trigger.element().getBoundingClientRect().right,
-      0,
-    ),
-  );
+  const settle = { timeout: 5_000 };
+  await vi.waitFor(() => {
+    const shifted = trigger.element().getBoundingClientRect();
+    expect(shifted.left).toBeLessThan(restLeft);
+    expect(popup.getBoundingClientRect().left).toBeCloseTo(shifted.right, 0);
+  }, settle);
   const popupLeft = popup.getBoundingClientRect().left;
 
   await userEvent.hover(popup);
-  await vi.waitFor(() =>
-    expect(trigger.element().getBoundingClientRect().left).toBeGreaterThan(triggerLeft),
+  await vi.waitFor(
+    () => expect(trigger.element().getBoundingClientRect().left).toBeCloseTo(restLeft, 0),
+    settle,
   );
   await expect.element(label).toBeVisible();
   await vi.waitFor(() => expect(document.getAnimations()).toEqual([]));

@@ -6,6 +6,7 @@ import {
   type DesktopSsmConnectionConfig,
   type DesktopSsmConnectionView,
   type DesktopSsmMachineSearch,
+  type DesktopSsmMachineView,
   type DesktopSsmMachineSearchRequest,
   type DesktopSsmSshConfigImport,
   type DesktopSsmState,
@@ -18,7 +19,6 @@ import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { toastManager } from "../ui/toast";
 import type { SsmConnectionDraft, SsmSectionActions, SsmSectionView } from "./connectionsView";
 import { useAwsConnections } from "./useAwsConnections";
-import { openTunnelIds } from "./SsmConnections.logic";
 import { useSsmConnections } from "./useSsmConnections";
 
 const config: DesktopSsmConnectionConfig = {
@@ -76,7 +76,7 @@ const awsState: DesktopAwsState = {
       problem: null,
     },
   ],
-  importable: [],
+  outOfScope: [],
   flow: null,
   problem: null,
 };
@@ -140,20 +140,19 @@ function installDesktop(initial: DesktopSsmState, options: DesktopOptions = {}) 
 interface Hooked {
   view: SsmSectionView | null;
   actions: SsmSectionActions | null;
-  stopTunnelsOf: ((sessionName: string) => Promise<boolean>) | null;
 }
 
 function Probe({ onResult }: { readonly onResult: (result: Hooked) => void }) {
   const aws = useAwsConnections();
   const ssm = useSsmConnections(aws);
   useEffect(() => {
-    onResult({ view: ssm.view, actions: ssm.actions, stopTunnelsOf: ssm.stopTunnelsOf });
+    onResult({ view: ssm.view, actions: ssm.actions });
   });
   return null;
 }
 
 const mount = async () => {
-  const hooked: Hooked = { view: null, actions: null, stopTunnelsOf: null };
+  const hooked: Hooked = { view: null, actions: null };
   const screen = await render(<Probe onResult={(result) => Object.assign(hooked, result)} />, {
     locale: "pt-BR",
   });
@@ -387,154 +386,6 @@ describe("useSsmConnections copying the ProxyCommand line", () => {
   });
 });
 
-describe("useSsmConnections stopping tunnels before the first read settled", () => {
-  const up = connection({ state: "up" });
-  const pendingThen = (later: () => Promise<DesktopSsmState>) => {
-    let calls = 0;
-    return vi.fn(() => (++calls === 1 ? new Promise<DesktopSsmState>(() => {}) : later()));
-  };
-
-  it("reads the state first and stops what it shows", async () => {
-    const getState = pendingThen(async () => ssmState([up]));
-    using desktop = installDesktop(ssmState([up]), { getState });
-    await using mounted = await mount();
-    let stopped = false;
-    await act(async () => {
-      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? false;
-    });
-    expect(stopped).toBe(true);
-    expect(getState).toHaveBeenCalledTimes(2);
-    expect(desktop.controlSsm.mock.calls.map(([action]) => action)).toEqual([
-      { action: "stop", id: "workstation" },
-    ]);
-  });
-
-  it("refuses to go on, with the unreachable toast, when that read fails", async () => {
-    const getState = pendingThen(async () => {
-      throw new Error("secret-internal-detail");
-    });
-    using desktop = installDesktop(ssmState([up]), { getState });
-    const toast = vi.spyOn(toastManager, "add");
-    await using mounted = await mount();
-    let stopped = true;
-    await act(async () => {
-      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? true;
-    });
-    expect(stopped).toBe(false);
-    expect(desktop.controlSsm).not.toHaveBeenCalled();
-    expect(titles(toast)).toEqual(["Não foi possível acessar o aplicativo desktop."]);
-    expect(JSON.stringify(toast.mock.calls)).not.toContain("secret-internal-detail");
-  });
-
-  it("goes on when the SSM module is disabled", async () => {
-    const disabled: DesktopSsmState = {
-      status: "disabled",
-      connections: [],
-      problem: null,
-      storeUnreadable: false,
-    };
-    using desktop = installDesktop(disabled, { getState: pendingThen(async () => disabled) });
-    await using mounted = await mount();
-    let stopped = false;
-    await act(async () => {
-      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? false;
-    });
-    expect(stopped).toBe(true);
-    expect(desktop.controlSsm).not.toHaveBeenCalled();
-  });
-
-  it("does not lose the AWS sign-out on a desktop without the SSM bridge methods", async () => {
-    using _desktop = installDesktop(ssmState([up]));
-    const bridge = window.desktopBridge as Partial<DesktopBridge>;
-    delete bridge.getSsmState;
-    delete bridge.controlSsm;
-    delete bridge.onSsmState;
-    await using mounted = await mount();
-    let stopped = false;
-    await act(async () => {
-      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? false;
-    });
-    expect(stopped).toBe(true);
-  });
-});
-
-describe("useSsmConnections stopping tunnels of a session", () => {
-  it("stops a tunnel whose process lives although its ports stopped answering", async () => {
-    const silent = connection({
-      state: "down",
-      tunnel: {
-        sessionId: "acme",
-        since: "2026-12-19T06:11:00.000Z",
-        ended: false,
-        stopFailed: false,
-      },
-      lastError: {
-        reason: "core-not-answering",
-        at: "2026-12-19T07:00:00.000Z",
-        exitCode: null,
-        holder: null,
-        session: null,
-      },
-      actions: { start: true, stop: true, reconnect: true, loginAndStart: false },
-    });
-    using desktop = installDesktop(ssmState([silent]));
-    await using mounted = await mount();
-    await vi.waitFor(() => expect(mounted.hooked.view?.connections).toHaveLength(1));
-    let stopped = false;
-    await act(async () => {
-      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? false;
-    });
-    expect(stopped).toBe(true);
-    expect(desktop.controlSsm.mock.calls.map(([action]) => action)).toEqual([
-      { action: "stop", id: "workstation" },
-    ]);
-  });
-
-  const two = [
-    connection({ state: "up" }),
-    connection({ state: "up" }, { ...config, id: "lab", forwards: [] }),
-    connection({ state: "down" }, { ...config, id: "idle", forwards: [] }),
-    connection(
-      { state: "up", cloud: { sessionId: "other", state: "valid", expiresAt: null } },
-      {
-        ...config,
-        id: "elsewhere",
-        sessionId: "other",
-        forwards: [],
-      },
-    ),
-  ];
-
-  it("sends stop for each open tunnel of that session, in order, and nothing else", async () => {
-    using desktop = installDesktop(ssmState(two));
-    await using mounted = await mount();
-    await vi.waitFor(() => expect(mounted.hooked.view?.connections).toHaveLength(4));
-    let stopped = false;
-    await act(async () => {
-      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? false;
-    });
-    expect(stopped).toBe(true);
-    expect(desktop.controlSsm.mock.calls.map(([action]) => action)).toEqual([
-      { action: "stop", id: "workstation" },
-      { action: "stop", id: "lab" },
-    ]);
-  });
-
-  it("stops at the first refusal and reports it", async () => {
-    using desktop = installDesktop(ssmState(two), {
-      control: async () => ssmState(two, "busy"),
-    });
-    await using mounted = await mount();
-    await vi.waitFor(() => expect(mounted.hooked.view?.connections).toHaveLength(4));
-    let stopped = true;
-    await act(async () => {
-      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? true;
-    });
-    expect(stopped).toBe(false);
-    expect(desktop.controlSsm).toHaveBeenCalledOnce();
-  });
-});
-
 const runningJob = (kind: "start" | "stop" | "reconnect" | "login-and-start") => ({
   kind,
   steps: ["start", "read"] as const,
@@ -562,60 +413,6 @@ describe("useSsmConnections removing one connection", () => {
   });
 });
 
-describe("useSsmConnections stopping what a session still runs", () => {
-  const starting = (id: string, kind: "start" | "stop" | "reconnect" | "login-and-start") =>
-    connection(
-      {
-        state: kind === "stop" ? "stopping" : "starting",
-        job: runningJob(kind),
-        actions: { start: false, stop: false, reconnect: false, loginAndStart: false },
-      },
-      { ...config, id, forwards: [] },
-    );
-
-  it("cancels a start in progress and stops the tunnel that is up, in order", async () => {
-    const mixed = [
-      connection({ state: "up", actions: { ...connection().actions, stop: true } }),
-      starting("booting", "start"),
-      starting("coming-back", "reconnect"),
-      starting("signing-in", "login-and-start"),
-    ];
-    using desktop = installDesktop(ssmState(mixed));
-    await using mounted = await mount();
-    await vi.waitFor(() => expect(mounted.hooked.view?.connections).toHaveLength(4));
-    let stopped = false;
-    await act(async () => {
-      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? false;
-    });
-    expect(stopped).toBe(true);
-    expect(desktop.controlSsm.mock.calls.map(([action]) => action)).toEqual([
-      { action: "stop", id: "workstation" },
-      { action: "cancel", id: "booting" },
-      { action: "cancel", id: "coming-back" },
-      { action: "cancel", id: "signing-in" },
-    ]);
-  });
-
-  it("leaves a stop that is already running alone", async () => {
-    using desktop = installDesktop(ssmState([starting("leaving", "stop")]));
-    await using mounted = await mount();
-    await vi.waitFor(() => expect(mounted.hooked.view?.connections).toHaveLength(1));
-    let stopped = false;
-    await act(async () => {
-      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? false;
-    });
-    expect(stopped).toBe(true);
-    expect(desktop.controlSsm).not.toHaveBeenCalled();
-  });
-
-  it("does not count a start in progress as an open tunnel", async () => {
-    using _desktop = installDesktop(ssmState([starting("booting", "start")]));
-    await using mounted = await mount();
-    await vi.waitFor(() => expect(mounted.hooked.view?.connections).toHaveLength(1));
-    expect(openTunnelIds(ssmState([starting("booting", "start")]), "acme")).toEqual([]);
-  });
-});
-
 describe("useSsmConnections clock", () => {
   it("does not ask the desktop to probe on its own: the desktop pushes while a tunnel is live", async () => {
     using _timers = fakeTimers();
@@ -640,6 +437,70 @@ describe("useSsmConnections clock", () => {
       await vi.advanceTimersByTimeAsync(5_000);
     });
     expect(mounted.hooked.view?.connections[0]?.job?.elapsed).not.toBe(before);
+  });
+});
+
+const machine = (overrides: Partial<DesktopSsmMachineView> = {}): DesktopSsmMachineView => ({
+  id: "mj-staging-db",
+  label: "Staging DB",
+  source: "machines-json",
+  port: 15432,
+  state: "down",
+  since: "2026-12-19T06:11:00.000Z",
+  ports: [{ localPort: 15432, remotePort: 15432, label: null, probe: "outside", holder: null }],
+  cloud: { sessionId: "acme", state: "valid", expiresAt: "2100-01-01T00:00:00.000Z" },
+  lastError: null,
+  actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
+  job: null,
+  sourceUnreadable: false,
+  ...overrides,
+});
+
+const withMachines = (
+  machines: readonly DesktopSsmMachineView[],
+  connections: readonly DesktopSsmConnectionView[] = [],
+  problem: DesktopSsmState["problem"] = null,
+): DesktopSsmState => ({ ...ssmState(connections, problem), machines });
+
+describe("useSsmConnections machines", () => {
+  it("draws the machines beside the saved connections, and follows what the desktop pushes", async () => {
+    using desktop = installDesktop(withMachines([machine()], [connection()]));
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.machines).toHaveLength(1));
+    expect(mounted.hooked.view?.connections).toHaveLength(1);
+    expect(mounted.hooked.view?.machines[0]).toMatchObject({
+      id: "mj-staging-db",
+      name: "Staging DB",
+      origin: "machine",
+    });
+    await desktop.pushState(withMachines([machine({ state: "up" })]));
+    expect(mounted.hooked.view?.machines[0]?.state).toBe("up");
+    expect(mounted.hooked.view?.connections).toEqual([]);
+  });
+
+  it("answers a refused stop with the existing fixed toast, never the desktop's words", async () => {
+    using _desktop = installDesktop(withMachines([machine({ state: "up" })]), {
+      control: async () => withMachines([machine({ state: "up" })], [], "not-allowed"),
+    });
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.machines).toHaveLength(1));
+    await act(async () => actionsOf(mounted.hooked).onStop("mj-staging-db"));
+    expect(titles(toast)).toEqual(["Essa ação não está disponível para esta conexão agora."]);
+  });
+
+  it("moves the time of a machine's running step every second", async () => {
+    using _timers = fakeTimers({ now: Date.parse("2026-12-19T06:11:00.000Z") });
+    using _desktop = installDesktop(
+      withMachines([machine({ state: "starting", job: runningJob("start") })]),
+    );
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.machines).toHaveLength(1));
+    const before = mounted.hooked.view?.machines[0]?.job?.elapsed;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(mounted.hooked.view?.machines[0]?.job?.elapsed).not.toBe(before);
   });
 });
 

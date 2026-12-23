@@ -1092,6 +1092,7 @@ describe("sidebar thread card layout", () => {
           "branch",
           "agents",
           "environment",
+          "tags",
           "terminals",
           "subagents",
           "pullRequest",
