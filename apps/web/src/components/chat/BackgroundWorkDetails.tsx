@@ -1,11 +1,17 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import type { CommandOutputView } from "@t3tools/client-runtime/state/command-output";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
-import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import {
+  formatSubagentDisplayTitle,
+  heavyRunQueue,
+  heavyRunQueueLabel,
+} from "@t3tools/client-runtime/state/subagent-display";
 import {
   type EnvironmentId,
   type OrchestrationV2PendingBackgroundTask,
+  type ScopedThreadRef,
   type ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
@@ -22,6 +28,7 @@ import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useChildThreadInputs, useQuietThreadShell } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
+import { environmentThreadDetails } from "../../state/threads";
 import { InlineButton } from "../ui/button";
 import { BackgroundWorkStatus } from "./AgentElapsed";
 import { CommandOutputPanel, useCommandOutputStreaming } from "./CommandOutputPanel";
@@ -29,7 +36,7 @@ import { ShellCommandBlock } from "./ShellCommandBlock";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { useThreadNowDisclosure } from "./ThreadNow";
 import { threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
-import { SubagentTurnItemLink } from "./V2LifecycleRow";
+import { SubagentTurnItemLink, subagentStatusVisual } from "./V2LifecycleRow";
 import { WatchedPullRequests } from "./WatchedPullRequests";
 
 interface BackgroundWorkCommonProps {
@@ -136,13 +143,15 @@ function BackgroundWorkBranchRow({
 }
 
 function PendingSubagentRow({
-  environmentId,
+  parentRef,
+  taskId,
   childThreadId,
   title,
   action,
   onOpenThread,
 }: {
-  environmentId: EnvironmentId;
+  parentRef: ScopedThreadRef;
+  taskId: string;
   childThreadId: ThreadId | null | undefined;
   title: string;
   action: React.ReactNode;
@@ -151,9 +160,20 @@ function PendingSubagentRow({
   const m = useMessages();
   const trigger = useSideThreadTrigger();
   const child = useQuietThreadShell(
-    childThreadId ? scopeThreadRef(environmentId, childThreadId) : null,
+    childThreadId ? scopeThreadRef(parentRef.environmentId, childThreadId) : null,
   )?.source;
   const status = child?.activityRunStatus ?? child?.status ?? null;
+  const agent = useAtomValue(
+    environmentThreadDetails.threadAtom(parentRef),
+    (thread) => thread?.projection.subagents.find((agent) => agent.id === taskId) ?? null,
+  );
+  const remote = agent?.remoteChild;
+  const remoteShell = useQuietThreadShell(
+    remote ? scopeThreadRef(remote.environmentId, remote.threadId) : null,
+  )?.source;
+  const queue = agent ? heavyRunQueue(agent, remoteShell) : null;
+  // A delegated task whose run is held is stored as idle.
+  const held = agent?.origin === "app_owned" && agent.status === "idle";
   return (
     <ThreadDetailsControl
       part="backgroundAgent"
@@ -168,7 +188,11 @@ function PendingSubagentRow({
       </span>
       {action ?? (
         <span className="shrink-0 text-xs font-normal text-muted-foreground/70">
-          {threadRelationshipStatusLabel(status, m)}
+          {queue
+            ? heavyRunQueueLabel(queue, m)
+            : held
+              ? m(subagentStatusVisual("idle").label)
+              : threadRelationshipStatusLabel(status, m)}
         </span>
       )}
     </ThreadDetailsControl>
@@ -283,7 +307,8 @@ function BackgroundWorkDetailsContent(
                   index === agents.length - 1 && other.length === 0 && watches.length === 0;
                 const row = !agent ? (
                   <PendingSubagentRow
-                    environmentId={props.environmentId}
+                    parentRef={parentRef}
+                    taskId={task.taskId}
                     childThreadId={childThreadId}
                     title={title}
                     action={action}
