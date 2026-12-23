@@ -90,6 +90,7 @@ import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -1617,6 +1618,9 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  // A task in a linked environment is counted against Auto's handoff limit only after it has
+  // launched there, so one thread's Auto delegations take turns from the check to the record.
+  const autoHandoffLocks = yield* KeyedLock.make<ThreadId>();
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -3475,13 +3479,17 @@ const make = Effect.gen(function* () {
               fallback: undefined,
             };
       const { environmentId } = placement;
+      const holdingHandoff = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        auto ? autoHandoffLocks.withLock(scope.thread.threadId, effect) : effect;
       if (environmentId !== undefined) {
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId } = yield* remoteDelegation.delegate(scope, {
-          ...input,
-          title,
-          target: { ...input.target, environmentId },
-        });
+        const { taskId } = yield* holdingHandoff(
+          remoteDelegation.delegate(scope, {
+            ...input,
+            title,
+            target: { ...input.target, environmentId },
+          }),
+        );
         return yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
@@ -3643,8 +3651,8 @@ const make = Effect.gen(function* () {
           // ThreadManagementService.dispatch is the chokepoint for this command
           // type's own enablement check, using the same command id and its
           // receipt-replay exemption, so no separate assert runs here.
-          const result = yield* threadManagement
-            .dispatch({
+          const result = yield* holdingHandoff(
+            threadManagement.dispatch({
               type: "delegated_task.request",
               createdBy: "agent",
               creationSource: "mcp",
@@ -3667,17 +3675,17 @@ const make = Effect.gen(function* () {
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
               completionWake: input.mode === "wait" ? "settled_only" : "always",
-            })
-            .pipe(
-              Effect.mapError((error) =>
-                error._tag === "ThreadManagementProviderInstanceDisabledError"
-                  ? threadManagementFailure(error)
-                  : failure(
-                      "orchestration_error",
-                      `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
-              ),
-            );
+            }),
+          ).pipe(
+            Effect.mapError((error) =>
+              error._tag === "ThreadManagementProviderInstanceDisabledError"
+                ? threadManagementFailure(error)
+                : failure(
+                    "orchestration_error",
+                    `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                  ),
+            ),
+          );
           const taskEvent = result.storedEvents.find(
             (stored) =>
               stored.event.type === "subagent.updated" &&

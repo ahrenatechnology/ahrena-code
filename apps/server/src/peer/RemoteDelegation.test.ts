@@ -3009,6 +3009,31 @@ it.effect(
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+/** The handoffs Auto already made for the message its parent run answers. */
+const seedHandoffs = (a: Effect.Success<ReturnType<typeof makeLaptop>>, handoffs: number) =>
+  Effect.gen(function* () {
+    const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
+    yield* a.sink.write({
+      commandId: CommandId.make("command:seed:auto-handoffs"),
+      events: [
+        {
+          id: EventId.make("event:seed:auto-handoffs"),
+          type: "thread.metadata-updated",
+          threadId: parentThreadId,
+          occurredAt: yield* DateTime.now,
+          payload: {
+            ...parent.thread,
+            autoState: {
+              activeAgent: builder,
+              sourceMessageId: parent.runs[0]!.userMessageId,
+              handoffs,
+            },
+          },
+        },
+      ],
+    });
+  });
+
 const PICK_ONLY = "Ahrena Auto may only pick the machine and project";
 const FALLBACK = "The default execution machine did not answer, so this task runs on this machine.";
 
@@ -3235,32 +3260,80 @@ it.effect("#644/AC-1 Ahrena Auto launches nothing past its eight handoffs", () =
   Effect.scoped(
     Effect.gen(function* () {
       const { thread, a } = yield* autoBox();
-      const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
-      yield* a.sink.write({
-        commandId: CommandId.make("command:seed:auto-handoffs"),
-        events: [
-          {
-            id: EventId.make("event:seed:auto-handoffs"),
-            type: "thread.metadata-updated",
-            threadId: parentThreadId,
-            occurredAt: yield* DateTime.now,
-            payload: {
-              ...parent.thread,
-              autoState: {
-                activeAgent: builder,
-                sourceMessageId: parent.runs[0]!.userMessageId,
-                handoffs: 8,
-              },
-            },
-          },
-        ],
-      });
+      yield* seedHandoffs(a, 8);
 
       const refused = yield* autoDelegate(a, { target: { environmentId: box.environmentId } });
 
       expect(refused.isError).toBe(true);
       expect(JSON.stringify(refused.content)).toContain("at most eight handoffs");
       expect(yield* Ref.get(thread.launched)).toBeNull();
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each([
+  { where: "on the linked machine", other: { environmentId: box.environmentId } },
+  { where: "on this machine", other: undefined },
+])("#644/AC-1 parallel calls at seven handoffs start one task, the other $where", ({ other }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* autoBox();
+      yield* seedHandoffs(a, 7);
+      const launches = yield* Ref.make(0);
+      yield* Ref.set(
+        thread.afterLaunch,
+        Ref.update(launches, (count) => count + 1),
+      );
+
+      const results = yield* Effect.forEach(
+        [{ environmentId: box.environmentId }, other],
+        (target, index) =>
+          autoDelegate(a, {
+            task: `Write part ${index}.`,
+            clientRequestId: `parallel-${index}`,
+            ...(target === undefined ? {} : { target }),
+          }),
+        { concurrency: "unbounded" },
+      );
+
+      const started = results.filter((result) => !result.isError);
+      const refused = results.filter((result) => result.isError);
+      expect(started).toHaveLength(1);
+      expect(refused).toHaveLength(1);
+      expect(JSON.stringify(refused[0]!.content)).toContain("at most eight handoffs");
+      expect(yield* Ref.get(launches)).toBe(placedOf(started[0]!).remoteChild ? 1 : 0);
+      const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
+      expect(parent.subagents).toHaveLength(1);
+      expect(parent.thread.autoState).toMatchObject({ handoffs: 8 });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#644/AC-1 Auto may name only a project there with its thread's repository", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* autoBox();
+
+      const refused = yield* autoDelegate(a, {
+        target: {
+          environmentId: box.environmentId,
+          projectId: ProjectId.make("project:box-other-0"),
+        },
+      });
+
+      expect(refused.isError, JSON.stringify(refused)).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain("invalid_request");
+      expect(JSON.stringify(refused.content)).toContain(
+        "target.projectId is not a project there with this thread's repository.",
+      );
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+
+      placedOf(
+        yield* autoDelegate(a, {
+          target: { environmentId: box.environmentId, projectId: boxProject },
+        }),
+      );
+      expect((yield* Ref.get(thread.roleLaunch))?.projectId).toBe(boxProject);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

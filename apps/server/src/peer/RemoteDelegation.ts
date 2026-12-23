@@ -205,14 +205,18 @@ const make = Effect.gen(function* () {
       .getThreadRecords(parentThreadId, ["subagents"], { subagentIds: [taskId] })
       .pipe(Effect.map(({ thread, subagents }) => ({ thread, task: subagents[0] })));
 
-  /** The peer's project with this thread's repository, or the one the caller named. */
+  /**
+   * The peer's project with this thread's repository, or the one the caller named. Auto's named
+   * one must have that repository too, as its task here stays in its thread's project.
+   */
   const resolveRemoteProject = Effect.fn("RemoteDelegation.resolveRemoteProject")(function* (
     scope: ThreadScope,
     environmentId: EnvironmentId,
     parentProjectId: ProjectId,
     requested: ProjectId | undefined,
+    sameRepositoryOnly: boolean,
   ) {
-    if (requested !== undefined) return requested;
+    if (requested !== undefined && !sameRepositoryOnly) return requested;
     const here = yield* projects.getById(parentProjectId).pipe(
       Effect.map(Option.getOrUndefined),
       Effect.orElseSucceed(() => undefined),
@@ -228,7 +232,9 @@ const make = Effect.gen(function* () {
     if (key === undefined) {
       return yield* new OrchestratorMcpFailure({
         code: "target_required",
-        message: "Pass target.projectId: this thread's project has no repository to match there.",
+        message: sameRepositoryOnly
+          ? "This thread's project has no repository to match in another environment. Delegate the task in this one."
+          : "Pass target.projectId: this thread's project has no repository to match there.",
       });
     }
     const matches: Array<{ readonly id: ProjectId; readonly title: string }> = [];
@@ -243,6 +249,14 @@ const make = Effect.gen(function* () {
         ...listed.projects.filter((project) => project.repositoryIdentity?.canonicalKey === key),
       );
       cursor = listed.nextCursor;
+    }
+    if (requested !== undefined) {
+      if (matches.some((project) => project.id === requested)) return requested;
+      return yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message:
+          "target.projectId is not a project there with this thread's repository. Omit it to use the one that has it.",
+      });
     }
     if (matches.length === 1) return matches[0]!.id;
     return yield* new OrchestratorMcpFailure({
@@ -463,6 +477,7 @@ const make = Effect.gen(function* () {
         target.environmentId,
         parent.thread.projectId,
         target.projectId,
+        auto,
       );
       const task = delegatedTaskText({
         task: taskPrompt(input),
