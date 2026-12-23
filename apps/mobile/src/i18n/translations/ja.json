@@ -2765,6 +2765,8 @@
   "1a4c5a5a50fc2363": "新しいワークツリー",
   "cddc988a3dec56bf": "ベースブランチが追跡しているリモートブランチの最新コミットを使用します (名前が異なる場合も含む)。それ以外の場合は origin 上の同名ブランチを使用します。そのリモートブランチがない場合はローカルブランチを使用します。",
   "c6cf90f7bf8cd51f": "ワークツリーのサブモジュール",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
   "ce7cbc4e256df670": "サーバーとプロバイダーの更新",
   "474db3fce8eb73f9": "更新",
   "09f80834666668e9": "プロバイダーの更新を確認",
