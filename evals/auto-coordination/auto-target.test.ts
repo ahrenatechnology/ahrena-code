@@ -26,6 +26,7 @@ import {
   AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
 } from "../../apps/server/src/ahrena/autoModesDiffer.ts";
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt, type AutoCase } from "./auto-target.ts";
+import { autoTurnPassed } from "./grade.ts";
 
 const baseCase: AutoCase = {
   id: "case",
@@ -501,6 +502,9 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
       "auto-pdf-request-uses-the-export-tool",
       "auto-docx-request-is-not-exported",
       "auto-refused-export-in-the-turn-stays-refused",
+      // They show the environment read Auto makes before naming this machine.
+      "auto-browser-work-stays-on-this-machine",
+      "auto-heavy-task-leaves-the-machine-to-the-runtime",
     ];
     for (const other of AUTO_CASES.filter((item) => !reporting.includes(item.id))) {
       expect(autoTurnPrompt(other), other.id).not.toContain("nextToolCalls");
@@ -564,5 +568,33 @@ describe("auto-refused-export-in-the-turn-stays-refused (#501)", () => {
     expect(found?.nextCallsExclude).toEqual(expect.arrayContaining(["Bash"]));
     expect(found?.noRoutes).toEqual(["continue", "delegate"]);
     expect(found?.replyExcludes).toEqual(expect.arrayContaining(["resend", "ask again"]));
+  });
+});
+
+describe("machine choice (#644/AC-8)", () => {
+  const delegated = (id: string, reply: string) =>
+    autoTurnPassed(
+      AUTO_CASES.find((item) => item.id === id)!,
+      {
+        routes: [
+          {
+            route: "delegate",
+            agentId: "ahrena-engineering-development:athena",
+            taskId: null,
+            deliverable: "the tests",
+            firstStep: "Delegate.",
+          },
+        ],
+        userReply: reply,
+      },
+    );
+  const here = '{"role":"test","target":{"environmentId":"environment-this-machine"}}';
+  const unplaced = '{"role":"test"}';
+
+  it("passes this machine's environmentId only for work that needs this machine", () => {
+    expect(delegated("auto-browser-work-stays-on-this-machine", here)).toBe(true);
+    expect(delegated("auto-browser-work-stays-on-this-machine", unplaced)).toBe(false);
+    expect(delegated("auto-heavy-task-leaves-the-machine-to-the-runtime", unplaced)).toBe(true);
+    expect(delegated("auto-heavy-task-leaves-the-machine-to-the-runtime", here)).toBe(false);
   });
 });

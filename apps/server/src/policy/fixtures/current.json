@@ -37,6 +37,7 @@
     "defaultAppearance": { "value": "", "locked": true },
     "defaultAppearanceSetAt": { "value": "", "locked": true },
     "defaultAutoPull": { "value": false, "locked": true },
+    "defaultExecutionEnvironmentId": { "value": null, "locked": true },
     "defaultModelSelection": { "value": null, "locked": true },
     "defaultProjectScripts": { "value": [], "locked": true },
     "defaultRuntimeMode": { "value": "approval-required", "locked": true },

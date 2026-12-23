@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
   type ManagedPolicyDocument,
   ModelSelection,
   ProjectId,
@@ -231,6 +232,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );
+  it.effect("#644/AC-3 saves the default execution machine and clears it", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const machine = EnvironmentId.make("environment-box");
+      yield* service.updateSettings({ defaultExecutionEnvironmentId: machine });
+      assert.equal((yield* service.getSettings).defaultExecutionEnvironmentId, machine);
+      yield* service.updateSettings({ defaultExecutionEnvironmentId: null });
+      assert.equal((yield* service.getSettings).defaultExecutionEnvironmentId, null);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("#326/AC-1 reads neutral until a persona is saved, then keeps the saved persona", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

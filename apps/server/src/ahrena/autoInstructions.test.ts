@@ -16,6 +16,25 @@ describe("Auto instructions", () => {
     expect(instructions).toMatch(/Source: \S+/);
   });
 
+  it("#644/AC-8 lets Auto pick the machine and project, never the account or model", () => {
+    const instructions = autoInstructions("/root", "person-facing");
+    expect(instructions).toContain("only target.environmentId and target.projectId");
+    expect(instructions).toContain("never providerInstanceId, driverKind, model or options");
+    expect(instructions).toMatch(
+      /Keep a task on this machine[^.]*browser[^.]*desktop[^.]*local files/,
+    );
+    expect(instructions).not.toContain("omit target.");
+    expect(instructions).toContain(
+      "a test run, a build or a review must reach it. Never pass this machine's environmentId just because you have it or because ahrena_environment_read reported it.",
+    );
+    expect(instructions).toContain(
+      "only when the request itself needs this machine's browser, a desktop app, local files outside the repository, or unpushed or uncommitted changes",
+    );
+    expect(instructions).toContain(
+      "When the delegate_task result carries `fallback`, put that line in the reply that relays the task's result; do not send a message for it before the completion wake.",
+    );
+  });
+
   it("keeps the routing-correction rule in Auto's prompt and out of the router prompt", () => {
     const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
     const instructions = autoInstructions("/root", "person-facing");
