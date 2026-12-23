@@ -1,16 +1,21 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import { CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS } from "./ClaudeAdapter.ts";
-import { findGhApiUse, ghApiGuardRules, GH_TOOL_ROWS } from "./claudeGhApiGuard.ts";
+import {
+  findGhApiUse,
+  type GhCommandContext,
+  ghApiGuardRules,
+  GH_TOOL_ROWS,
+} from "./claudeGhApiGuard.ts";
 
-const context = {
+const context: GhCommandContext = {
   repository: { host: "github.com", owner: "acme", name: "app" },
   threadCwd: "/workspace",
   shellCwd: "/workspace",
   canWrite: true,
 };
 
-const toolFor = (command: string, overrides: Partial<typeof context> = {}) =>
+const toolFor = (command: string, overrides: Partial<GhCommandContext> = {}) =>
   findGhApiUse(command, { ...context, ...overrides })?.tool ?? null;
 
 describe("findGhApiUse", () => {
@@ -115,6 +120,8 @@ describe("findGhApiUse", () => {
     "gh issue create -t t -b b -a @copilot",
     "gh pr merge 12 --squash > merge.log",
     "gh pr list --author octocat",
+    // The tool's `closed` leaves out merged pull requests; gh's includes them.
+    "gh pr list --state closed",
     "gh pr list --head my-branch",
     "gh pr list --limit 500",
     "gh pr create --head fork:branch -t t -b b",
@@ -238,6 +245,72 @@ describe("findGhApiUse", () => {
     }
   });
 
+  it.each([
+    "gh pr merge 12 --squash && gh pr view 12 --json state",
+    "git push -u origin b && gh pr create -t t -b b && gh pr view --json url",
+    "gh pr checks 12 && gh pr merge 12 --squash",
+    "gh issue edit 4 --add-label x && gh issue view 4",
+    "gh api -X POST repos/acme/app/statuses/sha && gh pr view 12",
+    "gh pr view 12; gh api repos/acme/app/pulls/12 -f title=t",
+    "gh pr view 12 && gh run rerun 99",
+    "gh pr view 12 && timeout 60 gh pr merge 12",
+    'gh pr view 12 && bash -c "gh pr merge 12"',
+    'gh pr view 12 && url="$(gh pr create -t t -b b)"',
+    "gh pr view 12 && url=`gh pr create -t t -b b`",
+  ])("runs %j as typed where writes are not steered", (command) => {
+    assert.isNull(toolFor(command, { canWrite: false }));
+  });
+
+  it.each([
+    "gh pr view 12 && gh pr checks 12",
+    "gh pr view 12 && gh api repos/acme/app/pulls/12",
+    "x=$(gh pr view 12 -q .number); gh issue view 4",
+    'gh pr view 12 && echo "run gh pr merge later"',
+  ])("still steers %j, which only reads, where writes are not steered", (command) => {
+    assert.isNotNull(toolFor(command, { canWrite: false }));
+  });
+
+  it("says that nothing in a denied command ran", () => {
+    for (const command of ["git push && gh pr view", "gh api repos/acme/app/pulls/12"]) {
+      assert.include(
+        findGhApiUse(command, context)?.reason,
+        "Nothing in this command ran; rerun the rest without this call.",
+      );
+    }
+  });
+
+  it.each([
+    ["gh pr view", null],
+    ["cd /workspace && gh pr view", null],
+    ["cd apps && gh pr view", "/workspace/apps"],
+    ["cd .claude/worktrees/x && gh pr view", "/workspace/.claude/worktrees/x"],
+    ["cd vendor && cd sub && gh pr view 3", "/workspace/vendor/sub"],
+    ["cd /workspace/vendor/sub && gh pr view 3", "/workspace/vendor/sub"],
+    ["cd .claude/worktrees/x && gh pr merge --squash", "/workspace/.claude/worktrees/x"],
+  ])("reports where %j runs, for its checkout to be looked up", (command, directory) => {
+    assert.strictEqual(findGhApiUse(command, context)?.directory, directory);
+  });
+
+  it("reports a shell already below the thread's directory", () => {
+    const shellCwd = "/workspace/.claude/worktrees/x";
+    assert.equal(findGhApiUse("gh pr view", { ...context, shellCwd })?.directory, shellCwd);
+  });
+
+  it("leaves a cd alone when the thread has no directory to check it against", () => {
+    assert.isNull(toolFor("cd apps && gh pr view", { threadCwd: null }));
+    assert.equal(toolFor("gh pr view", { threadCwd: null }), "pull_request_read");
+  });
+
+  it.each([
+    ["gh pr view", "omit it for the thread's branch"],
+    ["gh pr list --author @me", '`involvement: "authored"`'],
+    ["gh pr create -t t -b b -l bug", "`labels`"],
+    ["gh issue create -t t -b b -l bug", "`labels`"],
+    ["gh issue create -t t -b b -a octocat", "`assignees`"],
+  ])("tells how to make the whole call for %j", (command, expected) => {
+    assert.include(findGhApiUse(command, context)?.reason, expected);
+  });
+
   it("marks as reads exactly the tools a supervised thread pre-approves", () => {
     for (const row of GH_TOOL_ROWS) {
       assert.equal(
@@ -248,8 +321,8 @@ describe("findGhApiUse", () => {
     }
   });
 
-  it("leaves a command over 32 KB alone rather than scan it", () => {
-    assert.isNull(toolFor(`gh pr view # ${"x".repeat(32 * 1024)}`));
+  it("leaves a command over 8 KB alone rather than scan it", () => {
+    assert.isNull(toolFor(`gh pr view # ${"x".repeat(8 * 1024)}`));
     assert.equal(toolFor(`gh pr view # ${"x".repeat(1024)}`), "pull_request_read");
   });
 

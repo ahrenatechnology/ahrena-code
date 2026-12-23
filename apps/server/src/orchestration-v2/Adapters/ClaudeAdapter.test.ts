@@ -520,10 +520,15 @@ describe("ClaudeAdapter GitHub tool steering", () => {
       readonly agent_id?: string;
       readonly agent_type?: string;
       readonly permission_mode?: string | undefined;
+      readonly cwd?: string;
     } = {},
   ) => {
     // A missing mode is left out of the input, as the SDK would.
-    const { permission_mode, ...ids } = { permission_mode: opened.permissionMode, ...caller };
+    const {
+      permission_mode,
+      cwd = "/workspace",
+      ...ids
+    } = { permission_mode: opened.permissionMode, ...caller };
     const mode = permission_mode === undefined ? {} : { permission_mode };
     return Effect.forEach(
       (opened.hooks?.PreToolUse ?? [])
@@ -539,7 +544,7 @@ describe("ClaudeAdapter GitHub tool steering", () => {
               tool_use_id: "toolu-1",
               session_id: NATIVE_SESSION,
               transcript_path: "/transcript.jsonl",
-              cwd: "/workspace",
+              cwd,
               ...mode,
               ...ids,
             },
@@ -570,6 +575,56 @@ describe("ClaudeAdapter GitHub tool steering", () => {
       assert.include(reason, "mcp__ahrena-code__pull_request_read");
       assert.match(appendOf(opened), /^pr view[|:]/m);
     }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  /** A thread in its own worktree, holding a nested worktree, a submodule and a plain folder. */
+  const makeCheckouts = Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const base = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-gh-" });
+    const root = `${base}/thread`;
+    for (const directory of [".claude/worktrees/x/src", "vendor/sub", "apps/web"]) {
+      yield* fileSystem.makeDirectory(`${root}/${directory}`, { recursive: true });
+    }
+    for (const checkout of ["", "/.claude/worktrees/x", "/vendor/sub"]) {
+      yield* fileSystem.writeFileString(`${root}${checkout}/.git`, "gitdir: elsewhere\n");
+    }
+    yield* fileSystem.makeDirectory(`${base}/other`);
+    yield* fileSystem.symlink(`${base}/other`, `${root}/outside`);
+    yield* fileSystem.symlink(`${root}/vendor/sub`, `${root}/linked`);
+    yield* fileSystem.symlink(`${root}/apps`, `${root}/alias`);
+    return root;
+  });
+
+  it.effect("steers in the thread's checkout and leaves nested ones alone", () =>
+    Effect.gen(function* () {
+      const root = yield* makeCheckouts;
+      const opened = yield* openGuardedTurn({
+        githubToolGuard: guard,
+        runtimePolicy: { cwd: root, runtimeMode: "approval-required" },
+      });
+      for (const command of [
+        "gh pr view",
+        "cd apps && gh pr view",
+        "cd alias/web && gh pr view",
+        `cd ${root}/apps && gh pr merge --squash`,
+      ]) {
+        assert.lengthOf(yield* bashReasons(opened, command, { cwd: root }), 1, command);
+      }
+      for (const command of [
+        "cd .claude/worktrees/x && gh pr view",
+        "cd .claude/worktrees/x/src && gh pr view",
+        "cd vendor/sub && gh pr view 3",
+        "cd .claude/worktrees/x && gh pr merge --squash",
+        "cd linked && gh pr view",
+        "cd outside && gh pr view",
+        "cd not-there && gh pr view",
+      ]) {
+        assert.deepEqual(yield* bashReasons(opened, command, { cwd: root }), [], command);
+      }
+      const nested = { cwd: `${root}/.claude/worktrees/x` };
+      assert.deepEqual(yield* bashReasons(opened, "gh pr view", nested), []);
+      assert.lengthOf(yield* bashReasons(opened, "gh pr view", { cwd: `${root}/apps` }), 1);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect.each([

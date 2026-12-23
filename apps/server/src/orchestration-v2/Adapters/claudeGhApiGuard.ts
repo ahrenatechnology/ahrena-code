@@ -87,7 +87,7 @@ export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
   reads(
     "pr view",
     "pull_request_read",
-    "with the pull request number (omit it for this branch's), adding `include` for body, checks, comments or threads",
+    "with the pull request number (omit it for the thread's branch), adding `include` for body, checks, comments or threads",
     {
       target: "pr",
       values: jsonOutput(
@@ -105,27 +105,38 @@ export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
     values: { "--color": anyValue },
     switches: ["--name-only", "--patch"],
   }),
-  reads("pr list", "pull_request_list", "with `state` and `limit`", {
-    values: {
-      "-s --state": oneOf("open", "closed", "merged", "all"),
-      "-L --limit": pageSize,
-      "-A --author": oneOf("@me"),
-      ...jsonOutput(
-        "number title url author headRefName baseRefName state isDraft reviewDecision updatedAt",
-      ),
+  reads(
+    "pr list",
+    "pull_request_list",
+    'with `state`, `limit` and, for `--author @me`, `involvement: "authored"`',
+    {
+      values: {
+        // The tool's `closed` leaves out merged pull requests, which gh's includes.
+        "-s --state": oneOf("open", "merged", "all"),
+        "-L --limit": pageSize,
+        "-A --author": oneOf("@me"),
+        ...jsonOutput(
+          "number title url author headRefName baseRefName state isDraft reviewDecision updatedAt",
+        ),
+      },
     },
-  }),
-  writes("pr create", "pull_request_create", "with `title`, `body`, `base`, `head` and `draft`", {
-    values: {
-      "-t --title": anyValue,
-      ...text,
-      "-B --base": anyValue,
-      // A fork's head is spelled owner:branch, which the tool does not take.
-      "-H --head": (value) => !value.includes(":"),
-      "-l --label": anyValue,
+  ),
+  writes(
+    "pr create",
+    "pull_request_create",
+    "with `title`, `body`, `base`, `head`, `draft` and `labels`",
+    {
+      values: {
+        "-t --title": anyValue,
+        ...text,
+        "-B --base": anyValue,
+        // A fork's head is spelled owner:branch, which the tool does not take.
+        "-H --head": (value) => !value.includes(":"),
+        "-l --label": anyValue,
+      },
+      switches: ["-d --draft"],
     },
-    switches: ["-d --draft"],
-  }),
+  ),
   writes("pr edit", "pull_request_update", "with `title`, `body`, labels or reviewers", {
     target: "pr",
     values: {
@@ -165,14 +176,19 @@ export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
       ...jsonOutput("number title state url author assignees labels updatedAt"),
     },
   }),
-  writes("issue create", "create_issue", "with `scope: {repo}`, `title` and `body`", {
-    values: {
-      "-t --title": anyValue,
-      ...text,
-      "-l --label": anyValue,
-      "-a --assignee": notAlias,
+  writes(
+    "issue create",
+    "create_issue",
+    "with `scope: {repo}`, `title`, `body`, `labels` and `assignees`",
+    {
+      values: {
+        "-t --title": anyValue,
+        ...text,
+        "-l --label": anyValue,
+        "-a --assignee": notAlias,
+      },
     },
-  }),
+  ),
   writes("issue comment", "comment_on_issue", "with `url: {issueUrl}` and `body`", {
     target: "issue",
     needsTarget: true,
@@ -209,7 +225,7 @@ export function ghApiGuardApplies(caller: {
 const usable = (row: GhRow, canWrite: boolean): boolean => canWrite || !row.writes;
 
 /* Heredoc scanning is quadratic on hostile input, so a longer command runs unread. */
-const MAX_COMMAND_LENGTH = 32 * 1024;
+const MAX_COMMAND_LENGTH = 8 * 1024;
 
 /* The shell splitter skips heredocs only outside quotes; `"$(cat <<EOF ...)"` is inside them. */
 function dropHeredocs(command: string): string {
@@ -349,6 +365,9 @@ function staysInside(target: string, root: string | null): boolean {
 
 /** What the commands before a `gh` say about which repository it will reach. */
 interface ShellState {
+  /** Where the next command runs; null when the thread has no directory to say. */
+  directory: string | null;
+  moved: boolean;
   inside: boolean;
   elsewhere: boolean;
 }
@@ -371,7 +390,11 @@ function trackShell(
   const words = commandWords(simple);
   if (words[0] === "pushd") state.inside = false;
   const target = cdTarget(words);
-  if (target !== null) state.inside &&= staysInside(target, context.threadCwd);
+  if (target === null) return;
+  state.inside &&= staysInside(target, context.threadCwd);
+  state.moved = true;
+  if (target.startsWith("/")) state.directory = target;
+  else if (state.directory !== null) state.directory = `${state.directory}/${target}`;
 }
 
 /** The words of a simple command from its program on, past `if`, `then` and assignments. */
@@ -384,16 +407,22 @@ function programWords(simple: ReadonlyArray<string>): ReadonlyArray<string> {
 export interface GhToolUse {
   readonly tool: string;
   readonly reason: string;
+  /** Below the thread's directory, where it may be another checkout's; null at the directory. */
+  readonly directory: string | null;
 }
 
-function denial(row: GhRow, repository: GhRepository): GhToolUse {
+type Replacement = Omit<GhToolUse, "directory">;
+
+const NOTHING_RAN = "Nothing in this command ran; rerun the rest without this call.";
+
+function denial(row: GhRow, repository: GhRepository): Replacement {
   const { host, owner, name } = repository;
   const how = row.how
     .replace("{repo}", `"${owner}/${name}"`)
     .replace("{issueUrl}", `"https://${host}/${owner}/${name}/issues/<number>"`);
   return {
     tool: row.tool,
-    reason: `Denied: Ahrena Code has a tool for \`gh ${row.command}\`. Call \`mcp__ahrena-code__${row.tool}\` ${how}.`,
+    reason: `Denied: Ahrena Code has a tool for \`gh ${row.command}\`. Call \`mcp__ahrena-code__${row.tool}\` ${how}. ${NOTHING_RAN}`,
   };
 }
 
@@ -423,7 +452,7 @@ function apiReadPath(args: ReadonlyArray<string>): string | null {
 }
 
 /* The one `gh api` call a tool replaces: a bare GET of a pull request in this repository. */
-function apiUse(args: ReadonlyArray<string>, repository: GhRepository): GhToolUse | null {
+function apiUse(args: ReadonlyArray<string>, repository: GhRepository): Replacement | null {
   const path = apiReadPath(args);
   const match = /^\/?repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/.exec(path ?? "");
   if (match === null) return null;
@@ -434,7 +463,7 @@ function apiUse(args: ReadonlyArray<string>, repository: GhRepository): GhToolUs
   if (!is(owner, "{owner}", repository.owner) || !is(name, "{repo}", repository.name)) return null;
   return {
     tool: "pull_request_read",
-    reason: `Denied: Ahrena Code has a tool for this \`gh api\` read. Call \`mcp__ahrena-code__pull_request_read\` with \`number: ${number}\`, adding \`include\` for body, checks, comments or threads.`,
+    reason: `Denied: Ahrena Code has a tool for this \`gh api\` read. Call \`mcp__ahrena-code__pull_request_read\` with \`number: ${number}\`, adding \`include\` for body, checks, comments or threads. ${NOTHING_RAN}`,
   };
 }
 
@@ -495,14 +524,28 @@ function capturedSegments(segments: ReadonlyArray<ShellSegment>): ReadonlyArray<
   return unclear || groups.length > 0 ? segments.map(() => true) : captured;
 }
 
+const isGh = (word: string): boolean => word === "gh" || word.endsWith("/gh");
+
+/* `gh` inside another word's text, as in `bash -c "gh ..."` or a quoted `$(gh ...)`. */
+const QUOTED_GH = /(?:^|[;&|`(\n])[^\S\n]*(?:[^\s;&|`(]*\/)?gh(?:\s|$)/;
+
+/** Whether a simple command may change GitHub: a `gh` call not known to be a read. */
+function mayWrite(simple: ReadonlyArray<string>): boolean {
+  const words = programWords(simple);
+  if (!isGh(words[0] ?? "")) return simple.some((word) => isGh(word) || QUOTED_GH.test(word));
+  const [subcommand, ...args] = withoutRedirects(words.slice(1));
+  if (subcommand === "api") return apiReadPath(args) === null;
+  return parseGh(words)?.row.writes !== false;
+}
+
 /** A read whose output is captured runs: the tool's result could not stand in for it. */
 function toolFor(
   simple: ReadonlyArray<string>,
   context: GhCommandContext,
   captured: boolean,
-): GhToolUse | null {
+): Replacement | null {
   const words = programWords(simple);
-  if (words[0] !== "gh" && !words[0]?.endsWith("/gh")) return null;
+  if (!isGh(words[0] ?? "")) return null;
   const [subcommand, ...args] = withoutRedirects(words.slice(1));
   if (subcommand === "api") return captured ? null : apiUse(args, context.repository);
   const parsed = parseGh(words);
@@ -515,22 +558,28 @@ function toolFor(
 
 /**
  * The first `gh` call in a Bash command that an Ahrena Code tool replaces: a write however it is
- * run, a read only when its output returns to the agent.
+ * run, a read only when its output returns to the agent. Where writes are not steered, a command
+ * that may make one runs whole, so that the write is not lost with the read.
  */
 export function findGhApiUse(command: string, context: GhCommandContext): GhToolUse | null {
   if (command.length > MAX_COMMAND_LENGTH || !command.includes("gh")) return null;
   const root = context.threadCwd;
   const shell: ShellState = {
+    directory: context.shellCwd ?? root,
+    moved: false,
     inside: root === null || context.shellCwd === null || isInside(context.shellCwd, root),
     elsewhere: false,
   };
   const segments = splitShellSegments(dropHeredocs(command));
+  if (!context.canWrite && segments.some(({ words }) => mayWrite(words))) return null;
   const captured = capturedSegments(segments);
   for (const [index, { words }] of segments.entries()) {
     trackShell(shell, words, context);
     if (!shell.inside || shell.elsewhere) continue;
     const use = toolFor(words, context, captured[index] === true);
-    if (use !== null) return use;
+    if (use === null) continue;
+    if (root === null) return shell.moved ? null : { ...use, directory: null };
+    return { ...use, directory: shell.directory === root ? null : shell.directory };
   }
   return null;
 }

@@ -2846,15 +2846,36 @@ const denyToolCallUnderAnswer =
     };
   };
 
+/**
+ * Whether a directory below the thread's may answer to another repository or branch: it, or a
+ * parent below the thread's, has its own `.git`, or it cannot be checked.
+ */
+const mayBeOtherCheckout = Effect.fn("ClaudeAdapter.mayBeOtherCheckout")(
+  function* (fileSystem: FileSystem.FileSystem, path: Path.Path, root: string, directory: string) {
+    const realRoot = yield* fileSystem.realPath(root);
+    let current = yield* fileSystem.realPath(directory);
+    while (current !== realRoot) {
+      const parent = path.dirname(current);
+      // Reaching the filesystem root means a symlink led out of the thread's directory.
+      if (parent === current) return true;
+      if (yield* fileSystem.exists(path.join(current, ".git"))) return true;
+      current = parent;
+    }
+    return false;
+  },
+  Effect.orElseSucceed(() => true),
+);
+
 const denyGhApiUse =
   (context: {
     readonly repository: ProviderAdapter.ProviderAdapterGitHubToolGuard["repository"];
     readonly threadCwd: string | null;
     readonly canWrite: boolean;
+    readonly isOtherCheckout: (directory: string) => Promise<boolean>;
   }): HookCallback =>
-  (hookInput) => {
+  async (hookInput) => {
     if (hookInput.hook_event_name !== "PreToolUse" || !ghApiGuardApplies(hookInput)) {
-      return Promise.resolve({});
+      return {};
     }
     const command = (hookInput.tool_input as { readonly command?: unknown }).command;
     const found =
@@ -2867,17 +2888,15 @@ const denyGhApiUse =
             canWrite: context.canWrite && hookInput.permission_mode === "default",
           })
         : null;
-    return Promise.resolve(
-      found === null
-        ? {}
-        : {
-            hookSpecificOutput: {
-              hookEventName: "PreToolUse" as const,
-              permissionDecision: "deny" as const,
-              permissionDecisionReason: found.reason,
-            },
-          },
-    );
+    if (found === null) return {};
+    if (found.directory !== null && (await context.isOtherCheckout(found.directory))) return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse" as const,
+        permissionDecision: "deny" as const,
+        permissionDecisionReason: found.reason,
+      },
+    };
   };
 
 export function makeClaudeQueryOptions(input: {
@@ -2888,6 +2907,8 @@ export function makeClaudeQueryOptions(input: {
   readonly resume: boolean;
   readonly resumeSessionAt?: string;
   readonly cwd: string | null;
+  /** Looks a directory below `cwd` up on disk; without it, `gh` there is left alone. */
+  readonly isOtherCheckout?: (root: string, directory: string) => Promise<boolean>;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"];
   readonly attachmentsDir?: string;
@@ -3045,6 +3066,10 @@ export function makeClaudeQueryOptions(input: {
           repository: input.githubToolGuard.repository,
           threadCwd: input.cwd,
           canWrite: steersWrites && !input.githubToolGuard.linkFenced,
+          isOtherCheckout: async (directory: string) =>
+            input.cwd === null ||
+            input.isOtherCheckout === undefined ||
+            (await input.isOtherCheckout(input.cwd, directory)),
         };
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
@@ -16207,6 +16232,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             resume: shouldResume,
             ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
             cwd: turnInput.runtimePolicy.cwd,
+            isOtherCheckout: (root, directory) =>
+              runPromise(mayBeOtherCheckout(fileSystem, path, root, directory)),
             ...(turnInput.runtimePolicy.workspace === undefined
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
