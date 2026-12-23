@@ -77,6 +77,7 @@ export async function showPullRequestLinkContextMenu(
   if (!api) return;
   const canReview =
     review.state === "open" &&
+    app.readServerConfig(review.environmentId)?.settings.frameworkAgentCatalogEnabled !== false &&
     !app.scopeDenied(review.environmentId, AuthOrchestrationOperateScope);
   let action: PullRequestLinkContextMenuAction | null = null;
   try {

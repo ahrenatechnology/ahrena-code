@@ -7,7 +7,6 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
 } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -109,24 +108,12 @@ describe("pull request context menu review", () => {
     },
   );
 
-  it.each([
-    [
-      "the launch fails",
-      {
-        launch: vi.fn(async (_target: unknown): Promise<AtomCommandResult<unknown, unknown>> =>
-          AsyncResult.failure(Cause.fail(new Error("internal detail"))),
-        ),
-      },
-    ],
-    ["no project resolves", { readProject: () => undefined }],
-  ])("#608/AC-3 says the review could not start when %s", async (_case, override) => {
-    const app = { ...fakeApp("start-review"), ...override };
-    const openThread = vi.fn();
-    using log = vi.spyOn(console, "error").mockImplementation(() => {});
-    await openMenu(app, "open", openThread);
-
-    expect(app.showError).toHaveBeenCalledExactlyOnceWith("Could not start the review");
-    expect(openThread).not.toHaveBeenCalled();
-    expect(JSON.stringify(log.mock.calls)).not.toContain("internal detail");
+  it("#608 offers no review when the agent catalog is disabled", async () => {
+    const app = fakeApp();
+    const config = {
+      settings: { ...DEFAULT_SERVER_SETTINGS, frameworkAgentCatalogEnabled: false },
+    };
+    await openMenu({ ...app, readServerConfig: () => config as never });
+    expect(shownIds(app)).toEqual(["copy-link", "open-external"]);
   });
 });

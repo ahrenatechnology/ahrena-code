@@ -67,19 +67,35 @@ export const pullRequestReviewApp: PullRequestReviewApp = {
   showError: (title) => void toastManager.add({ type: "error", title }),
 };
 
-/** What a new thread in the project would run on, when that can run an Ahrena role. */
+type ReviewBlocker =
+  | "no-project"
+  | "no-server-config"
+  | "catalog-revision"
+  | "catalog-disabled"
+  | "unsupported-driver";
+
+type ReviewRuntime =
+  | { readonly blocker: ReviewBlocker }
+  | {
+      readonly runtime: {
+        readonly modelSelection: ModelSelection;
+        readonly runtimeMode: RuntimeMode;
+      };
+    };
+
 function resolveReviewRuntime(
   { environmentId, projectId }: PullRequestReviewTarget,
   app: PullRequestReviewApp,
-): {
-  readonly modelSelection: ModelSelection;
-  readonly runtimeMode: RuntimeMode;
-} | null {
+): ReviewRuntime {
   const project = app.readProject({ environmentId, projectId });
   const config = app.readServerConfig(environmentId);
   const providers = app.readProviders(environmentId);
-  // A server with another catalog would not run the thread as the role asked for.
-  if (!project || !config || config.frameworkCatalogRevision !== FRAMEWORK_REVISION) return null;
+  if (!project) return { blocker: "no-project" };
+  if (!config) return { blocker: "no-server-config" };
+  if (config.frameworkCatalogRevision !== FRAMEWORK_REVISION) {
+    return { blocker: "catalog-revision" };
+  }
+  if (!config.settings.frameworkAgentCatalogEnabled) return { blocker: "catalog-disabled" };
   const { settings } = resolveProjectSettings(config.settings, projectId, project);
   const { selection } = resolveNewThreadModelSelection({
     defaultSelection:
@@ -94,16 +110,26 @@ function resolveReviewRuntime(
   const driver = providers.find(
     (provider) => provider.instanceId === selection?.instanceId,
   )?.driver;
-  if (!selection || !driver) return null;
-  if (!supportsFrameworkAgents(driver, config.frameworkUniversalVersion === 1)) return null;
-  return { modelSelection: selection, runtimeMode: settings.defaultRuntimeMode };
+  if (
+    !selection ||
+    !driver ||
+    !supportsFrameworkAgents(driver, config.frameworkUniversalVersion === 1)
+  ) {
+    return { blocker: "unsupported-driver" };
+  }
+  return { runtime: { modelSelection: selection, runtimeMode: settings.defaultRuntimeMode } };
 }
 
-async function reportReviewNotStarted(code: string, app: PullRequestReviewApp): Promise<void> {
-  // Named fields only: the error itself can carry paths and provider output.
+async function reportReviewNotStarted(
+  code: string,
+  { environmentId, projectId }: PullRequestReviewTarget,
+  app: PullRequestReviewApp,
+): Promise<void> {
   console.error("Pull request review did not start", {
     operation: "orchestration.launchThread",
     code,
+    environmentId,
+    projectId,
   });
   const m = await app.messages();
   app.showError(m(msg("Could not start the review")));
@@ -119,8 +145,9 @@ export async function startPullRequestReview(
   app: PullRequestReviewApp,
 ): Promise<void> {
   const { environmentId, projectId, title } = target;
-  const runtime = resolveReviewRuntime(target, app);
-  if (!runtime) return reportReviewNotStarted("unavailable", app);
+  const resolved = resolveReviewRuntime(target, app);
+  if ("blocker" in resolved) return reportReviewNotStarted(resolved.blocker, target, app);
+  const { runtime } = resolved;
   const threadId = newThreadId();
   const result = await app.launch({
     environmentId,
@@ -149,6 +176,6 @@ export async function startPullRequestReview(
   if (result._tag === "Success") {
     target.openThread(scopeThreadRef(environmentId, threadId));
   } else if (!isAtomCommandInterrupted(result)) {
-    await reportReviewNotStarted(errorCode(squashAtomCommandFailure(result)), app);
+    await reportReviewNotStarted(errorCode(squashAtomCommandFailure(result)), target, app);
   }
 }
