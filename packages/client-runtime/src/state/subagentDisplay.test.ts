@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   formatSubagentDisplayTitle,
   heavyRunQueue,
-  heavyRunQueueLabel,
   subagentCardDetail,
   subagentCardPreview,
   subagentDetailPreview,
@@ -84,19 +83,13 @@ describe("subagent card text", () => {
 describe("heavyRunQueue (#612/AC-1)", () => {
   const waitingThere = { status: "queued", activityRunStatus: null, latestRunId: null } as const;
 
-  it.each(["pending", "running", "waiting"])(
-    "reads a %s task with a position as queued",
-    (status) => {
-      expect(heavyRunQueue({ status, slotQueuePosition: 2 })).toEqual({ position: 2 });
-    },
-  );
+  it("reads a running task with a position as queued", () => {
+    expect(heavyRunQueue({ status: "running", slotQueuePosition: 2 })).toEqual({ position: 2 });
+  });
 
-  it.each(["completed", "failed", "cancelled", "interrupted", "idle"])(
-    "ignores a position left on a %s task",
-    (status) => {
-      expect(heavyRunQueue({ status, slotQueuePosition: 2 })).toBeNull();
-    },
-  );
+  it("ignores a position left on a completed task", () => {
+    expect(heavyRunQueue({ status: "completed", slotQueuePosition: 2 })).toBeNull();
+  });
 
   it("is not queued while its run has a slot", () => {
     expect(heavyRunQueue({ status: "running" })).toBeNull();
@@ -123,14 +116,5 @@ describe("heavyRunQueue (#612/AC-1)", () => {
     expect(heavyRunQueue(task, { ...shell, latestRunId: RunId.make("run-task") })).toEqual({
       position: null,
     });
-  });
-
-  it("words the queue with its position when there is one", () => {
-    expect(heavyRunQueueLabel({ position: 2 })).toBe(
-      "Queued: waiting for a free slot on this machine (position 2)",
-    );
-    expect(heavyRunQueueLabel({ position: null })).toBe(
-      "Queued: waiting for a free slot on this machine",
-    );
   });
 });

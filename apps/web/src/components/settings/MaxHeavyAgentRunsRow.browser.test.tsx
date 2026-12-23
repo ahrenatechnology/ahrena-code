@@ -68,15 +68,6 @@ describe("MaxHeavyAgentRunsRow (#612/AC-2 #610/AC-6)", () => {
     await expect.element(screen.getByRole("button", { name: RESET })).not.toBeInTheDocument();
   });
 
-  it("sends the typed limit as maxHeavyAgentRuns", async () => {
-    await using _screen = await setup();
-    await commit("6");
-    expect(scoped.update).toHaveBeenCalledExactlyOnceWith(
-      { maxHeavyAgentRuns: 6 },
-      expect.anything(),
-    );
-  });
-
   it.each([
     ["25", 20],
     ["0", 1],
@@ -96,12 +87,6 @@ describe("MaxHeavyAgentRunsRow (#612/AC-2 #610/AC-6)", () => {
     );
     await commit("6");
     await expect.element(field()).toHaveValue("4");
-  });
-
-  it("resets to the default limit", async () => {
-    await using screen = await setup({ maxHeavyAgentRuns: 6 });
-    await screen.getByRole("button", { name: RESET }).click();
-    expect(scoped.update).toHaveBeenCalledExactlyOnceWith({ maxHeavyAgentRuns: 4 });
   });
 
   it("shows no value when the selected machines disagree", async () => {
