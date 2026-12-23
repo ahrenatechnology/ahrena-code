@@ -15,6 +15,11 @@ import {
 import * as GitHubSpend from "./gitHubSpend.ts";
 
 const RESERVE_RATIO = 0.1;
+// Any host or proxy shapes these headers, so what is held for `report` is bounded.
+export const REPORT_HORIZON_MS = 86_400_000;
+const MAX_BALANCES = 100;
+const MAX_WINDOWS = 4;
+const RESOURCE_NAME = /^[a-z][a-z0-9_-]{0,63}$/u;
 
 type GitHubQuotaResource = string;
 
@@ -44,6 +49,19 @@ function quotaFromHeaders(
   return { resource, limit, remaining, resetAtMs: reset * 1_000 };
 }
 
+/** Whether a tool can show this answer; `admit` still honors one it cannot. */
+const isReportable = (
+  { resource, limit, remaining, resetAtMs }: QuotaSnapshot & { readonly resource: string },
+  now: number,
+): boolean =>
+  RESOURCE_NAME.test(resource) &&
+  Number.isSafeInteger(limit) &&
+  Number.isSafeInteger(remaining) &&
+  resetAtMs - now <= REPORT_HORIZON_MS;
+
+const byPressure = (left: QuotaSnapshot, right: QuotaSnapshot) =>
+  left.remaining / left.limit - right.remaining / right.limit;
+
 /** Where an answered credential came from: never its token. */
 interface QuotaHolder {
   readonly source?: string;
@@ -57,18 +75,26 @@ interface Balance {
   readonly login?: string;
   readonly resource: GitHubQuotaResource;
   readonly scope: string;
+  /** Nearest to stopping requests first. */
   readonly windows: ReadonlyArray<QuotaSnapshot>;
 }
+
+/** Without reset windows, and without rows that have none left. */
+const liveBalances = (current: ReadonlyMap<string, Balance>, now: number) =>
+  new Map(
+    Array.from(current).flatMap(([key, balance]) => {
+      const windows = balance.windows.filter((window) => window.resetAtMs > now);
+      return windows.length === 0 ? [] : [[key, { ...balance, windows }] as const];
+    }),
+  );
 
 interface QuotaReport extends Omit<SourceControlUsageReport, "balances"> {
   readonly balances: ReadonlyArray<UsageBalance & { readonly scope: string }>;
 }
 
 /** The window nearest to stopping requests, with what `admit` would do about it. */
-function balanceRow({ windows, ...balance }: Balance, now: number) {
-  const [lowest] = windows
-    .filter((window) => window.resetAtMs > now)
-    .sort((left, right) => left.remaining / left.limit - right.remaining / right.limit);
+function balanceRow({ windows, ...balance }: Balance) {
+  const [lowest] = windows;
   if (lowest === undefined) return [];
   const paused =
     lowest.remaining === 0
@@ -153,9 +179,12 @@ const make = Effect.gen(function* () {
       const { resource, limit, remaining, resetAtMs } = quota;
       const name = host.trim().toLowerCase();
       const key = [name, holder?.source, holder?.account, resource].join("\0");
-      const live = (current.get(key)?.windows ?? []).filter((window) => window.resetAtMs > now);
+      const next = liveBalances(current, now);
+      const live = next.get(key)?.windows ?? [];
       const same = live.find((window) => window.resetAtMs === resetAtMs);
-      return new Map(current).set(key, {
+      // Reinserted, so the row heard from longest ago is the first to go.
+      next.delete(key);
+      next.set(key, {
         host: name,
         ...(holder?.source === undefined ? {} : { source: holder.source }),
         ...(holder?.account === undefined ? {} : { login: holder.account }),
@@ -165,8 +194,12 @@ const make = Effect.gen(function* () {
           ...live.filter((window) => window !== same),
           // Spend only goes up within a window, so a higher balance is a late answer.
           { limit, resetAtMs, remaining: Math.min(remaining, same?.remaining ?? remaining) },
-        ],
+        ]
+          .sort(byPressure)
+          .slice(0, MAX_WINDOWS),
       });
+      if (next.size > MAX_BALANCES) next.delete(next.keys().next().value!);
+      return next;
     });
 
   const record: GitHubQuota["Service"]["record"] = Effect.fnUntraced(function* (points) {
@@ -190,9 +223,11 @@ const make = Effect.gen(function* () {
     const hour = GitHubSpend.hourAt(yield* Ref.get(spend), now);
     return {
       hourStartedAt: hour.startedAt,
-      balances: Array.from(yield* Ref.get(balances))
+      balances: Array.from(
+        yield* Ref.updateAndGet(balances, (current) => liveBalances(current, now)),
+      )
         .sort(([left], [right]) => left.localeCompare(right))
-        .flatMap(([, balance]) => balanceRow(balance, now)),
+        .flatMap(([, balance]) => balanceRow(balance)),
       threads: GitHubSpend.spendByThread(hour),
       unattributed: hour.unattributed,
     };
@@ -205,7 +240,7 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       if (quota.resetAtMs <= now) return;
       const scope = yield* SourceControlRateLimit.CredentialScope;
-      yield* remember(host, quota, scope, holder, now);
+      if (isReportable(quota, now)) yield* remember(host, quota, scope, holder, now);
       const key = keyOf(host, quota.resource, scope);
       const low = quota.remaining < quota.limit * RESERVE_RATIO;
       yield* Ref.update(lowBalances, (current) => {

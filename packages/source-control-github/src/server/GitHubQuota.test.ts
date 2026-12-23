@@ -131,4 +131,76 @@ describe("GitHubQuota", () => {
       assert.deepStrictEqual((yield* quota.report).balances, []);
     }).pipe(Effect.provide(GitHubQuota.layer)),
   );
+
+  it.effect("pauses on an implausible answer as before, and keeps it out of the report", () =>
+    Effect.gen(function* () {
+      const quota = yield* GitHubQuota.GitHubQuota;
+      yield* TestClock.setTime(RESET - 600_000);
+      const answers = [
+        headers(0, "Core; drop=1"),
+        headers(0, "a".repeat(65)),
+        { ...headers(0, "search"), "x-ratelimit-limit": "10000.5" },
+        { ...headers(0, "code_search"), "x-ratelimit-remaining": "0.5" },
+        headers(0, "graphql", RESET + 30 * 86_400_000),
+        headers(0, "core", 9e18),
+      ];
+      for (const answer of answers) {
+        yield* quota.observe("github.com", answer);
+        const resource = answer["x-ratelimit-resource"];
+        const paused = yield* Effect.flip(quota.admit("github.com", resource));
+        assert.strictEqual(paused.resource, resource);
+      }
+      assert.deepStrictEqual((yield* quota.report).balances, []);
+    }).pipe(Effect.provide(GitHubQuota.layer)),
+  );
+
+  it.effect("holds a bounded number of rows, dropping spent windows before live ones", () =>
+    Effect.gen(function* () {
+      const quota = yield* GitHubQuota.GitHubQuota;
+      yield* TestClock.setTime(RESET - 600_000);
+      yield* quota.observe("kept.example", headers(5000));
+      for (let index = 0; index < 99; index++) {
+        yield* quota.observe(`short${index}.example`, headers(5000, "core", RESET - 300_000));
+      }
+      yield* TestClock.setTime(RESET - 300_000);
+      yield* quota.observe("late.example", headers(5000));
+      const hosts = (yield* quota.report).balances.map((balance) => balance.host);
+      assert.deepStrictEqual(hosts, ["kept.example", "late.example"]);
+
+      for (let index = 0; index < 150; index++) {
+        yield* quota.observe(`host${index}.example`, headers(5000));
+      }
+      const full = (yield* quota.report).balances.map((balance) => balance.host);
+      assert.strictEqual(full.length, 100);
+      assert.include(full, "host149.example");
+      assert.notInclude(full, "kept.example");
+    }).pipe(Effect.provide(GitHubQuota.layer)),
+  );
+
+  it.effect("keeps a row's most pressing windows when a host names many resets", () =>
+    Effect.gen(function* () {
+      const quota = yield* GitHubQuota.GitHubQuota;
+      yield* TestClock.setTime(RESET - 600_000);
+      for (let index = 1; index <= 5; index++) {
+        yield* quota.observe(
+          "github.com",
+          headers(1000 * index, "graphql", RESET + index * 60_000),
+        );
+      }
+      assert.strictEqual((yield* quota.report).balances[0]?.remaining, 1000);
+      // The healthiest window, past the cap, is not held once the others reset.
+      yield* TestClock.setTime(RESET + 4 * 60_000);
+      assert.deepStrictEqual((yield* quota.report).balances, []);
+    }).pipe(Effect.provide(GitHubQuota.layer)),
+  );
+
+  it.effect("cuts a recorded path to a fixed length", () =>
+    Effect.gen(function* () {
+      const quota = yield* GitHubQuota.GitHubQuota;
+      yield* quota.record().pipe(spentBy("a", "api_read"));
+      yield* quota.recordPath(`/repos/${"x".repeat(5000)}`).pipe(spentBy("a", "api_read"));
+      const [path] = (yield* quota.report).threads[0]!.paths;
+      assert.strictEqual(path, `/repos/${"x".repeat(249)}`);
+    }).pipe(Effect.provide(GitHubQuota.layer)),
+  );
 });

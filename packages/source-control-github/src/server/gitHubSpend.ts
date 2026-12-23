@@ -9,6 +9,7 @@ const HOUR_MS = 3_600_000;
 // Threads past the cap count as unattributed, and each keeps its first paths.
 const MAX_THREADS = 200;
 const MAX_PATHS = 50;
+const MAX_PATH_LENGTH = 256;
 
 interface ThreadSpend {
   readonly tools: ReadonlyMap<string, UsageCount>;
@@ -73,7 +74,7 @@ export const addPath = (
   path: string,
 ): SpendHour => {
   // A query string can carry a token or a search term.
-  const bare = path.split(/[?#]/u, 1)[0]!;
+  const bare = path.split(/[?#]/u, 1)[0]!.slice(0, MAX_PATH_LENGTH);
   return (
     (spender &&
       withThread(hour, spender.threadId, (spend) =>

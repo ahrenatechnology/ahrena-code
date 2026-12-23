@@ -1033,4 +1033,29 @@ describe("GitHub quota accounting", () => {
       ]);
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect("reports a pause within a day, however far the host puts its retry", () => {
+    let refuse = false;
+    const { layer } = harness(() =>
+      refuse
+        ? json(
+            { message: "You have exceeded a secondary rate limit" },
+            // Past what a date can hold.
+            { status: 403, headers: { "retry-after": "9000000000000" } },
+          )
+        : json({}, { headers: { ...balance(10, resetAt), "x-ratelimit-resource": "core" } }),
+    );
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const rest = yield* GitHubRest.GitHubRest;
+      const send = rest.rest({ host: "github.com", operation: "test", path: "rate_limit" });
+      yield* send;
+      refuse = true;
+      yield* Effect.flip(send);
+      const report = yield* (yield* GitHubUsage.make).report;
+      expect(report.balances).toMatchObject([
+        { paused: "background", pausedUntil: NOW + 86_400_000 },
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
 });
