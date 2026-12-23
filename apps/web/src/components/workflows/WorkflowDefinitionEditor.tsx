@@ -10,7 +10,7 @@ import {
 import { useBlocker } from "@tanstack/react-router";
 import { getMessages, T, useGT, Var } from "gt-react";
 import { FileCode2Icon, PlusIcon } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -33,17 +33,19 @@ import {
   staleAfterSave,
 } from "./WorkflowDefinitionEditor.logic";
 import { WorkflowBuiltInList } from "./WorkflowBuiltInList";
+import { WorkflowDraftPanel, WorkflowDraftProblems } from "./WorkflowDraftPanel";
 import { WorkflowGraphSectionQuery } from "./WorkflowGraphSectionQuery";
 import { WorkflowGraphView } from "./WorkflowGraphView";
 import { WorkflowProblemList } from "./WorkflowProblemList";
 import { graphsOfFile } from "./workflowGraph.logic";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
+import { useWorkflowDraft } from "./useWorkflowDraft";
 
 type DefinitionEditor = Editor<"file", undefined, undefined>;
 const createEditor: EditorFactory<undefined, undefined> = (editorType, options, editStateKey) =>
   new Editor(editorType, options, editStateKey);
 
-const fileOf = (path: string, contents: string, revision: number): FileContents => ({
+const fileOf = (path: string, contents: string, revision: number | string): FileContents => ({
   name: path,
   contents,
   cacheKey: `workflow-definition:${path}:${revision}:${contents.length}`,
@@ -64,6 +66,23 @@ const markersOf = (problems: ReadonlyArray<WorkflowDefinitionProblem>): Array<Ma
           },
         ],
   );
+
+function BesideDraftPanel({
+  children,
+  panel,
+  onKeyDown,
+}: {
+  readonly children: ReactNode;
+  readonly panel: ReactNode;
+  readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col md:flex-row" onKeyDown={onKeyDown}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      {panel}
+    </div>
+  );
+}
 
 function Surface({
   environmentId,
@@ -126,6 +145,8 @@ function Surface({
   const saving = savingText !== null;
   const [savedOnce, setSavedOnce] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Told apart in the diff component's cache from the disk text of the same length and revision.
+  const textsPut = useRef(0);
   // The view is local state so switching never trips the unsaved-changes blocker.
   const [view, setView] = useState<"code" | "graph">("code");
   const graphShown = workflows !== undefined && view === "graph";
@@ -147,6 +168,36 @@ function Surface({
   const normalizedBaseline = normalizeLineBreaks(baseline);
   const matchesBaseline = (text: string) => normalizeLineBreaks(text) === normalizedBaseline;
   const dirty = edited !== null && !matchesBaseline(edited);
+  const buffer = edited ?? shown.contents;
+  const show = (text: string) => {
+    textsPut.current += 1;
+    setShown(fileOf(path, text, `${revision}:${textsPut.current}`));
+  };
+  const draftRequest = useWorkflowDraft({
+    environmentId,
+    name,
+    buffer,
+    unsaved: dirty,
+    saving,
+    offline,
+    deleting,
+    // The component draws from `shown` while read-only, so that has to be the person's text.
+    onSend: (text) => {
+      if (text !== shown.contents) show(text);
+    },
+    onDrafted: (text) => {
+      show(text);
+      setEdited(text);
+      setProblems([]);
+      setFailure(null);
+      setSavedOnce(false);
+      setView("code");
+    },
+    onRestore: (text) => {
+      show(text);
+      setEdited(text);
+    },
+  });
   const adopt = () => {
     setBaseline(source);
     setShown(fileOf(path, source, revision));
@@ -155,6 +206,7 @@ function Surface({
     setFailure(null);
     setSavedOnce(false);
     setStaleAt(null);
+    draftRequest.dropProblems();
   };
   if (source !== seen) {
     setSeen(source);
@@ -187,6 +239,7 @@ function Surface({
       return;
     }
     setProblems(result.value.problems);
+    draftRequest.saved(edited);
     setWritten(result.value.changed);
     if (!result.value.changed) return;
     setBaseline(edited);
@@ -222,13 +275,13 @@ function Surface({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the editor draws markers itself and takes them only through its own method
   useEffect(() => {
-    editorRef.current?.setMarkers(markersOf(problems));
-  }, [problems]);
+    editorRef.current?.setMarkers(markersOf([...draftRequest.problems, ...problems]));
+  }, [draftRequest.problems, problems]);
 
   const editorOptions: EditorOptions<"file", undefined, undefined> = {
     onAttach: (editor) => {
       editorRef.current = editor;
-      editor.setMarkers(markersOf(problems));
+      editor.setMarkers(markersOf([...draftRequest.problems, ...problems]));
     },
     onComplete: () => {
       editorRef.current = null;
@@ -245,7 +298,7 @@ function Surface({
           : null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+    <BesideDraftPanel onKeyDown={onKeyDown} panel={<WorkflowDraftPanel {...draftRequest.panel} />}>
       {actions === null
         ? null
         : createPortal(
@@ -322,6 +375,7 @@ function Surface({
           problems={problems}
         />
       ) : null}
+      <WorkflowDraftProblems problems={draftRequest.problems} />
       {failure === null ? null : (
         <WorkflowProblemList title={gt`Could not save`} problems={[{ message: failure }]} />
       )}
@@ -348,7 +402,7 @@ function Surface({
             <File
               file={shown}
               // A draft stays editable while the permission is briefly unknown, so it is not lost.
-              edit={editable && (canSave || dirty)}
+              edit={editable && !draftRequest.drafting && (canSave || dirty)}
               editorOptions={editorOptions}
               onEditChange={({ file }) => {
                 // Undoing every edit over a change on disk leaves nothing of the person's own, so
@@ -369,7 +423,7 @@ function Surface({
           </Virtualizer>
         </EditProvider>
       </div>
-    </div>
+    </BesideDraftPanel>
   );
 }
 
