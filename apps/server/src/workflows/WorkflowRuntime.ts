@@ -38,7 +38,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { watchDirectoryPath } from "../watchDirectoryReplacements.ts";
-import { engineTag, text, type WorkflowDefinition } from "./workflow.ts";
+import { engineTag, jsonSchemaOf, text, type WorkflowDefinition } from "./workflow.ts";
 import type * as WorkflowEngine from "./WorkflowEngine.ts";
 import type { WorkflowGraphReading } from "./WorkflowGraphReader.ts";
 import * as WorkflowAgentThreads from "./WorkflowAgentThreads.ts";
@@ -939,10 +939,20 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     version: number,
   ) {
     const unknown = new WorkflowRequestError({
-      message: isBuiltIn(workflow)
-        ? `${workflow} ships with the server, so there is no file to draw its graph from.`
-        : `No workflow ${workflow}@${version} is registered.`,
+      message: `No workflow ${workflow}@${version} is registered.`,
     });
+    // A built-in has no file to read, so it declares its graph.
+    const ours = shipped.find(
+      (definition) => definition.name === workflow && definition.version === version,
+    );
+    if (ours !== undefined) {
+      return (
+        ours.graph ??
+        (yield* new WorkflowRequestError({
+          message: `${workflow} ships with the server, and no graph was declared for it.`,
+        }))
+      );
+    }
     const siblings = [...good.values()].find((defined) =>
       defined.some((definition) => definition.name === workflow && definition.version === version),
     );
@@ -1010,7 +1020,13 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
           const gone = [...held]
             .filter(([name]) => !files.some((file) => file.name === name))
             .flatMap(([, problems]) => problems);
-          return { directory, single, files, problems: [...misnamed, ...between, ...gone], ...at };
+          const builtIn = shipped.map(({ name, version, payload }) => ({
+            name,
+            version,
+            payload: jsonSchemaOf(payload),
+          }));
+          const problems = [...misnamed, ...between, ...gone];
+          return { directory, single, files, builtIn, problems, ...at };
         }),
         save: Effect.fn("WorkflowDefinitions.save")(function* (name, source) {
           return yield* lock.withPermits(1)(save(name, source));

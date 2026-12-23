@@ -55,6 +55,7 @@ export type T3McpToolSummaryAction =
   | "environment-link"
   | "environment-unlink"
   | "environment-update"
+  | "terminal-read"
   | "theme-read"
   | "theme-set"
   | "widget-set"
@@ -90,6 +91,7 @@ export type T3McpToolSummaryAction =
   | "merge-pr"
   | "review-pr"
   | "ci-logs"
+  | "github-quota"
   | "ci-rerun"
   | "browser"
   | "device"
@@ -225,6 +227,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "pull-request",
   ),
   ci_logs: tool(["Read", "Reading", "Read", "CI logs"], "ci-logs", "pull-request"),
+  github_quota: tool(["Check", "Checking", "Checked", "GitHub quota"], "github-quota"),
   ci_rerun: tool(["Re-run", "Re-running", "Re-ran", "CI"], "ci-rerun", "pull-request"),
   pull_request_merge: tool(
     ["Merge", "Merging", "Merged", "a pull request"],
@@ -490,6 +493,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
   ),
+  ahrena_terminal_read: tool(["Read", "Reading", "Read", "the terminal"], "terminal-read"),
   ahrena_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   ahrena_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
   ahrena_widget_set: tool(["Set", "Setting", "Set", "a Home Screen widget"], "widget-set"),

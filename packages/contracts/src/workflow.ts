@@ -249,13 +249,24 @@ export const WorkflowDefinitionFile = Schema.Struct({
 });
 export type WorkflowDefinitionFile = typeof WorkflowDefinitionFile.Type;
 
-/** The files that define this server's workflows. */
+/** A workflow that ships with the server: listed, started and drawn, never written or deleted. */
+export const WorkflowBuiltInDefinition = Schema.Struct({
+  name: Schema.String,
+  version: Schema.Number,
+  /** What a run of it is started with, as a JSON Schema document. */
+  payload: Schema.Json,
+});
+export type WorkflowBuiltInDefinition = typeof WorkflowBuiltInDefinition.Type;
+
+/** The files that define this server's workflows, and the workflows it ships with. */
 export const WorkflowDefinitionFiles = Schema.Struct({
   /** The folder the files are in. */
   directory: Schema.String,
   /** The server was pointed at one file: no file can be added beside it or taken away. */
   single: Schema.Boolean,
   files: Schema.Array(WorkflowDefinitionFile),
+  /** Read-only, with no file among `files`. Absent from an older server and while workflows are off. */
+  builtIn: Schema.optional(Schema.Array(WorkflowBuiltInDefinition)),
   /** What is wrong between files, such as one workflow defined in two of them. */
   problems: Schema.Array(WorkflowDefinitionProblem),
   ...WorkflowDefinitionState.fields,
@@ -458,6 +469,17 @@ export const WorkflowAnswerInput = Schema.Struct({
   choice: Schema.String,
   reason: Schema.optional(Schema.String),
 });
+
+/** Start a run of a registered workflow. A second start with the same key is the same run. */
+export const WorkflowStartInput = Schema.Struct({
+  workflow: Schema.NonEmptyString,
+  /** What the run is started with, checked against the workflow's payload. */
+  payload: Schema.Json,
+  idempotencyKey: Schema.NonEmptyString,
+});
+export type WorkflowStartInput = typeof WorkflowStartInput.Type;
+export const WorkflowStartResult = Schema.Struct({ runId: Schema.String });
+export type WorkflowStartResult = typeof WorkflowStartResult.Type;
 
 export const WorkflowRunResumeInput = Schema.Struct({ runId: Schema.String });
 

@@ -71,7 +71,7 @@ import {
 } from "../pull-requests/pullRequestPresentation.ts";
 import { DiffStats } from "../pull-requests/PullRequestUI.tsx";
 import { resolveSubagentRowPresentation } from "./threadAgentsPresentation.ts";
-import { useLinkedThreadReach } from "./ThreadAgentsScreen.tsx";
+import { useLinkedThreadReach, useRemoteChildShell } from "./ThreadAgentsScreen.tsx";
 
 const REVIEW_LABELS = {
   "changes-requested": msg("Changes requested"),
@@ -219,7 +219,8 @@ function AgentRow(props: {
   const m = useMessages();
   const { row, target } = props;
   const { agent, request, item } = row;
-  const info = agent ? resolveSubagentRowPresentation(agent, target !== null, m) : null;
+  const childShell = useRemoteChildShell(agent);
+  const info = agent ? resolveSubagentRowPresentation(agent, target !== null, m, childShell) : null;
   const title = (agent?.title ? info?.title : undefined) ?? item.label;
   const progress = subagentCardDetail(info?.detail || agent?.prompt.slice(0, 500));
   const status =

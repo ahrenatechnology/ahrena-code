@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   nextWorkflowSelection,
   orderAgentsSheetRows,
+  resolveSubagentRowPresentation,
   type WorkflowRailItem,
 } from "./threadAgentsPresentation.ts";
 
@@ -31,6 +32,34 @@ describe("orderAgentsSheetRows", () => {
       "fail-1",
       "done-2",
     ]);
+  });
+});
+
+describe("a task delegated to a linked machine", () => {
+  const remoteTask = {
+    title: "Run the suite",
+    prompt: "",
+    status: "running" as const,
+    result: null,
+    childThreadId: null,
+    remoteChild: {
+      environmentId: "environment-linked" as never,
+      threadId: "thread-there" as never,
+      runId: "run-task" as never,
+      label: "Workstation",
+    },
+  };
+  const queuedThere = {
+    status: "queued" as const,
+    activityRunStatus: null,
+    latestRunId: "run-task" as never,
+  };
+  const label = (status: "running" | "completed" | "failed" | "cancelled") =>
+    resolveSubagentRowPresentation({ ...remoteTask, status }, false, undefined, queuedThere)
+      .statusLabel;
+
+  it("reads queued while its run there waits for a slot", () => {
+    expect(label("running")).toBe("Queued: waiting for a free slot on this machine");
   });
 });
 

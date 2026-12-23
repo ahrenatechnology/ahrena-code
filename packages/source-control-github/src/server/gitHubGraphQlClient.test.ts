@@ -23,6 +23,9 @@ import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import { PullRequestBatchesGraphQLGroup } from "./pullRequestBatches.graphql.ts";
 import { AddReaction } from "./pullRequestMutations.graphql.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
+import * as GitHubUsage from "./gitHubUsage.ts";
+import { Spender } from "@t3tools/source-control-core/server/SourceControlUsage";
+import { ThreadId } from "@t3tools/contracts";
 
 const appSignedOut = Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
   enabled: false,
@@ -915,5 +918,144 @@ describe("GitHub quota fallback", () => {
         expect(test.sent).toEqual(["app-token"]);
       }),
     );
+  });
+});
+
+describe("GitHub quota accounting", () => {
+  const spentBy =
+    (thread: string) =>
+    <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provideService(Spender, { threadId: ThreadId.make(thread), tool: "read_pr" }),
+      );
+
+  const balance = (used: number, reset: number) => ({
+    "x-ratelimit-resource": "graphql",
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-used": String(used),
+    "x-ratelimit-remaining": String(5000 - used),
+    "x-ratelimit-reset": String(reset / 1000),
+  });
+
+  it.effect("counts a batched query once, against the thread that opened it", () => {
+    const { layer, requests } = harness(() =>
+      json(
+        {
+          data: {
+            rateLimit: { cost: 3 },
+            _0_repository: { pullRequest: stats },
+            _1_repository: { pullRequest: stats },
+          },
+        },
+        { headers: balance(40, resetAt) },
+      ),
+    );
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const lookup = yield* makeStatsLookup;
+      yield* Effect.all(
+        [lookup("github.com", 1).pipe(spentBy("a")), lookup("github.com", 2).pipe(spentBy("b"))],
+        { concurrency: "unbounded" },
+      );
+      const usage = yield* GitHubUsage.make;
+      const report = yield* usage.report;
+      expect(requests).toHaveLength(1);
+      expect(report.threads).toMatchObject([{ threadId: "a", requests: 1, points: 3 }]);
+      expect(report.unattributed).toEqual({ requests: 0, points: 0 });
+      expect(report.balances).toEqual([
+        {
+          host: "github.com",
+          source: "gh",
+          resource: "graphql",
+          limit: 5000,
+          remaining: 4960,
+          resetAt,
+        },
+      ]);
+      // The harness's token is "secret" and its fingerprint "github.com:secret".
+      expect(JSON.stringify(report)).not.toContain("secret");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("charges each query its own cost, whatever the shared counter did", () => {
+    // Answers arrive out of order and across a window reset: `used` falls, then restarts.
+    const answers = [
+      { cost: 2, headers: balance(900, resetAt) },
+      { cost: 5, headers: balance(400, resetAt) },
+      { cost: 1, headers: balance(1, resetAt + 3_600_000) },
+    ];
+    const { layer } = harness(() => {
+      const { cost, headers } = answers.shift()!;
+      return json(
+        { data: { rateLimit: { cost }, _0_repository: { pullRequest: stats } } },
+        { headers },
+      );
+    });
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      yield* readStats("github.com").pipe(spentBy("a"));
+      yield* readStats("github.com").pipe(spentBy("b"));
+      yield* readStats("github.com");
+      const report = yield* (yield* GitHubUsage.make).report;
+      expect(report.threads).toMatchObject([
+        { threadId: "b", requests: 1, points: 5 },
+        { threadId: "a", requests: 1, points: 2 },
+      ]);
+      expect(report.unattributed).toEqual({ requests: 1, points: 1 });
+      expect(report.balances).toMatchObject([{ remaining: 4100, resetAt }]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("counts a REST request, and reports a secondary limit as a background pause", () => {
+    const { layer } = harness(() =>
+      json(
+        { message: "You have exceeded a secondary rate limit" },
+        {
+          status: 403,
+          headers: {
+            ...balance(10, resetAt),
+            "x-ratelimit-resource": "core",
+            "retry-after": "120",
+          },
+        },
+      ),
+    );
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const rest = yield* GitHubRest.GitHubRest;
+      yield* Effect.flip(
+        rest.rest({ host: "github.com", operation: "test", path: "rate_limit" }),
+      ).pipe(spentBy("a"));
+      const report = yield* (yield* GitHubUsage.make).report;
+      expect(report.threads).toMatchObject([{ threadId: "a", requests: 1, points: 0 }]);
+      expect(report.balances).toMatchObject([
+        { resource: "core", paused: "background", pausedUntil: NOW + 120_000 },
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("reports a pause within a day, however far the host puts its retry", () => {
+    let refuse = false;
+    const { layer } = harness(() =>
+      refuse
+        ? json(
+            { message: "You have exceeded a secondary rate limit" },
+            // Past what a date can hold.
+            { status: 403, headers: { "retry-after": "9000000000000" } },
+          )
+        : json({}, { headers: { ...balance(10, resetAt), "x-ratelimit-resource": "core" } }),
+    );
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const rest = yield* GitHubRest.GitHubRest;
+      const send = rest.rest({ host: "github.com", operation: "test", path: "rate_limit" });
+      yield* send;
+      refuse = true;
+      yield* Effect.flip(send);
+      const report = yield* (yield* GitHubUsage.make).report;
+      expect(report.balances).toMatchObject([
+        { paused: "background", pausedUntil: NOW + 86_400_000 },
+      ]);
+    }).pipe(Effect.provide(layer));
   });
 });

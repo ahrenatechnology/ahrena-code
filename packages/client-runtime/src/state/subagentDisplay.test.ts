@@ -101,6 +101,10 @@ describe("heavyRunQueue (#612/AC-1)", () => {
     expect(heavyRunQueue(task, waitingThere)).toEqual({ position: null });
     expect(heavyRunQueue(task, { ...waitingThere, status: "running" })).toBeNull();
     expect(heavyRunQueue(task, { ...waitingThere, activityRunStatus: "running" })).toBeNull();
+    // A settled task reads its end state, whatever the thread there still says.
+    for (const status of ["completed", "failed", "cancelled"]) {
+      expect(heavyRunQueue({ ...task, status }, waitingThere)).toBeNull();
+    }
   });
 
   it("ignores a queued run there that is not the one carrying the task", () => {

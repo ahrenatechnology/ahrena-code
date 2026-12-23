@@ -21,6 +21,7 @@ import type { IssueTrackerApi } from "./IssueTracker.ts";
 import type { PullRequestProviderApi } from "./PullRequestProvider.ts";
 import type * as SourceControlHost from "./SourceControlHost.ts";
 import type * as SourceControlProvider from "./SourceControlProvider.ts";
+import type * as SourceControlUsage from "./SourceControlUsage.ts";
 import type * as SourceControlRateLimit from "./SourceControlRateLimit.ts";
 
 export interface SourceControlMediaRequest {
@@ -70,6 +71,7 @@ export interface SourceControlDriverInstance {
     Scope.Scope
   >;
   readonly signIn?: SourceControlSignIn;
+  readonly usage?: SourceControlUsage.SourceControlUsage;
   /** Whether the server's account on `host` starred `repository` (`owner/name`). */
   readonly isRepositoryStarred?: (host: string, repository: string) => Effect.Effect<boolean>;
   /** Stars `repository` as the server's account on `host`; false when the forge refused. */

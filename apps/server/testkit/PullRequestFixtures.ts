@@ -119,6 +119,7 @@ export function pullRequestServiceTestLayer(
     routing: unused("PullRequestService.routing"),
     routingIdentity: unused("PullRequestService.routingIdentity"),
     withRoutingCredential: (_input, operation) => operation,
+    linksRepository: unused("PullRequestService.linksRepository"),
     summary: unused("PullRequestService.summary"),
     batchesReads: () => Effect.succeed(true),
     mergeLandsStack: () => Effect.succeed(false),

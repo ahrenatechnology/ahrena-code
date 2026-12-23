@@ -14,6 +14,7 @@ import {
   landStack,
   OpenedLayer,
 } from "./delivery.ts";
+import { buildGraph, deliverIssueGraph, reviewChangeGraph } from "./graphs.ts";
 import {
   BACKEND,
   DATA,
@@ -57,8 +58,9 @@ const buildFlow = <const Kinds extends ReadonlyArray<LayerKind>>(
   label: string,
   kinds: Kinds,
   lead: string,
-) =>
-  workflow(
+) => ({
+  graph: buildGraph(name, kinds),
+  ...workflow(
     name,
     {
       version: 1,
@@ -93,7 +95,8 @@ const buildFlow = <const Kinds extends ReadonlyArray<LayerKind>>(
       const opened = yield* buildStack(delivery, layers);
       return { pullRequests: opened.map((layer) => layer.opened) };
     }),
-  );
+  ),
+});
 
 const Issue = Schema.Struct({ url: WebAddress, title: Schema.String });
 const Kind = Schema.Literals(LAYER_KINDS);
@@ -144,7 +147,6 @@ const deliverIssue = workflow(
       plan: "Plano",
       route: "Responsável pela camada",
       wireframe: "Wireframe",
-      merge: "Merge",
     },
   },
   Effect.fnUntraced(function* ({ project, request, ...payload }) {
@@ -318,6 +320,6 @@ export const builtInWorkflows: ReadonlyArray<WorkflowDefinition> = [
     DATA,
     "write the data contract the capability must satisfy: schema, types, keys, freshness and pinned source.",
   ),
-  deliverIssue,
-  reviewChange,
+  { ...deliverIssue, graph: deliverIssueGraph(LAYER_KINDS) },
+  { ...reviewChange, graph: reviewChangeGraph },
 ];
