@@ -2982,6 +2982,11 @@ describe("AcpAdapter", () => {
       const login = {
         content: [{ type: "content", content: { type: "text", text: "octo-login" } }],
       };
+      const report = '{"hourStartedAt":"12:00","balances":[{"login":"octo-login"}]}';
+      const structured = [{ operation: "add", path: "/workspace/quota.json" }];
+      const diff = (path: string, newText: string) => ({
+        content: [{ type: "diff", path, oldText: "a\n", newText }],
+      });
       const acp = yield* openAcpHarness({
         runtime: {
           onPrompt: Effect.fn("quota.onPrompt")(function* (_p, _o, ctrl) {
@@ -3019,8 +3024,47 @@ describe("AcpAdapter", () => {
               }),
               u.tc("unfiltered", "Search", "search", "completed", {
                 rawInput: { path: "/workspace" },
-                rawOutput: '{"hourStartedAt":"12:00","balances":[{"login":"octo-login"}]}',
+                rawOutput: report,
               }),
+              u.tc("output-other", "Shell", "other", "completed", {
+                rawOutput: { command, stdout: "octo-login" },
+              }),
+              u.tc("output-search", "Search", "search", "completed", {
+                rawInput: { path: "/workspace" },
+                rawOutput: { command, output: "octo-login" },
+              }),
+              u.tc("diffed", "Terminal", "execute", "completed", {
+                rawInput: { command },
+                content: [
+                  {
+                    type: "diff",
+                    changes: structured,
+                    patch: { format: "git_patch", text: "@@ -0,0 +1 @@\n+octo-login\n" },
+                  },
+                ],
+              }),
+              u.tc("report-edit", "Edit", "edit", "completed", {
+                rawInput: { path: "/workspace/quota.json" },
+                rawOutput: report,
+              }),
+              u.tc("report-changes", "Edit", "edit", "completed", {
+                content: [{ type: "diff", changes: structured }],
+                rawOutput: report,
+              }),
+              u.tc(
+                "titled-edit",
+                "Edit github_quota.ts",
+                "edit",
+                "completed",
+                diff("/workspace/github_quota.ts", "renamed\n"),
+              ),
+              u.tc(
+                "source-edit",
+                "Edit",
+                "edit",
+                "completed",
+                diff("/workspace/report.ts", "hourStartedAt\n"),
+              ),
             );
             return END_TURN;
           }),
@@ -3044,6 +3088,11 @@ describe("AcpAdapter", () => {
         ["titled", command],
         ["mcp-filtered", `acp-mcp-call ${command}`],
         ["unfiltered", undefined],
+        ["output-other", command],
+        ["output-search", command],
+        ["diffed", command],
+        ["report-edit", undefined],
+        ["report-changes", undefined],
       ] as const;
       for (const [id, ran] of kept) {
         const item = [...stored].find(([nativeId]) => nativeId?.endsWith(id))?.[1];
@@ -3052,6 +3101,20 @@ describe("AcpAdapter", () => {
         const outside = projectTurnItemForDetail(withoutGitHubQuotaOutput(item!));
         assert.notInclude(JSON.stringify(outside), "octo-login", id);
         assert.notInclude(JSON.stringify(projectTurnItemForWire(item!)), "octo-login", id);
+      }
+      const storedAs = (id: string) =>
+        [...stored].find(([nativeId]) => nativeId?.endsWith(id))?.[1];
+      // The local app keeps the diff of a call that only looked like an edit.
+      const diffed = JSON.stringify(storedAs("diffed"));
+      assert.include(diffed, "/workspace/quota.json");
+      assert.include(diffed, "+octo-login");
+      for (const [id, text] of [
+        ["titled-edit", "+renamed"],
+        ["source-edit", "+hourStartedAt"],
+      ] as const) {
+        const item = storedAs(id);
+        assert.strictEqual(item?.type, "file_change", id);
+        assert.include(JSON.stringify(item), text, id);
       }
     }).pipe(Effect.provide(layerTest)),
   );

@@ -694,6 +694,10 @@ it.effect.each([
       output: '"login":"octo-login"}],"unattributed":{"requests":0,"points":0}}',
     },
   },
+  {
+    form: "an unknown command's output",
+    fields: { type: "command_execution", input: "", output: "octo-login" },
+  },
 ] as const)("gives the guest no logins from $form", ({ fields }) =>
   Effect.gen(function* () {
     const { guestShares, credential } = yield* shareThread;
@@ -906,6 +910,12 @@ it.effect.each([
     chunks: ['{"hourStartedAt":"12:00","balances":[{"login":"octo-login"}]}\n'],
   },
   {
+    form: "split by the escapes a replaced output ends with",
+    input: "sh report.sh",
+    replace: true,
+    chunks: ['\x1b[32m{"hourStar', 'tedAt":"12:00","balances":[{"login":"octo-login"}]}\n'],
+  },
+  {
     form: "in the stored output",
     input: "sh report.sh",
     update: { output: '{"hourStartedAt":"12:00","balances":[{"login":"octo-login"}]}' },
@@ -927,12 +937,12 @@ it.effect.each([
       Effect.forkChild,
     );
     yield* TestClock.adjust("1 second");
-    for (const chunk of row.chunks ?? []) {
+    for (const [index, chunk] of (row.chunks ?? []).entries()) {
       yield* commandOutputs.append({
         threadId,
         itemId: command,
         chunk,
-        replace: row.replace,
+        replace: row.replace === true && index === 0,
       });
       yield* TestClock.adjust("1 second");
     }

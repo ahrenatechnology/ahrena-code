@@ -2667,7 +2667,9 @@ function withGitHubQuotaCommand(
   const command = [
     toolCall.command,
     ...terminalCommands,
-    namesTool ? undefined : toolCall.data.title,
+    unknownRecord(toolCall.data.rawOutput)?.command,
+    // Nor is a title that names a file, on an edit.
+    namesTool || item.type === "file_change" ? undefined : toolCall.data.title,
   ].find((value): value is string => typeof value === "string" && value.includes("github_quota"));
   switch (item.type) {
     case "command_execution":
@@ -2689,10 +2691,14 @@ function withGitHubQuotaCommand(
       return quotaDynamicTool(base, command, results);
     }
     case "file_change": {
-      // With structured changes it is a real edit; without them the text is the call's output.
-      if (command === undefined || item.changes !== undefined) return item;
-      const { type: _type, fileName: _fileName, diffStr, newStr, ...base } = item;
-      return quotaDynamicTool(base, command, diffStr ?? newStr);
+      // Report text that no ACP diff produced is the call's output, not an edit of report code.
+      const reportIsOutput =
+        holdsGitHubQuotaReport(item.diffStr) &&
+        acpToolCallDiffPatch(toolCall.data.content) === undefined;
+      if (command === undefined && !reportIsOutput) return item;
+      const { type: _type, fileName, operation, changes, diffStr, oldStr, newStr, ...base } = item;
+      const edit = { fileName, operation, changes, diffStr, oldStr, newStr };
+      return quotaDynamicTool(base, command, edit);
     }
     default:
       return item;

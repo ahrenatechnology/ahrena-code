@@ -1,3 +1,5 @@
+import * as NodeUtil from "node:util";
+
 import {
   type ChatAttachment,
   ChatAttachmentId,
@@ -52,7 +54,7 @@ import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts"
 import {
   GITHUB_QUOTA_REPORT_CARRY_CHARS,
   holdsGitHubQuotaReport,
-  mentionsGitHubQuota,
+  mayHoldGitHubLogins,
   withoutGitHubQuotaOutput,
 } from "../mcp/githubQuotaOutput.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
@@ -257,10 +259,6 @@ const rowWithoutFileText = <Row extends { readonly item: OrchestrationV2TurnItem
   row: Row,
 ): Row => ({ ...row, item: withoutFileText(row.item) });
 
-/** A command with no text cannot be told apart from `github_quota`, so its output stays private. */
-const withholdsOutputFromGuests = (item: OrchestrationV2TurnItem): boolean =>
-  (item.type === "command_execution" && item.input.trim() === "") || mentionsGitHubQuota(item);
-
 /** Ends a guest's live output before the first frame that completes a report field. */
 const endingAtGitHubQuotaReport = <E, R>(
   frames: Stream.Stream<OrchestrationV2CommandOutputFrame, E, R>,
@@ -269,7 +267,10 @@ const endingAtGitHubQuotaReport = <E, R>(
     let carried = "";
     return frames.pipe(
       Stream.takeWhile((frame) => {
-        const text = frame.kind === "replace" ? frame.text : carried + frame.text;
+        // A replaced output ends with escapes, which can fall inside a field.
+        const text = NodeUtil.stripVTControlCharacters(
+          frame.kind === "replace" ? frame.text : carried + frame.text,
+        );
         carried = text.slice(-GITHUB_QUOTA_REPORT_CARRY_CHARS);
         return !holdsGitHubQuotaReport(text);
       }),
@@ -859,7 +860,7 @@ const make = Effect.gen(function* () {
     );
     const output = commandOutputs.subscribe(
       { threadId: item.threadId, itemId: item.id },
-      { withholds: withholdsOutputFromGuests },
+      { withholds: mayHoldGitHubLogins },
     );
     return endingAtGitHubQuotaReport(output).pipe(
       // A lost hub stream ends the output; the row reloads it when reopened.
