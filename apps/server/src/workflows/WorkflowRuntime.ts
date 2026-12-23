@@ -38,7 +38,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { watchDirectoryPath } from "../watchDirectoryReplacements.ts";
-import { engineTag, text, type WorkflowDefinition } from "./workflow.ts";
+import { engineTag, jsonSchemaOf, text, type WorkflowDefinition } from "./workflow.ts";
 import type * as WorkflowEngine from "./WorkflowEngine.ts";
 import type { WorkflowGraphReading } from "./WorkflowGraphReader.ts";
 import * as WorkflowAgentThreads from "./WorkflowAgentThreads.ts";
@@ -389,9 +389,9 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   yield* Effect.ignore(fileSystem.makeDirectory(directory, { recursive: true }));
   const outer = yield* Scope.Scope;
   const services = yield* Effect.context<R | Path.Path>();
-  const shipped = yield* Effect.catchCause(builtIn, (cause) =>
+  const shipped: ReadonlyArray<WorkflowDefinition> = (yield* Effect.catchCause(builtIn, (cause) =>
     Effect.as(Effect.logWarning("The built-in workflows did not load", Cause.pretty(cause)), []),
-  );
+  )).map((definition) => ({ ...definition, builtIn: true }));
   const isBuiltIn = (name: string) => shipped.some((definition) => definition.name === name);
 
   // One reload at a time, and callers during one wait for the engine that comes out of it.
@@ -423,6 +423,8 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   let misnamed: ReadonlyArray<WorkflowDefinitionProblem> = [];
   let retrying = false;
   let unstarted = false;
+  /** Runs an engine ended as it started, told until the server restarts. */
+  const stopped = new Set<string>();
   const state = yield* SubscriptionRef.make<{ revision: number; problem: string | null }>({
     revision: 0,
     problem: null,
@@ -430,7 +432,13 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   const told = (problem: WorkflowDefinitionProblem) =>
     problem.file === undefined ? problem.message : `${problem.file}: ${problem.message}`;
   const report = Effect.suspend(() => {
-    const problems = [...broken.values(), ...[...held.values()].flat(), ...misnamed, ...between];
+    const problems = [
+      ...broken.values(),
+      ...[...held.values()].flat(),
+      ...misnamed,
+      ...between,
+      ...[...stopped].map((message) => ({ message })),
+    ];
     return SubscriptionRef.update(state, (current) => ({
       revision: current.revision + 1,
       problem: problems.length === 0 ? null : problems.map(told).join("\n"),
@@ -466,7 +474,12 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       Layer.buildWithScope(layerEngine(definitions), scope),
     ).pipe(Effect.provideContext(services), Effect.exit);
     if (Exit.isFailure(built)) yield* Scope.close(scope, Exit.void);
-    else engineScope = scope;
+    else {
+      engineScope = scope;
+      for (const message of Context.get(built.value, Workflows.Workflows).stoppedAtStart) {
+        stopped.add(message);
+      }
+    }
     return built;
   });
 
@@ -710,7 +723,10 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
 
   yield* lock.withPermits(1)(reload());
   // No file defines anything yet, though built-ins run and runs from before may still be read.
-  if (!(yield* Deferred.isDone(ready))) unstarted = (yield* boot([])) !== null;
+  if (!(yield* Deferred.isDone(ready))) {
+    unstarted = (yield* boot([])) !== null;
+    if (stopped.size > 0) yield* report;
+  }
 
   // The folder, not a file: an editor that saves by renaming replaces the file it was watching.
   // Its subfolders too, where shared helpers live, so a helper edit alone reaches the rescan.
@@ -774,6 +790,8 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       ),
     );
   const service = Workflows.Workflows.of({
+    // Told in the definitions problem, which `watch` carries.
+    stoppedAtStart: [],
     start: Effect.fn("Workflows.start")(function* (...input) {
       return yield* (yield* current).start(...input);
     }),
@@ -921,10 +939,20 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     version: number,
   ) {
     const unknown = new WorkflowRequestError({
-      message: isBuiltIn(workflow)
-        ? `${workflow} ships with the server, so there is no file to draw its graph from.`
-        : `No workflow ${workflow}@${version} is registered.`,
+      message: `No workflow ${workflow}@${version} is registered.`,
     });
+    // A built-in has no file to read, so it declares its graph.
+    const ours = shipped.find(
+      (definition) => definition.name === workflow && definition.version === version,
+    );
+    if (ours !== undefined) {
+      return (
+        ours.graph ??
+        (yield* new WorkflowRequestError({
+          message: `${workflow} ships with the server, and no graph was declared for it.`,
+        }))
+      );
+    }
     const siblings = [...good.values()].find((defined) =>
       defined.some((definition) => definition.name === workflow && definition.version === version),
     );
@@ -992,7 +1020,13 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
           const gone = [...held]
             .filter(([name]) => !files.some((file) => file.name === name))
             .flatMap(([, problems]) => problems);
-          return { directory, single, files, problems: [...misnamed, ...between, ...gone], ...at };
+          const builtIn = shipped.map(({ name, version, payload }) => ({
+            name,
+            version,
+            payload: jsonSchemaOf(payload),
+          }));
+          const problems = [...misnamed, ...between, ...gone];
+          return { directory, single, files, builtIn, problems, ...at };
         }),
         save: Effect.fn("WorkflowDefinitions.save")(function* (name, source) {
           return yield* lock.withPermits(1)(save(name, source));
@@ -1094,6 +1128,8 @@ export const gate = Effect.fn("WorkflowRuntime.gate")(function* <E, R>(
       Stream.switchMap(() => Stream.unwrap(Effect.map(current, pick))),
     );
   const service = Workflows.Workflows.of({
+    // Told in the definitions problem, which `watch` carries.
+    stoppedAtStart: [],
     start: Effect.fn("Workflows.start")(function* (...input) {
       return yield* (yield* current).start(...input);
     }),

@@ -1692,6 +1692,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read the terminal ", ["count"], " time"],
+        "other": ["Read the terminal ", ["count"], " times"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read the terminal ", ["count"], " time"],
+        "other": ["Tried to read the terminal ", ["count"], " times"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -2555,6 +2575,26 @@
       {
         "one": ["Merged ", ["merged"], " pull request, queued ", ["queued"]],
         "other": ["Merged ", ["merged"], " pull requests, queued ", ["queued"]]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked GitHub quota ", ["count"], " time"],
+        "other": ["Checked GitHub quota ", ["count"], " times"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check GitHub quota ", ["count"], " time"],
+        "other": ["Tried to check GitHub quota ", ["count"], " times"]
       }
     ]
   ],
@@ -5786,6 +5826,7 @@
   "39521aab44a1af98": "Review a pull request",
   "38fde2d59c82c5f1": "Merge a pull request",
   "22f467e9b33118ac": "Read CI logs",
+  "8aa95f7eb6cef654": "Check GitHub quota",
   "19a158e0e79f75a5": "Re-run CI",
   "c0ccdf04ac123a4d": "List issues",
   "7ecbb6ac7c1ff728": "Read an issue",
@@ -12887,6 +12928,7 @@
     ")"
   ],
   "9b4dc845e7cc8735": "Start development",
+  "cec66d933a28f1ab": "This thread is already open beside the panel.",
   "72676bb6ee0259c2": "State",
   "b41dac24853bef0c": "Involvement",
   "5bcb1854d06fdb27": [["hidden"], " hidden"],
@@ -23194,6 +23236,12 @@
   "31d67745f32ff01e": "7 days",
   "034099202926ab1d": "30 days",
   "c641e18bae73f231": "90 days",
+  "19f88337bb7eecf2": "Builds a frontend feature in layers, one pull request each.",
+  "a8bc9520120fa6db": "Builds a backend capability in layers, one pull request each.",
+  "0afd32be8aaab27a": "Builds a data product in layers, one pull request each.",
+  "1f1cc9ff7baec412": "Takes an issue or a request through plan, build, review and merge.",
+  "4c75d112012b1cc0": "Reviews a pull request, fixes what it finds and publishes the verdict.",
+  "5788f0f68483ef48": "Built-in",
   "ce090394867122c2": "Leave without saving? Your changes to this file are lost.",
   "b2b0196ed100a298": "Unsaved changes",
   "e2c568e32501dd8e": "Saved and running",
@@ -23205,6 +23253,8 @@
   "aa9de22e6979bf06": "Could not save",
   "eb70fb86f07d8766": [["name"], " is not connected"],
   "afa988b92bfd930b": "Its workflows show again when it reconnects. Pick another environment to see its runs.",
+  "5e97990643886aae": "No such built-in workflow",
+  "3d1e0de95f1ea29c": "This server does not ship a workflow with this name.",
   "a35e203303a6dbf6": "Could not read the workflow files",
   "d06916c7f844b313": ["Delete ", ["file"], "? The workflows it defines can no longer be started."],
   "a2ffa16af33852b3": [
@@ -23231,6 +23281,8 @@
   "5912d817be03247a": "The file changed on disk while you were editing. Saving replaces that change.",
   "0b1e6f5608826387": "Load the file and drop my changes",
   "f47b4c06aeb77c1c": "Loading the workflow files…",
+  "21ddbb1754af3089": "Start",
+  "e5dbb61da86e6489": "Start this one from an agent or the command line: it needs a list of layers.",
   "c7e4523200298174": [
     "Every file in",
     " ",
@@ -23247,7 +23299,7 @@
   ],
   "0c165251a06f10f1": "New file",
   "8e97cf734b4463e7": "Create",
-  "2ec0d5108fd6cebe": "No workflows yet. Make the first file here, or ask an agent to write one in that folder.",
+  "d46787dcf68e4cd6": "No files of your own yet. Make the first one here, or ask an agent to write one in that folder.",
   "5601350626e8cfe9": "Does not load",
   "a5f19ece7d52ed89": "Trigger",
   "32f7c4accf3b315b": "Step",
@@ -23262,6 +23314,7 @@
   "c72704f818abfbb8": "Stop",
   "d297cfb64fe2c3f0": "Skip",
   "41656188b84aeae2": "End",
+  "c95d5700d5649903": "started by hand",
   "4006e0e3b56de804": "on end",
   "26b8918280e1734d": [
     "Starts ",
@@ -23685,6 +23738,19 @@
     " needs a reason."
   ],
   "5b89593fcd070edf": "may be stalled",
+  "75caf74f220a8d5c": "Pick a project",
+  "c881c18cc4d606c4": [
+    "Start ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "154840bf27480506": "A plan with more than one layer waits for your approval. It merges what review approves and checks pass.",
+  "931e1875ebca58e9": "It reviews the pull request, fixes what it finds and publishes the verdict.",
+  "06fc70348e7c12dc": "Issue URL or request",
+  "59563a62e2480dde": "Base branch (optional)",
+  "647f10cb52cda205": "Pull request URL",
   "16f1a3f1b6ae2035": "This thread is no longer there.",
   "4963c6955bddfb92": "Loading the thread…",
   "11dd359b78813cb2": "Workflows breadcrumb",

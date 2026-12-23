@@ -6214,6 +6214,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leyó el terminal ", ["count"], " vez"],
+        "other": ["Leyó el terminal ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó leer el terminal ", ["count"], " vez"],
+        "other": ["Intentó leer el terminal ", ["count"], " veces"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -7082,6 +7102,26 @@
       {
         "one": ["Fusionó ", ["merged"], " pull request, ", ["queued"], " en cola"],
         "other": ["Fusionó ", ["merged"], " pull requests, ", ["queued"], " en cola"]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Consultó la cuota de GitHub ", ["count"], " vez"],
+        "other": ["Consultó la cuota de GitHub ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó consultar la cuota de GitHub ", ["count"], " vez"],
+        "other": ["Intentó consultar la cuota de GitHub ", ["count"], " veces"]
       }
     ]
   ],
@@ -10351,6 +10391,7 @@
   "39521aab44a1af98": "Revisar una pull request",
   "38fde2d59c82c5f1": "Fusionar una pull request",
   "22f467e9b33118ac": "Leer registros de CI",
+  "8aa95f7eb6cef654": "Consultar la cuota de GitHub",
   "19a158e0e79f75a5": "Volver a ejecutar CI",
   "c0ccdf04ac123a4d": "Listar issues",
   "7ecbb6ac7c1ff728": "Leer una issue",

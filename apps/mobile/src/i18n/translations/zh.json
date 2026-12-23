@@ -5747,6 +5747,24 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已读取终端 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已尝试读取终端 ", ["count"], " 次"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -6464,6 +6482,24 @@
       "plural",
       {
         "other": ["已合并 ", ["merged"], " 个 PR，", ["queued"], " 个在队列中"]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["查看 GitHub 配额 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试查看 GitHub 配额 ", ["count"], " 次"]
       }
     ]
   ],
@@ -9547,6 +9583,7 @@
   "39521aab44a1af98": "审查 PR",
   "38fde2d59c82c5f1": "合并 PR",
   "22f467e9b33118ac": "读取 CI 日志",
+  "8aa95f7eb6cef654": "查看 GitHub 配额",
   "19a158e0e79f75a5": "重新运行 CI",
   "c0ccdf04ac123a4d": "列出 issue",
   "7ecbb6ac7c1ff728": "读取 issue",

@@ -37,6 +37,7 @@ export const Route = createFileRoute("/_chat/workflows")({
     ...(raw.definitions === true || raw.definitions === "true" ? { definitions: true } : {}),
     // Kept whole: a cut name would open, and save over, a different file.
     file: typeof raw.file === "string" && raw.file.trim() ? raw.file : undefined,
+    builtin: sliceParam(raw.builtin),
   }),
   component: WorkflowsPage,
 });

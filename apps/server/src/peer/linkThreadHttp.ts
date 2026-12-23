@@ -20,6 +20,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { withoutGitHubQuotaOutput } from "../mcp/githubQuotaOutput.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
@@ -168,7 +169,13 @@ const itemRoute = HttpRouter.add(
     const threads = yield* ThreadManagement.ThreadManagementService;
     const body = yield* threads
       .getTurnItem({ threadId: admitted.threadId, itemId: TurnItemId.make(itemId) })
-      .pipe(Effect.flatMap(encodeItem), Effect.option);
+      .pipe(
+        Effect.map(({ item }) => ({
+          item: item === null ? null : withoutGitHubQuotaOutput(item),
+        })),
+        Effect.flatMap(encodeItem),
+        Effect.option,
+      );
     if (body._tag === "None") return refusal(500, "thread_read_failed");
     return withLinkExpiry(
       HttpServerResponse.jsonUnsafe(body.value, { headers: NO_STORE }),

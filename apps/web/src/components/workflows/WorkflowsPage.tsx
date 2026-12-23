@@ -31,6 +31,7 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { WorkflowBuiltInView } from "./WorkflowBuiltInView";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 import { WorkflowInbox } from "./WorkflowInbox";
 import {
@@ -50,6 +51,8 @@ export interface WorkflowsSearch extends WorkflowPaneState {
   /** Show the definition files instead of the runs: all of them, or `file` in the editor. */
   readonly definitions?: boolean;
   readonly file?: string | undefined;
+  /** The built-in workflow open among the definitions. */
+  readonly builtin?: string | undefined;
   /** Only what needs you, worked through as a queue, instead of every run. */
   readonly view?: "queue";
   /** The picked question's run shows in place of the question. */
@@ -98,7 +101,9 @@ export function WorkflowsPage() {
       ? (environments.find((environment) => environment.environmentId === asked)?.label ?? asked)
       : null;
   const run = search.run === undefined ? {} : { run: search.run };
-  const editing = search.definitions === true || search.file !== undefined;
+  // What is open among the definitions: a file in the editor, or a built-in read-only.
+  const opened = search.file ?? search.builtin;
+  const editing = search.definitions === true || opened !== undefined;
   const queue = search.view === "queue" && !editing;
   const scopeView = queue ? { view: "queue" as const } : {};
   const runOpen = search.detail === "run";
@@ -143,8 +148,7 @@ export function WorkflowsPage() {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- once per visit to Workflows
   }, []);
   // An open file stays open while its environment is away, so a draft in it is not lost.
-  const fileEnvironmentId =
-    environmentId ?? (search.file === undefined || turnedOff ? null : asked);
+  const fileEnvironmentId = environmentId ?? (opened === undefined || turnedOff ? null : asked);
   const [fileActions, setFileActions] = useState<HTMLElement | null>(null);
   const definitions = useEnvironmentQuery(
     fileEnvironmentId === null || search.file === undefined
@@ -185,6 +189,7 @@ export function WorkflowsPage() {
         return fileMenu.activate(picked as FileContextMenuAction, target);
       });
   };
+  const openBuiltIn = (builtin: string) => go({ ...env, ...run, definitions: true, builtin });
   // The run stays in the address, so the breadcrumb back to the runs reopens it.
   const openDefinitions = (file: string | null) =>
     go({ ...env, ...run, definitions: true, ...(file === null ? {} : { file }) });
@@ -243,8 +248,8 @@ export function WorkflowsPage() {
                   <WorkspaceBreadcrumbSeparator>
                     <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
                   </WorkspaceBreadcrumbSeparator>
-                  <WorkspaceBreadcrumbItem current={search.file === undefined}>
-                    {search.file === undefined ? (
+                  <WorkspaceBreadcrumbItem current={opened === undefined}>
+                    {opened === undefined ? (
                       <h1 className="truncate">
                         <T context="workflow definition files">Definitions</T>
                       </h1>
@@ -262,7 +267,7 @@ export function WorkflowsPage() {
                   </WorkspaceBreadcrumbItem>
                 </>
               ) : null}
-              {search.file === undefined ? null : (
+              {opened === undefined ? null : (
                 <>
                   <WorkspaceBreadcrumbSeparator>
                     <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
@@ -270,7 +275,7 @@ export function WorkflowsPage() {
                   <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
                     <h1 className="min-w-0" onContextMenu={showFileMenu}>
                       <WorkspaceBreadcrumbText className="font-mono">
-                        {search.file}
+                        {opened}
                       </WorkspaceBreadcrumbText>
                     </h1>
                   </WorkspaceBreadcrumbItem>
@@ -310,7 +315,7 @@ export function WorkflowsPage() {
                 </SelectPopup>
               </Select>
             ) : null}
-            {search.file === undefined ? null : (
+            {opened === undefined ? null : (
               <div ref={setFileActions} className="flex shrink-0 items-center gap-2" />
             )}
             {environmentId === null || editing ? null : (
@@ -346,7 +351,16 @@ export function WorkflowsPage() {
               </Button>
             )}
           </WorkspacePageHeader>
-          {editing && fileEnvironmentId !== null ? (
+          {search.builtin !== undefined && fileEnvironmentId !== null ? (
+            <WorkflowBuiltInView
+              key={`${fileEnvironmentId}:${search.builtin}`}
+              environmentId={fileEnvironmentId}
+              name={search.builtin}
+              away={away}
+              actions={fileActions}
+              onStarted={(runId) => go({ ...env, run: runId })}
+            />
+          ) : editing && fileEnvironmentId !== null ? (
             <Suspense
               fallback={
                 <p className="p-6 text-sm text-muted-foreground" role="status">
@@ -360,6 +374,7 @@ export function WorkflowsPage() {
                 file={search.file ?? null}
                 away={away}
                 onOpen={openDefinitions}
+                onOpenBuiltIn={openBuiltIn}
                 actions={fileActions}
               />
             </Suspense>

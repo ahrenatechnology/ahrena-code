@@ -323,6 +323,23 @@ it.effect(
     }),
 );
 
+it.effect("#626/AC-2 links only the repositories the project itself checks out", () =>
+  Effect.gen(function* () {
+    const service = yield* makeService({
+      projects: [
+        project({ id: "p1", title: "web", workspaceRoot: "/w", repository: "acme/web" }),
+        project({ id: "p2", title: "api", workspaceRoot: "/api", repository: "acme/api" }),
+      ],
+      providers: [fakePullRequestProvider(SourceControlProviderKind.make("github"), {})],
+    });
+    const links = (repository: string, host = "github.com") =>
+      service.linksRepository({ projectId: "p1" as ProjectId, host, repository, number: 1 });
+    assert.isTrue(yield* links("Acme/Web"));
+    assert.isFalse(yield* links("acme/api"));
+    assert.isFalse(yield* links("acme/web", "gitlab.com"));
+  }),
+);
+
 it.effect("lists GitHub Enterprise PRs for a stored unknown repository after host discovery", () =>
   Effect.gen(function* () {
     const service = yield* makeService({

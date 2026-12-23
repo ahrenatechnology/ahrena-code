@@ -467,6 +467,7 @@ const ANSWER_ALLOWED_AHRENA_TOOLS = new Set([
   "repository_read",
   "issue_relations",
   "github_api_read",
+  "github_quota",
   "list_scheduled_tasks",
   "ahrena_thread_list",
   "ahrena_thread_read",
@@ -484,6 +485,7 @@ const ANSWER_ALLOWED_AHRENA_TOOLS = new Set([
   "ahrena_mcp_servers_read",
   "ahrena_theme_read",
   "ahrena_groups_list",
+  "ahrena_terminal_read",
 ]);
 
 // First word of a tool name that only reads; every other first word is refused, known or not.

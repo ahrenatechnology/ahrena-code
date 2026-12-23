@@ -7,6 +7,9 @@ import {
   applyWorkflowRunsUpdate,
   type WorkflowRunsSnapshot,
   type WorkflowRunsUpdate,
+  WorkflowRequestError,
+  type WorkflowStartInput,
+  type WorkflowStartResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
@@ -174,6 +177,8 @@ export class Workflows extends Context.Service<
     ) => Effect.Effect<WorkflowStore.WorkflowRun>;
     /** The questions runs are waiting on a person to answer, oldest first. */
     readonly questions: Effect.Effect<ReadonlyArray<WorkflowQuestion>, WorkflowInputError>;
+    /** Why each run this engine ended as it started could not be resumed. */
+    readonly stoppedAtStart: ReadonlyArray<string>;
     /** What each run that has not ended is a run of, however many: no list limit applies. */
     readonly unfinished: Effect.Effect<
       ReadonlyArray<{ readonly workflow: string; readonly version: number }>
@@ -220,6 +225,15 @@ const refuse = Effect.fn("Workflows.disabled")(function* () {
   });
 });
 
+/** `workflows.start` for a client: the call `ahrena_workflow` makes, a refusal in its words. */
+export const startRequested = (
+  workflows: Workflows["Service"],
+  input: WorkflowStartInput,
+): Effect.Effect<WorkflowStartResult, WorkflowRequestError> =>
+  workflows
+    .start(input.workflow, input.payload, { idempotencyKey: input.idempotencyKey })
+    .pipe(Effect.mapError((error) => new WorkflowRequestError({ message: error.message })));
+
 /** The service with nothing registered and no engine behind it. */
 export const disabled = Workflows.of({
   start: refuse,
@@ -241,6 +255,7 @@ export const disabled = Workflows.of({
     return yield* Effect.never;
   }),
   questions: Effect.succeed([]),
+  stoppedAtStart: [],
   unfinished: Effect.succeed([]),
   hooks: Effect.succeed([]),
   deliver: Effect.fn("Workflows.deliver")(function* () {

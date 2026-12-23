@@ -16,6 +16,9 @@ import {
   type OrchestrationV2ThreadShell,
   type RuntimeMode,
   type ServerProvider,
+  SourceControlProviderKind,
+  PullRequestOperationError,
+  type PullRequestState,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -24,6 +27,7 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import { pullRequestServiceTestLayer } from "../../../../testkit/PullRequestFixtures.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -34,6 +38,7 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
+import * as PullRequestReview from "../../../pullRequest/PullRequestReview.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -67,6 +72,9 @@ const clientLaunchHarness = (input: {
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
+  /** What the host says of a pull request a review names. */
+  readonly pullRequestState?: PullRequestState;
+  readonly pullRequestReadFails?: boolean;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -251,7 +259,37 @@ const clientLaunchHarness = (input: {
           ),
         ).pipe(Layer.provide(layerSupport));
 
+  const layerPullRequestReview = PullRequestReview.layer.pipe(
+    Layer.provide(
+      pullRequestServiceTestLayer({
+        linksRepository: () => Effect.succeed(true),
+        summary: (ref) =>
+          input.pullRequestReadFails
+            ? Effect.fail(
+                new PullRequestOperationError({ operation: "summary", detail: "secret-detail" }),
+              )
+            : Effect.succeed({
+                provider: SourceControlProviderKind.make("github"),
+                projectId: ref.projectId,
+                repository: ref.repository,
+                number: ref.number,
+                title: "Cancel orders",
+                url: "https://github.com/acme/app/pull/42",
+                state: input.pullRequestState ?? "open",
+                headBranch: "feat",
+                baseBranch: "main",
+                updatedAt: "2026-01-01T00:00:00Z",
+              }),
+      }),
+    ),
+    Layer.provide(layerWrappedProjects),
+    Layer.provide(layerWrappedLaunch),
+    Layer.provide(ProviderRegistryMock.layer(input.providers ?? [])),
+    Layer.provide(layerSupport),
+  );
+
   const layerDependencies = Layer.mergeAll(
+    layerPullRequestReview,
     layerSupport,
     ProviderRegistryMock.layer(input.providers ?? []),
     layerWrappedThreads,
@@ -666,6 +704,57 @@ it.effect("launches a review only with PR access and a recognized URL", () =>
           url,
         });
       }
+    }),
+  ),
+);
+
+it.effect("#626/AC-4 refuses an MCP review of a pull request that is no longer open", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        pullRequests: true,
+        pullRequestState: "merged",
+      });
+      const result = yield* call("ahrena_thread_launch", {
+        projectId,
+        modelSelection,
+        title: "Review PR 42",
+        reviewPullRequest: "https://github.com/acme/app/pull/42",
+      });
+      expect(result.at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("not open"),
+      });
+      expect(launched).toHaveLength(0);
+    }),
+  ),
+);
+
+it.effect("#626/AC-4 answers an MCP review read failure with a correlation id only", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        pullRequests: true,
+        pullRequestReadFails: true,
+      });
+      const result = yield* call("ahrena_thread_launch", {
+        projectId,
+        modelSelection,
+        title: "Review PR 42",
+        reviewPullRequest: "https://github.com/acme/app/pull/42",
+      });
+      expect(result.at(-1)?.result).toMatchObject({
+        code: "orchestration_error",
+        message: expect.stringContaining("Correlation id:"),
+      });
+      expect(JSON.stringify(result)).not.toContain("secret-detail");
+      expect(launched).toHaveLength(0);
     }),
   ),
 );

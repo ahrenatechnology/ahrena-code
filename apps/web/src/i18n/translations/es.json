@@ -1722,6 +1722,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leyó el terminal ", ["count"], " vez"],
+        "other": ["Leyó el terminal ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó leer el terminal ", ["count"], " vez"],
+        "other": ["Intentó leer el terminal ", ["count"], " veces"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -2591,6 +2611,26 @@
       {
         "one": ["Fusionó ", ["merged"], " pull request, ", ["queued"], " en cola"],
         "other": ["Fusionó ", ["merged"], " pull requests, ", ["queued"], " en cola"]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Consultó la cuota de GitHub ", ["count"], " vez"],
+        "other": ["Consultó la cuota de GitHub ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó consultar la cuota de GitHub ", ["count"], " vez"],
+        "other": ["Intentó consultar la cuota de GitHub ", ["count"], " veces"]
       }
     ]
   ],
@@ -5883,6 +5923,7 @@
   "39521aab44a1af98": "Revisar una pull request",
   "38fde2d59c82c5f1": "Fusionar una pull request",
   "22f467e9b33118ac": "Leer registros de CI",
+  "8aa95f7eb6cef654": "Consultar la cuota de GitHub",
   "19a158e0e79f75a5": "Volver a ejecutar CI",
   "c0ccdf04ac123a4d": "Listar issues",
   "7ecbb6ac7c1ff728": "Leer una issue",
@@ -13082,6 +13123,7 @@
     ")"
   ],
   "9b4dc845e7cc8735": "Iniciar desarrollo",
+  "cec66d933a28f1ab": "Este hilo ya está abierto junto al panel.",
   "72676bb6ee0259c2": "Estado",
   "b41dac24853bef0c": "Participación",
   "5bcb1854d06fdb27": [["hidden"], " ocultos"],
@@ -23495,6 +23537,12 @@
   "31d67745f32ff01e": "7 días",
   "034099202926ab1d": "30 días",
   "c641e18bae73f231": "90 días",
+  "19f88337bb7eecf2": "Crea una funcionalidad de frontend por capas, con un pull request cada una.",
+  "a8bc9520120fa6db": "Crea una capacidad de backend por capas, con un pull request cada una.",
+  "0afd32be8aaab27a": "Crea un producto de datos por capas, con un pull request cada una.",
+  "1f1cc9ff7baec412": "Lleva una issue o una petición por planificación, construcción, revisión y merge.",
+  "4c75d112012b1cc0": "Revisa un pull request, corrige lo que encuentra y publica el veredicto.",
+  "5788f0f68483ef48": "Integrado",
   "ce090394867122c2": "¿Salir sin guardar? Se perderán tus cambios en este archivo.",
   "b2b0196ed100a298": "Cambios sin guardar",
   "e2c568e32501dd8e": "Guardado y en ejecución",
@@ -23506,6 +23554,8 @@
   "aa9de22e6979bf06": "No se pudo guardar",
   "eb70fb86f07d8766": [["name"], " no está conectado"],
   "afa988b92bfd930b": "Sus flujos de trabajo vuelven a mostrarse cuando se reconecta. Elige otro entorno para ver sus ejecuciones.",
+  "5e97990643886aae": "No existe ese workflow integrado",
+  "3d1e0de95f1ea29c": "Este servidor no incluye un workflow con ese nombre.",
   "a35e203303a6dbf6": "No se pudieron leer los archivos de flujos de trabajo",
   "d06916c7f844b313": [
     "¿Eliminar ",
@@ -23536,6 +23586,8 @@
   "5912d817be03247a": "El archivo cambió en disco mientras lo editabas. Al guardar se reemplaza ese cambio.",
   "0b1e6f5608826387": "Cargar el archivo y descartar mis cambios",
   "f47b4c06aeb77c1c": "Cargando los archivos de flujos de trabajo…",
+  "21ddbb1754af3089": "Iniciar",
+  "e5dbb61da86e6489": "Inicia este desde un agente o la línea de comandos: necesita una lista de capas.",
   "c7e4523200298174": [
     "Cada archivo de",
     " ",
@@ -23552,7 +23604,7 @@
   ],
   "0c165251a06f10f1": "Nuevo archivo",
   "8e97cf734b4463e7": "Crear",
-  "2ec0d5108fd6cebe": "Aún no hay flujos de trabajo. Crea aquí el primer archivo o pide a un agente que escriba uno en esa carpeta.",
+  "d46787dcf68e4cd6": "Aún no tienes archivos propios. Crea el primero aquí o pide a un agente que escriba uno en esa carpeta.",
   "5601350626e8cfe9": "No se carga",
   "a5f19ece7d52ed89": "Disparador",
   "32f7c4accf3b315b": "Paso",
@@ -23567,6 +23619,7 @@
   "c72704f818abfbb8": "Parada",
   "d297cfb64fe2c3f0": "Omisión",
   "41656188b84aeae2": "Fin",
+  "c95d5700d5649903": "iniciado a mano",
   "4006e0e3b56de804": "al terminar",
   "26b8918280e1734d": [
     "Inicia ",
@@ -23994,6 +24047,19 @@
     " necesita un motivo."
   ],
   "5b89593fcd070edf": "puede estar atascado",
+  "75caf74f220a8d5c": "Elige un proyecto",
+  "c881c18cc4d606c4": [
+    "Iniciar ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "154840bf27480506": "Un plan con más de una capa espera tu aprobación. Hace merge de lo que la revisión apruebe y pase las comprobaciones.",
+  "931e1875ebca58e9": "Revisa el pull request, corrige lo que encuentra y publica el veredicto.",
+  "06fc70348e7c12dc": "URL de la issue o petición",
+  "59563a62e2480dde": "Rama base (opcional)",
+  "647f10cb52cda205": "URL del pull request",
   "16f1a3f1b6ae2035": "Este hilo ya no existe.",
   "4963c6955bddfb92": "Cargando el hilo…",
   "11dd359b78813cb2": "Ruta de navegación de flujos de trabajo",

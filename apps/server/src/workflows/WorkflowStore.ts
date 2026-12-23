@@ -74,6 +74,8 @@ export interface RunSummaryRow {
 }
 export interface RunRow extends RunSummaryRow {
   readonly input_json: string | null;
+  /** 1 when the workflow that ships with the server started it, 0 when a file did. */
+  readonly built_in: number | bigint;
 }
 const CANCEL_STOP_PASS = "engine/cancel-stop-pass";
 
@@ -264,6 +266,8 @@ export class WorkflowStore extends Context.Service<
       readonly idempotencyKey: string;
       readonly input: Schema.Json;
       readonly parent?: RunParent | undefined;
+      /** Whether the workflow that ships with the server is starting it, not a file. */
+      readonly builtIn?: boolean | undefined;
     }) => Effect.Effect<void>;
     readonly runStatus: (
       runId: string,
@@ -906,12 +910,12 @@ export const make = Effect.gen(function* () {
       const inserted = yield* sql`
           INSERT INTO workflow_runs (
             run_id, workflow, version, engine_tag, idempotency_key, title, status, input_json,
-            parent_run_id, parent_wait, started_at, updated_at
+            parent_run_id, parent_wait, started_at, updated_at, built_in
           ) VALUES (
             ${run.runId}, ${run.workflow}, ${run.version}, ${run.engineTag},
             ${run.idempotencyKey}, ${`${run.workflow} ${run.idempotencyKey}`}, 'running',
             ${jsonText(run.input)}, ${run.parent?.runId ?? null}, ${run.parent?.wait ?? null},
-            ${at}, ${at}
+            ${at}, ${at}, ${run.builtIn === true ? 1 : 0}
           )
           ON CONFLICT DO NOTHING
           RETURNING run_id

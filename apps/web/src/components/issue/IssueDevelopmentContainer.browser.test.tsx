@@ -153,7 +153,7 @@ const detail = {
   state: { category: "open" as const, name: "Open" },
 };
 
-async function renderIssue(threads: IssueLinkedThreadsResult["threads"]) {
+async function renderIssue(threads: IssueLinkedThreadsResult["threads"], path = "/") {
   world.start.mockReset();
   world.navigate.mockClear();
   world.threads = [...threads];
@@ -178,6 +178,7 @@ async function renderIssue(threads: IssueLinkedThreadsResult["threads"]) {
         />
         <StartDevelopmentDialogContainer />
       </RegistryContext.Provider>,
+      { router: path },
     ),
   );
   const owned = stack.move();
@@ -185,6 +186,14 @@ async function renderIssue(threads: IssueLinkedThreadsResult["threads"]) {
 }
 
 const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
+const runningThread = {
+  id: ThreadId.make("thread-running"),
+  projectId: ProjectId.make("project-1"),
+  title: "Fix it",
+  archivedAt: null,
+  settled: false,
+  state: "running" as const,
+};
 const openedThread = (threadId: string) => ({
   to: "/$environmentId/$threadId",
   params: { environmentId: "env", threadId },
@@ -281,20 +290,24 @@ describe("IssueDevelopmentContainer", () => {
     expect(world.navigate).not.toHaveBeenCalled();
   });
 
-  it("#253/AC-4 opens the active session and starts nothing", async () => {
-    await using _screen = await renderIssue([
-      {
-        id: ThreadId.make("thread-running"),
-        projectId: ProjectId.make("project-1"),
-        title: "Fix it",
-        archivedAt: null,
-        settled: false,
-        state: "running",
-      },
-    ]);
+  it("#253/AC-4 #628/AC-2 opens the active session from another thread and starts nothing", async () => {
+    await using _screen = await renderIssue([runningThread], "/env/thread-other");
     await expect.element(button("Start development")).not.toBeInTheDocument();
     await button("Open thread").click();
     expect(world.navigate).toHaveBeenCalledWith(openedThread("thread-running"));
     expect(world.start).not.toHaveBeenCalled();
+  });
+
+  it("#628/AC-1 says the thread is already open instead of navigating to it", async () => {
+    await using _screen = await renderIssue([runningThread], "/env/thread-running");
+    using toast = vi.spyOn(toastManager, "add");
+
+    await button("Open thread").click();
+
+    expect(toast).toHaveBeenCalledExactlyOnceWith({
+      type: "info",
+      title: "This thread is already open beside the panel.",
+    });
+    expect(world.navigate).not.toHaveBeenCalled();
   });
 });
