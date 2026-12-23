@@ -7982,6 +7982,12 @@
   "d842d00ea0b81447": "Gren",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Arbetsyta",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",

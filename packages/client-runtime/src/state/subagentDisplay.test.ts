@@ -1,7 +1,10 @@
+import { RunId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   formatSubagentDisplayTitle,
+  heavyRunQueue,
+  heavyRunQueueLabel,
   subagentCardDetail,
   subagentCardPreview,
   subagentDetailPreview,
@@ -75,5 +78,56 @@ describe("subagent card text", () => {
     const result = "Child task ended with status completed";
     expect(subagentCardDetail(result)).toBeNull();
     expect(subagentCardPreview({ status: "completed", result })).toBeNull();
+  });
+});
+
+describe("heavyRunQueue (#612/AC-1)", () => {
+  const waitingThere = { status: "queued", activityRunStatus: null, latestRunId: null } as const;
+
+  it.each(["pending", "running", "waiting"])(
+    "reads a %s task with a position as queued",
+    (status) => {
+      expect(heavyRunQueue({ status, slotQueuePosition: 2 })).toEqual({ position: 2 });
+    },
+  );
+
+  it.each(["completed", "failed", "cancelled", "interrupted", "idle"])(
+    "ignores a position left on a %s task",
+    (status) => {
+      expect(heavyRunQueue({ status, slotQueuePosition: 2 })).toBeNull();
+    },
+  );
+
+  it("is not queued while its run has a slot", () => {
+    expect(heavyRunQueue({ status: "running" })).toBeNull();
+    // A local task reports its own position; a queued child run alone is another kind of wait.
+    expect(heavyRunQueue({ status: "running" }, waitingThere)).toBeNull();
+  });
+
+  it("reads a task on another machine as queued, without a position", () => {
+    const task = { status: "running", remoteChild: {} };
+    expect(heavyRunQueue(task, waitingThere)).toEqual({ position: null });
+    expect(heavyRunQueue(task, { ...waitingThere, status: "running" })).toBeNull();
+    expect(heavyRunQueue(task, { ...waitingThere, activityRunStatus: "running" })).toBeNull();
+    expect(heavyRunQueue(task, null)).toBeNull();
+    expect(heavyRunQueue({ ...task, status: "completed" }, waitingThere)).toBeNull();
+  });
+
+  it("ignores a queued run there that is not the one carrying the task", () => {
+    const task = { status: "running", remoteChild: { runId: "run-task" } };
+    const shell = { ...waitingThere, latestRunId: RunId.make("run-later") };
+    expect(heavyRunQueue(task, shell)).toBeNull();
+    expect(heavyRunQueue(task, { ...shell, latestRunId: RunId.make("run-task") })).toEqual({
+      position: null,
+    });
+  });
+
+  it("words the queue with its position when there is one", () => {
+    expect(heavyRunQueueLabel({ position: 2 })).toBe(
+      "Queued: waiting for a free slot on this machine (position 2)",
+    );
+    expect(heavyRunQueueLabel({ position: null })).toBe(
+      "Queued: waiting for a free slot on this machine",
+    );
   });
 });

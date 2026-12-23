@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   nextWorkflowSelection,
   orderAgentsSheetRows,
+  resolveSubagentRowPresentation,
   type WorkflowRailItem,
 } from "./threadAgentsPresentation.ts";
 
@@ -48,5 +49,25 @@ describe("nextWorkflowSelection", () => {
     const done = [item("0", "completed"), item("1", "completed")];
     expect(nextWorkflowSelection(done, null)).toBe("1");
     expect(nextWorkflowSelection([], null)).toBeNull();
+  });
+});
+
+describe("a heavy run waiting for a slot (#612/AC-1)", () => {
+  const waiting = {
+    title: "Review the diff",
+    prompt: "Review the diff",
+    status: "running",
+    childThreadId: null,
+    result: null,
+  } as const;
+
+  it("reads as queued with its position", () => {
+    expect(resolveSubagentRowPresentation({ ...waiting, slotQueuePosition: 2 }).statusLabel).toBe(
+      "Queued: waiting for a free slot on this machine (position 2)",
+    );
+  });
+
+  it("reads as working once it has a slot", () => {
+    expect(resolveSubagentRowPresentation(waiting).statusLabel).toBe("Working");
   });
 });

@@ -8049,6 +8049,8 @@
   "d842d00ea0b81447": "Branch",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Workspace",
+  "6601709c380e9ad1": "Na fila: aguardando vaga nesta máquina",
+  "1475020ca3d1b59f": ["Na fila: aguardando vaga nesta máquina (posição ", ["position"], ")"],
   "63288c286cbe98fd": [
     [
       "count",

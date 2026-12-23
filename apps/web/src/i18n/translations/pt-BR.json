@@ -3559,6 +3559,8 @@
   "d842d00ea0b81447": "Branch",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Workspace",
+  "6601709c380e9ad1": "Na fila: aguardando vaga nesta máquina",
+  "1475020ca3d1b59f": ["Na fila: aguardando vaga nesta máquina (posição ", ["position"], ")"],
   "63288c286cbe98fd": [
     [
       "count",
@@ -18222,6 +18224,11 @@
   "80fc6df49a3d2c86": "MÁQUINA",
   "ee27818aa1fa1c7c": "EXPIRA",
   "567f925f93e7cb7f": "O login roda a AWS CLI na máquina da sessão, e a sessão fica no cache da própria CLI.",
+  "c7b41fc2b39dc5c6": "Delegações de implementação, teste e revisão além deste número esperam na fila.",
+  "8dfc44d8ae314d91": "Redefinir o limite de execuções pesadas para o padrão",
+  "6c2065256e960f28": "Diminuir execuções pesadas ao mesmo tempo",
+  "48780bc1795cb3d6": "Execuções pesadas ao mesmo tempo nesta máquina",
+  "56df68e7cd401269": "Aumentar execuções pesadas ao mesmo tempo",
   "46d479d1b152442f": [["server"], " salvo"],
   "d4a54e392cc7b9aa": [["server"], " adicionado"],
   "f59c4eab59b5c8dd": "Adicionar um servidor MCP",
@@ -22219,6 +22226,7 @@
   "dc537c6650e2c7b3": "cli instaladas versões mais novas disponíveis codex claude cursor grok fx kiro opencode",
   "e53f6cbec5550e10": "retomar em execução ativo interrompido trabalho reiniciar reboot máquina falha atualização do desktop automaticamente",
   "613eaeb9848690c9": "caffeinate repouso impedir manter acordado energia notebook tampa inibir",
+  "ffa99b830f31520f": "fila concorrência paralelo agentes delegação implementação teste revisão limite",
   "97da9f198299a802": "equilibrado desempenho economia de bateria avançado git fetch verificação de provedores atualizar host energia monitor política de ociosidade",
   "2daed4667c7dad3b": "workspace padrão modo rascunho local worktree",
   "bc2c491bd598d957": "Submódulos",

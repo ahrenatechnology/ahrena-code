@@ -1530,8 +1530,8 @@ export const AUTO_DISPLAY_NAME_MAX_LENGTH = 40;
 const AutoDisplayName = TrimmedString.check(Schema.isMaxLength(AUTO_DISPLAY_NAME_MAX_LENGTH));
 
 const DEFAULT_MAX_HEAVY_AGENT_RUNS = 4;
-const MIN_MAX_HEAVY_AGENT_RUNS = 1;
-const MAX_MAX_HEAVY_AGENT_RUNS = 20;
+export const MIN_MAX_HEAVY_AGENT_RUNS = 1;
+export const MAX_MAX_HEAVY_AGENT_RUNS = 20;
 const MaxHeavyAgentRuns = Schema.Int.check(
   Schema.isBetween({ minimum: MIN_MAX_HEAVY_AGENT_RUNS, maximum: MAX_MAX_HEAVY_AGENT_RUNS }),
 );

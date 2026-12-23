@@ -1821,9 +1821,17 @@ function Subagents({
   const { threadRef, toggleGroup } = useActions();
   const openAgentThread = useOpenAgentThread();
   const toggle = entry.agentToggle;
-  const agents = entry.activities.flatMap(({ projectedItem }) =>
-    projectedItem.item.type === "subagent" ? [projectedItem.item] : [],
+  const liveAgents = useAtomValue(
+    environmentThreadDetails.threadAtom(threadRef),
+    (thread) => thread?.projection.subagents,
   );
+  // The queue position lives on the task, not on its timeline item.
+  const agents = entry.activities.flatMap(({ projectedItem }) => {
+    const item = projectedItem.item;
+    if (item.type !== "subagent") return [];
+    const live = liveAgents?.find((agent) => agent.id === item.subagentId);
+    return [{ ...item, slotQueuePosition: live?.slotQueuePosition }];
+  });
   const reach = useLinkedThreadReach(threadRef.environmentId, agents);
   return (
     <View layout={ACTIVITY_GROUP_END}>

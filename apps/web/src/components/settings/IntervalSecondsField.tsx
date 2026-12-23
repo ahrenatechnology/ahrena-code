@@ -9,16 +9,20 @@ import {
 } from "../ui/number-field";
 import { normalizeIntervalSeconds } from "./SettingsPanels.logic";
 
+/** A whole-number setting field: intervals in seconds, and other bounded counts. */
 export function IntervalSecondsField({
   labels,
   value,
   min,
+  max,
   step,
   onCommit,
 }: {
   labels: { readonly decrease: string; readonly input: string; readonly increase: string };
-  value: number;
+  /** Null shows an empty field, for targets whose values differ. */
+  value: number | null;
   min: number;
+  max?: number;
   step: number;
   onCommit: (seconds: number, options: { onFailed: () => void }) => void;
 }) {
@@ -36,6 +40,7 @@ export function IntervalSecondsField({
     <NumberField
       value={field.draft}
       min={min}
+      max={max}
       step={step}
       size="sm"
       className="w-32"
@@ -45,7 +50,7 @@ export function IntervalSecondsField({
           setField((current) => ({ ...current, draft: current.saved }));
           return;
         }
-        const seconds = normalizeIntervalSeconds(next, min);
+        const seconds = Math.min(normalizeIntervalSeconds(next, min), max ?? Infinity);
         if (seconds === field.committed) {
           setField((current) => ({ ...current, draft: seconds }));
           return;
