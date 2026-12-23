@@ -601,6 +601,15 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Auto name rename call assistant coordinator display label")],
   },
   {
+    id: "default-execution-machine",
+    title: msg("Default execution machine"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("default execution machine workstation delegation remote linked environment"),
+    ],
+  },
+  {
     id: "explicit-handoff",
     title: msg("Continuation handoffs"),
     to: "/settings/labs",
