@@ -22,6 +22,13 @@ import WorkflowOpenedRunReceiptsMigration from "../../apps/server/src/persistenc
 import WorkflowRunTagIndexMigration from "../../apps/server/src/persistence/Migrations/123_WorkflowRunTagIndex.ts";
 import WorkflowRunReferenceLookupMigration from "../../apps/server/src/persistence/Migrations/125_WorkflowRunReferenceLookup.ts";
 import WorkflowRunResultPreviewsMigration from "../../apps/server/src/persistence/Migrations/131_WorkflowRunResultPreviews.ts";
+import WorkflowStepThreadIndexMigration from "../../apps/server/src/persistence/Migrations/147_WorkflowStepThreadIndex.ts";
+import WorkflowRunsByWorkflowIndexMigration from "../../apps/server/src/persistence/Migrations/154_WorkflowRunsByWorkflowIndex.ts";
+import WorkflowExpiryIndexesMigration from "../../apps/server/src/persistence/Migrations/155_WorkflowExpiryIndexes.ts";
+import WorkflowRunningStepIndexMigration from "../../apps/server/src/persistence/Migrations/156_WorkflowRunningStepIndex.ts";
+import WorkflowRunsParentWaitIndexMigration from "../../apps/server/src/persistence/Migrations/158_WorkflowRunsParentWaitIndex.ts";
+import WorkflowRunBuiltInMigration from "../../apps/server/src/persistence/Migrations/164_WorkflowRunBuiltIn.ts";
+import WorkflowRunStartedByMigration from "../../apps/server/src/persistence/Migrations/165_WorkflowRunStartedBy.ts";
 import type { WorkflowDefinition } from "../../apps/server/src/workflows/workflow.ts";
 import {
   type AgentResult,
@@ -96,6 +103,13 @@ const world = Effect.fn("gradeWorkflow.world")(function* (
       Effect.andThen(WorkflowRunTagIndexMigration),
       Effect.andThen(WorkflowRunReferenceLookupMigration),
       Effect.andThen(WorkflowRunResultPreviewsMigration),
+      Effect.andThen(WorkflowStepThreadIndexMigration),
+      Effect.andThen(WorkflowRunsByWorkflowIndexMigration),
+      Effect.andThen(WorkflowExpiryIndexesMigration),
+      Effect.andThen(WorkflowRunningStepIndexMigration),
+      Effect.andThen(WorkflowRunsParentWaitIndexMigration),
+      Effect.andThen(WorkflowRunBuiltInMigration),
+      Effect.andThen(WorkflowRunStartedByMigration),
     ),
     database,
   );

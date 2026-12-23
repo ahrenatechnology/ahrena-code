@@ -6196,6 +6196,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Terminal ", ["count"], "-mal gelesen"],
+        "other": ["Terminal ", ["count"], "-mal gelesen"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, das Terminal ", ["count"], "-mal zu lesen"],
+        "other": ["Versucht, das Terminal ", ["count"], "-mal zu lesen"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -7074,6 +7094,26 @@
       {
         "one": [["merged"], " Pull Request gemergt, ", ["queued"], " eingereiht"],
         "other": [["merged"], " Pull Requests gemergt, ", ["queued"], " eingereiht"]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub-Kontingent ", ["count"], "-mal geprüft"],
+        "other": ["GitHub-Kontingent ", ["count"], "-mal geprüft"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "-mal versucht, das GitHub-Kontingent zu prüfen"],
+        "other": [["count"], "-mal versucht, das GitHub-Kontingent zu prüfen"]
       }
     ]
   ],
@@ -10365,6 +10405,7 @@
   "39521aab44a1af98": "Pull Request reviewen",
   "38fde2d59c82c5f1": "Pull Request mergen",
   "22f467e9b33118ac": "CI-Logs lesen",
+  "8aa95f7eb6cef654": "GitHub-Kontingent prüfen",
   "19a158e0e79f75a5": "CI erneut ausführen",
   "c0ccdf04ac123a4d": "Issues auflisten",
   "7ecbb6ac7c1ff728": "Ein Issue lesen",

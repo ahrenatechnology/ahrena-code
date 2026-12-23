@@ -114,6 +114,19 @@ export const clientSessionLabel = (client: AuthClientMetadata | undefined): stri
   ([client?.browser, client?.os].filter((part) => part !== undefined).join(" on ") ||
     "Ahrena Code client");
 
+/** The connected client as records name it: its label, and the session that tells it apart. */
+export const currentClientCaller = (
+  auth: Pick<EnvironmentAuth["Service"], "listClientSessions">,
+  sessionId: AuthSessionId,
+): Effect.Effect<{ readonly label: string; readonly sessionId: AuthSessionId }> =>
+  auth.listClientSessions(sessionId).pipe(
+    Effect.map((sessions) =>
+      clientSessionLabel(sessions.find((session) => session.current)?.client),
+    ),
+    Effect.orElseSucceed(() => clientSessionLabel(undefined)),
+    Effect.map((label) => ({ label, sessionId })),
+  );
+
 export interface AuthenticatedSession {
   readonly sessionId: AuthSessionId;
   readonly subject: string;

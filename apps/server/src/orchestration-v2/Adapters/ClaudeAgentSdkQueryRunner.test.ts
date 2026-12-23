@@ -569,12 +569,17 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
 
   // A Bash call's shell leads its own group and exits at once, so its `nohup … &` job is
   // re-parented, in the dead shell's group, before a poll records it.
+
+  // regression: #654, the job is Node, not `sleep`: macOS hides the launch environment of Apple binaries from `ps -E`.
   it.effect("stops a job the CLI detached before a poll saw it when the session closes", () =>
     Effect.gen(function* () {
+      const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+      // regression: #654, writes once it is running; the FIFO opens before the shell execs Node.
+      const job = 'process.stdout.write("."); setTimeout(() => {}, 600_000)';
       const cli = fakeClaudeCli(
         [
           'dir=$(dirname "$0")',
-          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c 'sleep 600 > "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir"`,
+          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c '"$2" -e "$3" > "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir" ${quote(process.execPath)} ${quote(job)}`,
           "cat > /dev/null",
         ].join("\n"),
       );
@@ -589,7 +594,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
         }),
       );
       const alive = NodeFS.createReadStream(NodePath.join(dir, "alive"));
-      const leftoverStarted = new Promise<void>((resolve) => alive.once("open", () => resolve()));
+      const leftoverStarted = new Promise<void>((resolve) => alive.once("data", () => resolve()));
       const leftoverStopped = new Promise<void>((resolve) => alive.once("close", () => resolve()));
       alive.resume();
 

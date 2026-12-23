@@ -18,6 +18,7 @@ import {
   isClaudeDetailCategory,
 } from "./claudeContextBreakdown.ts";
 import { cdBeforeGitDenialReason, findCdBeforeGit } from "./claudeCdGitGuard.ts";
+import { findGhApiUse, ghApiGuardApplies, ghApiGuardRules } from "./claudeGhApiGuard.ts";
 import {
   commandDescription,
   dynamicToolTitle,
@@ -1766,6 +1767,8 @@ export const makeClaudeQueryRunner = (
         ).pipe(Effect.map((marked) => marked.flat()));
       }
       // macOS `ps -E` appends each process's launch environment to its argv with spaces.
+      // TODO(#665): it shows none for Apple platform binaries, so a detached one cannot be
+      // matched by marker.
       return processRunner
         .run({
           command: "ps",
@@ -2845,6 +2848,59 @@ const denyToolCallUnderAnswer =
     };
   };
 
+/**
+ * Whether a directory below the thread's may answer to another repository or branch: it, or a
+ * parent below the thread's, has its own `.git`, or it cannot be checked.
+ */
+const mayBeOtherCheckout = Effect.fn("ClaudeAdapter.mayBeOtherCheckout")(
+  function* (fileSystem: FileSystem.FileSystem, path: Path.Path, root: string, directory: string) {
+    const realRoot = yield* fileSystem.realPath(root);
+    let current = yield* fileSystem.realPath(directory);
+    while (current !== realRoot) {
+      const parent = path.dirname(current);
+      // Reaching the filesystem root means a symlink led out of the thread's directory.
+      if (parent === current) return true;
+      if (yield* fileSystem.exists(path.join(current, ".git"))) return true;
+      current = parent;
+    }
+    return false;
+  },
+  Effect.orElseSucceed(() => true),
+);
+
+const denyGhApiUse =
+  (context: {
+    readonly repository: ProviderAdapter.ProviderAdapterGitHubToolGuard["repository"];
+    readonly threadCwd: string | null;
+    readonly canWrite: boolean;
+    readonly isOtherCheckout: (directory: string) => Promise<boolean>;
+  }): HookCallback =>
+  async (hookInput) => {
+    if (hookInput.hook_event_name !== "PreToolUse" || !ghApiGuardApplies(hookInput)) {
+      return {};
+    }
+    const command = (hookInput.tool_input as { readonly command?: unknown }).command;
+    const found =
+      typeof command === "string"
+        ? findGhApiUse(command, {
+            repository: context.repository,
+            threadCwd: context.threadCwd,
+            shellCwd: hookInput.cwd,
+            // Per call, as the session can leave the mode it opened in.
+            canWrite: context.canWrite && hookInput.permission_mode === "default",
+          })
+        : null;
+    if (found === null) return {};
+    if (found.directory !== null && (await context.isOtherCheckout(found.directory))) return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse" as const,
+        permissionDecision: "deny" as const,
+        permissionDecisionReason: found.reason,
+      },
+    };
+  };
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -2853,6 +2909,8 @@ export function makeClaudeQueryOptions(input: {
   readonly resume: boolean;
   readonly resumeSessionAt?: string;
   readonly cwd: string | null;
+  /** Looks a directory below `cwd` up on disk; without it, `gh` there is left alone. */
+  readonly isOtherCheckout?: (root: string, directory: string) => Promise<boolean>;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"];
   readonly attachmentsDir?: string;
@@ -2880,6 +2938,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onStop?: HookCallback;
   readonly autoAnswerGuard?: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
   readonly pullRequestGate?: ClaudePullRequestGate;
+  readonly githubToolGuard?: ProviderAdapter.ProviderAdapterGitHubToolGuard;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -2987,16 +3046,39 @@ export function makeClaudeQueryOptions(input: {
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
       : input.environment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
+  const permissionMode =
+    (launchArgPermissionMode as PermissionMode | null | undefined) ??
+    (launchArgSkipPermissions === null || launchArgSkipPermissions === "true"
+      ? "bypassPermissions"
+      : (input.permissionMode ?? "default"));
+  // A person's own `Bash(gh ...)` ask or deny rules do not cover the tool that replaces the command,
+  // so writes are steered only where each write tool asks. Under bypass, those rules must still run.
+  // An Auto turn's guard passes Ahrena's tools.
+  const steersWrites =
+    input.autoAnswerGuard === undefined &&
+    input.pullRequestGate === "ask" &&
+    permissionMode === "default";
+  // Needs Ahrena's MCP server for a tool to point at, and a shell to steer from.
+  const ghGuard =
+    input.githubToolGuard === undefined ||
+    input.mcpServers?.[CLAUDE_AHRENA_MCP_SERVER] === undefined ||
+    (isClaudeAgentSdkQueryToolList(selectedTools) && !selectedTools.includes("Bash"))
+      ? undefined
+      : {
+          repository: input.githubToolGuard.repository,
+          threadCwd: input.cwd,
+          canWrite: steersWrites && !input.githubToolGuard.linkFenced,
+          isOtherCheckout: async (directory: string) =>
+            input.cwd === null ||
+            input.isOtherCheckout === undefined ||
+            (await input.isOtherCheckout(input.cwd, directory)),
+        };
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // Ahrena Code names threads; a supplied title skips Claude's redundant naming request.
     ...(input.title === undefined ? {} : { title: input.title }),
     tools: claudeAgentSdkQueryToolsForSdk(selectedTools),
-    permissionMode:
-      (launchArgPermissionMode as PermissionMode | null | undefined) ??
-      (launchArgSkipPermissions === null || launchArgSkipPermissions === "true"
-        ? "bypassPermissions"
-        : (input.permissionMode ?? "default")),
+    permissionMode,
     includePartialMessages: true,
     promptSuggestions: input.promptSuggestions === true,
     ...(compiledSelection.effort === undefined
@@ -3056,6 +3138,7 @@ export function makeClaudeQueryOptions(input: {
                   })) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
+              (ghGuard === undefined ? "" : `\n${ghApiGuardRules(ghGuard.canWrite)}\n`) +
               (browserInstructions ? `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n` : "") +
               (deviceInstructions
                 ? `\n${AHRENA_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
@@ -3067,6 +3150,7 @@ export function makeClaudeQueryOptions(input: {
     hooks: {
       PreToolUse: [
         { matcher: "Bash", hooks: [denyCdBeforeGit] },
+        ...(ghGuard === undefined ? [] : [{ matcher: "Bash", hooks: [denyGhApiUse(ghGuard)] }]),
         ...(input.autoAnswerGuard === undefined
           ? []
           : [{ hooks: [denyToolCallUnderAnswer(input.autoAnswerGuard)] }]),
@@ -3177,6 +3261,7 @@ export const CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__ahrena-code__ahrena_groups_list",
   "mcp__ahrena-code__ahrena_mcp_servers_read",
   "mcp__ahrena-code__ahrena_theme_read",
+  "mcp__ahrena-code__ahrena_terminal_read",
   "mcp__ahrena-code__ahrena_widget_list",
   // Pre-approved: marks a child result read and records the caller's own Auto interaction; with
   // completeCoordination:true also its resolution, refused when specialist work was done.
@@ -3218,6 +3303,7 @@ export const CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> =
   "mcp__ahrena-code__pull_request_read",
   "mcp__ahrena-code__pull_request_list",
   "mcp__ahrena-code__ci_logs",
+  "mcp__ahrena-code__github_quota",
   "mcp__ahrena-code__device_list",
   "mcp__ahrena-code__device_screenshot",
   "mcp__ahrena-code__preview_status",
@@ -3251,6 +3337,7 @@ export const CLAUDE_AHRENA_MCP_TOOL_NAMES: ReadonlyArray<string> = [
   "mcp__ahrena-code__ahrena_project_list",
   "mcp__ahrena-code__ahrena_project_read",
   "mcp__ahrena-code__ahrena_project_update",
+  "mcp__ahrena-code__ahrena_terminal_read",
   "mcp__ahrena-code__ahrena_queue",
   "mcp__ahrena-code__ahrena_submit_output",
   "mcp__ahrena-code__ahrena_theme_read",
@@ -3290,6 +3377,7 @@ export const CLAUDE_AHRENA_MCP_TOOL_NAMES: ReadonlyArray<string> = [
   "mcp__ahrena-code__device_list",
   "mcp__ahrena-code__device_open",
   "mcp__ahrena-code__device_screenshot",
+  "mcp__ahrena-code__github_quota",
   "mcp__ahrena-code__html_export",
   "mcp__ahrena-code__html_preview",
   "mcp__ahrena-code__html_render",
@@ -7289,6 +7377,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       function* (input: ProviderAdapter.ProviderAdapterOpenSessionInput) {
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
+        const readGitHubToolGuard = input.githubToolGuard ?? (() => Effect.undefined);
         const sessionScope = yield* Effect.scope;
         const now = yield* DateTime.now;
         const session = providerSession({
@@ -16132,6 +16221,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 autoPersona,
               ),
           );
+          const githubToolGuard =
+            mcpSession?.capabilities?.has("pull-requests") === true &&
+            mcpSession.capabilities.has("issues")
+              ? yield* readGitHubToolGuard(turnInput.threadId)
+              : undefined;
           const queryOptions = makeClaudeQueryOptions({
             frameworkInstructions: roleInstructions,
             frameworkRole: turnInput.appThread.agentSelection != null,
@@ -16144,6 +16238,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             resume: shouldResume,
             ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
             cwd: turnInput.runtimePolicy.cwd,
+            isOtherCheckout: (root, directory) =>
+              runPromise(mayBeOtherCheckout(fileSystem, path, root, directory)),
             ...(turnInput.runtimePolicy.workspace === undefined
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
@@ -16185,6 +16281,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 }),
             canUseTool,
             ...(pullRequestGate === undefined ? {} : { pullRequestGate }),
+            ...(githubToolGuard === undefined ? {} : { githubToolGuard }),
             onUserDialog,
             onElicitation,
             onStop,

@@ -78,6 +78,7 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import * as PullRequestReview from "../pullRequest/PullRequestReview.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
@@ -311,6 +312,7 @@ const layerPeersAndHandoff = Layer.mergeAll(
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
+  Layer.provide(Layer.succeed(PullRequestReview.PullRequestReview, {} as never)),
   Layer.provide(layerPeersAndHandoff),
 );
 
@@ -326,6 +328,12 @@ const claudeSystemAppend = () => {
     resume: false,
     cwd: null,
     mcpServers: { "ahrena-code": { type: "http", url: "http://127.0.0.1/mcp" } },
+    // A default GitHub thread: the rule is on, under Full access. Supervised's list is longer.
+    permissionMode: "bypassPermissions",
+    githubToolGuard: {
+      repository: { host: "github.com", owner: "acme", name: "app" },
+      linkFenced: false,
+    },
   });
   return typeof systemPrompt === "object" && "append" in systemPrompt ? systemPrompt.append : "";
 };

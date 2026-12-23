@@ -122,7 +122,22 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface WorkflowDraftGenerationInput {
+  cwd: string;
+  prompt: string;
+  modelSelection: ModelSelection;
+}
+
+export interface WorkflowDraftGenerationResult {
+  /** The whole new workflow definitions file, as the model wrote it. */
+  source: string;
+}
+
 export interface ProviderTextGeneration {
+  readonly generateWorkflowDraft?: (
+    input: WorkflowDraftGenerationInput,
+  ) => Effect.Effect<WorkflowDraftGenerationResult, TextGenerationError>;
+
   readonly generateAutoCoordination?: (input: {
     cwd: string;
     prompt: string;
@@ -153,3 +168,7 @@ export interface ProviderTextGeneration {
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
 }
+
+/** A text generation known to draft workflows, as every one built from a runner does. */
+export type DraftingTextGeneration = ProviderTextGeneration &
+  Required<Pick<ProviderTextGeneration, "generateWorkflowDraft">>;

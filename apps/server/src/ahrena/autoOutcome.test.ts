@@ -858,6 +858,17 @@ describe("Auto answer turn guard, a thread send the user asked for", () => {
 });
 
 describe("Auto answer turn guard, tool names", () => {
+  it("#634/AC-5 allows ahrena_terminal_read, direct or relayed, and counts neither as work", async () => {
+    const guard = makeAutoAnswerGuard(CWD, noChildren);
+    for (const [name, input] of [
+      ["mcp__ahrena-code__ahrena_terminal_read", {}],
+      ["mcp__ahrena-code__tool_call", { name: "ahrena_terminal_read" }],
+    ] as const) {
+      expect(await guard(name, input)).toBeNull();
+      expect(isAutoSpecialistAction(item(name, input))).toBe(false);
+    }
+  });
+
   // A write verb after the first word still makes the tool a write.
   it.each(["mcp__x__find_and_replace", "mcp__db__query", "mcp__web__fetch"])(
     "#232/AC-1 refuses %s",

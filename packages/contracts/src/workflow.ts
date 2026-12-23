@@ -67,6 +67,10 @@ export const WorkflowRun = Schema.Struct({
   parentRunId: Schema.NullOr(Schema.String),
   /** The step of that run this one was invoked as. */
   parentStep: Schema.NullOr(Schema.String),
+  /** The client that started the run. Absent where none did, or none was recorded. */
+  startedBy: Schema.optional(Schema.String),
+  /** The client session that started it. A name is shared; this is not. */
+  startedBySession: Schema.optional(Schema.String),
   /** What the workflow tagged the run with, for filtering. Absent for a run with no tags. */
   tags: Schema.optional(Schema.Array(Schema.String)),
   /** What the run is about. Absent for a run that declared nothing. */
@@ -249,13 +253,24 @@ export const WorkflowDefinitionFile = Schema.Struct({
 });
 export type WorkflowDefinitionFile = typeof WorkflowDefinitionFile.Type;
 
-/** The files that define this server's workflows. */
+/** A workflow that ships with the server: listed, started and drawn, never written or deleted. */
+export const WorkflowBuiltInDefinition = Schema.Struct({
+  name: Schema.String,
+  version: Schema.Number,
+  /** What a run of it is started with, as a JSON Schema document. */
+  payload: Schema.Json,
+});
+export type WorkflowBuiltInDefinition = typeof WorkflowBuiltInDefinition.Type;
+
+/** The files that define this server's workflows, and the workflows it ships with. */
 export const WorkflowDefinitionFiles = Schema.Struct({
   /** The folder the files are in. */
   directory: Schema.String,
   /** The server was pointed at one file: no file can be added beside it or taken away. */
   single: Schema.Boolean,
   files: Schema.Array(WorkflowDefinitionFile),
+  /** Read-only, with no file among `files`. Absent from an older server and while workflows are off. */
+  builtIn: Schema.optional(Schema.Array(WorkflowBuiltInDefinition)),
   /** What is wrong between files, such as one workflow defined in two of them. */
   problems: Schema.Array(WorkflowDefinitionProblem),
   ...WorkflowDefinitionState.fields,
@@ -268,6 +283,20 @@ export const WorkflowDefinitionSaveInput = Schema.Struct({
   name: Schema.String,
   source: Schema.String,
 });
+/** A file as an editor holds it, saved or not, and what a person asks to have changed in it. */
+export const WorkflowDefinitionDraftInput = Schema.Struct({
+  name: Schema.String,
+  source: Schema.String,
+  request: Schema.String,
+});
+export type WorkflowDefinitionDraftInput = typeof WorkflowDefinitionDraftInput.Type;
+/** A proposed new file. It is neither saved nor run: saving it is `WorkflowDefinitionSaveInput`. */
+export const WorkflowDefinitionDraftResult = Schema.Struct({
+  source: Schema.String,
+  /** What a static read finds wrong with `source`. */
+  problems: Schema.Array(WorkflowDefinitionProblem),
+});
+export type WorkflowDefinitionDraftResult = typeof WorkflowDefinitionDraftResult.Type;
 export const WorkflowDefinitionDeleteInput = Schema.Struct({ name: Schema.String });
 export const WorkflowDefinitionChangeResult = Schema.Struct({
   /** The file was written or deleted. */
@@ -458,6 +487,17 @@ export const WorkflowAnswerInput = Schema.Struct({
   choice: Schema.String,
   reason: Schema.optional(Schema.String),
 });
+
+/** Start a run of a registered workflow. A second start with the same key is the same run. */
+export const WorkflowStartInput = Schema.Struct({
+  workflow: Schema.NonEmptyString,
+  /** What the run is started with, checked against the workflow's payload. */
+  payload: Schema.Json,
+  idempotencyKey: Schema.NonEmptyString,
+});
+export type WorkflowStartInput = typeof WorkflowStartInput.Type;
+export const WorkflowStartResult = Schema.Struct({ runId: Schema.String });
+export type WorkflowStartResult = typeof WorkflowStartResult.Type;
 
 export const WorkflowRunResumeInput = Schema.Struct({ runId: Schema.String });
 

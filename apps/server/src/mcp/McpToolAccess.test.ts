@@ -36,6 +36,7 @@ import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as SourceControlUsage from "@t3tools/source-control-core/server/SourceControlUsage";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 
@@ -726,3 +727,26 @@ it.effect("refuses to build a thread-bound tool that outside clients would be of
     );
   }),
 );
+
+it.effect("names the calling thread and tool as the source-control spender, if any", () => {
+  const SpenderToolkit = Toolkit.make(Tool.make("reads_spender", probe));
+  const spender = SourceControlUsage.Spender.pipe(
+    Effect.map((by) => ({ ran: by === undefined ? "nobody" : `${by.threadId} ${by.tool}` })),
+  );
+  return Effect.gen(function* () {
+    expect(yield* call("reads_spender", supervised)).toBe(`${supervisedThreadId} reads_spender`);
+    expect(yield* call("reads_spender", fullAccessClient)).toBe("nobody");
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.toolkitRegistration(
+        SpenderToolkit,
+        McpToolAccess.toLayer(SpenderToolkit, {
+          reads_spender: McpToolAccess.reads(() => spender),
+        }),
+      ).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(makeSeededThreadsLayer()),
+      ),
+    ),
+  );
+});

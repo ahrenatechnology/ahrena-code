@@ -5,6 +5,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -262,6 +263,8 @@ function namesLimit(text: unknown): boolean {
 export type GitHubAnswer<A> = {
   readonly status: number | undefined;
   readonly headers: Readonly<Record<string, string | undefined>>;
+  /** What GitHub says a GraphQL query cost. REST requests and mutations carry none. */
+  readonly points?: number;
 } & (
   | {
       readonly _tag: "Ok";
@@ -409,6 +412,7 @@ export const make = Effect.gen(function* () {
     const lookup = Effect.gen(function* () {
       yield* quota.admit(host, "core", { allowReserve: true });
       yield* limits.check(key(host));
+      yield* quota.record();
       const response = yield* httpClient.execute(
         HttpClientRequest.get(`${gitHubApiUrls(host).rest}/user`).pipe(
           HttpClientRequest.setHeaders({
@@ -417,7 +421,7 @@ export const make = Effect.gen(function* () {
           }),
         ),
       );
-      yield* quota.observe(host, response.headers);
+      yield* quota.observe(host, response.headers, originOf(held));
       const ok = yield* HttpClientResponse.filterStatusOk(response);
       return (yield* HttpClientResponse.schemaBodyJson(ViewerLogin)(ok)).login;
     });
@@ -576,7 +580,7 @@ export const make = Effect.gen(function* () {
       answer: GitHubAnswer<A>,
       held: ChosenCredential,
     ) {
-      const exhausted = yield* quota.observe(host, answer.headers);
+      const exhausted = yield* quota.observe(host, answer.headers, originOf(held));
       yield* Effect.annotateCurrentSpan({
         ...(answer.status === undefined ? {} : { "http.response.status_code": answer.status }),
         ...rateLimitAttributes(answer.headers),
@@ -654,6 +658,10 @@ export const make = Effect.gen(function* () {
                     new GitHubApiRequestError({ ...context, cause: new Cause.TimeoutError() }),
                   ),
               }),
+              // Counted however it ends: a request that failed was still sent.
+              Effect.onExit((exit) =>
+                quota.record(Exit.isSuccess(exit) ? exit.value.points : undefined),
+              ),
             );
             // A write answered Ok may have run, so with no send left its answer stands.
             const mayHandOn = !(last && input.readOnly !== true && answer._tag === "Ok");
@@ -662,7 +670,7 @@ export const make = Effect.gen(function* () {
                 personalCredential(host, (yield* GitHubCredentialRepository)?.repository ?? null),
               );
               if (Option.isSome(personal)) {
-                yield* quota.observe(host, answer.headers);
+                yield* quota.observe(host, answer.headers, originOf(held));
                 yield* limits.recordSuccess({ ...key(host), lease });
                 yield* Effect.annotateCurrentSpan({ "github.app_refused": true });
                 return { _tag: "Retry", with: personal.value } as const;

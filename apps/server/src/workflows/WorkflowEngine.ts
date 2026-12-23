@@ -53,6 +53,7 @@ import {
   engineTag,
   engineWorkflow,
   layerDefinition,
+  startedByOtherBody,
   text,
   wakeOf,
   type Woke,
@@ -214,6 +215,8 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     resumesAt: resumes,
     parentRunId: row.parent_run_id,
     parentStep: row.parent_wait,
+    ...(row.started_by === null ? {} : { startedBy: row.started_by }),
+    ...(row.started_by_session === null ? {} : { startedBySession: row.started_by_session }),
     // Left out of a run with none: most have none, and every run is in each whole list sent.
     ...(row.tags_json === "[]"
       ? {}
@@ -415,6 +418,8 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         idempotencyKey: options.idempotencyKey,
         input: payload.input,
         parent: options.parent,
+        builtIn: definition.builtIn,
+        startedBy: options.startedBy,
       });
       // The key is unique, so the row holding it is the run, even one another version started.
       const holder = yield* store.runByKey(name, options.idempotencyKey);
@@ -900,6 +905,8 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   ) {
     const definition = definitionByTag.get(row.engine_tag);
     if (definition?.onEnd === undefined || ending.has(row.run_id)) return;
+    // The cleanup of another body would be fed an input it was never written for.
+    if (startedByOtherBody(row, definition)) return;
     const onEnd = definition.onEnd;
     ending.add(row.run_id);
     yield* Effect.gen(function* () {
@@ -1436,7 +1443,10 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
           Effect.gen(function* () {
             if (row.ended_at === null || cancelling.has(row.run_id)) return;
             const engine = byTag.get(row.engine_tag);
-            if (engine !== undefined) yield* withEngine(engine.interrupt(row.run_id));
+            const definition = definitionByTag.get(row.engine_tag);
+            if (engine !== undefined && !(definition && startedByOtherBody(row, definition))) {
+              yield* withEngine(engine.interrupt(row.run_id));
+            }
             yield* stopSteps(row.run_id);
           }),
         { discard: true, concurrency: STOP_CONCURRENCY },
@@ -1487,6 +1497,33 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       yield* cancelRun(yield* requireRun(runId), reason, true);
     },
   );
+
+  // A run whose name and version now name another body is ended here, without asking that body's
+  // engine or cleanup: `stopped` is no status the sweeps go on from.
+  const stoppedAtStart: Array<string> = [];
+  for (const status of ["running", "waiting", "paused"] as const) {
+    for (const row of yield* store.everyRun(status)) {
+      // A name that ships with the server takes no version from a file, so any version counts.
+      const shipped = latest(row.workflow)?.[0];
+      const definition =
+        definitionByTag.get(row.engine_tag) ?? (shipped?.builtIn ? shipped : undefined);
+      if (definition === undefined || !startedByOtherBody(row, definition)) continue;
+      const tag = row.engine_tag;
+      const detail = definition.builtIn
+        ? `${tag} was started by a workflow file, and ${definition.name} now ships with the server, so the run cannot be resumed.`
+        : `${tag} was started by a workflow that shipped with the server, and now comes from a workflow file, so the run cannot be resumed.`;
+      if (!(yield* store.runEnded(row.run_id, "stopped", detail, null))) continue;
+      stoppedAtStart.push(detail);
+      yield* Effect.logWarning("A workflow run cannot be resumed", {
+        runId: row.run_id,
+        workflow: row.workflow,
+        version: Number(row.version),
+      });
+      yield* ended(row.run_id);
+      // Its agents may still be at work, and stopping them can take a while.
+      yield* Effect.forkIn(stopSteps(row.run_id), scope);
+    }
+  }
 
   const repeatSweep = (work: Effect.Effect<void>, interval: Duration.Duration) =>
     work.pipe(
@@ -1543,6 +1580,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   };
 
   return Workflows.of({
+    stoppedAtStart,
     start,
     hooks: Effect.succeed(hooks.map(({ workflow, name, path }) => ({ workflow, name, path }))),
     // A cancelled run whose cleanup has not worked yet still needs its version to run it.
@@ -1550,7 +1588,10 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       Effect.all([store.unfinished, store.runsToEnd(END_STEP, END_TRIES, endTags)]),
       ([open, ending]) => [
         ...open,
-        ...ending.map((row) => ({ workflow: row.workflow, version: Number(row.version) })),
+        // A cleanup that will never run keeps no version waiting.
+        ...ending
+          .filter((row) => !startedByOtherBody(row, definitionByTag.get(row.engine_tag)!))
+          .map((row) => ({ workflow: row.workflow, version: Number(row.version) })),
       ],
     ),
     deliver,

@@ -1722,6 +1722,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leu o terminal ", ["count"], " vez"],
+        "other": ["Leu o terminal ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou ler o terminal ", ["count"], " vez"],
+        "other": ["Tentou ler o terminal ", ["count"], " vezes"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -2585,6 +2605,26 @@
       {
         "one": ["Mesclou ", ["merged"], " pull request, ", ["queued"], " na fila"],
         "other": ["Mesclou ", ["merged"], " pull requests, ", ["queued"], " na fila"]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Consultou a cota do GitHub ", ["count"], " vez"],
+        "other": ["Consultou a cota do GitHub ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou consultar a cota do GitHub ", ["count"], " vez"],
+        "other": ["Tentou consultar a cota do GitHub ", ["count"], " vezes"]
       }
     ]
   ],
@@ -5861,6 +5901,7 @@
   "39521aab44a1af98": "Revisar um pull request",
   "38fde2d59c82c5f1": "Mesclar um pull request",
   "22f467e9b33118ac": "Ler logs de CI",
+  "8aa95f7eb6cef654": "Consultar a cota do GitHub",
   "19a158e0e79f75a5": "Executar CI novamente",
   "c0ccdf04ac123a4d": "Listar issues",
   "7ecbb6ac7c1ff728": "Ler uma issue",
@@ -13095,6 +13136,7 @@
     ")"
   ],
   "9b4dc845e7cc8735": "Iniciar desenvolvimento",
+  "cec66d933a28f1ab": "Essa thread já está aberta ao lado.",
   "72676bb6ee0259c2": "Estado",
   "b41dac24853bef0c": "Envolvimento",
   "5bcb1854d06fdb27": [["hidden"], " ocultos"],
@@ -17965,6 +18007,9 @@
   "b02798098387a77e": "Execuções ignoradas mantidas",
   "8c876bf61f962449": "Mostra uma próxima mensagem prevista no editor vazio após um turno, nos provedores que oferecem suporte. Tab a usa na web e no desktop, Espaço no celular. Cada uma é uma requisição extra em cache no seu plano. Threads abertas podem precisar ser reiniciadas para aplicar uma mudança.",
   "ab8c13ed56c1c28b": "Sugerir próximo prompt",
+  "5886494a8a2b74df": "Em projetos do GitHub, o Claude usa as ferramentas do Ahrena Code no lugar do gh para ler pull requests e issues e, no modo Supervisionado, também para alterá-los. Pode ser preciso reiniciar as threads abertas para aplicar a mudança.",
+  "0029770444b0701c": "Restaurar o padrão das ferramentas do GitHub para agentes",
+  "73b0909b5a444ea2": "Ferramentas do GitHub para agentes",
   "bfe8496c33b2169d": "Compactação em segundo plano",
   "445f31464e83cfbb": "Os agentes acessam servidores MCP HTTP pelo Ahrena Code, que faz o login neles e mantém o login fora da configuração do agente. Servidores conectados em outro lugar fazem login de novo aqui. Threads abertas mudam quando o agente reinicia.",
   "889c35cc22f62748": "Gateway MCP",
@@ -22243,6 +22288,7 @@
   "897996e9c77ad677": "perguntar antes thread histórico do chat",
   "d5a157cc8a5c372f": "confirmação app desktop sair imediato manter pressionado clique duplo pressionar duas vezes",
   "2446344cc0192553": "títulos gerados de threads controle de versão conteúdo provedor padrão",
+  "9733a5fdf7f488f7": "gh cli pull request issue api limite de requisições claude mcp",
   "d503b7b5c884e329": "títulos gerados de threads prompt estilo personalizado nomenclatura renomear gerar novamente",
   "4a586e2689f2d497": "sobre verificar atualizações baixar instalar atualizar versão",
   "44d8a71d6a8af6ff": "canal de versões estável latest nightly pré-lançamento",
@@ -23482,6 +23528,12 @@
   "31d67745f32ff01e": "7 dias",
   "034099202926ab1d": "30 dias",
   "c641e18bae73f231": "90 dias",
+  "19f88337bb7eecf2": "Cria uma funcionalidade de frontend em camadas, um pull request para cada.",
+  "a8bc9520120fa6db": "Cria uma capacidade de backend em camadas, um pull request para cada.",
+  "0afd32be8aaab27a": "Cria um produto de dados em camadas, um pull request para cada.",
+  "1f1cc9ff7baec412": "Leva uma issue ou um pedido por planejamento, construção, revisão e merge.",
+  "4c75d112012b1cc0": "Revisa um pull request, corrige o que encontrar e publica o veredito.",
+  "5788f0f68483ef48": "Embutido",
   "ce090394867122c2": "Sair sem salvar? Suas alterações neste arquivo serão perdidas.",
   "b2b0196ed100a298": "Alterações não salvas",
   "e2c568e32501dd8e": "Salvo e em execução",
@@ -23493,6 +23545,8 @@
   "aa9de22e6979bf06": "Não foi possível salvar",
   "eb70fb86f07d8766": [["name"], " não está conectado"],
   "afa988b92bfd930b": "Os fluxos de trabalho dele voltam a aparecer quando ele se reconectar. Escolha outro ambiente para ver as execuções dele.",
+  "5e97990643886aae": "Não há esse workflow embutido",
+  "3d1e0de95f1ea29c": "Este servidor não traz um workflow com esse nome.",
   "a35e203303a6dbf6": "Não foi possível ler os arquivos de workflow",
   "d06916c7f844b313": [
     "Excluir ",
@@ -23523,6 +23577,8 @@
   "5912d817be03247a": "O arquivo mudou no disco enquanto você editava. Salvar substitui essa alteração.",
   "0b1e6f5608826387": "Carregar o arquivo e descartar minhas alterações",
   "f47b4c06aeb77c1c": "Carregando os arquivos de workflow…",
+  "21ddbb1754af3089": "Iniciar",
+  "e5dbb61da86e6489": "Inicie este por um agente ou pela linha de comando: ele precisa de uma lista de camadas.",
   "c7e4523200298174": [
     "Cada arquivo em",
     " ",
@@ -23539,7 +23595,7 @@
   ],
   "0c165251a06f10f1": "Novo arquivo",
   "8e97cf734b4463e7": "Criar",
-  "2ec0d5108fd6cebe": "Nenhum workflow ainda. Crie o primeiro arquivo aqui ou peça a um agente para escrever um nessa pasta.",
+  "d46787dcf68e4cd6": "Você ainda não tem arquivos próprios. Crie o primeiro aqui ou peça a um agente para escrever um nessa pasta.",
   "5601350626e8cfe9": "Não carrega",
   "a5f19ece7d52ed89": "Gatilho",
   "32f7c4accf3b315b": "Etapa",
@@ -23554,6 +23610,7 @@
   "c72704f818abfbb8": "Parada",
   "d297cfb64fe2c3f0": "Pulo",
   "41656188b84aeae2": "Fim",
+  "c95d5700d5649903": "iniciado manualmente",
   "4006e0e3b56de804": "ao terminar",
   "26b8918280e1734d": [
     "Inicia ",
@@ -23819,6 +23876,7 @@
   "44d2da5f43eb82da": "Voltar à lista de execuções",
   "653d4c0672c71cf7": "Cancelar execução",
   "d7d74ac6a9f96f6a": "Parar",
+  "c2b74a21eee00178": ["iniciada por ", ["who"]],
   "3ef72248aecef948": ["levou ", ["duration"]],
   "4de86ef104523c56": [["duration"], " até agora"],
   "21e5f768537773a1": "O que a execução tocou",
@@ -23983,6 +24041,19 @@
     " precisa de um motivo."
   ],
   "5b89593fcd070edf": "pode estar travada",
+  "75caf74f220a8d5c": "Escolha um projeto",
+  "c881c18cc4d606c4": [
+    "Iniciar ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "154840bf27480506": "Um plano com mais de uma camada espera sua aprovação. Ele faz merge do que a revisão aprovar e passar nas verificações.",
+  "931e1875ebca58e9": "Revisa o pull request, corrige o que encontrar e publica o veredito.",
+  "06fc70348e7c12dc": "URL da issue ou pedido",
+  "59563a62e2480dde": "Branch base (opcional)",
+  "647f10cb52cda205": "URL do pull request",
   "16f1a3f1b6ae2035": "Esta thread não existe mais.",
   "4963c6955bddfb92": "Carregando a thread…",
   "11dd359b78813cb2": "Trilha de navegação de workflows",

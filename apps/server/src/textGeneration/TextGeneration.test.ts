@@ -352,3 +352,62 @@ it.effect.each(["openrouter", "opencode"] as const)(
       );
     }),
 );
+
+it.effect("says a provider that cannot draft workflows does not support it", () =>
+  Effect.gen(function* () {
+    const instanceId = ProviderInstanceId.make("codex");
+    const driver = ProviderDriverKind.make("codex");
+    const { generateWorkflowDraft: _, ...textGeneration } = makeRecordingTextGeneration([], "{}");
+    const instance = {
+      instanceId,
+      driverKind: driver,
+      continuationIdentity: { driverKind: driver, continuationKey: instanceId },
+      displayName: undefined,
+      enabled: true,
+      snapshot: makeStaticSnapshot({
+        instanceId,
+        driver,
+        enabled: true,
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated" },
+        version: null,
+        checkedAt: "1970-01-01T00:00:00Z",
+        models: [],
+        slashCommands: [],
+        skills: [],
+      }),
+      orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
+      textGeneration,
+    } satisfies ProviderInstance;
+    const service = yield* TextGeneration.make.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerProviderInstanceRegistry([instance]),
+          TextGenerators.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make(() => Effect.die("unexpected http request")),
+              ),
+            ),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(NodeCrypto.layer),
+          ),
+          layerEmptySourceControlRegistry,
+          ProviderInstallationGate.layer,
+        ).pipe(Layer.provideMerge(ServerSettings.layerTest({}))),
+      ),
+    );
+
+    const error = yield* Effect.flip(
+      service.generateWorkflowDraft!({
+        cwd: "/tmp",
+        prompt: "draft",
+        modelSelection: { instanceId, model: "writer" },
+      }),
+    );
+
+    expect(error.unsupported).toBe(true);
+  }),
+);

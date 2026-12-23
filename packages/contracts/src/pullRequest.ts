@@ -1177,3 +1177,49 @@ export class PullRequestOperationError extends Schema.TaggedError<PullRequestOpe
     return `Pull request operation ${this.operation} failed: ${this.detail}`;
   }
 }
+
+export const PullRequestStartReviewInput = Schema.Struct({
+  projectId: ProjectId,
+  url: TrimmedNonEmptyString,
+  creationSource: Schema.optional(Schema.Literals(["web", "mobile"])),
+  /** Reuse it to retry the same request: the retry answers with the first thread. */
+  clientRequestId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+});
+export type PullRequestStartReviewInput = typeof PullRequestStartReviewInput.Type;
+
+export const PullRequestStartReviewResult = Schema.Struct({
+  threadId: ThreadId,
+});
+export type PullRequestStartReviewResult = typeof PullRequestStartReviewResult.Type;
+
+export const PullRequestStartReviewRefusal = Schema.Literals([
+  "invalid-url",
+  "project-not-found",
+  "repository-not-linked",
+  "pull-request-not-open",
+  "review-unavailable",
+  "launch-failed",
+]);
+export type PullRequestStartReviewRefusal = typeof PullRequestStartReviewRefusal.Type;
+
+const START_REVIEW_MESSAGES: Record<PullRequestStartReviewRefusal, string> = {
+  "invalid-url": "This is not a recognised pull request URL.",
+  "project-not-found": "The project was not found.",
+  "repository-not-linked": "The pull request's repository is not linked to this project.",
+  "pull-request-not-open": "The pull request is not open.",
+  "review-unavailable": "A review cannot be started right now.",
+  "launch-failed": "The review thread could not be started.",
+};
+
+export class PullRequestStartReviewError extends Schema.TaggedError<PullRequestStartReviewError>()(
+  "PullRequestStartReviewError",
+  {
+    reason: PullRequestStartReviewRefusal,
+    /** Finds the server's log line when a dependency failed. */
+    correlationId: Schema.optional(TrimmedNonEmptyString),
+  },
+) {
+  override get message(): string {
+    return START_REVIEW_MESSAGES[this.reason];
+  }
+}

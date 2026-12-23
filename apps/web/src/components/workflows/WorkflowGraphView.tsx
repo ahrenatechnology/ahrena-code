@@ -39,6 +39,9 @@ const JOINED =
 
 const nameOf = (node: WorkflowGraphNode) => node.name ?? node.pattern ?? node.label;
 
+/** The label the server gives the trigger of a workflow that lists none. */
+const MANUAL_TRIGGER = "started by hand";
+
 function Mark({ children, className }: { readonly children: string; readonly className?: string }) {
   return (
     <span
@@ -63,7 +66,13 @@ function NodeCard({ item }: { readonly item: GraphNodeItem }) {
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">{m(KIND_LABELS[node.kind])}</span>
-        <span className="font-mono">{nameOf(node)}</span>
+        <span className="font-mono">
+          {node.kind === "trigger" && node.label === MANUAL_TRIGGER
+            ? gt({
+                context: "what starts a workflow run: a person, not a schedule or event",
+              })`started by hand`
+            : nameOf(node)}
+        </span>
         {node.try ? <Mark className="font-mono normal-case">try</Mark> : null}
         {node.cleanup ? (
           <Mark>{gt({

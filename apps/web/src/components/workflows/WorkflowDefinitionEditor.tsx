@@ -32,6 +32,7 @@ import {
   isSaveChord,
   staleAfterSave,
 } from "./WorkflowDefinitionEditor.logic";
+import { WorkflowBuiltInList } from "./WorkflowBuiltInList";
 import { WorkflowGraphSectionQuery } from "./WorkflowGraphSectionQuery";
 import { WorkflowGraphView } from "./WorkflowGraphView";
 import { WorkflowProblemList } from "./WorkflowProblemList";
@@ -392,6 +393,7 @@ export default function WorkflowDefinitionEditor({
   file,
   away,
   onOpen,
+  onOpenBuiltIn,
   actions,
 }: {
   readonly environmentId: EnvironmentId;
@@ -399,6 +401,7 @@ export default function WorkflowDefinitionEditor({
   /** The environment's name while it is not connected. */
   readonly away: string | null;
   readonly onOpen: (file: string | null) => void;
+  readonly onOpenBuiltIn: (name: string) => void;
   readonly actions: HTMLElement | null;
 }) {
   const query = useEnvironmentQuery(
@@ -534,6 +537,7 @@ export default function WorkflowDefinitionEditor({
       {between}
       <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto">
         <div className="mx-auto w-full max-w-3xl space-y-3 p-4 sm:p-6">
+          <WorkflowBuiltInList builtIns={query.data.builtIn ?? []} onOpen={onOpenBuiltIn} />
           <div className="flex items-start gap-3">
             <p className="min-w-0 flex-1 text-xs text-muted-foreground">
               <T>
@@ -577,8 +581,8 @@ export default function WorkflowDefinitionEditor({
           {files.length === 0 ? (
             <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
               <T>
-                No workflows yet. Make the first file here, or ask an agent to write one in that
-                folder.
+                No files of your own yet. Make the first one here, or ask an agent to write one in
+                that folder.
               </T>
             </p>
           ) : (
