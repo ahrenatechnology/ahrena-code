@@ -67,6 +67,10 @@ export const WorkflowRun = Schema.Struct({
   parentRunId: Schema.NullOr(Schema.String),
   /** The step of that run this one was invoked as. */
   parentStep: Schema.NullOr(Schema.String),
+  /** The client that started the run. Absent where none did, or none was recorded. */
+  startedBy: Schema.optional(Schema.String),
+  /** The client session that started it. A name is shared; this is not. */
+  startedBySession: Schema.optional(Schema.String),
   /** What the workflow tagged the run with, for filtering. Absent for a run with no tags. */
   tags: Schema.optional(Schema.Array(Schema.String)),
   /** What the run is about. Absent for a run that declared nothing. */

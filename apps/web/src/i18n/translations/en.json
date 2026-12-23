@@ -23554,6 +23554,7 @@
   "44d2da5f43eb82da": "Back to the list of runs",
   "653d4c0672c71cf7": "Cancel run",
   "d7d74ac6a9f96f6a": "Stop",
+  "c2b74a21eee00178": ["started by ", ["who"]],
   "3ef72248aecef948": ["took ", ["duration"]],
   "4de86ef104523c56": [["duration"], " so far"],
   "21e5f768537773a1": "What the run touched",
