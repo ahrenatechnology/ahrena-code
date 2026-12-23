@@ -21,12 +21,14 @@ const view = (
     ? report.threads
     : report.threads.filter((thread) => thread.threadId === caller.thread?.threadId);
   const hidden = report.threads.length - visible.length;
+  const named = McpInvocationContext.seesCredentialLogins(caller);
   return {
     observed:
       report.balances.length > 0 || report.threads.length > 0 || report.unattributed.requests > 0,
     hourStartedAt: iso(report.hourStartedAt),
-    balances: report.balances.map(({ resetAt, paused, pausedUntil, ...balance }) => ({
+    balances: report.balances.map(({ resetAt, paused, pausedUntil, login, ...balance }) => ({
       ...balance,
+      ...(named && login !== undefined ? { login } : {}),
       resetAt: iso(resetAt),
       paused: paused ?? ("no" as const),
       ...(pausedUntil === undefined ? {} : { pausedUntil: iso(pausedUntil) }),

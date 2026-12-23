@@ -11,7 +11,7 @@ import * as SourceControlDrivers from "../../../sourceControl/builtInDrivers.ts"
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as GitHubHandlers from "./handlers.ts";
-import { GitHubToolkit } from "./tools.ts";
+import { type GitHubQuotaResult, GitHubToolkit } from "./tools.ts";
 
 const NOW = Date.parse("2026-12-23T12:10:00.000Z");
 const HOUR = Date.parse("2026-12-23T12:00:00.000Z");
@@ -105,6 +105,26 @@ it.effect("shows only the caller's own spend without the orchestration capabilit
     const result = yield* quotaFor(scope(["pull-requests"]));
     expect(result).toMatchObject({ threads: [{ threadId: own }], otherThreadsHidden: 1 });
     expect(JSON.stringify(result)).not.toContain(other);
+  }),
+);
+
+const outsideClient = (linked: boolean): McpInvocationContext.McpInvocationScope => ({
+  ...scope(["pull-requests", "orchestration"]),
+  thread: undefined,
+  client: { sessionId: "client", label: "Ahrena Code", access: "full-access", linked },
+});
+
+it.effect.each([
+  ["the thread's own agent", scope(["pull-requests"]), true],
+  ["an outside OAuth client", outsideClient(false), false],
+  ["a linked environment", outsideClient(true), false],
+  ["a caller of no known kind", { ...scope(["pull-requests"]), thread: undefined }, false],
+] as const)("names each credential's source, and its login only to %s", ([, caller, named]) =>
+  Effect.gen(function* () {
+    const { balances } = (yield* quotaFor(caller)) as typeof GitHubQuotaResult.Type;
+    expect(balances.map((balance) => balance.source)).toEqual(["gh", "gh", "gh"]);
+    expect(balances.map((balance) => "login" in balance)).toEqual([named, named, named]);
+    expect(JSON.stringify(balances).includes("work")).toBe(named);
   }),
 );
 

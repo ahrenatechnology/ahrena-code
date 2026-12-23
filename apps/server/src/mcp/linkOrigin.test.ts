@@ -471,6 +471,70 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
     }),
   );
 
+  it.effect("reads a stored GitHub quota report back only to a thread's agent", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = yield* launch(claudeCode, "Checked the quota");
+      const now = yield* DateTime.now;
+      const report = { balances: [{ source: "gh", login: "octo-login" }] };
+      // As providers name it: Claude, Codex, and the deferred `tool_call` wrapper.
+      const calls = [
+        { toolName: "mcp__ahrena-code__github_quota", input: {}, output: report },
+        { toolName: "ahrena-code.github_quota", input: {}, output: JSON.stringify(report) },
+        {
+          toolName: "mcp__ahrena-code__tool_call",
+          input: { name: "github_quota" },
+          output: report,
+        },
+      ];
+      for (const [index, item] of calls.entries()) {
+        yield* projections.apply({
+          id: EventId.make(`quota-read:${index}`),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`item:quota-read:${index}`),
+            threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: index + 1,
+            status: "completed",
+            title: null,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            type: "dynamic_tool",
+            ...item,
+          },
+        });
+      }
+      const read = (scope: McpInvocationContext.McpInvocationScope) =>
+        call(scope, "ahrena_thread_read", { threadId, view: "activity" }).pipe(
+          Effect.map((result) => {
+            assert.isFalse(result.isError, JSON.stringify(result.content));
+            return JSON.stringify(result.structuredContent);
+          }),
+        );
+      const own: McpInvocationContext.McpInvocationScope = {
+        ...claudeCode,
+        thread: { threadId, providerSessionId: "session", providerInstanceId: instanceId },
+        client: undefined,
+      };
+
+      assert.equal((yield* read(own)).split("octo-login").length - 1, calls.length);
+      for (const outsider of [claudeCode, laptop]) {
+        const seen = yield* read(outsider);
+        assert.include(seen, "github_quota");
+        assert.notInclude(seen, "octo-login");
+      }
+    }),
+  );
+
   it.effect("thread groups reach agents only while the Labs setting is on", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;

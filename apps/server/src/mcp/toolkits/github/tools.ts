@@ -37,7 +37,7 @@ export const GitHubQuotaResult = Schema.Struct({
 
 const GitHubQuotaTool = Tool.make("github_quota", {
   description:
-    "GitHub quota left per credential and the top threads by spend this clock hour, as this server saw it; asks GitHub nothing. points is the GraphQL query cost; mutations and REST count only as requests; a shared request counts for its first caller.",
+    "GitHub quota left per credential (login only for thread agents) and the top threads by spend this clock hour, as this server saw it; asks GitHub nothing. points is the GraphQL query cost; mutations and REST count only as requests; a shared request counts for its first caller.",
   success: GitHubQuotaResult,
   failure: McpCapabilityUnavailableError,
   dependencies: [McpInvocationContext.McpInvocationContext],

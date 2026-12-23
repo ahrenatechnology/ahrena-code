@@ -90,6 +90,7 @@ import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
+import { resolveAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -100,6 +101,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -147,6 +149,7 @@ import {
   type McpThreadInvocationScope,
   requireThreadScope,
   threadLinkFor,
+  seesCredentialLogins,
 } from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -1305,7 +1308,20 @@ function withoutWebhookSigningSecret(toolInput: unknown): unknown {
 
 const COMMAND_PREFIX = "$ ";
 
-function turnItemText(item: OrchestrationV2TurnItem): string | null {
+/** A stored `github_quota` result names logins, however the provider recorded the call. */
+function namesCredentialLogins(
+  item: Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
+): boolean {
+  const { input, toolName } = item;
+  // ACP harnesses reach deferred tools through `tool_call`, which names the tool in its input.
+  const deferred =
+    Predicate.hasProperty(input, "name") && typeof input.name === "string" ? input.name : undefined;
+  return [toolName, deferred].some(
+    (name) => name != null && resolveAhrenaMcpToolName(name) === "github_quota",
+  );
+}
+
+function turnItemText(item: OrchestrationV2TurnItem, seesLogins: boolean): string | null {
   switch (item.type) {
     case "notification":
       return [item.summary, item.detail].filter((part) => part !== undefined).join("\n");
@@ -1405,7 +1421,7 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return jsonText({
         toolName: item.toolName,
         input: withoutWebhookSigningSecret(item.input),
-        output: item.output,
+        output: !seesLogins && namesCredentialLogins(item) ? undefined : item.output,
       });
   }
 }
@@ -1446,10 +1462,11 @@ function timelineItem(input: {
   readonly row: OrchestrationV2ThreadProjection["visibleTurnItems"][number];
   readonly maxChars: number;
   readonly textOffset?: number;
+  readonly seesLogins: boolean;
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
 }): OrchestratorMcpThreadTimelineItem {
   const { item } = input.row;
-  const itemText = turnItemText(item);
+  const itemText = turnItemText(item, input.seesLogins);
   const text = itemText === null ? null : withoutWebhookUrlToken(itemText);
   const offset = textPageStart(text, input.textOffset ?? 0);
   const end = textPageEnd(text, offset, input.maxChars);
@@ -4313,6 +4330,7 @@ const make = Effect.gen(function* () {
         timeline.items.map((row) => ({
           row,
           maxChars,
+          seesLogins: seesCredentialLogins(scope),
           messagesByThreadId,
           ...(input.itemId === undefined ? {} : { textOffset: input.textOffset ?? 0 }),
         })),
