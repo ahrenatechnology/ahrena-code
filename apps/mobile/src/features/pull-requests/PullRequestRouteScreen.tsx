@@ -119,6 +119,9 @@ import { usePullRequestLiveChecks } from "./usePullRequestLiveChecks";
 import { pullRequestLabelColor } from "./pullRequestList";
 import { PullRequestReactions } from "./PullRequestReactions";
 import { composerPullRequests } from "../../state/pull-requests";
+import { useAtomCommand } from "../../state/use-atom-command";
+import * as Dialog from "../../components/ui/Dialog";
+import { useOpenWorkspaceDetail } from "../layout/useOpenWorkspaceDetail";
 import { useProject } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { SourceControlAppAccessNotice } from "./SourceControlAppAccessNotice";
@@ -771,7 +774,11 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
   const permissions = usePullRequestPermissions(params, pr);
   const description = usePullRequestDescription(params, pr, permissions.canEditChangeRequest);
   const action = usePullRequestAction(params, pr);
-  const startReview = useStartPullRequestReview();
+  const startReview = useStartPullRequestReview({
+    start: useAtomCommand(composerPullRequests.startReview, { reportFailure: false }),
+    openDetail: useOpenWorkspaceDetail(),
+    alert: Dialog.alert,
+  });
   const canStartReview = useAtomValue(
     composerPullRequests.startReview.permissionAtom(target.environmentId),
   );

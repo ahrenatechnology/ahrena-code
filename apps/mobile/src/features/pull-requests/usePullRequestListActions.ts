@@ -71,7 +71,11 @@ export function usePullRequestListActions(
     writableEnvironmentsAtom(JSON.stringify(environmentIds)),
   );
   const reviewEnvironments = useAtomValue(reviewEnvironmentsAtom(JSON.stringify(environmentIds)));
-  const startReview = useStartPullRequestReview();
+  const startReview = useStartPullRequestReview({
+    start: useAtomCommand(composerPullRequests.startReview, { reportFailure: false }),
+    openDetail,
+    alert: Dialog.alert,
+  });
   const run = useAtomCommand(composerPullRequests.runAction, { reportFailure: false });
   const pending = useRef(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
