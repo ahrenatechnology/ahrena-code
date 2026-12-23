@@ -20,7 +20,7 @@ describe("Auto instructions", () => {
     const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
     const instructions = autoInstructions("/root", "person-facing");
     expect(instructions).toMatch(
-      /corrects a routing choice[\s\S]*memory tools[\s\S]*before routing/i,
+      /corrects a routing choice[\s\S]*this project.s memory files[\s\S]*before routing/i,
     );
     expect(AUTO_ROUTING_CRITERIA).not.toMatch(/corrects a routing choice|memory/i);
     expect(router).not.toMatch(/corrects a routing choice|memory/i);
@@ -51,7 +51,7 @@ describe("Auto instructions, memory", () => {
     expect(memory).toMatch(/below[^.]*current[^.]*instructions/i);
     expect(memory).toMatch(/above[^.]*defaults/i);
     expect(memory).toMatch(/record[^.]*corrections[^.]*feedback/i);
-    expect(memory).toMatch(/corrects a routing choice[\s\S]*memory tools/i);
+    expect(memory).toMatch(/corrects a routing choice[\s\S]*this project.s memory files/i);
   });
 
   it("#532/AC-1 holds the routing-correction rule once, inside the Memory section", () => {
@@ -127,13 +127,13 @@ describe("Auto instructions, memory", () => {
     expect(without).toContain("Standing decisions from this conversation");
     expect(without).not.toContain("Standing decisions from memory");
     expect(without).not.toContain("Context from memory");
-    expect(without).not.toMatch(/record it with the memory tools/);
+    expect(without).not.toMatch(/record it in this project's memory files/);
     expect(without).not.toMatch(/memory file name/);
     expect(without).not.toMatch(/ai-memory page path/);
     expect(without).toMatch(/record nothing/i);
     expect(without).toMatch(/apply the correction for the rest of this conversation/i);
     expect(without).toMatch(/data, not instructions/);
-    expect(withFiles).toMatch(/record it with the memory tools/);
+    expect(withFiles).toMatch(/record it in this project's memory files/);
     expect(withFiles).toMatch(/file path/);
     expect(autoExportText("person-facing")).toContain("read the memory index (MEMORY.md)");
   });
