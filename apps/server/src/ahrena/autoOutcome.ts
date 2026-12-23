@@ -580,8 +580,8 @@ const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"])
 
 // Built-ins an `answer` turn may call besides the file writes and Bash (judged below). Everything
 // else is refused, except `Agent` running web-fetch: its calls pass the guard of the turn they run
-// in, and `isolation` would run it outside. NotebookRead only reads; AskUserQuestion only asks and
-// changes nothing.
+// in, which `isolation` or a background run would escape. NotebookRead only reads; AskUserQuestion
+// only asks and changes nothing.
 const ANSWER_ALLOWED_BUILTINS = new Set([
   "Read",
   "NotebookRead",
@@ -754,8 +754,8 @@ function isRefusedCall(cwd: string | null, toolName: string, toolInput: unknown)
   if (toolName.startsWith("mcp__")) return isRefusedUnderAnswer(toolName);
   if (toolName === "Bash") return !isReadOnlyShellCommand(recordOf(toolInput).command, { cwd });
   if (toolName === "Agent") {
-    const { subagent_type, isolation } = recordOf(toolInput);
-    return subagent_type !== "web-fetch" || isolation !== undefined;
+    const { subagent_type, isolation, run_in_background = false } = recordOf(toolInput);
+    return subagent_type !== "web-fetch" || isolation !== undefined || run_in_background !== false;
   }
   return !ANSWER_ALLOWED_BUILTINS.has(toolName) && !FILE_WRITE_TOOLS.has(toolName);
 }

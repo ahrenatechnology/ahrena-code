@@ -622,6 +622,11 @@ describe("Auto answer turn guard, built-in tools", () => {
     ["another agent", "Agent", { subagent_type: "general-purpose" }],
     ["an agent with no type", "Agent", {}],
     ["a remote web-fetch agent", "Agent", { subagent_type: "web-fetch", isolation: "remote" }],
+    [
+      "a background web-fetch agent",
+      "Agent",
+      { subagent_type: "web-fetch", run_in_background: true },
+    ],
     ["a task typed web-fetch", "Task", { subagent_type: "web-fetch" }],
     ["a skill", "Skill", { skill: "web-fetch" }],
   ])("#232/AC-1 #650/AC-2 refuses %s", async (_shape, name, input) => {
@@ -635,6 +640,7 @@ describe("Auto answer turn guard, built-in tools", () => {
     ["WebFetch", { url: "https://example.com", prompt: "summarize" }],
     ["WebSearch", { query: "effect layers" }],
     ["Agent", { subagent_type: "web-fetch", prompt: "read https://example.com" }],
+    ["Agent", { subagent_type: "web-fetch", run_in_background: false, prompt: "read it" }],
   ])("#232/AC-1 #650/AC-1 lets the read built-in %s run", async (name, input) => {
     expect(await makeAutoAnswerGuard(CWD, noChildren)(name, input)).toBeNull();
   });
