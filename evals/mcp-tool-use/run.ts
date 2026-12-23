@@ -121,6 +121,7 @@ import {
 } from "./claude-cli.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
+import { GITHUB_READ_TOOLS, readGitHub, readPullRequestDiff } from "./githubReads.ts";
 import {
   gradeStartDevelopment,
   issuePrompt,
@@ -2202,6 +2203,7 @@ const searchTools = (base: Base, query: string, max: number) => {
 /** Tools that act on the branch's PR when no number is passed. */
 const BRANCH_PULL_REQUEST_TOOLS = new Set([
   "pull_request_read",
+  "pull_request_diff",
   "pull_request_update",
   "pull_request_respond",
   "pull_request_review",
@@ -2833,6 +2835,25 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
         const names = all.map((check) => valueText(check.name)).join(", ") || "none";
         return failed(`No check is named ${valueText(input.check)}. Checks: ${names}.`);
       }
+    }
+    // The simulated machine answers GitHub reads, so they agree with its shell. A command it
+    // cannot run ends the sample, as it does for Bash.
+    const shell = (command: string) =>
+      simulate(sample, config, { tool: "Bash", input: { command } }).pipe(Effect.orDie);
+    if (GITHUB_READ_TOOLS.has(name) || name === "pull_request_diff") {
+      const number =
+        typeof input.number === "number" || typeof input.url === "string"
+          ? undefined
+          : branchPullRequest(sample).number;
+      const result =
+        name === "pull_request_diff"
+          ? yield* readPullRequestDiff(
+              input,
+              pullRequest(sample.repo, number === undefined ? input : { ...input, number }),
+              shell,
+            )
+          : yield* readGitHub(name, input, sample.repo, shell);
+      return result.isError ? failed(result.text) : toolResult(call.id, result.text);
     }
     const value = t3Default(sample, name, input);
     if (name === "request_secret") savedSecretFile(sample, input, value);
