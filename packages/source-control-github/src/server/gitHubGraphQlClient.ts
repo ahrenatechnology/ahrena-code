@@ -340,6 +340,7 @@ export const batchKey = (context: Context.Context<GitHubGraphQlTarget>) => {
     scoped === null ? null : (scoped.held?.fingerprint ?? `unchosen:${scoped.repository}`),
     // The batch falls back as its first lookup may, so a ruled repository batches apart.
     scoped?.ruled ?? false,
+    Context.get(context, SourceControlRateLimit.CredentialFallback),
     Context.getOrElse(context, SourceControlRateLimit.CredentialScope, () => ""),
   ]);
 };

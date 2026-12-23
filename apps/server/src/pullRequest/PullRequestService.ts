@@ -4214,9 +4214,10 @@ const make = Effect.gen(function* () {
       }
       return Option.some({ value: entry.value, age: Math.floor((now - entry.at) / 1_000) });
     });
-    const record = (value: PullRequestReadSnapshot) =>
+    const record = (key: string, value: PullRequestReadSnapshot) =>
       Effect.map(Clock.currentTimeMillis, (at) => {
-        const key = keyNow();
+        // A write landed during the read, so the answer may predate it.
+        if (key !== keyNow()) return;
         quotaHeld.delete(key);
         const oldest = quotaHeld.keys().next().value;
         if (quotaHeld.size >= QUOTA_STALE_CAPACITY && oldest !== undefined) {
@@ -4224,7 +4225,10 @@ const make = Effect.gen(function* () {
         }
         quotaHeld.set(key, { at, value });
       });
-    const fresh = read.pipe(Effect.tap(record));
+    const fresh = Effect.suspend(() => {
+      const key = keyNow();
+      return read.pipe(Effect.tap((value) => record(key, value)));
+    });
     if (Option.isNone(yield* usable)) return yield* fresh;
     const attempt = yield* fresh.pipe(
       Effect.provideService(SourceControlRateLimit.CredentialFallback, false),

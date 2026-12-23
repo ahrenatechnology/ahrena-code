@@ -165,6 +165,33 @@ describe("GitHubGraphQlAuth", () => {
   );
 
   it.effect(
+    "never batches a lookup that forbids credential fallback with one that allows it",
+    () => {
+      const { layer, requests } = harness(() =>
+        json({
+          data: {
+            _0_repository: { pullRequest: stats },
+            _1_repository: { pullRequest: stats },
+          },
+        }),
+      );
+      return Effect.gen(function* () {
+        const lookup = yield* makeStatsLookup;
+        yield* Effect.all(
+          [
+            lookup("github.com", 1),
+            lookup("github.com", 2).pipe(
+              Effect.provideService(SourceControlRateLimit.CredentialFallback, false),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        );
+        expect(requests).toHaveLength(2);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
     "batches a repository's lookups only with lookups read as the same account, which a rule picks over the app",
     () => {
       const requests: Array<HttpClientRequest.HttpClientRequest> = [];

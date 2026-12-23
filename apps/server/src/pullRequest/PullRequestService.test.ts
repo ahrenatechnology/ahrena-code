@@ -4258,13 +4258,14 @@ it.effect("holds a read through a spent quota, never one a write invalidated", (
     });
     const reference = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
     let outdated = false;
+    let writeInFlight = false;
     const read = service.readThroughQuota(reference, {
       section: "",
       read: Effect.all({
         detail: service.detail({ ...reference, allowStale: false }),
         activity: service.activity(reference, "conversation"),
         diff: Effect.succeedNone,
-      }),
+      }).pipe(Effect.tap(() => (writeInFlight ? service.invalidate({ reference }) : Effect.void))),
       outdated: () => Effect.sync(() => outdated),
     });
     const body = Effect.map(read, (answer) => [answer.detail.body, answer.staleAgeSeconds]);
@@ -4284,6 +4285,16 @@ it.effect("holds a read through a spent quota, never one a write invalidated", (
     assert.deepStrictEqual(fallbacks, [false, false, true, true]);
 
     yield* TestClock.adjust("61 minutes");
+    assert.deepStrictEqual(yield* body, ["Other credential", undefined]);
+    assert.strictEqual(fallbacks.at(-1), true);
+
+    // A write landing mid-read leaves that answer unheld.
+    yield* service.invalidate({ reference });
+    spent = false;
+    writeInFlight = true;
+    assert.deepStrictEqual(yield* body, ["First", undefined]);
+    spent = true;
+    writeInFlight = false;
     assert.deepStrictEqual(yield* body, ["Other credential", undefined]);
     assert.strictEqual(fallbacks.at(-1), true);
   }),
