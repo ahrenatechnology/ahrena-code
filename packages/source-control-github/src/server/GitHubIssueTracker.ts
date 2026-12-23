@@ -152,7 +152,9 @@ export const make = Effect.gen(function* () {
         reason: reasonFor(error),
         detail: GraphQLClientError.isGraphQLClientError(error)
           ? `GitHub returned an unreadable ${operation} response.`
-          : FAILURE_DETAIL[reasonFor(error)],
+          : "exhausted" in error && error.exhausted !== undefined
+            ? error.message
+            : FAILURE_DETAIL[reasonFor(error)],
         ...("retryAt" in error && error.retryAt !== undefined ? { retryAt: error.retryAt } : {}),
         cause: error,
       });

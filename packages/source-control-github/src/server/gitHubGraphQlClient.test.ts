@@ -26,7 +26,12 @@ const NOW = Date.parse("2026-10-05T12:00:00.000Z");
 
 function harness(
   respond: (request: HttpClientRequest.HttpClientRequest) => Response,
-  options?: { readonly appToken?: string; readonly account?: string },
+  options?: {
+    readonly appToken?: string;
+    readonly account?: string;
+    readonly saved?: string;
+    readonly ruled?: boolean;
+  },
 ) {
   const requests: Array<HttpClientRequest.HttpClientRequest> = [];
   let invalidations = 0;
@@ -39,8 +44,17 @@ function harness(
           source: "gh" as const,
           ...(options?.account === undefined ? {} : { account: options.account }),
           fingerprint: `${host}:secret`,
+          ...(options?.ruled === true ? { ruled: true } : {}),
         }),
-      saved: () => Effect.succeedNone,
+      saved: (host) =>
+        options?.saved === undefined
+          ? Effect.succeedNone
+          : Effect.succeedSome({
+              host,
+              token: Redacted.make(options.saved),
+              source: "settings" as const,
+              fingerprint: `${host}:${options.saved}`,
+            }),
       fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
       invalidate: () =>
         Effect.sync(() => {
@@ -459,5 +473,231 @@ describe("call", () => {
       expect(error.message).toContain("the gh account work for github.com");
       expect(error.message).not.toContain("secret");
     }).pipe(Effect.provide(layer));
+  });
+});
+
+describe("GitHub quota fallback", () => {
+  const reset = Math.floor(NOW / 1000) + 480;
+  const spent = {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "0",
+    "x-ratelimit-reset": String(reset),
+    "x-ratelimit-resource": "graphql",
+  };
+  const tokenOf = (authorization: string | undefined) =>
+    authorization?.replace("Bearer ", "") ?? "";
+  const EXHAUSTED =
+    "GitHub quota for graphql on github.com is exhausted for every credential. Resets at 2026-10-05T12:08:00Z (in 8 min). Do not retry before then and do not use gh; continue other work or report the wait.";
+
+  /** Sends under the policy; `limited` names the tokens whose graphql quota is spent. */
+  function quotaHarness(
+    options: Parameters<typeof harness>[1] & {
+      readonly limited: ReadonlyArray<string>;
+      readonly logins?: Readonly<Record<string, string>>;
+      readonly tag?: "RateLimited" | "SecondaryRateLimited";
+      readonly applied?: boolean;
+      readonly appRefused?: boolean;
+    },
+  ) {
+    const { layer, requests } = harness((request) => {
+      const login = options.logins?.[tokenOf(request.headers["authorization"])];
+      return login === undefined ? json({}, { status: 401 }) : json({ login });
+    }, options);
+    const sent: Array<string> = [];
+    const send = (input?: { readonly readOnly?: boolean }) =>
+      Effect.gen(function* () {
+        const policy = yield* GitHubRequestPolicy.GitHubRequestPolicy;
+        return yield* policy.request(
+          {
+            host: "github.com",
+            operation: "test",
+            resource: "graphql",
+            allowReserve: true,
+            readOnly: input?.readOnly ?? true,
+          },
+          (headers) =>
+            Effect.sync((): GitHubRequestPolicy.GitHubAnswer<string> => {
+              const token = tokenOf(headers["authorization"]);
+              sent.push(token);
+              if (options.appRefused && token === "app-token") {
+                return { _tag: "NotFound", status: 404, headers: {} };
+              }
+              return options.limited.includes(token)
+                ? {
+                    _tag: options.tag ?? "RateLimited",
+                    status: 200,
+                    headers: spent,
+                    ...(options.applied ? { applied: true } : {}),
+                  }
+                : { _tag: "Ok", status: 200, headers: {}, value: token };
+            }),
+        );
+      });
+    return { layer, sent, requests, send };
+  }
+
+  const run = <A, E>(
+    test: ReturnType<typeof quotaHarness>,
+    effect: Effect.Effect<A, E, GitHubRequestPolicy.GitHubRequestPolicy>,
+  ) => TestClock.setTime(NOW).pipe(Effect.andThen(effect), Effect.provide(test.layer));
+
+  it.effect("moves from the app to the personal credential, on the answer and on the pause", () => {
+    const test = quotaHarness({ appToken: "app-token", limited: ["app-token"] });
+    return run(
+      test,
+      Effect.gen(function* () {
+        expect(yield* test.send()).toBe("secret");
+        expect(yield* test.send()).toBe("secret");
+        expect(test.sent).toEqual(["app-token", "secret", "secret"]);
+      }),
+    );
+  });
+
+  it.effect("moves from a personal credential to the app, whatever scope the caller set", () => {
+    const test = quotaHarness({
+      appToken: "app-token",
+      saved: "saved-token",
+      limited: ["saved-token"],
+    });
+    return run(
+      test,
+      Effect.gen(function* () {
+        const scoped = test
+          .send()
+          .pipe(Effect.provideService(SourceControlRateLimit.CredentialScope, "outer"));
+        expect(yield* scoped).toBe("app-token");
+        expect(yield* scoped).toBe("app-token");
+        expect(test.sent).toEqual(["saved-token", "app-token", "app-token"]);
+      }),
+    );
+  });
+
+  it.effect("fails fast with the typed error after at most two sends", () => {
+    const test = quotaHarness({ appToken: "app-token", limited: ["app-token", "secret"] });
+    return run(
+      test,
+      Effect.gen(function* () {
+        const answered = yield* Effect.flip(test.send());
+        expect(answered).toMatchObject({ resource: "graphql", retryAt: reset * 1000 });
+        expect(answered.message).toBe(EXHAUSTED);
+        expect((yield* Effect.flip(test.send())).message).toBe(EXHAUSTED);
+        expect(test.sent).toEqual(["app-token", "secret"]);
+      }),
+    );
+  });
+
+  it.effect("counts the app's refusal as one of the two sends", () => {
+    const test = quotaHarness({ appToken: "app-token", appRefused: true, limited: ["secret"] });
+    return run(
+      test,
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(test.send());
+        expect(error.message).toContain("for the credential this request may use");
+        expect(test.sent).toEqual(["app-token", "secret"]);
+      }),
+    );
+  });
+
+  it.effect.each([
+    { logins: { "app-token": "Octo", secret: "octo" }, sends: ["app-token", "secret"] },
+    { logins: { "app-token": "octo", secret: "work" }, sends: ["app-token"] },
+    { logins: { secret: "octo" }, sends: ["app-token"] },
+    { logins: {}, sends: ["app-token"] },
+  ])("resends a write only under the same login: $logins", ({ logins, sends }) => {
+    const test = quotaHarness({ appToken: "app-token", limited: ["app-token"], logins });
+    return run(
+      test,
+      Effect.gen(function* () {
+        const result = yield* Effect.result(test.send({ readOnly: false }));
+        expect(test.sent).toEqual(sends);
+        if (result._tag === "Failure") {
+          expect(result.failure.message).not.toContain("every credential");
+        }
+      }),
+    );
+  });
+
+  it.effect("looks each credential's login up once", () => {
+    const test = quotaHarness({
+      appToken: "app-token",
+      limited: ["app-token"],
+      logins: { "app-token": "octo", secret: "octo" },
+    });
+    return run(
+      test,
+      Effect.gen(function* () {
+        yield* test.send({ readOnly: false });
+        yield* test.send({ readOnly: false });
+        expect(test.requests).toHaveLength(2);
+      }),
+    );
+  });
+
+  it.effect.each([
+    { name: "a repository rule", ruled: true },
+    { name: "a rule over a saved token", ruled: true, saved: "saved-token" },
+  ])("never falls back under $name", ({ ruled, saved }) => {
+    const test = quotaHarness({
+      appToken: "app-token",
+      ruled,
+      ...(saved === undefined ? {} : { saved }),
+      limited: [saved ?? "secret"],
+    });
+    return run(
+      test,
+      Effect.gen(function* () {
+        const policy = yield* GitHubRequestPolicy.GitHubRequestPolicy;
+        const error = yield* Effect.flip(
+          policy.withRepositoryAccount({ host: "github.com", repository: "acme/web" }, test.send()),
+        );
+        expect(error.message).not.toContain("every credential");
+        expect(test.sent).toEqual([saved ?? "secret"]);
+      }),
+    );
+  });
+
+  it.effect("never falls back from a pinned credential", () => {
+    const test = quotaHarness({ appToken: "app-token", limited: ["pinned-token"] });
+    return run(
+      test,
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(
+          test.send().pipe(
+            Effect.provideService(GitHubRequestPolicy.PinnedGitHubCredential, {
+              host: "github.com",
+              token: Redacted.make("pinned-token"),
+              credentialFingerprint: "pinned",
+            }),
+          ),
+        );
+        expect(error.message).not.toContain("every credential");
+        expect(test.sent).toEqual(["pinned-token"]);
+      }),
+    );
+  });
+
+  it.effect.each([
+    { name: "a secondary limit", tag: "SecondaryRateLimited" as const },
+    { name: "a mutation that partly ran", applied: true },
+    { name: "a caller that turned fallback off", off: true },
+  ])("does not resend after $name", ({ tag, applied, off }) => {
+    const test = quotaHarness({
+      appToken: "app-token",
+      limited: ["app-token"],
+      logins: { "app-token": "octo", secret: "octo" },
+      ...(tag === undefined ? {} : { tag }),
+      ...(applied === undefined ? {} : { applied }),
+    });
+    return run(
+      test,
+      Effect.gen(function* () {
+        yield* Effect.flip(
+          test
+            .send({ readOnly: !applied })
+            .pipe(Effect.provideService(SourceControlRateLimit.CredentialFallback, !off)),
+        );
+        expect(test.sent).toEqual(["app-token"]);
+      }),
+    );
   });
 });

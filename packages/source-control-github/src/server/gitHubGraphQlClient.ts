@@ -33,6 +33,9 @@ const hasQueryCost = Schema.is(
  * The credential a refused answer was given to, as the not-found error records it, and whether
  * every miss is under `repository`: GitHub then read the repository with that credential.
  */
+const carriesData = (data: unknown): boolean =>
+  typeof data === "object" && data !== null && Object.values(data).some((value) => value !== null);
+
 export const refusedCredential = (
   error: GraphQLClientError.GraphQLClientError,
 ): {
@@ -140,6 +143,7 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
               operation: target.operation,
               resource: "graphql",
               allowReserve: target.allowReserve ?? (yield* SourceControlRateLimit.Interactive),
+              readOnly: request.kind === "query",
             },
             (headers, held) =>
               next({ ...request, query, headers: Headers.setAll(request.headers, headers) }).pipe(
@@ -173,7 +177,12 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
                       (error) => error["type"] === "NOT_FOUND" || error["type"] === "FORBIDDEN",
                     );
                   return limit
-                    ? { _tag: limit, status, headers: responseHeaders }
+                    ? {
+                        _tag: limit,
+                        status,
+                        headers: responseHeaders,
+                        applied: request.kind !== "query" && carriesData(answer.data),
+                      }
                     : {
                         _tag: "Ok" as const,
                         // The origin is local; never trust one GitHub's answer carries.

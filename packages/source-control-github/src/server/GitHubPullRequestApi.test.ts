@@ -17,6 +17,7 @@ import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
+import { SourceControlProviderKind } from "@t3tools/contracts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as GitHubPullRequestApi from "./GitHubPullRequestApi.ts";
@@ -1404,6 +1405,38 @@ layer("GitHubPullRequestApi.layer", (it) => {
       expect(callAt(0)).not.toHaveProperty("ifNoneMatch");
       expect(callAt(1)).toMatchObject({ ifNoneMatch: 'W/"v1"' });
       // Another account never revalidates the first account's answer.
+      expect(callAt(2)).not.toHaveProperty("ifNoneMatch");
+    }),
+  );
+
+  it.effect("drops its own credential pin, and the validator, when that quota is spent", () =>
+    Effect.gen(function* () {
+      const read = Effect.flatMap(GitHubPullRequestApi.GitHubPullRequestApi, (cli) =>
+        cli.getPullRequestStack({
+          cwd: "/w",
+          repository: "acme/spent",
+          host: "github.com",
+          number: 9,
+        }),
+      );
+      mockedExecute.mockReturnValueOnce(
+        Effect.succeed(output("[]", false, false, { etag: 'W/"v1"' })),
+      );
+      yield* read;
+      mockedExecute.mockReturnValueOnce(
+        Effect.fail(
+          new SourceControlRateLimit.SourceControlRateLimitPausedError({
+            provider: SourceControlProviderKind.make("github"),
+            host: "github.com",
+            resource: "core",
+            retryAt: 1,
+          }),
+        ),
+      );
+      mockedExecute.mockReturnValueOnce(Effect.succeed(output("[]")));
+      yield* read;
+
+      expect(callAt(1)).toMatchObject({ ifNoneMatch: 'W/"v1"' });
       expect(callAt(2)).not.toHaveProperty("ifNoneMatch");
     }),
   );

@@ -142,6 +142,7 @@ export const make = Effect.gen(function* () {
         operation: input.operation,
         // All current paths spend `core`; search would need a different resource.
         resource: "core",
+        readOnly: input.request.method === "GET",
         allowReserve: input.allowReserve,
         timeout: input.timeout,
       },

@@ -236,6 +236,10 @@ function harness(input: {
         }),
         GitHubQuota.layer,
         SourceControlRateLimit.layer,
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("Unexpected HTTP request")),
+        ),
         appSignedOut,
       ),
     ),

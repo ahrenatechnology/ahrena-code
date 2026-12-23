@@ -424,7 +424,9 @@ function fromGitHubApiError(
     case "GitHubApiRateLimitError":
     case "SourceControlRateLimitPausedError":
       return failure(
-        `GitHub API rate limit exceeded. Requests resume ${rateLimitReset(error.retryAt)}.`,
+        error.exhausted === undefined
+          ? `GitHub API rate limit exceeded. Requests resume ${rateLimitReset(error.retryAt)}.`
+          : error.message,
         error,
         "rate-limited",
       );
