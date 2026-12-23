@@ -9,7 +9,12 @@ import {
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { pullRequestAuthorPriority } from "@t3tools/client-runtime/thread-pull-requests";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
-import type { EnvironmentId, ThreadId, ThreadPullRequestLink } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  OrchestrationV2TurnItem,
+  ThreadId,
+  ThreadPullRequestLink,
+} from "@t3tools/contracts";
 import {
   isPullRequestWatchTask,
   pullRequestWatchTaskId,
@@ -27,7 +32,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { cn } from "../../lib/cn";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useChildThreadInputs } from "../../state/entities";
-import { useLinkedThreadReach } from "../../state/linkedThread";
+import { useLinkedThreadReach, useRemoteChildShell } from "../../state/linkedThread";
 import { useReconciledThreadPullRequests } from "../../state/pull-request-observations";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
 import { PullRequestDiffStats } from "../pull-requests/PullRequestPresentation";
@@ -49,6 +54,63 @@ function AgentElapsed({ subagent }: { subagent: Parameters<typeof useSubagentEla
   return elapsed ? (
     <Text className="shrink-0 text-xs tabular-nums text-foreground-muted">{elapsed}</Text>
   ) : null;
+}
+
+function BackgroundAgentRow(props: {
+  readonly row: {
+    readonly item: { readonly label: string };
+    readonly agent: Extract<OrchestrationV2TurnItem, { type: "subagent" }> | undefined;
+    readonly request: { readonly hasPendingApprovals: boolean } | undefined;
+  };
+  readonly target: SubagentThreadTarget | null;
+  readonly onOpen: (target: SubagentThreadTarget, title: string) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { agent, request, item } = props.row;
+  const child = props.target;
+  const childShell = useRemoteChildShell(agent);
+  const info = agent ? resolveSubagentRowPresentation(agent, !!child, m, childShell) : null;
+  const title = agent?.title ? info?.title : item.label;
+  const progress = subagentCardDetail(info?.detail || agent?.prompt.slice(0, 500));
+  const status =
+    request && child
+      ? request.hasPendingApprovals
+        ? gt`Open approval`
+        : gt`Open question`
+      : info?.statusLabel;
+  return (
+    <Pressable
+      disabled={!child}
+      accessibilityRole={child ? "link" : "text"}
+      onPress={() => {
+        if (child) props.onOpen(child, item.label);
+      }}
+      className="min-h-14 justify-center gap-0.5 py-1.5 active:opacity-60"
+    >
+      <View className="flex-row items-center gap-2">
+        <Text numberOfLines={1} className="min-w-0 flex-1 font-ahrena-medium text-sm">
+          {title}
+        </Text>
+        {status ? (
+          <Text
+            className={cn(
+              "text-xs",
+              request ? "text-adaptive-sky-600-400" : "text-foreground-muted",
+            )}
+          >
+            {status}
+          </Text>
+        ) : null}
+        {agent?.startedAt ? <AgentElapsed subagent={agent} /> : null}
+      </View>
+      {progress && progress !== title ? (
+        <Text numberOfLines={1} className="text-xs text-foreground-muted">
+          {progress}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
 }
 
 type BackgroundWorkTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
@@ -150,57 +212,19 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
                 accessibilityRole="header"
                 className="py-1.5 font-ahrena-bold text-sm"
               >{gt`Subagents`}</Text>
-              {agents.map((row) => {
-                const { agent, request, item } = row;
-                const child = subagentThreadTarget(
-                  row,
-                  target.environmentId,
-                  reach.ownConnection,
-                  reach.isLinked,
-                );
-                const info = agent ? resolveSubagentRowPresentation(agent, !!child, m) : null;
-                const title = agent?.title ? info?.title : item.label;
-                const progress = subagentCardDetail(info?.detail || agent?.prompt.slice(0, 500));
-                const status =
-                  request && child
-                    ? request.hasPendingApprovals
-                      ? gt`Open approval`
-                      : gt`Open question`
-                    : info?.statusLabel;
-                return (
-                  <Pressable
-                    key={item.taskId}
-                    disabled={!child}
-                    accessibilityRole={child ? "link" : "text"}
-                    onPress={() => {
-                      if (child) openThread(child, item.label);
-                    }}
-                    className="min-h-14 justify-center gap-0.5 py-1.5 active:opacity-60"
-                  >
-                    <View className="flex-row items-center gap-2">
-                      <Text numberOfLines={1} className="min-w-0 flex-1 font-ahrena-medium text-sm">
-                        {title}
-                      </Text>
-                      {status ? (
-                        <Text
-                          className={cn(
-                            "text-xs",
-                            request ? "text-adaptive-sky-600-400" : "text-foreground-muted",
-                          )}
-                        >
-                          {status}
-                        </Text>
-                      ) : null}
-                      {agent?.startedAt ? <AgentElapsed subagent={agent} /> : null}
-                    </View>
-                    {progress && progress !== title ? (
-                      <Text numberOfLines={1} className="text-xs text-foreground-muted">
-                        {progress}
-                      </Text>
-                    ) : null}
-                  </Pressable>
-                );
-              })}
+              {agents.map((row) => (
+                <BackgroundAgentRow
+                  key={row.item.taskId}
+                  row={row}
+                  target={subagentThreadTarget(
+                    row,
+                    target.environmentId,
+                    reach.ownConnection,
+                    reach.isLinked,
+                  )}
+                  onOpen={openThread}
+                />
+              ))}
             </View>
           ) : null}
           {work.length ? (

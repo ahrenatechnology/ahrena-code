@@ -2853,6 +2853,8 @@
   "1a4c5a5a50fc2363": "Neue Worktrees",
   "cddc988a3dec56bf": "Verwendet den neuesten Commit des verfolgten Remote-Branches des Basis-Branches, auch wenn der Name abweicht. Andernfalls den gleichnamigen Branch auf origin. Fehlt dieser Remote-Branch, wird dein lokaler Branch verwendet.",
   "c6cf90f7bf8cd51f": "Worktree-Submodule",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
   "ce7cbc4e256df670": "Server- und Anbieter-Updates",
   "474db3fce8eb73f9": "Updates",
   "09f80834666668e9": "Anbieter-Updates prüfen",
@@ -6214,6 +6216,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Terminal ", ["count"], "-mal gelesen"],
+        "other": ["Terminal ", ["count"], "-mal gelesen"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, das Terminal ", ["count"], "-mal zu lesen"],
+        "other": ["Versucht, das Terminal ", ["count"], "-mal zu lesen"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -7092,6 +7114,26 @@
       {
         "one": [["merged"], " Pull Request gemergt, ", ["queued"], " eingereiht"],
         "other": [["merged"], " Pull Requests gemergt, ", ["queued"], " eingereiht"]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub-Kontingent ", ["count"], "-mal geprüft"],
+        "other": ["GitHub-Kontingent ", ["count"], "-mal geprüft"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "-mal versucht, das GitHub-Kontingent zu prüfen"],
+        "other": [["count"], "-mal versucht, das GitHub-Kontingent zu prüfen"]
       }
     ]
   ],
@@ -8107,6 +8149,12 @@
   "d842d00ea0b81447": "Branch",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Arbeitsbereich",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",
@@ -10411,6 +10459,7 @@
   "39521aab44a1af98": "Pull Request reviewen",
   "38fde2d59c82c5f1": "Pull Request mergen",
   "22f467e9b33118ac": "CI-Logs lesen",
+  "8aa95f7eb6cef654": "GitHub-Kontingent prüfen",
   "19a158e0e79f75a5": "CI erneut ausführen",
   "c0ccdf04ac123a4d": "Issues auflisten",
   "7ecbb6ac7c1ff728": "Ein Issue lesen",

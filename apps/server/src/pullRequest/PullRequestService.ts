@@ -12,6 +12,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -154,6 +155,9 @@ const DIFF_STALE_WINDOW = Duration.minutes(10);
 const DIFF_SWEEP_INTERVAL = Duration.minutes(1);
 const VIEWER_CACHE_TTL = Duration.minutes(10);
 const STALE_DETAIL_WINDOW = Duration.minutes(10);
+/** A spent GitHub quota resets within the hour, so an older answer has nothing to bridge. */
+const QUOTA_STALE_WINDOW = Duration.hours(1);
+const QUOTA_STALE_CAPACITY = 32;
 const isPullRequestProviderError = Schema.is(PullRequestProviderError);
 const LIST_CACHE_CAPACITY = 64;
 const LIST_STATS_CACHE_CAPACITY = 32;
@@ -187,6 +191,13 @@ const routingCredential = Context.Reference<{
 } | null>("ahrena-code/PullRequestService/routingCredential", { defaultValue: () => null });
 const credentialNamespace = Symbol("pullRequestCredentialNamespace");
 type CredentialRef = PullRequestRef & { readonly [credentialNamespace]?: string };
+
+/** What one agent-facing read of a pull request answers with. */
+export interface PullRequestReadSnapshot {
+  readonly detail: PullRequestDetail;
+  readonly activity: ProviderChangeRequestActivity;
+  readonly diff: Option.Option<PullRequestDiffResult>;
+}
 
 export class PullRequestService extends Context.Service<
   PullRequestService,
@@ -223,6 +234,10 @@ export class PullRequestService extends Context.Service<
     ) => Effect.Effect<PullRequestSummary, PullRequestError>;
     /** Whether the reference's host batches summary reads; false when it cannot be resolved. */
     readonly batchesReads: (input: PullRequestRef) => Effect.Effect<boolean>;
+    /** Whether the reference's repository is one of the project's own checkouts. */
+    readonly linksRepository: (
+      input: PullRequestRef & { readonly host: string },
+    ) => Effect.Effect<boolean, PullRequestError>;
     /** Whether the host's plain merge also lands every open stack layer below; false when unknown. */
     readonly mergeLandsStack: (input: PullRequestRef) => Effect.Effect<boolean>;
     readonly stack: (
@@ -280,6 +295,22 @@ export class PullRequestService extends Context.Service<
     readonly watchFingerprint: (
       input: PullRequestRef,
     ) => Effect.Effect<ProviderChangeRequestWatchFingerprint | null, PullRequestError>;
+    /**
+     * `read`, or while the credential is out of quota the answer the last `read` of this
+     * `section` gave. A held answer is preferred to moving to another credential, and is never
+     * one a write has invalidated or `outdated` rejects.
+     */
+    readonly readThroughQuota: (
+      reference: PullRequestRef,
+      input: {
+        readonly section: string;
+        readonly read: Effect.Effect<PullRequestReadSnapshot, PullRequestError>;
+        readonly outdated: (held: PullRequestReadSnapshot) => Effect.Effect<boolean>;
+      },
+    ) => Effect.Effect<
+      PullRequestReadSnapshot & { readonly staleAgeSeconds?: number },
+      PullRequestError
+    >;
     readonly activity: (
       input: PullRequestRef,
       mode?: "conversation" | ProviderRemarkCursor,
@@ -537,6 +568,10 @@ function repositoryReadError(
   repository: string,
   error: PullRequestProviderError | null | undefined,
 ): string {
+  // A host that names the spent quota already says what to do about it.
+  if (error?.reason === "rate-limited" && error.rateLimitResource !== undefined) {
+    return error.detail;
+  }
   if (error?.reason === "rate-limited" && error.retryAt !== undefined) {
     return `Reads of ${repository} are paused due to a rate limit. ${SourceControlRateLimit.retryHint(error.retryAt)}`;
   }
@@ -1516,6 +1551,21 @@ const make = Effect.gen(function* () {
     listWorkspaceProjects({ projectId }).pipe(
       Effect.map(({ supported }) => supported.length > 0),
       Effect.orElseSucceed(() => true),
+    );
+
+  // Stricter than `requireProject`, which also reads repositories the project does not check out.
+  const linksRepository: PullRequestService["Service"]["linksRepository"] = (ref) =>
+    listWorkspaceProjects({ projectId: ref.projectId }).pipe(
+      Effect.map(({ supported }) => {
+        const host = ref.host.toLowerCase();
+        const repository = ref.repository.toLowerCase();
+        const key = sourceControlDefinitions.canonicalRepositoryKey(`${host}/${repository}`);
+        return supported.some((candidate) =>
+          candidate.repositoryKey === null
+            ? candidate.host === host && candidate.repository.toLowerCase() === repository
+            : candidate.repositoryKey === key,
+        );
+      }),
     );
 
   const addressedProject: PullRequestService["Service"]["addressedProject"] = (projectId) =>
@@ -4186,6 +4236,55 @@ const make = Effect.gen(function* () {
       : lastGoodDetail.serveHeld(key, read);
   };
 
+  const quotaHeld = new Map<
+    string,
+    { readonly at: number; readonly value: PullRequestReadSnapshot }
+  >();
+  const readThroughQuota: PullRequestService["Service"]["readThroughQuota"] = Effect.fn(
+    "PullRequestService.readThroughQuota",
+  )(function* (reference, { section, read, outdated }) {
+    // Recomputed on every use: a write moves the ref's epoch, which drops what was held.
+    const keyNow = () => `${section}\0${refCacheKey(reference)}`;
+    const usable = Effect.gen(function* () {
+      const entry = quotaHeld.get(keyNow());
+      const now = yield* Clock.currentTimeMillis;
+      if (entry === undefined || now - entry.at > Duration.toMillis(QUOTA_STALE_WINDOW)) {
+        return Option.none();
+      }
+      return Option.some({ value: entry.value, age: Math.floor((now - entry.at) / 1_000) });
+    });
+    const record = (key: string, value: PullRequestReadSnapshot) =>
+      Effect.map(Clock.currentTimeMillis, (at) => {
+        // A write landed during the read, so the answer may predate it.
+        if (key !== keyNow()) return;
+        quotaHeld.delete(key);
+        const oldest = quotaHeld.keys().next().value;
+        if (quotaHeld.size >= QUOTA_STALE_CAPACITY && oldest !== undefined) {
+          quotaHeld.delete(oldest);
+        }
+        quotaHeld.set(key, { at, value });
+      });
+    const fresh = Effect.suspend(() => {
+      const key = keyNow();
+      return read.pipe(Effect.tap((value) => record(key, value)));
+    });
+    if (Option.isNone(yield* usable)) return yield* fresh;
+    const attempt = yield* fresh.pipe(
+      Effect.provideService(SourceControlRateLimit.CredentialFallback, false),
+      Effect.result,
+    );
+    if (Result.isSuccess(attempt)) return attempt.success;
+    const error = attempt.failure;
+    const limited =
+      error._tag === "PullRequestOperationError" &&
+      isPullRequestProviderError(error.cause) &&
+      error.cause.reason === "rate-limited";
+    if (!limited) return yield* error;
+    const entry = yield* usable;
+    if (Option.isNone(entry) || (yield* outdated(entry.value.value))) return yield* fresh;
+    return { ...entry.value.value, staleAgeSeconds: entry.value.age };
+  });
+
   const makeActivityCache = (mode?: "conversation") =>
     Cache.makeWith((key: string) => activityUncached(refOfCacheKey(key), mode), {
       capacity: DETAIL_CACHE_CAPACITY,
@@ -5191,6 +5290,7 @@ const make = Effect.gen(function* () {
     withRoutingCredential,
     list,
     filterOptions,
+    readThroughQuota: credentialCached(readThroughQuota),
     // The local operation owns the span; this wrapper only canonicalizes refs.
     listStats: Effect.fnUntraced(function* (input) {
       const refs = yield* Effect.forEach(input.refs, (ref) =>
@@ -5238,6 +5338,7 @@ const make = Effect.gen(function* () {
     changes,
     servesProject,
     addressedProject,
+    linksRepository,
     preview: credentialCached(preview),
     threadComments,
     diff: credentialCached(diff),

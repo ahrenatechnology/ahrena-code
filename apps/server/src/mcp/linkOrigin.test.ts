@@ -55,6 +55,7 @@ import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as PullRequestReview from "../pullRequest/PullRequestReview.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
@@ -144,6 +145,7 @@ const makeTestLayer = () => {
               worktreePath: null,
               ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
+              ...(input.taskRole === undefined ? {} : { taskRole: input.taskRole }),
               createdBy: input.createdBy,
               creationSource: input.creationSource,
             })
@@ -194,6 +196,7 @@ const makeTestLayer = () => {
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(layerSeed),
     Layer.provide(layerLaunches),
+    Layer.provide(Layer.succeed(PullRequestReview.PullRequestReview, {} as never)),
     Layer.provideMerge(layerSupport),
   );
 };
@@ -389,6 +392,14 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.deepEqual((yield* projections.getThreadShell(task))?.delegatedFrom, delegatedFrom);
       const claimed = yield* launch(claudeCode, "Claims a parent", { delegatedFrom });
       assert.equal((yield* projections.getThreadShell(claimed))?.delegatedFrom, undefined);
+
+      // The role is hidden from models, and still accepted from a link.
+      const limited = yield* launch(laptop, "Tests for the laptop", {
+        delegatedFrom,
+        taskRole: "test",
+      });
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      assert.equal((yield* threads.getThreadProjection(limited)).thread.taskRole, "test");
     }),
   );
 
@@ -459,6 +470,86 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       // Reads are not fenced.
       const read = yield* call(laptop, "ahrena_thread_read", { threadId: users });
       assert.equal(read.isError, false);
+    }),
+  );
+
+  it.effect("reads a stored GitHub quota report back only to a thread's agent", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = yield* launch(claudeCode, "Checked the quota");
+      const now = yield* DateTime.now;
+      const report = { balances: [{ source: "gh", login: "octo-login" }] };
+      // As providers name it: Claude, Codex, and the deferred `tool_call` wrapper.
+      const calls = [
+        { toolName: "mcp__ahrena-code__github_quota", input: {}, output: report },
+        { toolName: "ahrena-code.github_quota", input: {}, output: JSON.stringify(report) },
+        {
+          toolName: "mcp__ahrena-code__tool_call",
+          input: { name: "github_quota" },
+          output: report,
+        },
+        // A Kiro subagent's `tool_call`, stored as Kiro sends it.
+        {
+          toolName: "ahrena-code.tool_call",
+          input: {
+            tool_id: "ahrena-code::tool_call",
+            arguments: { name: "github_quota", arguments: {} },
+          },
+          output: report,
+        },
+        // The Windows shell fallback names the tool only in the command.
+        {
+          type: "command_execution" as const,
+          input: "'{}' | & $env:AHRENA_ACP_MCP_CALL github_quota -",
+          output: JSON.stringify(report),
+        },
+      ];
+      for (const [index, item] of calls.entries()) {
+        yield* projections.apply({
+          id: EventId.make(`quota-read:${index}`),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`item:quota-read:${index}`),
+            threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: index + 1,
+            status: "completed",
+            title: null,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            type: "dynamic_tool",
+            ...item,
+          },
+        });
+      }
+      const read = (scope: McpInvocationContext.McpInvocationScope) =>
+        call(scope, "ahrena_thread_read", { threadId, view: "activity" }).pipe(
+          Effect.map((result) => {
+            assert.isFalse(result.isError, JSON.stringify(result.content));
+            return JSON.stringify(result.structuredContent);
+          }),
+        );
+      const own: McpInvocationContext.McpInvocationScope = {
+        ...claudeCode,
+        thread: { threadId, providerSessionId: "session", providerInstanceId: instanceId },
+        client: undefined,
+      };
+
+      // A command's output is read twice, as `text` and as `commandOutput`.
+      assert.equal((yield* read(own)).split("octo-login").length - 1, calls.length + 1);
+      for (const outsider of [claudeCode, laptop]) {
+        const seen = yield* read(outsider);
+        assert.include(seen, "github_quota");
+        assert.notInclude(seen, "octo-login");
+      }
     }),
   );
 

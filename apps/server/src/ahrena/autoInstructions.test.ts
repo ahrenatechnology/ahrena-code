@@ -309,3 +309,12 @@ describe("Auto restricted texts by provider driver", () => {
       expect(text).not.toContain("Never ask the user to resend, rephrase or repeat a request");
   });
 });
+
+describe("Auto knows the terminal panel is part of Ahrena Code", () => {
+  const instructions = autoInstructions("/root", "person-facing");
+
+  it("#634/AC-6 says the integrated terminal is its own and names the read tool", () => {
+    expect(instructions).toMatch(/integrated terminal panel[^.]*Ahrena Code[^.]*not a separate/i);
+    expect(instructions).toContain("ahrena_terminal_read");
+  });
+});

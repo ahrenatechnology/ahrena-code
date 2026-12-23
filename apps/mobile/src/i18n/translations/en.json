@@ -2837,6 +2837,8 @@
   "1a4c5a5a50fc2363": "New worktrees",
   "cddc988a3dec56bf": "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
   "c6cf90f7bf8cd51f": "Worktree submodules",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
   "ce7cbc4e256df670": "Server and provider updates",
   "474db3fce8eb73f9": "Updates",
   "09f80834666668e9": "Check provider updates",
@@ -6132,6 +6134,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read the terminal ", ["count"], " time"],
+        "other": ["Read the terminal ", ["count"], " times"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read the terminal ", ["count"], " time"],
+        "other": ["Tried to read the terminal ", ["count"], " times"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -6994,6 +7016,26 @@
       {
         "one": ["Merged ", ["merged"], " pull request, queued ", ["queued"]],
         "other": ["Merged ", ["merged"], " pull requests, queued ", ["queued"]]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked GitHub quota ", ["count"], " time"],
+        "other": ["Checked GitHub quota ", ["count"], " times"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check GitHub quota ", ["count"], " time"],
+        "other": ["Tried to check GitHub quota ", ["count"], " times"]
       }
     ]
   ],
@@ -7944,6 +7986,12 @@
   "d842d00ea0b81447": "Branch",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Workspace",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",
@@ -10210,6 +10258,7 @@
   "39521aab44a1af98": "Review a pull request",
   "38fde2d59c82c5f1": "Merge a pull request",
   "22f467e9b33118ac": "Read CI logs",
+  "8aa95f7eb6cef654": "Check GitHub quota",
   "19a158e0e79f75a5": "Re-run CI",
   "c0ccdf04ac123a4d": "List issues",
   "7ecbb6ac7c1ff728": "Read an issue",

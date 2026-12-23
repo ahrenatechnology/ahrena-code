@@ -1742,6 +1742,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leu o terminal ", ["count"], " vez"],
+        "other": ["Leu o terminal ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou ler o terminal ", ["count"], " vez"],
+        "other": ["Tentou ler o terminal ", ["count"], " vezes"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -2605,6 +2625,26 @@
       {
         "one": ["Mesclou ", ["merged"], " pull request, ", ["queued"], " na fila"],
         "other": ["Mesclou ", ["merged"], " pull requests, ", ["queued"], " na fila"]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Consultou a cota do GitHub ", ["count"], " vez"],
+        "other": ["Consultou a cota do GitHub ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou consultar a cota do GitHub ", ["count"], " vez"],
+        "other": ["Tentou consultar a cota do GitHub ", ["count"], " vezes"]
       }
     ]
   ],
@@ -3599,6 +3639,8 @@
   "d842d00ea0b81447": "Branch",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Workspace",
+  "6601709c380e9ad1": "Na fila: aguardando vaga nesta máquina",
+  "1475020ca3d1b59f": ["Na fila: aguardando vaga nesta máquina (posição ", ["position"], ")"],
   "63288c286cbe98fd": [
     [
       "count",
@@ -5913,6 +5955,7 @@
   "39521aab44a1af98": "Revisar um pull request",
   "38fde2d59c82c5f1": "Mesclar um pull request",
   "22f467e9b33118ac": "Ler logs de CI",
+  "8aa95f7eb6cef654": "Consultar a cota do GitHub",
   "19a158e0e79f75a5": "Executar CI novamente",
   "c0ccdf04ac123a4d": "Listar issues",
   "7ecbb6ac7c1ff728": "Ler uma issue",
@@ -13148,6 +13191,7 @@
     ")"
   ],
   "9b4dc845e7cc8735": "Iniciar desenvolvimento",
+  "cec66d933a28f1ab": "Essa thread já está aberta ao lado.",
   "72676bb6ee0259c2": "Estado",
   "b41dac24853bef0c": "Envolvimento",
   "5bcb1854d06fdb27": [["hidden"], " ocultos"],
@@ -15000,6 +15044,7 @@
   "1549a5d96bbb3b25": "Aprovar",
   "f398801cdffd7c63": "Você aprovou",
   "7a05b13179a956f4": "Sem acesso de escrita, sua aprovação fica visível, mas não conta para as revisões obrigatórias.",
+  "2b28f45376f05f99": "Não foi possível iniciar a revisão",
   "0521b5748d7f17ca": "Solicitar alterações",
   "3b15f9504d621ef8": "Não foi possível enviar a revisão",
   "796008d45d7ae861": "O host recusou a revisão. Seu rascunho continua aqui para tentar novamente.",
@@ -15771,6 +15816,7 @@
   "a47b852425d1385a": "Mesclado",
   "1b604ba15b1939c0": "Abrir no host",
   "90affb45e8855742": ["Abrir no ", ["host"]],
+  "4aa549a5d5d1abf0": "Iniciar revisão",
   "3e8600bbd366d3b6": "Copiar link",
   "dbffeb94bb6f66bb": "Copiar outros",
   "6a3ad942ccef649c": "Não foi possível copiar o link",
@@ -18277,6 +18323,11 @@
   "80fc6df49a3d2c86": "MÁQUINA",
   "ee27818aa1fa1c7c": "EXPIRA",
   "567f925f93e7cb7f": "O login roda a AWS CLI na máquina da sessão, e a sessão fica no cache da própria CLI.",
+  "c7b41fc2b39dc5c6": "Delegações de implementação, teste e revisão além deste número esperam na fila.",
+  "8dfc44d8ae314d91": "Redefinir o limite de execuções pesadas para o padrão",
+  "6c2065256e960f28": "Diminuir execuções pesadas ao mesmo tempo",
+  "48780bc1795cb3d6": "Execuções pesadas ao mesmo tempo nesta máquina",
+  "56df68e7cd401269": "Aumentar execuções pesadas ao mesmo tempo",
   "46d479d1b152442f": [["server"], " salvo"],
   "d4a54e392cc7b9aa": [["server"], " adicionado"],
   "f59c4eab59b5c8dd": "Adicionar um servidor MCP",
@@ -22274,6 +22325,7 @@
   "dc537c6650e2c7b3": "cli instaladas versões mais novas disponíveis codex claude cursor grok fx kiro opencode",
   "e53f6cbec5550e10": "retomar em execução ativo interrompido trabalho reiniciar reboot máquina falha atualização do desktop automaticamente",
   "613eaeb9848690c9": "caffeinate repouso impedir manter acordado energia notebook tampa inibir",
+  "ffa99b830f31520f": "fila concorrência paralelo agentes delegação implementação teste revisão limite",
   "97da9f198299a802": "equilibrado desempenho economia de bateria avançado git fetch verificação de provedores atualizar host energia monitor política de ociosidade",
   "2daed4667c7dad3b": "workspace padrão modo rascunho local worktree",
   "bc2c491bd598d957": "Submódulos",
@@ -23527,6 +23579,12 @@
   "31d67745f32ff01e": "7 dias",
   "034099202926ab1d": "30 dias",
   "c641e18bae73f231": "90 dias",
+  "19f88337bb7eecf2": "Cria uma funcionalidade de frontend em camadas, um pull request para cada.",
+  "a8bc9520120fa6db": "Cria uma capacidade de backend em camadas, um pull request para cada.",
+  "0afd32be8aaab27a": "Cria um produto de dados em camadas, um pull request para cada.",
+  "1f1cc9ff7baec412": "Leva uma issue ou um pedido por planejamento, construção, revisão e merge.",
+  "4c75d112012b1cc0": "Revisa um pull request, corrige o que encontrar e publica o veredito.",
+  "5788f0f68483ef48": "Embutido",
   "ce090394867122c2": "Sair sem salvar? Suas alterações neste arquivo serão perdidas.",
   "b2b0196ed100a298": "Alterações não salvas",
   "e2c568e32501dd8e": "Salvo e em execução",
@@ -23538,6 +23596,8 @@
   "aa9de22e6979bf06": "Não foi possível salvar",
   "eb70fb86f07d8766": [["name"], " não está conectado"],
   "afa988b92bfd930b": "Os fluxos de trabalho dele voltam a aparecer quando ele se reconectar. Escolha outro ambiente para ver as execuções dele.",
+  "5e97990643886aae": "Não há esse workflow embutido",
+  "3d1e0de95f1ea29c": "Este servidor não traz um workflow com esse nome.",
   "a35e203303a6dbf6": "Não foi possível ler os arquivos de workflow",
   "d06916c7f844b313": [
     "Excluir ",
@@ -23568,6 +23628,8 @@
   "5912d817be03247a": "O arquivo mudou no disco enquanto você editava. Salvar substitui essa alteração.",
   "0b1e6f5608826387": "Carregar o arquivo e descartar minhas alterações",
   "f47b4c06aeb77c1c": "Carregando os arquivos de workflow…",
+  "21ddbb1754af3089": "Iniciar",
+  "e5dbb61da86e6489": "Inicie este por um agente ou pela linha de comando: ele precisa de uma lista de camadas.",
   "c7e4523200298174": [
     "Cada arquivo em",
     " ",
@@ -23584,7 +23646,7 @@
   ],
   "0c165251a06f10f1": "Novo arquivo",
   "8e97cf734b4463e7": "Criar",
-  "2ec0d5108fd6cebe": "Nenhum workflow ainda. Crie o primeiro arquivo aqui ou peça a um agente para escrever um nessa pasta.",
+  "d46787dcf68e4cd6": "Você ainda não tem arquivos próprios. Crie o primeiro aqui ou peça a um agente para escrever um nessa pasta.",
   "5601350626e8cfe9": "Não carrega",
   "a5f19ece7d52ed89": "Gatilho",
   "32f7c4accf3b315b": "Etapa",
@@ -23599,6 +23661,7 @@
   "c72704f818abfbb8": "Parada",
   "d297cfb64fe2c3f0": "Pulo",
   "41656188b84aeae2": "Fim",
+  "c95d5700d5649903": "iniciado manualmente",
   "4006e0e3b56de804": "ao terminar",
   "26b8918280e1734d": [
     "Inicia ",
@@ -24028,6 +24091,19 @@
     " precisa de um motivo."
   ],
   "5b89593fcd070edf": "pode estar travada",
+  "75caf74f220a8d5c": "Escolha um projeto",
+  "c881c18cc4d606c4": [
+    "Iniciar ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "154840bf27480506": "Um plano com mais de uma camada espera sua aprovação. Ele faz merge do que a revisão aprovar e passar nas verificações.",
+  "931e1875ebca58e9": "Revisa o pull request, corrige o que encontrar e publica o veredito.",
+  "06fc70348e7c12dc": "URL da issue ou pedido",
+  "59563a62e2480dde": "Branch base (opcional)",
+  "647f10cb52cda205": "URL do pull request",
   "16f1a3f1b6ae2035": "Esta thread não existe mais.",
   "4963c6955bddfb92": "Carregando a thread…",
   "11dd359b78813cb2": "Trilha de navegação de workflows",

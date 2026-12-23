@@ -1737,6 +1737,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Läste terminalen ", ["count"], " gång"],
+        "other": ["Läste terminalen ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte läsa terminalen ", ["count"], " gång"],
+        "other": ["Försökte läsa terminalen ", ["count"], " gånger"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -2612,6 +2632,26 @@
       {
         "one": ["Mergade ", ["merged"], " pull request, köade ", ["queued"]],
         "other": ["Mergade ", ["merged"], " pull requests, köade ", ["queued"]]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Kontrollerade GitHub-kvoten ", ["count"], " gång"],
+        "other": ["Kontrollerade GitHub-kvoten ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte kontrollera GitHub-kvoten ", ["count"], " gång"],
+        "other": ["Försökte kontrollera GitHub-kvoten ", ["count"], " gånger"]
       }
     ]
   ],
@@ -3568,6 +3608,12 @@
   "d842d00ea0b81447": "Gren",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Arbetsyta",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",
@@ -5878,6 +5924,7 @@
   "39521aab44a1af98": "Granska en pull request",
   "38fde2d59c82c5f1": "Merga en pull request",
   "22f467e9b33118ac": "Läs CI-loggar",
+  "8aa95f7eb6cef654": "Kontrollera GitHub-kvoten",
   "19a158e0e79f75a5": "Kör om CI",
   "c0ccdf04ac123a4d": "Lista ärenden",
   "7ecbb6ac7c1ff728": "Läs ett ärende",
@@ -13051,6 +13098,7 @@
     ")"
   ],
   "9b4dc845e7cc8735": "Starta utveckling",
+  "cec66d933a28f1ab": "Den här tråden är redan öppen bredvid panelen.",
   "72676bb6ee0259c2": "Status",
   "b41dac24853bef0c": "Inblandning",
   "5bcb1854d06fdb27": [["hidden"], " dolda"],
@@ -14889,6 +14937,7 @@
   "1549a5d96bbb3b25": "Godkänn",
   "f398801cdffd7c63": "Du godkände",
   "7a05b13179a956f4": "Utan skrivbehörighet syns ditt godkännande, men det räknas inte till de obligatoriska granskningarna.",
+  "2b28f45376f05f99": "Det gick inte att starta granskningen",
   "0521b5748d7f17ca": "Begär ändringar",
   "3b15f9504d621ef8": "Granskningen kunde inte skickas",
   "796008d45d7ae861": "Värden nekade granskningen. Ditt utkast finns kvar så att du kan försöka igen.",
@@ -15661,6 +15710,7 @@
   "a47b852425d1385a": "Mergad",
   "1b604ba15b1939c0": "Öppna på värden",
   "90affb45e8855742": ["Öppna på ", ["host"]],
+  "4aa549a5d5d1abf0": "Starta granskning",
   "3e8600bbd366d3b6": "Kopiera länk",
   "dbffeb94bb6f66bb": "Kopiera annat",
   "6a3ad942ccef649c": "Kunde inte kopiera länken",
@@ -18141,6 +18191,11 @@
   "80fc6df49a3d2c86": "MACHINE",
   "ee27818aa1fa1c7c": "EXPIRES",
   "567f925f93e7cb7f": "The sign-in runs the AWS CLI on the session's machine, and the session stays in the CLI's own cache.",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
+  "8dfc44d8ae314d91": "Reset the heavy run limit to default",
+  "6c2065256e960f28": "Decrease heavy runs at once",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "56df68e7cd401269": "Increase heavy runs at once",
   "915c92ecde05b381": "Väntar",
   "54696ff0d5fe1b8e": "Anslut",
   "a95308aa6ec6daa6": "VPN på den här datorn",
@@ -22134,6 +22189,7 @@
   "dc537c6650e2c7b3": "installerade cli versioner nyare tillgänglig codex claude cursor grok fx kiro opencode",
   "e53f6cbec5550e10": "återuppta pågående aktiv avbrutet arbete omstart starta om dator krasch skrivbord uppdatering automatiskt",
   "613eaeb9848690c9": "caffeinate viloläge förhindra håll vaken ström laptop lock förhindra",
+  "ffa99b830f31520f": "queue concurrency parallel agents delegation implementation test review limit",
   "97da9f198299a802": "balanserad prestanda batterisparläge avancerat git fetch leverantör hälsa uppdatera värd ström övervakning inaktiv policy",
   "2daed4667c7dad3b": "standard arbetsyta läge utkast lokal worktree",
   "bc2c491bd598d957": "Submoduler",
@@ -23336,6 +23392,12 @@
   "31d67745f32ff01e": "7 dagar",
   "034099202926ab1d": "30 dagar",
   "c641e18bae73f231": "90 dagar",
+  "19f88337bb7eecf2": "Bygger en frontendfunktion i lager, med en pull request var.",
+  "a8bc9520120fa6db": "Bygger en backendförmåga i lager, med en pull request var.",
+  "0afd32be8aaab27a": "Bygger en dataprodukt i lager, med en pull request var.",
+  "1f1cc9ff7baec412": "Tar ett ärende eller en förfrågan genom planering, bygge, granskning och sammanslagning.",
+  "4c75d112012b1cc0": "Granskar en pull request, rättar det den hittar och publicerar utslaget.",
+  "5788f0f68483ef48": "Inbyggt",
   "ce090394867122c2": "Lämna utan att spara? Dina ändringar i filen går förlorade.",
   "b2b0196ed100a298": "Osparade ändringar",
   "e2c568e32501dd8e": "Sparad och körs",
@@ -23347,6 +23409,8 @@
   "aa9de22e6979bf06": "Kunde inte spara",
   "eb70fb86f07d8766": [["name"], " är inte ansluten"],
   "afa988b92bfd930b": "Dess arbetsflöden visas igen när den ansluter igen. Välj en annan miljö för att se dess körningar.",
+  "5e97990643886aae": "Inget sådant inbyggt arbetsflöde",
+  "3d1e0de95f1ea29c": "Servern har inget arbetsflöde med det namnet.",
   "a35e203303a6dbf6": "Kunde inte läsa arbetsflödesfilerna",
   "d06916c7f844b313": [
     "Ta bort ",
@@ -23377,6 +23441,8 @@
   "5912d817be03247a": "Filen ändrades på disken medan du redigerade. Om du sparar ersätts den ändringen.",
   "0b1e6f5608826387": "Läs in filen och släng mina ändringar",
   "f47b4c06aeb77c1c": "Läser in arbetsflödesfilerna…",
+  "21ddbb1754af3089": "Starta",
+  "e5dbb61da86e6489": "Starta det här från en agent eller kommandoraden: det behöver en lista med lager.",
   "c7e4523200298174": [
     "Varje fil i",
     " ",
@@ -23393,7 +23459,7 @@
   ],
   "0c165251a06f10f1": "Ny fil",
   "8e97cf734b4463e7": "Skapa",
-  "2ec0d5108fd6cebe": "Inga arbetsflöden än. Skapa den första filen här, eller be en agent skriva en i den mappen.",
+  "d46787dcf68e4cd6": "Inga egna filer än. Skapa den första här eller be en agent skriva en i den mappen.",
   "5601350626e8cfe9": "Går inte att läsa in",
   "a5f19ece7d52ed89": "Utlösare",
   "32f7c4accf3b315b": "Steg",
@@ -23408,6 +23474,7 @@
   "c72704f818abfbb8": "Stopp",
   "d297cfb64fe2c3f0": "Överhoppning",
   "41656188b84aeae2": "Slut",
+  "c95d5700d5649903": "startas manuellt",
   "4006e0e3b56de804": "vid avslut",
   "26b8918280e1734d": [
     "Startar ",
@@ -23835,6 +23902,19 @@
     " kräver en anledning."
   ],
   "5b89593fcd070edf": "kan ha fastnat",
+  "75caf74f220a8d5c": "Välj ett projekt",
+  "c881c18cc4d606c4": [
+    "Starta ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "154840bf27480506": "En plan med fler än ett lager väntar på ditt godkännande. Det som granskningen godkänner och klarar kontrollerna slås samman.",
+  "931e1875ebca58e9": "Granskar pull requesten, rättar det den hittar och publicerar utslaget.",
+  "06fc70348e7c12dc": "Ärendets URL eller förfrågan",
+  "59563a62e2480dde": "Basgren (valfritt)",
+  "647f10cb52cda205": "Pull requestens URL",
   "16f1a3f1b6ae2035": "Den här tråden finns inte längre.",
   "4963c6955bddfb92": "Läser in tråden…",
   "11dd359b78813cb2": "Brödsmulor för arbetsflöden",

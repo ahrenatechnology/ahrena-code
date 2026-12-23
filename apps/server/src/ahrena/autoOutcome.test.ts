@@ -759,7 +759,92 @@ describe("Auto answer turn guard, ahrena_thread_send", () => {
   });
 });
 
+describe("Auto answer turn guard, a thread send the user asked for", () => {
+  const SEND = "mcp__ahrena-code__ahrena_thread_send";
+  const RELAY = "mcp__ahrena-code__tool_call";
+  const relay = (fields: Record<string, unknown>) => ({
+    name: "ahrena_thread_send",
+    arguments: fields,
+  });
+  const owns = async (threadId: string) => threadId === "sibling";
+  const children = async (threadId: string) => threadId === "child-1";
+  const guardOf = (
+    requestedThreadSend: boolean,
+    isOwnThread: (threadId: string) => Promise<boolean> = owns,
+  ) =>
+    autoAnswerGuardFor(
+      {
+        taskId: NodeId.make("task"),
+        kind: "status",
+        runtimeDecision: {
+          requestId: MessageId.make("message-1"),
+          action: "answer",
+          context: "Runtime decision.",
+          ...(requestedThreadSend ? { requestedThreadSend: true as const } : {}),
+        },
+      },
+      "message-1",
+      CWD,
+      children,
+      undefined,
+      undefined,
+      {},
+      undefined,
+      isOwnThread,
+    )!;
+
+  it("#606/AC-2 sends to the user's own thread, direct or relayed, more than once", async () => {
+    const guard = guardOf(true);
+    expect(await guard(SEND, { threadId: "sibling", message: "x" })).toBeNull();
+    expect(await guard(RELAY, relay({ threadId: "sibling", message: "x" }))).toBeNull();
+    expect(await guard(SEND, { threadId: "child-1", message: "x" })).toBeNull();
+  });
+
+  it.each([
+    ["a thread that is not the user's, unknown or deleted", { threadId: "other" }],
+    ["a thread of another environment", { threadId: "sibling", environmentId: "remote" }],
+    ["no thread id", {}],
+  ])("#606/AC-3 refuses a requested send to %s", async (_shape, fields) => {
+    const guard = guardOf(true);
+    expect(await guard(SEND, fields)).toBe(AUTO_ANSWER_REFUSAL);
+    expect(await guard(RELAY, relay(fields))).toBe(AUTO_ANSWER_REFUSAL);
+  });
+
+  it("#606/AC-3 refuses a requested send when the target cannot be read", async () => {
+    const guard = guardOf(true, async () => {
+      throw new Error("store unavailable");
+    });
+    expect(await guard(SEND, { threadId: "sibling" })).toBe(AUTO_ANSWER_REFUSAL);
+  });
+
+  it("#606/AC-4 refuses the own thread when the decision records no ask, and keeps child sends", async () => {
+    const guard = guardOf(false);
+    expect(await guard(SEND, { threadId: "sibling" })).toBe(AUTO_ANSWER_REFUSAL);
+    expect(await guard(RELAY, relay({ threadId: "sibling" }))).toBe(AUTO_ANSWER_REFUSAL);
+    expect(await guard(SEND, { threadId: "child-1" })).toBeNull();
+  });
+
+  it.each([
+    "mcp__ahrena-code__ahrena_thread_send_attachments",
+    "mcp__ahrena-code__ahrena_thread_interrupt",
+    "mcp__slack__send_message",
+  ])("#606/AC-5 still refuses %s on a turn that asked for a thread send", async (name) => {
+    expect(await guardOf(true)(name, { threadId: "sibling" })).not.toBeNull();
+  });
+});
+
 describe("Auto answer turn guard, tool names", () => {
+  it("#634/AC-5 allows ahrena_terminal_read, direct or relayed, and counts neither as work", async () => {
+    const guard = makeAutoAnswerGuard(CWD, noChildren);
+    for (const [name, input] of [
+      ["mcp__ahrena-code__ahrena_terminal_read", {}],
+      ["mcp__ahrena-code__tool_call", { name: "ahrena_terminal_read" }],
+    ] as const) {
+      expect(await guard(name, input)).toBeNull();
+      expect(isAutoSpecialistAction(item(name, input))).toBe(false);
+    }
+  });
+
   // A write verb after the first word still makes the tool a write.
   it.each(["mcp__x__find_and_replace", "mcp__db__query", "mcp__web__fetch"])(
     "#232/AC-1 refuses %s",

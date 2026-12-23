@@ -2,9 +2,12 @@ import {
   type ChatAttachment,
   type CommandId,
   IsoDateTime,
+  type OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  type OrchestratorMcpTaskRole,
   type MessageId,
   type ModelSelection,
   type OrchestrationV2Command,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2LinkedSender,
   type OrchestrationV2Notification,
   type OrchestrationV2StoredEvent,
@@ -34,7 +37,7 @@ export interface CommandContext {
   readonly nextMessageId: (prefix: string) => MessageId;
 }
 
-type Built = Effect.Effect<OrchestrationV2Command, StepFailed>;
+type Built = Effect.Effect<OrchestrationV2ServerCommand, StepFailed>;
 
 interface CommandBuilderBase {
   readonly _tag: "CommandBuilder";
@@ -489,6 +492,9 @@ export const Thread = {
     options: {
       readonly as?: ThreadId;
       readonly completionWake?: "always" | "settled_only";
+      readonly role?: OrchestratorMcpTaskRole;
+      /** Leaves the child's first run preparing until `releasePrepared`. */
+      readonly workspaceStrategy?: OrchestrationV2ThreadLaunchWorkspaceStrategy;
     } = {},
   ): CommandBuilder => {
     const alias = options.as;
@@ -514,6 +520,10 @@ export const Thread = {
           runtimeMode: "full-access" as const,
           interactionMode: "default" as const,
           completionWake: options.completionWake ?? "always",
+          ...(options.role === undefined ? {} : { role: options.role }),
+          ...(options.workspaceStrategy === undefined
+            ? {}
+            : { workspaceStrategy: options.workspaceStrategy }),
           createdBy: "agent" as const,
           creationSource: "mcp" as const,
         };
@@ -532,6 +542,26 @@ export const Thread = {
           }),
     };
   },
+
+  releasePrepared: (threadId: ThreadId): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "prepared-run.release",
+    threadId,
+    build: Effect.fn("Story.Thread.releasePrepared")(function* (ctx, tid) {
+      const run = (yield* projectionOf(ctx.orchestrator, tid)).runs.find(
+        (candidate) => candidate.status === "preparing",
+      );
+      if (run === undefined) {
+        return yield* new StepFailed({ message: `no preparing run on ${tid}` });
+      }
+      return {
+        type: "prepared-run.release" as const,
+        commandId: ctx.nextCommandId("release"),
+        threadId: tid,
+        runId: run.id,
+      };
+    }),
+  }),
 
   acknowledgeDelegated: (parentThreadId: ThreadId, child: ThreadId | number = 0): CommandBuilder =>
     delegatedTaskCommand("acknowledge", parentThreadId, child, (ctx, projection, taskId) =>

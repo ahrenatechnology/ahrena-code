@@ -135,6 +135,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -146,7 +147,9 @@ import {
   type McpThreadInvocationScope,
   requireThreadScope,
   threadLinkFor,
+  seesCredentialLogins,
 } from "./McpInvocationContext.ts";
+import { withoutGitHubQuotaOutput } from "./githubQuotaOutput.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
@@ -1304,7 +1307,8 @@ function withoutWebhookSigningSecret(toolInput: unknown): unknown {
 
 const COMMAND_PREFIX = "$ ";
 
-function turnItemText(item: OrchestrationV2TurnItem): string | null {
+function turnItemText(stored: OrchestrationV2TurnItem, seesLogins: boolean): string | null {
+  const item = seesLogins ? stored : withoutGitHubQuotaOutput(stored);
   switch (item.type) {
     case "notification":
       return [item.summary, item.detail].filter((part) => part !== undefined).join("\n");
@@ -1445,10 +1449,11 @@ function timelineItem(input: {
   readonly row: OrchestrationV2ThreadProjection["visibleTurnItems"][number];
   readonly maxChars: number;
   readonly textOffset?: number;
+  readonly seesLogins: boolean;
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
 }): OrchestratorMcpThreadTimelineItem {
   const { item } = input.row;
-  const itemText = turnItemText(item);
+  const itemText = turnItemText(item, input.seesLogins);
   const text = itemText === null ? null : withoutWebhookUrlToken(itemText);
   const offset = textPageStart(text, input.textOffset ?? 0);
   const end = textPageEnd(text, offset, input.maxChars);
@@ -1607,6 +1612,7 @@ const make = Effect.gen(function* () {
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+  const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
@@ -2550,10 +2556,11 @@ const make = Effect.gen(function* () {
     waitTimedOut: boolean,
     acknowledgeTerminal: boolean,
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+    const runStatus = task.result === null ? yield* remoteDelegation.runStatus(scope, task) : null;
     const status: OrchestratorMcpDelegateTaskResult["status"] =
       task.result === null
-        ? (yield* remoteDelegation.runStatus(scope, task)) === "starting"
-          ? "starting"
+        ? runStatus === "starting" || runStatus === "queued"
+          ? runStatus
           : "running"
         : task.status === "completed" ||
             task.status === "failed" ||
@@ -3502,6 +3509,13 @@ const make = Effect.gen(function* () {
       if (
         input.isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&
+        (yield* managedFolders.isScratchProject(parent.thread.projectId))
+      ) {
+        // Scratch has no repository: the child starts in a folder of its own, as a launch does.
+        workspaceStrategy = { type: "root" };
+      } else if (
+        input.isolation === "worktree" &&
+        !isRetryOfAcceptedDelegation &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
       ) {
         const repositories = yield* childRepositories();
@@ -3512,6 +3526,19 @@ const make = Effect.gen(function* () {
           baseRef: parent.thread.branch ?? "HEAD",
           ...repositories,
         };
+        // Refused here, before a child exists, when the folder holds no repository at all.
+        yield* threadLaunch
+          .checkWorktreeBase({ projectId: parent.thread.projectId, workspaceStrategy })
+          .pipe(
+            Effect.mapError((error) =>
+              failure(
+                "invalid_request",
+                error._tag === "ThreadLaunchNotRepositoryError"
+                  ? `${error.message} Delegate from a project that is a Git repository, or use isolation "shared" to work in this folder.`
+                  : error.message,
+              ),
+            ),
+          );
       } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
         const project = yield* requireProject(parent.thread.projectId);
         const base = yield* gitDriver
@@ -3577,6 +3604,7 @@ const make = Effect.gen(function* () {
               parentRunId: parentRun.id,
               parentNodeId,
               task: taskPrompt(input),
+              ...(input.role === undefined ? {} : { role: input.role }),
               ...(input.lane ? { lane: input.lane } : {}),
               ...(input.agentSelection ? { agentSelection: input.agentSelection } : {}),
               ...(input.handoff ? { handoff: input.handoff } : {}),
@@ -4289,6 +4317,7 @@ const make = Effect.gen(function* () {
         timeline.items.map((row) => ({
           row,
           maxChars,
+          seesLogins: seesCredentialLogins(scope),
           messagesByThreadId,
           ...(input.itemId === undefined ? {} : { textOffset: input.textOffset ?? 0 }),
         })),
@@ -4636,6 +4665,7 @@ export const layer: Layer.Layer<
   | ProviderAdapterRegistry.ProviderAdapterRegistryV2
   | ScheduledTaskService.ScheduledTaskService
   | ProjectService.ProjectService
+  | ManagedProjectFolders.ManagedProjectFolders
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation

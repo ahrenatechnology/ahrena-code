@@ -277,9 +277,15 @@ export const makeDiscovery = Effect.gen(function* () {
       if (tokenSource === null || settings.hosts["github.com"]?.enabled === false) {
         return offerAppSignIn(cli);
       }
-      const viewer = yield* api
-        .rest({ host: "github.com", operation: "discovery", path: "user" })
-        .pipe(Effect.result);
+      const viewer = yield* (
+        api
+          .rest({ host: "github.com", operation: "discovery", path: "user" })
+          // Another credential could answer as another login.
+          .pipe(
+            Effect.provideService(SourceControlRateLimit.CredentialFallback, false),
+            Effect.result,
+          )
+      );
       const login = Result.isSuccess(viewer)
         ? Option.getOrUndefined(decodeViewer(viewer.success.body))?.login
         : undefined;
@@ -424,7 +430,9 @@ function fromGitHubApiError(
     case "GitHubApiRateLimitError":
     case "SourceControlRateLimitPausedError":
       return failure(
-        `GitHub API rate limit exceeded. Requests resume ${rateLimitReset(error.retryAt)}.`,
+        error.exhausted === undefined
+          ? `GitHub API rate limit exceeded. Requests resume ${rateLimitReset(error.retryAt)}.`
+          : error.message,
         error,
         "rate-limited",
       );
@@ -906,7 +914,8 @@ export const make = Effect.gen(function* () {
       operation: "getViewer",
       path: "user",
       allowReserve: true,
-    });
+      // Another credential could answer as another login.
+    }).pipe(Effect.provideService(SourceControlRateLimit.CredentialFallback, false));
     const decoded = decodeViewerLogin(response.body);
     if (Result.isFailure(decoded)) {
       return yield* failure("GitHub request failed.", decoded.failure);

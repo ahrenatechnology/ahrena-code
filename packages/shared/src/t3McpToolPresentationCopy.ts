@@ -23,6 +23,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Review a pull request", msg("Review a pull request")],
   ["Merge a pull request", msg("Merge a pull request")],
   ["Read CI logs", msg("Read CI logs")],
+  ["Check GitHub quota", msg("Check GitHub quota")],
   ["Re-run CI", msg("Re-run CI")],
   ["List issues", msg("List issues")],
   ["Read an issue", msg("Read an issue")],

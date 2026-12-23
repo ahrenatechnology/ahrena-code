@@ -1,5 +1,6 @@
 import { McpAttachmentInput } from "../attachment/input.ts";
 import {
+  OrchestratorMcpTaskRole,
   clampedPositiveInt,
   GitRefName,
   NonNegativeInt,
@@ -41,6 +42,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as PullRequestReview from "../../../pullRequest/PullRequestReview.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -222,6 +224,8 @@ const ThreadLaunchTool = Tool.make("ahrena_thread_launch", {
     ),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    /** Set with `delegatedFrom`: the role of the delegated task; ignored otherwise. */
+    taskRole: Schema.optional(OrchestratorMcpTaskRole).annotateKey({ unadvertised: true }),
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   }),
@@ -236,6 +240,7 @@ const ThreadLaunchTool = Tool.make("ahrena_thread_launch", {
   dependencies: [
     ...shared.dependencies,
     ThreadLaunchService.ThreadLaunchService,
+    PullRequestReview.PullRequestReview,
     ManagedProjectFolders.ManagedProjectFolders,
     GitVcsDriver.GitVcsDriver,
     FileSystem.FileSystem,

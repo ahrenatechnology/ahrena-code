@@ -2857,6 +2857,8 @@
   "1a4c5a5a50fc2363": "Nya worktrees",
   "cddc988a3dec56bf": "Använder den senaste commiten i basgrenens spårade fjärrgren, även om namnet skiljer sig. Annars används grenen med samma namn på origin. Använder din lokala gren om fjärrgrenen saknas.",
   "c6cf90f7bf8cd51f": "Worktree-submoduler",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
   "ce7cbc4e256df670": "Server- och leverantörsuppdateringar",
   "474db3fce8eb73f9": "Uppdateringar",
   "09f80834666668e9": "Sök efter leverantörsuppdateringar",
@@ -6185,6 +6187,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Läste terminalen ", ["count"], " gång"],
+        "other": ["Läste terminalen ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte läsa terminalen ", ["count"], " gång"],
+        "other": ["Försökte läsa terminalen ", ["count"], " gånger"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -7059,6 +7081,26 @@
       {
         "one": ["Mergade ", ["merged"], " pull request, köade ", ["queued"]],
         "other": ["Mergade ", ["merged"], " pull requests, köade ", ["queued"]]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Kontrollerade GitHub-kvoten ", ["count"], " gång"],
+        "other": ["Kontrollerade GitHub-kvoten ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte kontrollera GitHub-kvoten ", ["count"], " gång"],
+        "other": ["Försökte kontrollera GitHub-kvoten ", ["count"], " gånger"]
       }
     ]
   ],
@@ -8022,6 +8064,12 @@
   "d842d00ea0b81447": "Gren",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Arbetsyta",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",
@@ -10302,6 +10350,7 @@
   "39521aab44a1af98": "Granska en pull request",
   "38fde2d59c82c5f1": "Merga en pull request",
   "22f467e9b33118ac": "Läs CI-loggar",
+  "8aa95f7eb6cef654": "Kontrollera GitHub-kvoten",
   "19a158e0e79f75a5": "Kör om CI",
   "c0ccdf04ac123a4d": "Lista ärenden",
   "7ecbb6ac7c1ff728": "Läs ett ärende",

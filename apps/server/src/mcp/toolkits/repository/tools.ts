@@ -59,7 +59,8 @@ const RepositoryReadTool = Tool.make("repository_read", {
   .annotate(Tool.OpenWorld, true);
 
 const CiRunsTool = Tool.make("ci_runs", {
-  description: "Workflow runs on a branch, newest first.",
+  description:
+    "Workflow runs on a branch, newest first. One-time read: to wait for a run or deploy, poll it from a background command.",
   parameters: Schema.Struct({
     repository,
     branch: Schema.optional(

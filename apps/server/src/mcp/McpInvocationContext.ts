@@ -205,6 +205,14 @@ export const threadLinkFor = (
     : hostedThreadLink(ref, hostedAppUrl);
 };
 
+/**
+ * Whether the caller may see which account a forge credential signs in as: only a
+ * thread's own agent. Outside and linked clients, and any other kind, may not.
+ */
+export const seesCredentialLogins = (
+  scope: Pick<McpInvocationScope, "thread" | "client">,
+): boolean => scope.thread !== undefined && scope.client === undefined;
+
 export class McpInvocationContext extends Context.Service<
   McpInvocationContext,
   McpInvocationScope

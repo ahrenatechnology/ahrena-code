@@ -11,7 +11,9 @@ import {
   codexMcpToolApprovalKey,
   BranchNamingMode,
   DEFAULT_SERVER_SETTINGS,
+  MAX_MAX_HEAVY_AGENT_RUNS,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+  MIN_MAX_HEAVY_AGENT_RUNS,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type EnvironmentId,
@@ -47,7 +49,7 @@ import {
   useSettingsScopeFilter,
 } from "./EnvironmentPicker.tsx";
 import {
-  clampAutoSettleDays,
+  clampWholeNumber,
   managedSettingReason,
   planAutoSettleSettingsSync,
   planMobileScopedSettingsClear,
@@ -191,42 +193,38 @@ type BooleanSettingKey = {
   [K in keyof ServerSettings]-?: ServerSettings[K] extends boolean ? K : never;
 }[keyof ServerSettings];
 
-function AutoSettleDaysField(props: {
+function NumberStepper(props: {
   readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly label: string;
+  readonly promptTitle: string;
   readonly disabled: boolean;
   readonly onValueChange: (value: number) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const canDecrease = !props.disabled && props.value > MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS;
-  const canIncrease = !props.disabled && props.value < MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS;
-  const label = m(
-    msg`${plural(
-      { count: props.value },
-      {
-        one: part`${{ count: props.value }} day`,
-        other: part`${{ count: props.value }} days`,
-      },
-    )}`,
-  );
-  const enterDays = async () => {
+  const canDecrease = !props.disabled && props.value > props.min;
+  const canIncrease = !props.disabled && props.value < props.max;
+  const enterValue = async () => {
     if (props.disabled) return;
     const raw = await prompt({
-      title: m(msg("Days before auto-settle")),
+      title: props.promptTitle,
       initialValue: String(props.value),
       confirmText: m(msg("Save")),
     });
     if (raw === undefined) return;
     const parsed = Number(raw.trim());
     if (!Number.isFinite(parsed)) return;
-    const clamped = clampAutoSettleDays(parsed);
+    const clamped = clampWholeNumber(parsed, props.min, props.max);
     if (clamped !== props.value) props.onValueChange(clamped);
   };
   return (
     <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Pressable
         onPress={() => {
-          if (canDecrease) props.onValueChange(clampAutoSettleDays(props.value - 1));
+          if (canDecrease)
+            props.onValueChange(clampWholeNumber(props.value - 1, props.min, props.max));
         }}
         layout={{ width: 32, height: 32, alignItems: "center", justifyContent: "center" }}
         style={{ background: theme.subtle, cornerRadius: 16, opacity: canDecrease ? 1 : 0.4 }}
@@ -234,7 +232,7 @@ function AutoSettleDaysField(props: {
         <Icon name="minus" size={14} color={theme.foreground} />
       </Pressable>
       <Pressable
-        onPress={() => void enterDays()}
+        onPress={() => void enterValue()}
         layout={{
           minWidth: 72,
           height: 32,
@@ -246,12 +244,13 @@ function AutoSettleDaysField(props: {
         style={{ background: theme.subtle, cornerRadius: 10, opacity: props.disabled ? 0.5 : 1 }}
       >
         <Text fontSize={15} fontWeight="medium" color={theme.foreground}>
-          {label}
+          {props.label}
         </Text>
       </Pressable>
       <Pressable
         onPress={() => {
-          if (canIncrease) props.onValueChange(clampAutoSettleDays(props.value + 1));
+          if (canIncrease)
+            props.onValueChange(clampWholeNumber(props.value + 1, props.min, props.max));
         }}
         layout={{ width: 32, height: 32, alignItems: "center", justifyContent: "center" }}
         style={{ background: theme.subtle, cornerRadius: 16, opacity: canIncrease ? 1 : 0.4 }}
@@ -778,8 +777,20 @@ export function ServerSettingsScreen() {
                     <Text fontSize={17} color={theme.foreground} layout={{ flex: 1 }}>
                       {m(msg("Inactive days"))}
                     </Text>
-                    <AutoSettleDaysField
+                    <NumberStepper
                       value={afterDays}
+                      min={MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS}
+                      max={MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS}
+                      label={m(
+                        msg`${plural(
+                          { count: afterDays },
+                          {
+                            one: part`${{ count: afterDays }} day`,
+                            other: part`${{ count: afterDays }} days`,
+                          },
+                        )}`,
+                      )}
+                      promptTitle={m(msg("Days before auto-settle"))}
                       disabled={disabledFor("sidebarAutoSettleAfterDays")}
                       onValueChange={(value) => write({ sidebarAutoSettleAfterDays: value })}
                     />
@@ -935,6 +946,33 @@ export function ServerSettingsScreen() {
           <MaintenanceSections
             projectSelected={projectSelected}
             toggle={toggle}
+            heavyRunLimit={
+              reference === null ? null : (
+                <NumberStepper
+                  value={reference.settings.maxHeavyAgentRuns}
+                  min={MIN_MAX_HEAVY_AGENT_RUNS}
+                  max={MAX_MAX_HEAVY_AGENT_RUNS}
+                  label={
+                    uniform("maxHeavyAgentRuns") === null
+                      ? m(msg("Mixed"))
+                      : String(reference.settings.maxHeavyAgentRuns)
+                  }
+                  promptTitle={m(msg("Heavy runs at once on this machine"))}
+                  disabled={disabledFor("maxHeavyAgentRuns")}
+                  onValueChange={(value) => write({ maxHeavyAgentRuns: value })}
+                />
+              )
+            }
+            heavyRunLimitDescription={
+              managed("maxHeavyAgentRuns") ??
+              (projectSelected
+                ? m(msg("Environment-wide setting. Select All projects to change it."))
+                : m(
+                    msg(
+                      "Implementation, test and review delegations past this number wait in the queue.",
+                    ),
+                  ))
+            }
             onOpenEnvironment={(environmentId) => navigation.push("Environment", { environmentId })}
             targets={selectedTargets}
           />
@@ -959,9 +997,12 @@ function MaintenanceSections(props: {
     title: string,
     description: string,
   ) => ReactNode;
+  readonly heavyRunLimit: ReactNode;
+  readonly heavyRunLimitDescription: string;
   readonly onOpenEnvironment: (environmentId: SettingsTarget["environmentId"]) => void;
 }) {
   const m = useMessages();
+  const theme = useTheme();
   return (
     <>
       {props.projectSelected ? null : (
@@ -1002,6 +1043,28 @@ function MaintenanceSections(props: {
             ),
           ),
         )}
+        <View
+          layout={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            minHeight: 52,
+            paddingLeft: 18,
+            paddingRight: 18,
+            paddingTop: 10,
+            paddingBottom: 10,
+          }}
+        >
+          <View layout={{ flex: 1, gap: 2 }}>
+            <Text fontSize={17} color={theme.foreground} numberOfLines={0}>
+              {m(msg("Heavy runs at once on this machine"))}
+            </Text>
+            <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
+              {props.heavyRunLimitDescription}
+            </Text>
+          </View>
+          {props.heavyRunLimit}
+        </View>
       </GroupedSection>
     </>
   );

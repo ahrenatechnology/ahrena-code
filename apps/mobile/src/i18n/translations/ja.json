@@ -2765,6 +2765,8 @@
   "1a4c5a5a50fc2363": "新しいワークツリー",
   "cddc988a3dec56bf": "ベースブランチが追跡しているリモートブランチの最新コミットを使用します (名前が異なる場合も含む)。それ以外の場合は origin 上の同名ブランチを使用します。そのリモートブランチがない場合はローカルブランチを使用します。",
   "c6cf90f7bf8cd51f": "ワークツリーのサブモジュール",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
   "ce7cbc4e256df670": "サーバーとプロバイダーの更新",
   "474db3fce8eb73f9": "更新",
   "09f80834666668e9": "プロバイダーの更新を確認",
@@ -5950,6 +5952,24 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["ターミナルを ", ["count"], " 回読み取りました"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["ターミナルの読み取りを ", ["count"], " 回試みました"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -6676,6 +6696,24 @@
           ["queued"],
           " 件をマージ待ちにしました"
         ]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["GitHub の割り当てを ", ["count"], " 回確認しました"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["GitHub の割り当ての確認を ", ["count"], " 回試みました"]
       }
     ]
   ],
@@ -7659,6 +7697,12 @@
   "d842d00ea0b81447": "ブランチ",
   "b92ed6e2a1ff7185": "ワークツリー",
   "4e224d52b9ff3685": "ワークスペース",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",
@@ -9911,6 +9955,7 @@
   "39521aab44a1af98": "プルリクエストをレビュー",
   "38fde2d59c82c5f1": "プルリクエストをマージ",
   "22f467e9b33118ac": "CI ログを読む",
+  "8aa95f7eb6cef654": "GitHub の割り当てを確認",
   "19a158e0e79f75a5": "CI を再実行",
   "c0ccdf04ac123a4d": "Issue を一覧表示",
   "7ecbb6ac7c1ff728": "Issue を読み取る",

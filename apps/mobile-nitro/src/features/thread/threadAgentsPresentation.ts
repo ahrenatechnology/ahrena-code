@@ -1,4 +1,6 @@
 import {
+  heavyRunQueue,
+  heavyRunQueueLabel,
   formatSubagentDisplayTitle,
   resolveSubagentMetadata,
   subagentCardDetail,
@@ -96,15 +98,21 @@ export function resolveSubagentRowPresentation(
     | "result"
     | "childThreadId"
     | "remoteChild"
+    | "slotQueuePosition"
   >,
   canOpenRemote = false,
   resolve: MessageResolver = m,
+  /** The thread carrying a task delegated to a linked machine, when this app is connected there. */
+  childShell?: Parameters<typeof heavyRunQueue>[1],
 ): SubagentRowPresentation {
   const live = isActiveSubagentStatus(subagent.status);
+  const queue = heavyRunQueue(subagent, childShell);
   return {
     title: rowTitle(subagent, resolve),
     detail: subagentCardPreview(subagent),
-    statusLabel: subagentStatusLabel(orchestrationV2SubagentDisplayStatus(subagent), resolve),
+    statusLabel: queue
+      ? heavyRunQueueLabel(queue, resolve)
+      : subagentStatusLabel(orchestrationV2SubagentDisplayStatus(subagent), resolve),
     tone: rowTone(subagent.status),
     live,
     canOpenThread:

@@ -940,7 +940,7 @@ const make = Effect.gen(function* () {
   ) {
     const wants = (section: PullRequestReadSection) => sections.includes(section);
     const diffCursor = cursor !== undefined && "diff" in cursor ? cursor.diff : undefined;
-    const { detail, activity, diff } = yield* git
+    const { detail, activity, diff, staleAgeSeconds } = yield* git
       .pullRequestRead({
         cwd,
         reference: ref,
@@ -980,6 +980,7 @@ const make = Effect.gen(function* () {
         })
       : [];
     const result: Omit<ReadPullRequestResult, "host" | "repository" | "number" | "url"> = {
+      ...(staleAgeSeconds === undefined ? {} : { stale: true as const, staleAgeSeconds }),
       title: detail.title,
       state: detail.state,
       isDraft: detail.isDraft,

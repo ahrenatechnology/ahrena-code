@@ -1,7 +1,9 @@
+import { RunId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   formatSubagentDisplayTitle,
+  heavyRunQueue,
   subagentCardDetail,
   subagentCardPreview,
   subagentDetailPreview,
@@ -75,5 +77,42 @@ describe("subagent card text", () => {
     const result = "Child task ended with status completed";
     expect(subagentCardDetail(result)).toBeNull();
     expect(subagentCardPreview({ status: "completed", result })).toBeNull();
+  });
+});
+
+describe("heavyRunQueue (#612/AC-1)", () => {
+  const waitingThere = { status: "queued", activityRunStatus: null, latestRunId: null } as const;
+
+  it("reads a running task with a position as queued", () => {
+    expect(heavyRunQueue({ status: "running", slotQueuePosition: 2 })).toEqual({ position: 2 });
+  });
+
+  it("ignores a position left on a completed task", () => {
+    expect(heavyRunQueue({ status: "completed", slotQueuePosition: 2 })).toBeNull();
+  });
+
+  it("is not queued while its run has a slot", () => {
+    // A local task reports its own position; a queued child run alone is another kind of wait.
+    expect(heavyRunQueue({ status: "running" }, waitingThere)).toBeNull();
+  });
+
+  it("reads a task on another machine as queued, without a position", () => {
+    const task = { status: "running", remoteChild: {} };
+    expect(heavyRunQueue(task, waitingThere)).toEqual({ position: null });
+    expect(heavyRunQueue(task, { ...waitingThere, status: "running" })).toBeNull();
+    expect(heavyRunQueue(task, { ...waitingThere, activityRunStatus: "running" })).toBeNull();
+    // A settled task reads its end state, whatever the thread there still says.
+    for (const status of ["completed", "failed", "cancelled"]) {
+      expect(heavyRunQueue({ ...task, status }, waitingThere)).toBeNull();
+    }
+  });
+
+  it("ignores a queued run there that is not the one carrying the task", () => {
+    const task = { status: "running", remoteChild: { runId: "run-task" } };
+    const shell = { ...waitingThere, latestRunId: RunId.make("run-later") };
+    expect(heavyRunQueue(task, shell)).toBeNull();
+    expect(heavyRunQueue(task, { ...shell, latestRunId: RunId.make("run-task") })).toEqual({
+      position: null,
+    });
   });
 });
