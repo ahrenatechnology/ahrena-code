@@ -1096,7 +1096,7 @@ const ANTIGRAVITY_TOOL_TITLE = /^Run(?:ning)? (?<name>[^\s?]+)\??$/;
 
 const AHRENA_MCP_TOOL_CALL_PROXY = "tool_call";
 
-export function unwrapT3ToolCallProxy(
+function unwrapT3ToolCallProxy(
   identity: AcpMcpToolCallIdentity,
   rawInput: Record<string, unknown> | undefined,
 ): AcpMcpToolCallIdentity {

@@ -495,6 +495,12 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
           },
           output: report,
         },
+        // The Windows shell fallback names the tool only in the command.
+        {
+          type: "command_execution" as const,
+          input: "'{}' | & $env:AHRENA_ACP_MCP_CALL github_quota -",
+          output: JSON.stringify(report),
+        },
       ];
       for (const [index, item] of calls.entries()) {
         yield* projections.apply({
@@ -535,7 +541,8 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
         client: undefined,
       };
 
-      assert.equal((yield* read(own)).split("octo-login").length - 1, calls.length);
+      // A command's output is read twice, as `text` and as `commandOutput`.
+      assert.equal((yield* read(own)).split("octo-login").length - 1, calls.length + 1);
       for (const outsider of [claudeCode, laptop]) {
         const seen = yield* read(outsider);
         assert.include(seen, "github_quota");

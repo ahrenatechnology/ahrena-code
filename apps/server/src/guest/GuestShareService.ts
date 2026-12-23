@@ -49,7 +49,7 @@ import {
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
-import { withoutGitHubQuotaOutput } from "../mcp/githubQuotaOutput.ts";
+import { mentionsGitHubQuota, withoutGitHubQuotaOutput } from "../mcp/githubQuotaOutput.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -816,6 +816,7 @@ const make = Effect.gen(function* () {
   ) {
     const { thread, share, item } = yield* threadItem(session, itemId);
     if (item.type !== "command_execution") return yield* unavailable;
+    if (mentionsGitHubQuota(item)) return Stream.empty;
     const afterSequence = yield* orchestrator
       .getThreadEventSequence(thread.id)
       .pipe(Effect.mapError(() => unavailable));
