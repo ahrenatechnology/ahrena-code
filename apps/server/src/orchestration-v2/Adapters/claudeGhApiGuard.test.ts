@@ -329,6 +329,24 @@ describe("findGhApiUse", () => {
     assert.include(findGhApiUse(command, context)?.reason, expected);
   });
 
+  it.each([
+    ["gh pr view 57", "`number: 57`"],
+    ["gh pr checks 57", "`number: 57`"],
+    ["gh pr close 57", "`number: 57`"],
+    ["gh pr merge https://github.com/acme/app/pull/57/ --squash", "`number: 57`"],
+    ["gh issue view 4", "https://github.com/acme/app/issues/4"],
+    ["gh issue close https://github.com/acme/app/issues/4", "https://github.com/acme/app/issues/4"],
+  ])("keeps the target that %j names", (command, expected) => {
+    assert.include(findGhApiUse(command, context)?.reason, expected);
+  });
+
+  it("says which pull request a write without a target acts on", () => {
+    const close = findGhApiUse("gh pr close", context)?.reason;
+    assert.include(close, "the thread's branch's pull request");
+    assert.notInclude(close, "number:");
+    assert.notInclude(findGhApiUse("gh pr create -t t -b b", context)?.reason, "branch's");
+  });
+
   it("marks as reads exactly the tools a supervised thread pre-approves", () => {
     for (const row of GH_TOOL_ROWS) {
       assert.equal(

@@ -444,14 +444,23 @@ type Replacement = Omit<GhToolUse, "directory">;
 
 const NOTHING_RAN = "Nothing in this command ran; rerun the rest without this call.";
 
-function denial(row: GhRow, repository: GhRepository): Replacement {
+/* The pull request tools default to the thread's branch, so a named target has to be passed on. */
+function targetNote(row: GhRow, number: string | undefined): string {
+  if (row.args.target !== "pr") return "";
+  if (number !== undefined) return ` Pass \`number: ${number}\`.`;
+  return row.writes ? " It acts on the thread's branch's pull request." : "";
+}
+
+/** `target` has passed `coversTarget`; only its digits reach the reason. */
+function denial(row: GhRow, repository: GhRepository, target: string | undefined): Replacement {
   const { host, owner, name } = repository;
+  const number = /\d+(?=\/?$)/.exec(target ?? "")?.[0];
   const how = row.how
     .replace("{repo}", `"${owner}/${name}"`)
-    .replace("{issueUrl}", `"https://${host}/${owner}/${name}/issues/<number>"`);
+    .replace("{issueUrl}", `"https://${host}/${owner}/${name}/issues/${number ?? "<number>"}"`);
   return {
     tool: row.tool,
-    reason: `Denied: Ahrena Code has a tool for \`gh ${row.command}\`. Call \`mcp__ahrena-code__${row.tool}\` ${how}. ${NOTHING_RAN}`,
+    reason: `Denied: Ahrena Code has a tool for \`gh ${row.command}\`. Call \`mcp__ahrena-code__${row.tool}\` ${how}.${targetNote(row, number)} ${NOTHING_RAN}`,
   };
 }
 
@@ -590,7 +599,7 @@ function toolFor(
   if (parsed === null || !usable(parsed.row, context.canWrite)) return null;
   const here = parsed.repositories.every((spec) => isRepository(spec, context.repository));
   if (!here || !covers(parsed.row, parsed.call, context.repository)) return null;
-  return denial(parsed.row, context.repository);
+  return denial(parsed.row, context.repository, parsed.call.positionals[0]);
 }
 
 /**
