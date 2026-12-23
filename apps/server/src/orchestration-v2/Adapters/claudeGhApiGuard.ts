@@ -410,6 +410,22 @@ function trackShell(
   else if (state.directory !== null) state.directory = `${state.directory}/${target}`;
 }
 
+const isAndTail = (segment: ShellSegment | undefined): boolean =>
+  segment?.end === "&" && segment.words.length === 0;
+
+/** A `cd` in a subshell, substitution, pipe or background job does not move the commands after it. */
+function mayNotMove(segments: ReadonlyArray<ShellSegment>): boolean {
+  if (!segments.some(({ words }) => cdTarget(programWords(words)) !== null)) return false;
+  return segments.some(
+    (segment, index) =>
+      segment.backticked ||
+      segment.end === "(" ||
+      segment.end === "|" ||
+      // `&&` splits in two, the second half empty; a lone `&` backgrounds.
+      (segment.end === "&" && segment.words.length > 0 && !isAndTail(segments[index + 1])),
+  );
+}
+
 /** The words of a simple command from its program on, past `if`, `then` and assignments. */
 function programWords(simple: ReadonlyArray<string>): ReadonlyArray<string> {
   let words = commandWords(simple);
@@ -599,6 +615,7 @@ export function findGhApiUse(command: string, context: GhCommandContext): GhTool
   ) {
     return null;
   }
+  if (mayNotMove(segments)) return null;
   const captured = capturedSegments(segments);
   for (const [index, { words }] of segments.entries()) {
     trackShell(shell, words, context);

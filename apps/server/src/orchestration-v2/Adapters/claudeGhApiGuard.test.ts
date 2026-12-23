@@ -303,6 +303,16 @@ describe("findGhApiUse", () => {
     assert.equal(findGhApiUse("gh pr view", { ...context, shellCwd })?.directory, shellCwd);
   });
 
+  it.each([
+    ["cd .claude/worktrees/x && (cd /workspace && ls); gh pr view", "/workspace"],
+    ["cd .claude/worktrees/x && (cd /workspace && ls); gh pr merge --squash", "/workspace"],
+    ["x=$(cd /workspace && pwd); gh pr view", "/workspace/.claude/worktrees/x"],
+    ["cd /workspace & gh pr view", "/workspace/.claude/worktrees/x"],
+    ["{ cd /workspace; } | cat; gh pr view", "/workspace/.claude/worktrees/x"],
+  ])("allows %j, whose cd may not move the shell that runs gh", (command, shellCwd) => {
+    assert.isNull(toolFor(command, { shellCwd }));
+  });
+
   it("leaves a cd alone when the thread has no directory to check it against", () => {
     assert.isNull(toolFor("cd apps && gh pr view", { threadCwd: null }));
     assert.equal(toolFor("gh pr view", { threadCwd: null }), "pull_request_read");
