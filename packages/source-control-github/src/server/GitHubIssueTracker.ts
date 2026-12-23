@@ -666,6 +666,7 @@ export const make = Effect.gen(function* () {
     comment: inRepository(tracker.comment),
     update: inRepository(tracker.update),
     setState: inRepository(tracker.setState),
+    setLabels: inRepository(tracker.setLabels),
     setReaction: inRepository(tracker.setReaction),
     listTemplates: inRepository(tracker.listTemplates),
     listCandidates: inRepository(tracker.listCandidates),

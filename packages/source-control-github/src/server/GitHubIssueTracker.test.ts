@@ -327,6 +327,16 @@ describe("GitHubIssueTracker", () => {
     }),
   );
 
+  it.effect("labels a ruled repository's issue only as the rule's login", () =>
+    Effect.gen(function* () {
+      const test = spentTracker({ ruled: true });
+      const api = yield* test.api;
+      const target = { cwd: "/w", host: "github.com", scope: "acme/web", key: "42" };
+      yield* Effect.flip(api.setLabels!({ ...target, labels: ["p1"], applied: true }));
+      expect(test.sent).toEqual(["Bearer test-token"]);
+    }),
+  );
+
   it.effect("never asks another credential who the viewer is", () =>
     Effect.gen(function* () {
       const test = spentTracker({ ruled: false });
