@@ -418,12 +418,21 @@ function trackShell(
 const isAndTail = (segment: ShellSegment | undefined): boolean =>
   segment?.end === "&" && segment.words.length === 0;
 
-/** A `cd` in a subshell, substitution, pipe or background job does not move the commands after it. */
+/**
+ * A `cd` in a subshell, pipe or background job does not move the commands after it, and one that
+ * follows another command may not run at all, so only the `cd`s that open a command count.
+ */
 function mayNotMove(segments: ReadonlyArray<ShellSegment>): boolean {
-  if (!segments.some(({ words }) => cdTarget(programWords(words)) !== null)) return false;
+  const isCd = ({ words }: ShellSegment) => cdTarget(programWords(words)) !== null;
+  if (!segments.some(isCd)) return false;
+  // `&&` leaves an empty segment, which is not a command.
+  const commands = segments.filter(({ words }) => words.length > 0);
+  const firstOther = commands.findIndex(
+    ({ words, end }) => end === "||" || cdTarget(commandWords(words)) === null,
+  );
+  if (commands.slice(firstOther + 1).some(isCd)) return true;
   return segments.some(
     (segment, index) =>
-      segment.backticked ||
       segment.end === "(" ||
       segment.end === "|" ||
       // `&&` splits in two, the second half empty; a lone `&` backgrounds.

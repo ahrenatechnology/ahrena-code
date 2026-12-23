@@ -317,6 +317,14 @@ describe("findGhApiUse", () => {
     ["x=$(cd /workspace && pwd); gh pr view", "/workspace/.claude/worktrees/x"],
     ["cd /workspace & gh pr view", "/workspace/.claude/worktrees/x"],
     ["{ cd /workspace; } | cat; gh pr view", "/workspace/.claude/worktrees/x"],
+    ["test -f a && cd /workspace; gh pr merge --squash", "/workspace/.claude/worktrees/x"],
+    [
+      "git submodule update --init vendor/sub && cd vendor/sub && gh pr comment 3 -b x",
+      "/workspace",
+    ],
+    ["if true; then cd /workspace; fi; gh pr view", "/workspace/.claude/worktrees/x"],
+    ["true || { cd /workspace; }; gh pr view", "/workspace/.claude/worktrees/x"],
+    ["cd x || cd y; gh pr view", "/workspace"],
   ])("allows %j, whose cd may not move the shell that runs gh", (command, shellCwd) => {
     assert.isNull(toolFor(command, { shellCwd }));
   });
