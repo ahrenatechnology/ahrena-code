@@ -50,7 +50,7 @@ function SubagentGroupRow(props: {
   const navigation = useNavigation();
   const openInspector = useOpenThreadInspector();
   const openLinkedRead = useOpenLinkedThreadRead();
-  const childShell = useRemoteChildShell(agent.remoteChild);
+  const childShell = useRemoteChildShell(agent);
   const presentation = resolveSubagentRowPresentation(agent, false, messages, childShell);
   // A task in a linked environment opens there, if this app is connected to it.
   const target = subagentThreadTarget(

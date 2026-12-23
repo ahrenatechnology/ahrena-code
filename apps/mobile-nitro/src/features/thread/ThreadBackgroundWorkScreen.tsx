@@ -219,7 +219,7 @@ function AgentRow(props: {
   const m = useMessages();
   const { row, target } = props;
   const { agent, request, item } = row;
-  const childShell = useRemoteChildShell(agent?.remoteChild);
+  const childShell = useRemoteChildShell(agent);
   const info = agent ? resolveSubagentRowPresentation(agent, target !== null, m, childShell) : null;
   const title = (agent?.title ? info?.title : undefined) ?? item.label;
   const progress = subagentCardDetail(info?.detail || agent?.prompt.slice(0, 500));

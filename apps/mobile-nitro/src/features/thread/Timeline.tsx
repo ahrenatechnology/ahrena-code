@@ -1822,7 +1822,7 @@ function SubagentGroupRow(props: {
   const theme = useTheme();
   const m = useMessages();
   const { agent, target } = props;
-  const childShell = useRemoteChildShell(agent.remoteChild);
+  const childShell = useRemoteChildShell(agent);
   const presentation = resolveSubagentRowPresentation(agent, target !== null, m, childShell);
   return (
     <Pressable

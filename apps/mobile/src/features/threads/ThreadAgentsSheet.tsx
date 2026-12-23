@@ -596,7 +596,7 @@ function AgentRowBody(props: {
   const { row, tree } = props;
   const gt = useGT();
   const messages = useMessages();
-  const remoteShell = useRemoteChildShell(row.subagent?.remoteChild);
+  const remoteShell = useRemoteChildShell(row.subagent);
   const displaySubagent =
     row.subagent ??
     (row.childShell !== null

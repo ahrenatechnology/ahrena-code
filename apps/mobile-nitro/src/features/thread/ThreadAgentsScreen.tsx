@@ -2,6 +2,7 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { heavyRunQueue } from "@t3tools/client-runtime/state/subagent-display";
 import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
@@ -165,18 +166,19 @@ export function useLinkedThreadReach(
   return { ownConnection, isLinked: (id: EnvironmentId) => linked.has(id) };
 }
 
-/** apps/mobile's useRemoteChildShell: the thread carrying a task on a linked machine. */
+/** apps/mobile's useRemoteChildShell: the linked machine's thread, only while the task is queued. */
 export function useRemoteChildShell(
-  remoteChild: Subagent["remoteChild"],
+  task: (Parameters<typeof heavyRunQueue>[0] & Pick<Subagent, "remoteChild">) | null | undefined,
 ): OrchestrationV2ThreadShell | null {
-  const shell = useAtomValue(
+  const remoteChild = task?.remoteChild;
+  return useAtomValue(
     remoteChild
       ? environmentThreadShells.quietThreadShellAtom(
           scopeThreadRef(remoteChild.environmentId, remoteChild.threadId),
         )
       : EMPTY_THREAD_SHELL_ATOM,
+    (shell) => (task && shell && heavyRunQueue(task, shell.source) !== null ? shell.source : null),
   );
-  return shell?.source ?? null;
 }
 
 type AgentNode = {
@@ -335,7 +337,7 @@ function AgentRowBody(props: {
   const m = useMessages();
   const { row, tree } = props;
   const { environmentId, reach } = tree;
-  const remoteShell = useRemoteChildShell(row.subagent?.remoteChild);
+  const remoteShell = useRemoteChildShell(row.subagent);
   const displaySubagent =
     row.subagent ??
     (row.childShell !== null

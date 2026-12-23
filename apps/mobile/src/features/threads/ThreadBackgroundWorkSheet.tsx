@@ -69,7 +69,7 @@ function BackgroundAgentRow(props: {
   const m = useMessages();
   const { agent, request, item } = props.row;
   const child = props.target;
-  const childShell = useRemoteChildShell(agent?.remoteChild);
+  const childShell = useRemoteChildShell(agent);
   const info = agent ? resolveSubagentRowPresentation(agent, !!child, m, childShell) : null;
   const title = agent?.title ? info?.title : item.label;
   const progress = subagentCardDetail(info?.detail || agent?.prompt.slice(0, 500));
