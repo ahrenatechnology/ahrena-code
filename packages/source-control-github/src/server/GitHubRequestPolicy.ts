@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as Semaphore from "effect/Semaphore";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 
@@ -35,14 +36,15 @@ export const PinnedGitHubCredential = Context.Reference<{
 });
 
 /**
- * Which repository the requests inside are about, set by `withRepositoryAccount`, and the
- * credential chosen for it there; GraphQL batches split by its fingerprint so one batch never
- * mixes two credentials' lookups.
+ * Which repository the requests inside are about, set by `withRepositoryAccount`, the
+ * credential chosen for it there, and whether a Settings rule keeps it on that one. GraphQL
+ * batches split by both, so one batch never mixes two credentials' or two rules' lookups.
  */
 export const GitHubCredentialRepository = Context.Reference<{
   readonly host: string;
   readonly repository: string;
   readonly held: GitHubHeldCredential | undefined;
+  readonly ruled: boolean;
 } | null>("@t3tools/source-control-github/server/GitHubRequestPolicy/GitHubCredentialRepository", {
   defaultValue: () => null,
 });
@@ -72,9 +74,26 @@ export class GitHubApiRateLimitError extends Schema.TaggedError<GitHubApiRateLim
     operation: Schema.String,
     retryAt: Schema.optionalKey(Schema.Finite),
     resource: Schema.optionalKey(Schema.String),
+    exhausted: Schema.optionalKey(SourceControlRateLimit.QuotaExhaustion),
+    waitMs: Schema.optionalKey(Schema.Number),
   },
 ) {
   override get message(): string {
+    const { host, resource, retryAt, waitMs, exhausted } = this;
+    if (
+      resource !== undefined &&
+      retryAt !== undefined &&
+      waitMs !== undefined &&
+      exhausted !== undefined
+    ) {
+      return SourceControlRateLimit.exhaustedQuotaMessage({
+        host,
+        resource,
+        retryAt,
+        waitMs,
+        exhausted,
+      });
+    }
     return "GitHub API rate limit exceeded.";
   }
 }
@@ -198,6 +217,14 @@ function retryAtFrom(
   return Number.isFinite(reset) && reset > now ? reset : undefined;
 }
 
+/** Whether GitHub's own GraphQL error says the rate limit refused the request. */
+export const namesRateLimitError = (error: {
+  readonly type?: unknown;
+  readonly message?: unknown;
+}): boolean =>
+  error.type === "RATE_LIMITED" ||
+  (typeof error.message === "string" && /rate limit (already )?exceeded/i.test(error.message));
+
 /**
  * HTTP 200 GraphQL rate limits use RATE_LIMITED or untyped errors with quota headers. A 403 is a
  * limit only when its quota, body or GraphQL errors name one (older hosts say "abuse detection
@@ -213,13 +240,7 @@ export function rateLimitTag(input: {
   const limited =
     status === 429 ||
     (errors !== undefined &&
-      (headers["x-ratelimit-remaining"] === "0" ||
-        errors.some(
-          (error) =>
-            error.type === "RATE_LIMITED" ||
-            (typeof error.message === "string" &&
-              /rate limit (already )?exceeded/i.test(error.message)),
-        ))) ||
+      (headers["x-ratelimit-remaining"] === "0" || errors.some(namesRateLimitError))) ||
     (status === 403 &&
       (headers["x-ratelimit-remaining"] === "0" ||
         namesLimit(input.body) ||
@@ -248,7 +269,12 @@ export type GitHubAnswer<A> = {
       /** GitHub left part of the answer out as not found or forbidden for this credential. */
       readonly withheld?: boolean;
     }
-  | { readonly _tag: "RateLimited" | "SecondaryRateLimited" | "Unauthorized" | "NotFound" }
+  | {
+      readonly _tag: "RateLimited";
+      /** A write GitHub may have run, partly or whole: it must not be sent again. */
+      readonly applied?: boolean;
+    }
+  | { readonly _tag: "SecondaryRateLimited" | "Unauthorized" | "NotFound" }
   | { readonly _tag: "Failed"; readonly messages?: ReadonlyArray<string> | undefined }
 );
 
@@ -258,6 +284,8 @@ export interface GitHubRequest {
   /** The quota the request spends: `core` for REST, `graphql` for GraphQL. */
   readonly resource: string;
   readonly allowReserve: boolean;
+  /** A request that changes nothing. Absent means it is treated as a write. */
+  readonly readOnly?: boolean;
   /** Covers sending and reading the answer. Defaults to 30 seconds. */
   readonly timeout?: Duration.Input | undefined;
 }
@@ -350,6 +378,19 @@ function refusedToApp<A>(answer: GitHubAnswer<A>): boolean {
   }
 }
 
+type QuotaFailure =
+  | GitHubApiRateLimitError
+  | SourceControlRateLimit.SourceControlRateLimitPausedError;
+
+const isPausedError = Schema.is(SourceControlRateLimit.SourceControlRateLimitPausedError);
+const isRateLimitError = Schema.is(GitHubApiRateLimitError);
+
+/** A spent quota or a local pause; a secondary-limit answer is neither. */
+const isQuotaFailure = (error: unknown): error is QuotaFailure =>
+  isPausedError(error) || (isRateLimitError(error) && error.resource !== undefined);
+
+const ViewerLogin = Schema.Struct({ login: Schema.String });
+
 /** @public */
 export const make = Effect.gen(function* () {
   const credentials = yield* GitHubCredentials.GitHubCredentials;
@@ -357,6 +398,47 @@ export const make = Effect.gen(function* () {
   const quota = yield* GitHubQuota.GitHubQuota;
   const limits = yield* SourceControlRateLimit.SourceControlRateLimit;
   const slots = yield* Semaphore.make(CONCURRENCY);
+  const httpClient = yield* HttpClient.HttpClient;
+  const logins = new Map<string, string>();
+  const key = (host: string) => ({ provider: SourceControlProviderKind.make("github"), host });
+
+  /** The login `held` acts as, asked once per credential; a failed lookup stays unknown. */
+  const loginOf = Effect.fnUntraced(function* (host: string, held: GitHubHeldCredential) {
+    const known = held.account ?? logins.get(held.fingerprint);
+    if (known !== undefined) return Option.some(known.toLowerCase());
+    const lookup = Effect.gen(function* () {
+      yield* quota.admit(host, "core", { allowReserve: true });
+      yield* limits.check(key(host));
+      const response = yield* httpClient.execute(
+        HttpClientRequest.get(`${gitHubApiUrls(host).rest}/user`).pipe(
+          HttpClientRequest.setHeaders({
+            ...REQUEST_HEADERS,
+            authorization: `Bearer ${Redacted.value(held.token)}`,
+          }),
+        ),
+      );
+      yield* quota.observe(host, response.headers);
+      const ok = yield* HttpClientResponse.filterStatusOk(response);
+      return (yield* HttpClientResponse.schemaBodyJson(ViewerLogin)(ok)).login;
+    });
+    const login = yield* slots.withPermit(lookup).pipe(
+      Effect.timeout(DEFAULT_TIMEOUT),
+      Effect.provideService(SourceControlRateLimit.CredentialScope, held.fingerprint),
+      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+      Effect.tapError((error) =>
+        isQuotaFailure(error)
+          ? Effect.void
+          : Effect.logWarning("Could not look up the GitHub login for a credential", {
+              operation: "loginOf",
+              host,
+              error: error._tag,
+            }),
+      ),
+      Effect.option,
+    );
+    if (Option.isSome(login)) logins.set(held.fingerprint, login.value);
+    return Option.map(login, (value) => value.toLowerCase());
+  });
 
   const personalCredential = (host: string, repository: string | null) =>
     credentials.get(host, repository).pipe(
@@ -457,11 +539,15 @@ export const make = Effect.gen(function* () {
       const held = yield* choose(host, false, input.repository).pipe(
         Effect.orElseSucceed(() => undefined),
       );
+      const ruled = yield* credentials
+        .hasAccountRule(host, input.repository)
+        .pipe(Effect.orElseSucceed(() => true));
       return yield* effect.pipe(
         Effect.provideService(GitHubCredentialRepository, {
           host,
           repository: input.repository,
           held,
+          ruled,
         }),
       );
     });
@@ -481,7 +567,8 @@ export const make = Effect.gen(function* () {
       "github.operation": input.operation,
     });
     const scope = yield* SourceControlRateLimit.CredentialScope;
-    const key = { provider: SourceControlProviderKind.make("github"), host };
+
+    const partlyRan = new WeakSet<GitHubApiRateLimitError>();
 
     // Settlement annotates the request span with status and rate-limit attributes.
     const settle = Effect.fnUntraced(function* (
@@ -496,23 +583,25 @@ export const make = Effect.gen(function* () {
       });
       switch (answer._tag) {
         case "Ok":
-          yield* limits.recordSuccess({ ...key, lease });
+          yield* limits.recordSuccess({ ...key(host), lease });
           return answer.value;
         case "SecondaryRateLimited":
         case "RateLimited": {
           const retryAt = retryAtFrom(answer.headers, yield* Clock.currentTimeMillis);
           // Only a confirmed primary limit is fully enforced by quota.admit.
           const primary = answer._tag === "RateLimited" && exhausted === input.resource;
-          if (!primary) yield* limits.recordRateLimit({ ...key, lease, retryAt });
+          if (!primary) yield* limits.recordRateLimit({ ...key(host), lease, retryAt });
           yield* Effect.annotateCurrentSpan({
             "github.rate_limited": true,
             ...(retryAt === undefined ? {} : { "github.retry_at": retryAt }),
           });
-          return yield* new GitHubApiRateLimitError({
+          const limited = new GitHubApiRateLimitError({
             ...context,
             ...(primary ? { resource: input.resource } : {}),
             ...(retryAt === undefined ? {} : { retryAt }),
           });
+          if (answer._tag === "RateLimited" && answer.applied === true) partlyRan.add(limited);
+          return yield* limited;
         }
         case "Unauthorized":
           // The source may hold a newer token than the one that was refused.
@@ -535,7 +624,7 @@ export const make = Effect.gen(function* () {
     });
 
     /** One send under `held`; `Retry` hands an app-refused request to the user's credential. */
-    const attempt = (held: ChosenCredential) =>
+    const attempt = (held: ChosenCredential, rateLimitScope: string, last = false) =>
       slots
         .withPermit(
           Effect.gen(function* () {
@@ -543,7 +632,7 @@ export const make = Effect.gen(function* () {
               .admit(host, input.resource, { allowReserve: input.allowReserve })
               .pipe(
                 Effect.andThen(
-                  limits.check(key, input.allowReserve ? { allowPaused: true } : undefined),
+                  limits.check(key(host), input.allowReserve ? { allowPaused: true } : undefined),
                 ),
                 Effect.tapError((paused) =>
                   Effect.annotateCurrentSpan({
@@ -566,13 +655,15 @@ export const make = Effect.gen(function* () {
                   ),
               }),
             );
-            if (held.fromApp && refusedToApp(answer)) {
+            // A write answered Ok may have run, so with no send left its answer stands.
+            const mayHandOn = !(last && input.readOnly !== true && answer._tag === "Ok");
+            if (held.fromApp && mayHandOn && refusedToApp(answer)) {
               const personal = yield* Effect.option(
                 personalCredential(host, (yield* GitHubCredentialRepository)?.repository ?? null),
               );
               if (Option.isSome(personal)) {
                 yield* quota.observe(host, answer.headers);
-                yield* limits.recordSuccess({ ...key, lease });
+                yield* limits.recordSuccess({ ...key(host), lease });
                 yield* Effect.annotateCurrentSpan({ "github.app_refused": true });
                 return { _tag: "Retry", with: personal.value } as const;
               }
@@ -581,17 +672,93 @@ export const make = Effect.gen(function* () {
           }),
         )
         // The rate-limit scope follows the credential, so a pause on one account never blocks another.
-        .pipe(
-          Effect.provideService(SourceControlRateLimit.CredentialScope, scope || held.fingerprint),
-        );
+        .pipe(Effect.provideService(SourceControlRateLimit.CredentialScope, rateLimitScope));
 
-    // Only an app credential is handed on, so this runs at most twice.
-    let held = yield* choose(host, false, undefined);
-    while (true) {
-      const outcome = yield* attempt(held);
+    /** The error an agent can act on, when the failures name the quota that ran out. */
+    const exhaustedError = Effect.fnUntraced(function* (
+      failure: QuotaFailure,
+      exhausted: typeof SourceControlRateLimit.QuotaExhaustion.Type,
+      other?: QuotaFailure,
+    ) {
+      const resource = failure.resource ?? other?.resource;
+      const resets = [failure.retryAt, other?.retryAt].filter((at) => at !== undefined);
+      if (resource === undefined || resets.length === 0) return failure;
+      const retryAt = Math.min(...resets);
+      const waitMs = Math.max(0, retryAt - (yield* Clock.currentTimeMillis));
+      const fields = { resource, retryAt, waitMs, exhausted };
+      return failure._tag === "SourceControlRateLimitPausedError"
+        ? new SourceControlRateLimit.SourceControlRateLimitPausedError({
+            provider: failure.provider,
+            host: failure.host,
+            ...fields,
+          })
+        : new GitHubApiRateLimitError({ ...context, ...fields });
+    });
+
+    /** The other credential this request may move to, or why there is none. */
+    const fallbackFor = Effect.fnUntraced(function* (held: ChosenCredential) {
+      const refused = { _tag: "NotPermitted" } as const;
+      if (!(yield* SourceControlRateLimit.CredentialFallback)) return refused;
+      if ((yield* PinnedGitHubCredential) !== null) return refused;
+      const selected = yield* GitHubCredentialRepository;
+      const repository = selected?.host === host ? selected.repository : null;
+      // An owner or repository rule names who acts.
+      if (selected?.host === host && selected.ruled) return refused;
+      const other = held.fromApp
+        ? yield* Effect.option(personalCredential(host, repository))
+        : yield* appCredential(host).pipe(
+            Effect.map(Option.map((app): ChosenCredential => ({ ...app, fromApp: true }))),
+            Effect.orElseSucceed(() => Option.none()),
+          );
+      if (Option.isNone(other) || other.value.fingerprint === held.fingerprint) {
+        return { _tag: "NoOther" } as const;
+      }
+      if (input.readOnly !== true) {
+        const mine = yield* loginOf(host, held);
+        if (Option.isNone(mine)) return refused;
+        const theirs = yield* loginOf(host, other.value);
+        if (!Option.contains(theirs, mine.value)) return refused;
+      }
+      return { _tag: "Use", held: other.value } as const;
+    });
+
+    // A request goes out under two credentials at most: an app refusal or a spent quota moves it
+    // once, and the second send is never moved again.
+    const first = yield* choose(host, false, undefined);
+    const firstOutcome = yield* Effect.result(attempt(first, scope || first.fingerprint));
+    if (Result.isSuccess(firstOutcome)) {
+      const outcome = firstOutcome.success;
       if (outcome._tag === "Done") return outcome.value;
-      held = outcome.with;
+      const retried = yield* attempt(outcome.with, outcome.with.fingerprint).pipe(
+        Effect.catchIf(isQuotaFailure, (failure) =>
+          Effect.flatMap(exhaustedError(failure, "this-credential"), Effect.fail),
+        ),
+      );
+      // Only an app credential is handed on, so the user's own cannot ask to be.
+      if (retried._tag === "Done") return retried.value;
+      return yield* new GitHubApiNotFoundError(context);
     }
+
+    const failure = firstOutcome.failure;
+    if (!isQuotaFailure(failure)) return yield* Effect.fail(failure);
+    const partlyApplied = isRateLimitError(failure) && partlyRan.has(failure);
+    const fallback = partlyApplied
+      ? ({ _tag: "NotPermitted" } as const)
+      : yield* fallbackFor(first);
+    if (fallback._tag !== "Use") {
+      return yield* yield* exhaustedError(
+        failure,
+        fallback._tag === "NoOther" ? "every-credential" : "this-credential",
+      );
+    }
+    const second = yield* attempt(fallback.held, fallback.held.fingerprint, true).pipe(
+      Effect.catchIf(isQuotaFailure, (other) =>
+        Effect.flatMap(exhaustedError(failure, "every-credential", other), Effect.fail),
+      ),
+    );
+    if (second._tag === "Done") return second.value;
+    // The app cannot see this repository, so the spent credential was the only one that could.
+    return yield* yield* exhaustedError(failure, "this-credential");
   });
 
   return GitHubRequestPolicy.of({

@@ -3557,6 +3557,12 @@
   "d842d00ea0b81447": "Rama",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Espacio de trabajo",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",
@@ -18198,6 +18204,11 @@
   "80fc6df49a3d2c86": "MACHINE",
   "ee27818aa1fa1c7c": "EXPIRES",
   "567f925f93e7cb7f": "The sign-in runs the AWS CLI on the session's machine, and the session stays in the CLI's own cache.",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
+  "8dfc44d8ae314d91": "Reset the heavy run limit to default",
+  "6c2065256e960f28": "Decrease heavy runs at once",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "56df68e7cd401269": "Increase heavy runs at once",
   "46d479d1b152442f": [["server"], " guardado"],
   "d4a54e392cc7b9aa": [["server"], " añadido"],
   "f59c4eab59b5c8dd": "Añadir un servidor MCP",
@@ -22193,6 +22204,7 @@
   "dc537c6650e2c7b3": "instalado cli versiones más recientes disponibles codex claude cursor grok fx kiro opencode",
   "e53f6cbec5550e10": "reanudar en ejecución activo interrumpido trabajo reiniciar máquina fallo actualización de escritorio automáticamente",
   "613eaeb9848690c9": "caffeinate reposo evitar mantener activo energía portátil tapa inhibir",
+  "ffa99b830f31520f": "queue concurrency parallel agents delegation implementation test review limit",
   "97da9f198299a802": "equilibrado rendimiento ahorro de batería avanzado git fetch proveedor estado actualizar host energía monitor inactivo política",
   "2daed4667c7dad3b": "espacio de trabajo predeterminado modo borrador local worktree",
   "bc2c491bd598d957": "Submódulos",

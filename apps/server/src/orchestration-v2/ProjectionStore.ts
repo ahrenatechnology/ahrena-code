@@ -7,6 +7,7 @@ import {
   pendingGuestMessageCount,
   ProviderRequestKind,
 } from "@t3tools/contracts";
+import { HEAVY_TASK_ROLES, type HeavyRunRow } from "./HeavyRunGate.ts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -1159,6 +1160,13 @@ export interface ProjectionStoreV2Shape {
   readonly getHeldQueuedRuns: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<OrchestrationV2Run>, ProjectionStoreV2Error>;
+  /** Runs not yet ended on threads delegated under a heavy role, for the run slot gate. */
+  readonly getHeavyRunRows: Effect.Effect<ReadonlyArray<HeavyRunRow>, ProjectionStoreV2Error>;
+  /** Delegated tasks recorded as waiting for a heavy run slot. Scans every task: startup only. */
+  readonly getSlotQueuedTasks: Effect.Effect<
+    ReadonlyArray<{ readonly parentThreadId: ThreadId; readonly taskId: NodeId }>,
+    ProjectionStoreV2Error
+  >;
   readonly getRecoveryThreadIds: (
     kind: ProjectionRecoveryKind,
     projects?: {
@@ -1798,6 +1806,7 @@ const shellIndexLineage = (row: {
 
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeRowIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.Number)));
+const decodeRunIds = Schema.decodeSync(Schema.fromJsonString(Schema.Array(RunId)));
 // Bucket sizes must match the `>> 10` / `>> 26` trigger shifts in 161_TimelineHistoryReadIndexes.ts.
 const ORDINAL_FINE_BUCKET_SIZE = 1024;
 const ORDINAL_FINE_BUCKETS_PER_COARSE = 65_536;
@@ -12560,6 +12569,97 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
+    const getHeavyRunRows: ProjectionStoreV2Shape["getHeavyRunRows"] = sql<{
+      readonly thread_id: string;
+      readonly run_id: string;
+      readonly status: HeavyRunRow["status"];
+      readonly queue_held: number | null;
+      readonly waits_on: string;
+      readonly requested_at: string;
+      readonly created_by: string | null;
+      readonly sender_thread_id: string | null;
+      readonly parent_thread_id: string | null;
+      readonly task_id: string | null;
+    }>`
+      SELECT run.thread_id, run.run_id, run.status,
+        json_extract(run.payload_json, '$.queueHeld') AS queue_held,
+        (
+          -- The threads a run waits on: its blocking children here, and their open tasks.
+          -- Only a heavy one needs the run's slot, and hands it back when it ends.
+          -- Queued ones are listed too: the run keeps its slot for them until they start.
+          WITH RECURSIVE wait_chain(thread_id) AS (
+            SELECT child.child_thread_id FROM orchestration_v2_projection_subagents AS child
+            WHERE child.thread_id = run.thread_id
+              AND child.run_id = run.run_id
+              AND child.status IN ('pending', 'running', 'waiting')
+              AND child.origin = 'app_owned'
+              AND json_extract(child.payload_json, '$.completionWake') = 'settled_only'
+            UNION
+            SELECT task.child_thread_id FROM wait_chain
+            CROSS JOIN orchestration_v2_projection_subagents AS task
+              ON task.thread_id = wait_chain.thread_id
+            WHERE task.status IN ('pending', 'running', 'waiting')
+          )
+          SELECT json_group_array(waited_run.run_id) FROM wait_chain
+          CROSS JOIN orchestration_v2_projection_threads AS waited
+            ON waited.thread_id = wait_chain.thread_id
+          CROSS JOIN orchestration_v2_projection_runs AS waited_run
+            ON waited_run.thread_id = wait_chain.thread_id
+          WHERE json_extract(waited.payload_json, '$.taskRole') IN ${sql.in(HEAVY_TASK_ROLES)}
+            AND waited_run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+        ) AS waits_on,
+        json_extract(run.payload_json, '$.requestedAt') AS requested_at,
+        json_extract(message.payload_json, '$.createdBy') AS created_by,
+        json_extract(message.payload_json, '$.senderThreadId') AS sender_thread_id,
+        json_extract(thread.payload_json, '$.lineage.parentThreadId') AS parent_thread_id,
+        coalesce(
+          json_extract(run.payload_json, '$.delegatedTaskId'),
+          json_extract(thread.payload_json, '$.forkedFrom.nodeId')
+        ) AS task_id
+      FROM orchestration_v2_projection_runs AS run
+        INDEXED BY orchestration_v2_projection_runs_recovery_idx
+      CROSS JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
+      LEFT JOIN orchestration_v2_projection_messages AS message
+        ON message.message_id = json_extract(run.payload_json, '$.userMessageId')
+      WHERE run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+        AND json_extract(thread.payload_json, '$.taskRole') IN ${sql.in(HEAVY_TASK_ROLES)}
+        -- An archived thread's run still occupies the machine, but it never starts a new one.
+        AND (run.status <> 'queued' OR (thread.archived_at IS NULL AND thread.deleted_at IS NULL))
+    `.pipe(
+      Effect.map((rows) =>
+        rows.map((row): HeavyRunRow => ({
+          threadId: ThreadId.make(row.thread_id),
+          runId: RunId.make(row.run_id),
+          status: row.status,
+          held: row.queue_held === 1,
+          waitsOn: decodeRunIds(row.waits_on),
+          requestedAt: row.requested_at,
+          createdBy: row.created_by,
+          senderThreadId: row.sender_thread_id,
+          parentThreadId:
+            row.parent_thread_id === null ? null : ThreadId.make(row.parent_thread_id),
+          taskId: row.task_id === null ? null : NodeId.make(row.task_id),
+        })),
+      ),
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
+    const getSlotQueuedTasks: ProjectionStoreV2Shape["getSlotQueuedTasks"] = sql<{
+      readonly thread_id: string;
+      readonly subagent_id: string;
+    }>`
+      SELECT thread_id, subagent_id FROM orchestration_v2_projection_subagents
+      WHERE json_type(payload_json, '$.slotQueuePosition') = 'integer'
+    `.pipe(
+      Effect.map((rows) =>
+        rows.map((row) => ({
+          parentThreadId: ThreadId.make(row.thread_id),
+          taskId: NodeId.make(row.subagent_id),
+        })),
+      ),
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
     // The minute sweeps reread mostly unchanged rows; reuse a thread's decode while its payload digest matches.
     const textEncoder = new TextEncoder();
     const decodedPullRequestThreads = new Map<
@@ -13694,6 +13794,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
+      getHeavyRunRows: getHeavyRunRows.pipe(NodeSqliteClient.readOnly),
+      getSlotQueuedTasks: getSlotQueuedTasks.pipe(NodeSqliteClient.readOnly),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),
       getThreadSnapshot: readOnReader(getThreadSnapshot),

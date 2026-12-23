@@ -45,6 +45,8 @@ import {
   type OrchestrationV2TurnItem,
   type ProviderThreadId,
   type ProviderTurnId,
+  linkOriginIsFenced,
+  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -641,6 +643,34 @@ export const layerWithOptions = (
               Effect.logWarning("orchestration-v2.child-task-check-failed", {
                 operation: "isChildTaskOf",
                 parentThreadId,
+                threadId,
+                errorTag: error._tag,
+              }),
+            ),
+          ),
+        );
+      // A link below full access is someone else's, and so is the work it started (`linkOrigin.ts`).
+      const fencingSession = ({ linkOrigin }: Pick<OrchestrationV2ThreadShell, "linkOrigin">) =>
+        linkOrigin !== undefined && linkOriginIsFenced(linkOrigin)
+          ? linkOrigin.sessionId
+          : undefined;
+      const isOwnThreadOf = (autoThreadId: ThreadId) => (threadId: string) =>
+        runPromise(
+          Effect.all([
+            projectionStore.getThreadShell(autoThreadId),
+            projectionStore.getThreadShell(ThreadId.make(threadId)),
+          ]).pipe(
+            Effect.map(
+              ([auto, target]) =>
+                auto !== null &&
+                target !== null &&
+                target.deletedAt === null &&
+                fencingSession(auto) === fencingSession(target),
+            ),
+            Effect.tapError((error) =>
+              Effect.logWarning("orchestration-v2.own-thread-check-failed", {
+                operation: "isOwnThreadOf",
+                parentThreadId: autoThreadId,
                 threadId,
                 errorTag: error._tag,
               }),
@@ -3238,6 +3268,7 @@ export const layerWithOptions = (
                           scratchRoot,
                           { userFiles: autoOffersUserFiles(runtime.driver) },
                           spentSendApprovals,
+                          isOwnThreadOf(input.threadId),
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3350,6 +3381,7 @@ export const layerWithOptions = (
                           scratchRoot,
                           { userFiles: autoOffersUserFiles(runtime.driver) },
                           spentSendApprovals,
+                          isOwnThreadOf(input.threadId),
                         );
                         if (
                           autoAnswerGuard !== undefined &&

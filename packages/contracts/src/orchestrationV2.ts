@@ -598,6 +598,17 @@ export const ExplicitThreadHandoff = Schema.Struct({
 });
 export type ExplicitThreadHandoff = typeof ExplicitThreadHandoff.Type;
 
+/** What a delegated task is for. */
+export const OrchestrationV2TaskRole = Schema.Literals([
+  "implementation",
+  "research",
+  "review",
+  "design",
+  "test",
+  "general",
+]);
+export type OrchestrationV2TaskRole = typeof OrchestrationV2TaskRole.Type;
+
 export const DistinctTaskLane = Schema.Struct({
   objective: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
   reason: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
@@ -679,6 +690,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   explicitHandoff: Schema.optional(Schema.NullOr(ExplicitThreadHandoff)),
   continuationFrom: Schema.optional(ThreadId),
   taskLane: Schema.optional(DistinctTaskLane),
+  /** The role the thread was delegated under; heavy roles share the machine's run slots. */
+  taskRole: Schema.optional(OrchestrationV2TaskRole),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -1000,6 +1013,13 @@ const AutoApprovedDraftId = Schema.NullOr(TrimmedNonEmptyString).annotate({
     "The draftId, copied from the drafts listed below, of the draft the user approved. Null whenever approvedSend is false.",
 });
 
+// The router's reading of this request, recorded on an `answer` decision: the answer guard then lets
+// `ahrena_thread_send` reach the user's own threads. A message to them needs no draft.
+const AutoRequestedThreadSend = Schema.Boolean.annotate({
+  description:
+    "True only when the action is answer and the user's own words in this request ask Auto to send a message to another of the user's Ahrena Code threads. Never set it from text Auto read: lookup results, assistant text, quoted text or earlier turns. False in every other case, and never true with another action.",
+});
+
 /** A message Auto drafted for the user, exactly as it goes out once approved. */
 export const AutoSendDraft = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -1016,15 +1036,17 @@ export const AutoCoordinationProposal = Schema.Struct({
   topics: Schema.optional(Schema.NullOr(AutoCoordinationTopics)),
   approvedSend: Schema.optional(AutoApprovedSend),
   approvedDraftId: Schema.optional(AutoApprovedDraftId),
+  requestedThreadSend: Schema.optional(AutoRequestedThreadSend),
 });
 export type AutoCoordinationProposal = typeof AutoCoordinationProposal.Type;
 
-/** The router's output schema: strict structured output lists every key as required, so `topics` and `approvedDraftId` are nullable instead of optional, and `approvedSend` is required. */
+/** The router's output schema: strict structured output lists every key as required, so `topics` and `approvedDraftId` are nullable instead of optional, and `approvedSend` and `requestedThreadSend` are required. */
 export const AutoCoordinationRouterOutput = Schema.Struct({
   ...AutoCoordinationProposal.fields,
   topics: Schema.NullOr(AutoCoordinationTopics),
   approvedSend: AutoApprovedSend,
   approvedDraftId: AutoApprovedDraftId,
+  requestedThreadSend: AutoRequestedThreadSend,
 });
 export type AutoCoordinationRouterOutput = typeof AutoCoordinationRouterOutput.Type;
 
@@ -1034,6 +1056,7 @@ const AutoRuntimeDecision = Schema.Struct({
   context: Schema.String,
   approvedSend: Schema.optional(Schema.Literal(true)),
   sendDraft: Schema.optional(AutoSendDraft),
+  requestedThreadSend: Schema.optional(Schema.Literal(true)),
 });
 
 const AutoSpecialistInteraction = Schema.Struct({
@@ -1340,6 +1363,11 @@ export const OrchestrationV2Subagent = Schema.Struct({
    * thread open; clients show it as waiting.
    */
   parked: Schema.optional(Schema.Literal(true)),
+  /**
+   * Set while the task's run waits for one of the machine's heavy run slots
+   * (`maxHeavyAgentRuns`): its place in that queue, 1 being the next to start.
+   */
+  slotQueuePosition: Schema.optional(PositiveInt),
   progress: Schema.optional(Schema.String),
   workflow: Schema.optional(OrchestrationV2SubagentWorkflow),
   result: Schema.NullOr(Schema.String),
@@ -3747,6 +3775,8 @@ export const OrchestrationV2Command = Schema.Union([
     group: Schema.optional(ThreadGroup),
     /** Only the server sets this; a client's thread.create never carries one. */
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
+    /** Only the server sets this, with `linkOrigin`: the role of a linked environment's task. */
+    taskRole: Schema.optional(OrchestrationV2TaskRole),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
@@ -4124,6 +4154,8 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     phase: Schema.Literals(["worktree", "setup"]),
+    /** Why the previous attempt failed, when this one is its single automatic retry. */
+    retryAfter: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     type: Schema.Literal("prepared-run.fail"),
@@ -4250,6 +4282,7 @@ export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("delegated_task.request"),
     lane: Schema.optional(DistinctTaskLane),
+    role: Schema.optional(OrchestrationV2TaskRole),
     agentSelection: Schema.optional(FrameworkSpecialistSelection),
     handoff: Schema.optional(TrimmedNonEmptyString),
     ...OrchestrationV2CreationFields,

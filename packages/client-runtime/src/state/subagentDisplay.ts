@@ -253,3 +253,42 @@ export function subagentCardPreview(input: {
   });
   return preview === null || CHILD_TASK_ENDED.test(preview) ? null : preview;
 }
+
+/** A delegated task waiting for one of a machine's heavy run slots. */
+export interface HeavyRunQueue {
+  /** Its place in the queue, 1 being next; null when the other machine does not report one. */
+  readonly position: number | null;
+}
+
+/**
+ * The queue a task is in, or null when it is not waiting for a slot. A task on this machine
+ * reports its position. One on a linked machine only shows that the run carrying it is queued
+ * there, read from that thread's shell.
+ */
+export function heavyRunQueue(
+  task: {
+    readonly status: string;
+    readonly slotQueuePosition?: number | undefined;
+    readonly remoteChild?: { readonly runId?: string | undefined } | undefined;
+  },
+  childShell?: Pick<
+    OrchestrationV2ThreadShell,
+    "status" | "activityRunStatus" | "latestRunId"
+  > | null,
+): HeavyRunQueue | null {
+  const { status, slotQueuePosition, remoteChild } = task;
+  if (status !== "pending" && status !== "running" && status !== "waiting") return null;
+  if (slotQueuePosition !== undefined) return { position: slotQueuePosition };
+  if (remoteChild === undefined || childShell?.status !== "queued") return null;
+  if ((childShell.activityRunStatus ?? null) !== null) return null;
+  const carriesTask =
+    remoteChild.runId === undefined || remoteChild.runId === childShell.latestRunId;
+  return carriesTask ? { position: null } : null;
+}
+
+export function heavyRunQueueLabel(queue: HeavyRunQueue, resolve: M = mSource): string {
+  const { position } = queue;
+  return position === null
+    ? resolve(msg`Queued: waiting for a free slot on this machine`)
+    : resolve(msg`Queued: waiting for a free slot on this machine (position ${{ position }})`);
+}
