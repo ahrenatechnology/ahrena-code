@@ -633,6 +633,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.maxHeavyAgentRuns !== DEFAULT_UNIFIED_SETTINGS.maxHeavyAgentRuns
       ? [gt`Heavy runs at once on this machine`]
       : []),
+    ...(settings.defaultExecutionEnvironmentId !==
+    DEFAULT_UNIFIED_SETTINGS.defaultExecutionEnvironmentId
+      ? [gt`Default execution machine`]
+      : []),
     ...(settings.defaultThreadEnvMode !== DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode
       ? [gt`New thread mode`]
       : []),
@@ -771,6 +775,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       backgroundActivityProfile: DEFAULT_UNIFIED_SETTINGS.backgroundActivityProfile,
       automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
       providerHealthRefreshInterval: DEFAULT_UNIFIED_SETTINGS.providerHealthRefreshInterval,
+      defaultExecutionEnvironmentId: DEFAULT_UNIFIED_SETTINGS.defaultExecutionEnvironmentId,
       defaultThreadEnvMode: DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode,
       newWorktreesStartFromOrigin: DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin,
       addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
