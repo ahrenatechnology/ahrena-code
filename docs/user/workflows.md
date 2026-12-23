@@ -82,8 +82,12 @@ ahrena workflow start deliver-issue \
 Starting again with the same key returns the first run, so use a new key to run the same work again.
 
 - A pull request opens only when the local check passed and the review approved, both on the commit being opened. After three rounds without an approval, the run asks you what to do and ends.
+- Each pull request it opens gets the review posted on it, as a comment and an `argos/verdict` status.
 - `build-frontend` waits for you to approve the wireframe before it writes any code.
 - The `build-*` workflows end with open pull requests. `deliver-issue` also merges them, once you approve the merge.
+- In a stack, each pull request above the first is rebased onto the base after the one below merges, which force-pushes its branch. It is checked and reviewed again, and you approve its new commit before it merges. The run stops on a conflict, a failed check, or a review that does not approve.
+- `deliver-issue` merges only a commit that CI passed. A pull request with no CI checks is left open.
+- `review-change` only reads a pull request from a fork: it runs none of its code and pushes no fix.
 - Questions wait seven days. One left unanswered ends the run.
 
 These five names are reserved, at every version. A file that defines one of them is not loaded, and **Definitions** says which file and name to change; your other files keep running. The built-in workflows have no file, so **Definitions** does not list them and there is no graph to open.

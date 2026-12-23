@@ -29,6 +29,7 @@ import {
   HeadSha,
   listed,
   MAX_ROUNDS,
+  publishVerdict,
   review,
   RULES,
   WebAddress,
@@ -89,7 +90,8 @@ const buildFlow = <const Kinds extends ReadonlyArray<LayerKind>>(
         brief: `Prepare a build of these layers, in this order:\n${layers.map((layer) => `- ${layer.layer}: ${layer.issue}`).join("\n")}\n\nRead the component map and the code graph with \`ahrena-engineering-fundamentals:reading-the-component-map\` and \`ahrena-engineering-fundamentals:querying-the-code-graph\`. Then ${lead} Write no file. Return the absolute path of the worktree you are in, and as \`context\` what each builder needs: that text, the project's words, folders and test tools, and why each layer not listed is skipped.\n\n${RULES}`,
       });
       const delivery = { project: payload.project, base, ...scope.value };
-      return { pullRequests: yield* buildStack(delivery, layers) };
+      const opened = yield* buildStack(delivery, layers);
+      return { pullRequests: opened.map((layer) => layer.opened) };
     }),
   );
 
@@ -178,7 +180,7 @@ const deliverIssue = workflow(
     } satisfies Delivery;
     const opened = yield* buildStack(delivery, stack);
     yield* landStack(delivery, opened);
-    return { pullRequests: opened };
+    return { pullRequests: opened.map((layer) => layer.opened) };
   }),
 );
 
@@ -222,7 +224,6 @@ const Change = Schema.Struct({
     description: "Whether the head branch is in the base repository, so a fix can be pushed.",
   }),
 });
-const Published = Schema.Struct({ headSha: HeadSha });
 const Fixed = Schema.Struct({ headSha: HeadSha, pushed: Schema.Boolean });
 const ReviewResult = Schema.Struct({
   verdict: Schema.Literals(["approve", "request-changes"]),
@@ -252,25 +253,25 @@ const reviewChange = workflow(
     let change = first.value;
     const answers: Array<string> = [];
     for (let round = 1; ; round++) {
-      const inWorktree = {
-        project,
-        workspace: { type: "existing_worktree", worktreePath: change.worktreePath },
-      } as const;
       const { headSha } = change;
       let { verdict, findings } = yield* review(`review/${round}`, {
         project,
         worktreePath: change.worktreePath,
         base: change.baseSha,
         headSha,
+        executionPermitted: change.writable,
         answers,
       });
       if (verdict !== "stale") {
-        const published = yield* agent(`publish/${round}`, {
-          ...inWorktree,
-          returns: Published,
-          brief: `Publish a review of ${pullRequest} at ${headSha} with the \`ahrena-engineering-quality:publishing-review-verdicts\` skill. The verdict is decided: ${verdict}. Publish it as it is, with these findings, and only if the pull request is still at that commit; do not land it. Return the pull request's head.\n\n${listed(findings) || "No findings."}\n\n${RULES}`,
-        });
-        if (published.value.headSha !== headSha) verdict = "stale";
+        const current = yield* publishVerdict(
+          `publish/${round}`,
+          { project, worktreePath: change.worktreePath },
+          pullRequest,
+          headSha,
+          verdict,
+          findings,
+        );
+        if (!current) verdict = "stale";
       }
       if (verdict === "approve") return { verdict, headSha, rounds: round };
       if (verdict === "request-changes" && !change.writable) {
@@ -282,7 +283,8 @@ const reviewChange = workflow(
       }
       if (verdict === "request-changes") {
         const fixed = yield* agent(`fix/${round}`, {
-          ...inWorktree,
+          project,
+          workspace: { type: "existing_worktree", worktreePath: change.worktreePath },
           returns: Fixed,
           brief: `Act as \`ahrena-engineering-quality:erodos\`. Apply these findings to ${pullRequest}, reviewed at ${headSha}, with the \`ahrena-engineering-quality:applying-fixes\` skill, and push one commit to its head branch. Return the head, and whether you pushed.\n\n${listed(findings)}\n\n${RULES}`,
         });

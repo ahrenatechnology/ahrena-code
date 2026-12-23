@@ -58,6 +58,8 @@ const capable = ({ step, commit }: Turn): Schema.Json => {
     return { branch: `feat/${step.split("/")[0]}`, headSha, summary: "feito" };
   }
   if (step.includes("/check/")) return { command: "make check", exitCode: 0, headSha };
+  if (step.endsWith("/restack")) return { restacked: true, headSha, reason: "" };
+  if (step.endsWith("/publish")) return { headSha };
   if (step.endsWith("/route")) return { headSha, lenses: ["ahrena-engineering-security:secrets"] };
   if (step.includes("/lens/")) return { headSha, findings: [] };
   if (step.endsWith("/pull-request")) {
@@ -74,8 +76,8 @@ const capable = ({ step, commit }: Turn): Schema.Json => {
   if (step.startsWith("publish/")) return { headSha };
   if (step.startsWith("fix/")) return { headSha, pushed: true };
   if (step.startsWith("land/")) {
-    // Each layer's branch keeps the head it was opened at.
-    return { merged: true, headSha: sha(Number(step.split("/")[1])), reason: "" };
+    // The bottom merges as opened; every other one at the commit its restack left.
+    return { merged: true, headSha: step === "land/1" ? sha(1) : headSha, reason: "" };
   }
   throw new Error(`No agent was scripted for ${step}.`);
 };
@@ -87,7 +89,8 @@ const play = Effect.fnUntraced(function* (
     /** What an agent says instead of what a capable one would, by step. */
     readonly says?: (turn: Turn) => Schema.Json | undefined;
     readonly answers?: Answers;
-    readonly checks?: "success" | "failure";
+    /** The CI the forge lists, beside the verdict status; `none` for no CI at all. */
+    readonly checks?: (steps: ReadonlyArray<string>) => "success" | "failure" | "none";
   } = {},
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -118,7 +121,7 @@ const play = Effect.fnUntraced(function* (
         if (!outputs.has(turn.key)) {
           steps.push(step);
           prompts.set(step, turn.prompt);
-          if (/(\/build|fix\/\d)$/.test(step)) commit++;
+          if (/(\/build|fix\/\d|\/restack)$/.test(step)) commit++;
           outputs.set(turn.key, options.says?.({ step, commit }) ?? capable({ step, commit }));
         }
         return { threadId: turn.thread ?? turn.key, turnId: turn.key };
@@ -137,14 +140,24 @@ const play = Effect.fnUntraced(function* (
     pullRequests: {
       ...unavailable.pullRequests,
       read: () =>
-        Effect.succeed({
-          state: "open",
-          mergeability: "mergeable",
-          url: "https://github.com/me/app/pull/1",
-          checks: [
-            { name: "ci", status: options.checks ?? "success", description: null, url: null },
-          ],
-        } as never),
+        Effect.sync(() => {
+          const ci = options.checks?.(steps) ?? "success";
+          const check = (name: string, status: string) => ({
+            name,
+            status,
+            description: null,
+            url: null,
+          });
+          return {
+            state: "open",
+            mergeability: "mergeable",
+            url: "https://github.com/me/app/pull/1",
+            checks: [
+              check("argos/verdict", "success"),
+              ...(ci === "none" ? [] : [check("ci", ci)]),
+            ],
+          } as never;
+        }),
     },
   });
   const answers = options.answers ?? {};
@@ -204,6 +217,16 @@ const clean = (layer: string) => [
   `${layer}/check/1`,
   ...reviewed(`${layer}/`),
   `${layer}/pull-request`,
+  `${layer}/publish`,
+];
+/** A layer moved onto the base after the one below it merged, then approved and merged. */
+const restacked = (layer: string, number: number) => [
+  `${layer}/restack`,
+  `${layer}/restack/check/1`,
+  ...reviewed(`${layer}/restack/`),
+  `${layer}/restack/publish`,
+  `? ${layer}/restack/approval`,
+  `land/${number}`,
 ];
 const opened = (steps: ReadonlyArray<string>) =>
   steps.filter((step) => step.endsWith("/pull-request"));
@@ -261,9 +284,10 @@ flow("#605/AC-3 build-frontend starts no code layer before a person approves the
     assert.strictEqual(approved.run.status, "completed", approved.run.detail ?? "");
     assert.deepStrictEqual(approved.steps, [
       "scope",
-      ...clean("1-wireframe").slice(0, -1),
+      ...clean("1-wireframe").slice(0, -2),
       "? 1-wireframe/approval",
       "1-wireframe/pull-request",
+      "1-wireframe/publish",
       ...clean("2-components"),
     ]);
     for (const answer of [{ choice: "Rejeitar", reason: "falta o vazio" }, "withdraw"] as const) {
@@ -312,6 +336,7 @@ flow("#605/AC-4 a red check goes back to the builder and is never reviewed or op
       "1-domain/check/2",
       ...reviewed("1-domain/", 2),
       "1-domain/pull-request",
+      "1-domain/publish",
     ]);
     assert.include(prompts.get("1-domain/fix/1") ?? "", "make check");
   }),
@@ -332,11 +357,12 @@ flow("#605/AC-4 one blocking finding among the lenses sends the layer back, then
     assert.strictEqual(run.status, "completed", run.detail ?? "");
     assert.deepStrictEqual(steps, [
       "scope",
-      ...clean("1-domain").slice(0, -1),
+      ...clean("1-domain").slice(0, -2),
       "1-domain/fix/1",
       "1-domain/check/2",
       ...reviewed("1-domain/", 2),
       "1-domain/pull-request",
+      "1-domain/publish",
       ...clean("2-api"),
     ]);
     assert.include(prompts.get("1-domain/fix/1") ?? "", "src/a.ts:3");
@@ -457,6 +483,7 @@ flow("#605/AC-1 deliver-issue plans, asks, builds, stacks and lands bottom first
           "route/2": { choice: "domain" },
           "plan-approval": { choice: "Aprovar" },
           "merge-approval": { choice: "Aprovar" },
+          "2-api/restack/approval": { choice: "Aprovar" },
         },
       },
     );
@@ -471,7 +498,7 @@ flow("#605/AC-1 deliver-issue plans, asks, builds, stacks and lands bottom first
       ...clean("2-api"),
       "? merge-approval",
       "land/1",
-      "land/2",
+      ...restacked("2-api", 2),
     ]);
   }),
 );
@@ -516,7 +543,7 @@ flow("#605/AC-4 deliver-issue builds nothing unconfirmed and merges nothing unap
     assert.strictEqual(opened(unmerged.steps).length, 2);
     assert.strictEqual(unmerged.steps.at(-1), "? merge-approval");
     // Approved, a merge still waits on green checks, and one that did not go in holds the rest.
-    const red = yield* play("deliver-issue", input, { says, answers, checks: "failure" });
+    const red = yield* play("deliver-issue", input, { says, answers, checks: () => "failure" });
     assert.strictEqual(red.run.status, "stopped");
     assert.strictEqual(red.steps.at(-1), "? merge-approval");
     const moved = yield* play("deliver-issue", input, {
@@ -578,4 +605,147 @@ flow(
       assert.notInclude(stale.steps, "publish/1");
       assert.include(stale.steps, "publish/2");
     }),
+);
+
+const landing = {
+  "plan-approval": { choice: "Aprovar" },
+  "merge-approval": { choice: "Aprovar" },
+  "2-api/restack/approval": { choice: "Aprovar" },
+};
+const deliver = { project: "app", request: "exportar pedidos" };
+
+flow("#605/AC-1 an opened layer has its approval published before the merge is asked", () =>
+  Effect.gen(function* () {
+    const { steps, prompts } = yield* play("deliver-issue", deliver, {
+      says: planned("typescript"),
+      answers: { "merge-approval": { choice: "Aprovar" } },
+    });
+    assert.deepStrictEqual(
+      steps.slice(steps.indexOf("1-typescript/pull-request"), steps.indexOf("land/1")),
+      ["1-typescript/pull-request", "1-typescript/publish", "? merge-approval"],
+    );
+    const brief = prompts.get("1-typescript/publish") ?? "";
+    assert.include(brief, "The verdict is decided: approve");
+    assert.include(brief, sha(1));
+    assert.include(brief, "do not land it");
+    const moved = yield* play("deliver-issue", deliver, {
+      says: (turn) =>
+        turn.step === "1-typescript/publish" ? { headSha: sha(99) } : planned("typescript")(turn),
+    });
+    assert.strictEqual(moved.run.status, "stopped");
+    assert.strictEqual(moved.steps.at(-1), "1-typescript/publish");
+  }),
+);
+
+flow("#605/AC-1 a restacked layer is checked, reviewed and approved again by its commit", () =>
+  Effect.gen(function* () {
+    const says = planned("domain", "api");
+    const landed = yield* play("deliver-issue", deliver, { says, answers: landing });
+    assert.strictEqual(landed.run.status, "completed", landed.run.detail ?? "");
+    assert.include(
+      landed.prompts.get("2-api/restack") ?? "",
+      `git rebase --onto origin/main ${sha(1)} feat/2-api`,
+    );
+    assert.include(landed.prompts.get("2-api/restack/publish") ?? "", sha(3));
+    assert.include(landed.prompts.get("land/2") ?? "", `--match-head-commit ${sha(3)}`);
+    const stops: ReadonlyArray<readonly [string, (turn: Turn) => Schema.Json]> = [
+      ["2-api/restack", () => ({ restacked: false, headSha: sha(2), reason: "conflito" })],
+      [
+        "2-api/restack/check/1",
+        ({ commit }) => ({ command: "make check", exitCode: 1, headSha: sha(commit) }),
+      ],
+      [
+        "2-api/restack/review/1/lens/ahrena-engineering-security:secrets",
+        ({ commit }) => ({ headSha: sha(commit), findings: [finding("blocking")] }),
+      ],
+    ];
+    for (const [at, reply] of stops) {
+      const stopped = yield* play("deliver-issue", deliver, {
+        says: (turn) => (turn.step === at ? reply(turn) : says(turn)),
+        answers: landing,
+      });
+      assert.strictEqual(stopped.run.status, "stopped", at);
+      assert.notInclude(stopped.steps, "? 2-api/restack/approval");
+      assert.notInclude(stopped.steps, "land/2");
+    }
+    const refused = yield* play("deliver-issue", deliver, {
+      says,
+      answers: { ...landing, "2-api/restack/approval": { choice: "Não mergear" } },
+    });
+    assert.strictEqual(refused.run.status, "stopped");
+    assert.strictEqual(refused.steps.at(-1), "? 2-api/restack/approval");
+  }),
+);
+
+flow("#605/AC-4 a retargeted layer with no CI run is not merged, whatever its verdict status", () =>
+  Effect.gen(function* () {
+    const { run, steps } = yield* play("deliver-issue", deliver, {
+      says: planned("domain", "api"),
+      answers: landing,
+      checks: (ran) => (ran.includes("2-api/restack") ? "none" : "success"),
+    });
+    assert.strictEqual(run.status, "stopped");
+    assert.include(run.detail ?? "", "nenhum check rodou");
+    assert.include(steps, "land/1");
+    assert.notInclude(steps, "land/2");
+  }),
+);
+
+const excused = (prompts: ReadonlyMap<string, string>, layer: string) =>
+  (prompts.get(`${layer}/check/1`) ?? "").includes("stays red");
+
+flow("#605/AC-3 a wireframe built alone may leave its end-to-end skeleton red", () =>
+  Effect.gen(function* () {
+    const { prompts } = yield* play(
+      "build-frontend",
+      { project: "app", layers: layers("wireframe") },
+      { answers: { "1-wireframe/approval": { choice: "Aprovar" } } },
+    );
+    assert.isTrue(excused(prompts, "1-wireframe"));
+  }),
+);
+
+flow("#605/AC-3 in a mixed stack the skeleton is green from the last frontend layer up", () =>
+  Effect.gen(function* () {
+    const { prompts } = yield* play("deliver-issue", deliver, {
+      says: (turn) =>
+        turn.step === "issues"
+          ? { issues: [1, 2, 3, 4].map(issue) }
+          : planned("wireframe", "domain", "contract", "api")(turn),
+      answers: {
+        "plan-approval": { choice: "Aprovar" },
+        "1-wireframe/approval": { choice: "Aprovar" },
+        "merge-approval": { choice: "Não mergear" },
+      },
+    });
+    assert.deepStrictEqual(
+      ["1-wireframe", "2-domain", "3-contract", "4-api"].map((layer) => excused(prompts, layer)),
+      [true, true, false, false],
+    );
+  }),
+);
+
+flow("#605/AC-4 review-change runs nothing from an external fork's checkout", () =>
+  Effect.gen(function* () {
+    const fork = yield* play("review-change", pullRequest, {
+      says: ({ step, commit }) => {
+        if (step === "change/1") {
+          return { worktreePath: "/tmp/w", baseSha: sha(0), headSha: sha(commit), writable: false };
+        }
+        return step.startsWith("review/1/lens/")
+          ? { headSha: sha(commit), findings: [finding("blocking")] }
+          : undefined;
+      },
+    });
+    assert.strictEqual(fork.run.status, "completed", fork.run.detail ?? "");
+    assert.notInclude(fork.steps, "fix/1");
+    for (const step of reviewed("")) {
+      assert.include(fork.prompts.get(step) ?? "", "Run nothing from the checkout", step);
+      assert.include(fork.prompts.get(step) ?? "", "`unchecked`", step);
+    }
+    const own = yield* play("review-change", pullRequest);
+    for (const step of reviewed("")) {
+      assert.notInclude(own.prompts.get(step) ?? "", "Execution is not permitted", step);
+    }
+  }),
 );
