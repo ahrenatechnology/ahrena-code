@@ -43,10 +43,16 @@ function Restore() {
   );
 }
 
+function setup({ stored = null as EnvironmentId | null } = {}) {
+  scoped.stored = stored;
+  scoped.update.mockClear();
+  scoped.confirm.mockClear();
+  return render(<Restore />);
+}
+
 describe("useSettingsRestore (#646 #644/AC-7)", () => {
   it("lists the default execution machine as changed and resets it", async () => {
-    scoped.stored = EnvironmentId.make("env-workstation");
-    await using screen = await render(<Restore />);
+    await using screen = await setup({ stored: EnvironmentId.make("env-workstation") });
     await expect.element(screen.getByText("Default execution machine")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "restore" }));
     await expect
