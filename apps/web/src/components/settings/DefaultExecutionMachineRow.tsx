@@ -13,7 +13,6 @@ import {
   useUpdateScopedSettings,
 } from "./useScopedSettings";
 
-/** Select value standing for `null`; a select item needs a string. */
 const THIS_MACHINE = "this-machine";
 type MachineValue = EnvironmentId | typeof THIS_MACHINE;
 
