@@ -20377,7 +20377,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = directAnswerContext;
           const { approvedSend, approvedDraftId } = command.proposal;
-          if (command.proposal.requestedThreadSend === true) {
+          // Only a person can ask: an agent, notification or scheduled message is never the user's ask.
+          if (command.proposal.requestedThreadSend === true && isWrittenByPerson(message)) {
             requestedThreadSend = true;
             context = `${context}\nThe user asked for a message to another of their threads: send it with ahrena_thread_send, with no draft and no further ok.`;
           }

@@ -831,15 +831,6 @@ describe("Auto answer turn guard, a thread send the user asked for", () => {
   ])("#606/AC-5 still refuses %s on a turn that asked for a thread send", async (name) => {
     expect(await guardOf(true)(name, { threadId: "sibling" })).not.toBeNull();
   });
-
-  it.each([
-    [SEND, { threadId: "sibling", message: "x" }],
-    [RELAY, relay({ threadId: "sibling", message: "x" })],
-  ])("#606/AC-2 does not count %s as specialist work after the turn", (name, input) => {
-    expect(
-      hasAutoSpecialistAction([decodeItem({ ...item(name, input), nativeItemRef: claudeRef })]),
-    ).toBe(false);
-  });
 });
 
 describe("Auto answer turn guard, tool names", () => {

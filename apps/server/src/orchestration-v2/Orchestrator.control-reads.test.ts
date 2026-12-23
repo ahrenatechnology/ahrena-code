@@ -5033,6 +5033,7 @@ it.effect.each([
   "answer-approved-send-other-thread",
   "answer-approved-send-unknown-draft",
   "answer-requested-thread-send",
+  "answer-agent-requested-thread-send",
   "planner-approved-send",
   "planner-requested-thread-send",
 ] as const)("Auto runtime persists $0 decisions before a provider can reply", (scenario) =>
@@ -5129,7 +5130,7 @@ it.effect.each([
                             ? "Investigate an API failure"
                             : "Investigate an API failure, pode seguir.",
       attachments: scenario === "steer-compact" ? [] : attachments,
-      createdBy: "user",
+      createdBy: scenario === "answer-agent-requested-thread-send" ? "agent" : "user",
       creationSource: "web",
       dispatchMode: { type: "start_immediately" },
     });
@@ -5196,7 +5197,7 @@ it.effect.each([
     if (
       scenario === "answer-direct" ||
       scenario === "answer-with-topics" ||
-      scenario === "answer-requested-thread-send" ||
+      (scenario.endsWith("requested-thread-send") && scenario.startsWith("answer-")) ||
       scenario.startsWith("answer-approved-send")
     ) {
       yield* orchestrator.dispatch({
@@ -5207,7 +5208,7 @@ it.effect.each([
           agentSelection: null,
           handoff: "Explain useMemo.",
           ...(scenario === "answer-with-topics" ? { topics: CONTINUE_TOPICS } : {}),
-          ...(scenario === "answer-requested-thread-send" ? { requestedThreadSend: true } : {}),
+          ...(scenario.endsWith("requested-thread-send") ? { requestedThreadSend: true } : {}),
           ...(scenario.startsWith("answer-approved-send")
             ? {
                 approvedSend: true,
@@ -5238,7 +5239,7 @@ it.effect.each([
       assert.equal(
         saved.runtimeDecision?.requestedThreadSend,
         asked ? true : undefined,
-        "#606/AC-1 the router's answer records the requested thread send",
+        "#606/AC-1 only a person's own request records the requested thread send",
       );
       if (bound)
         assert.include(
