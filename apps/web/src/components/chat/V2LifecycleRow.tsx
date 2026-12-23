@@ -5,7 +5,7 @@ import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
 import { use, type ReactNode } from "react";
-import { useThreadShell, useProject } from "../../state/entities";
+import { useThreadShell, useProject, useQuietThreadShell } from "../../state/entities";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useLinkedThreadOpener } from "../../state/linkedThreadView";
@@ -34,6 +34,8 @@ import {
   resolveModelSwitchChange,
 } from "@t3tools/client-runtime/handoff";
 import {
+  heavyRunQueue,
+  heavyRunQueueLabel,
   formatSubagentDisplayTitle,
   subagentCardDetail,
 } from "@t3tools/client-runtime/state/subagent-display";
@@ -550,7 +552,23 @@ function SubagentTimelineLink(props: {
   const requests = use(TimelineRowCtx)?.subagentRequests;
   const request = !props.event && threadId ? requests?.get(threadId) : undefined;
   const attention = request === "approval" ? gt`Needs approval` : request ? gt`Needs input` : null;
-  const statusLabel = props.event?.label ?? attention ?? m(subagentStatusVisual(liveStatus).label);
+  const remoteShell = useQuietThreadShell(
+    remote ? scopeThreadRef(remote.environmentId, remote.threadId) : null,
+  );
+  // An event row records what happened; only the live row says what the task waits for now.
+  const queue = props.event
+    ? null
+    : heavyRunQueue(
+        {
+          status: liveStatus,
+          slotQueuePosition: agent?.slotQueuePosition,
+          remoteChild: remote,
+        },
+        remoteShell?.source,
+      );
+  const queueLabel = queue ? heavyRunQueueLabel(queue, m) : null;
+  const statusLabel =
+    props.event?.label ?? attention ?? queueLabel ?? m(subagentStatusVisual(liveStatus).label);
   const result = (agent?.result ?? props.result)?.trim();
   const progress = (agent?.progress ?? props.progress)?.trim();
   const settled = SETTLED_SUBAGENT_STATUSES.has(status ?? liveStatus);
@@ -571,6 +589,7 @@ function SubagentTimelineLink(props: {
       model={agent?.executedModel ?? agent?.model ?? null}
       modelSelection={agent?.modelSelection}
       status={liveStatus}
+      statusLabel={queueLabel}
       result={agent?.result ?? props.result}
       progress={agent?.progress ?? props.progress}
     />
@@ -661,6 +680,8 @@ function SubagentTimelineLink(props: {
         ) : null}
         {attention ? (
           <span className="shrink-0 text-xs text-warning-foreground">{attention}</span>
+        ) : queueLabel ? (
+          <span className="min-w-0 flex-1 truncate text-info">{queueLabel}</span>
         ) : detail !== null && detail !== props.title && detail !== statusLabel ? (
           <span className={cn("min-w-0 flex-1 truncate", failed && "text-destructive-foreground")}>
             {detail.includes("/") && !detail.includes(" ") ? (
@@ -734,6 +755,7 @@ function SubagentTimelineTooltip(
     model: string | null;
     modelSelection: OrchestrationV2Subagent["modelSelection"];
     elapsed: ReactNode;
+    statusLabel: string | null;
   },
 ) {
   const environmentId = props.parentRef.environmentId;
@@ -769,6 +791,7 @@ function SubagentTimelineTooltip(
       driver={props.remote === undefined ? props.driver : undefined}
       elapsed={props.elapsed}
       status={props.status}
+      statusLabel={props.statusLabel}
       result={props.result}
       progress={props.progress}
       parentThread={parent}

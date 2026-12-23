@@ -3274,6 +3274,12 @@
   "d842d00ea0b81447": "ブランチ",
   "b92ed6e2a1ff7185": "ワークツリー",
   "4e224d52b9ff3685": "ワークスペース",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",
@@ -14232,6 +14238,7 @@
   "1549a5d96bbb3b25": "承認",
   "f398801cdffd7c63": "承認済み（あなた）",
   "7a05b13179a956f4": "書き込み権限がないため、あなたの承認は表示されますが、必須レビューには数えられません。",
+  "2b28f45376f05f99": "レビューを開始できませんでした",
   "0521b5748d7f17ca": "変更をリクエスト",
   "3b15f9504d621ef8": "レビューを送信できませんでした",
   "796008d45d7ae861": "ホストがレビューを拒否しました。下書きは残っているので、もう一度お試しください。",
@@ -14901,6 +14908,7 @@
   "a47b852425d1385a": "マージ済み",
   "1b604ba15b1939c0": "ホストで開く",
   "90affb45e8855742": [["host"], " で開く"],
+  "4aa549a5d5d1abf0": "レビューを開始",
   "3e8600bbd366d3b6": "リンクをコピー",
   "dbffeb94bb6f66bb": "その他をコピー",
   "6a3ad942ccef649c": "リンクをコピーできませんでした",
@@ -17322,6 +17330,11 @@
   "80fc6df49a3d2c86": "MACHINE",
   "ee27818aa1fa1c7c": "EXPIRES",
   "567f925f93e7cb7f": "The sign-in runs the AWS CLI on the session's machine, and the session stays in the CLI's own cache.",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
+  "8dfc44d8ae314d91": "Reset the heavy run limit to default",
+  "6c2065256e960f28": "Decrease heavy runs at once",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "56df68e7cd401269": "Increase heavy runs at once",
   "46d479d1b152442f": [["server"], " を保存しました"],
   "d4a54e392cc7b9aa": [["server"], " を追加しました"],
   "f59c4eab59b5c8dd": "MCP サーバーを追加",
@@ -21267,6 +21280,7 @@
   "dc537c6650e2c7b3": "インストール済み CLI バージョン 新しい 利用可能 Codex Claude Cursor Grok fx Kiro OpenCode update",
   "e53f6cbec5550e10": "再開 実行中 アクティブ 中断 作業 再起動 マシン クラッシュ デスクトップ 更新 自動 resume",
   "613eaeb9848690c9": "caffeinate スリープ 防止 スリープしない 電源 ノートパソコン 蓋 inhibit sleep",
+  "ffa99b830f31520f": "queue concurrency parallel agents delegation implementation test review limit",
   "97da9f198299a802": "バランス パフォーマンス バッテリー節約 詳細 Git フェッチ プロバイダー ヘルス 更新 ホスト 電源 モニター アイドル ポリシー battery",
   "2daed4667c7dad3b": "デフォルト ワークスペース モード 下書き ローカル ワークツリー workspace",
   "bc2c491bd598d957": "サブモジュール",

@@ -162,6 +162,7 @@ it("#626/AC-3 stamps authoritative provenance on commands that create threads or
       text: "Forged",
       attachments: [],
     },
+    taskRole: "test",
     workflowRun: {
       environmentId: EnvironmentId.make("environment:elsewhere"),
       runId: "run-1",
@@ -180,6 +181,7 @@ it("#626/AC-3 stamps authoritative provenance on commands that create threads or
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
+  expect(stamped).not.toHaveProperty("taskRole");
 });
 
 it.effect(

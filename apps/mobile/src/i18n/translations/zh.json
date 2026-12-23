@@ -2708,6 +2708,8 @@
   "1a4c5a5a50fc2363": "新工作树",
   "cddc988a3dec56bf": "使用基准分支所跟踪的远程分支的最新提交，即使名称不同。未跟踪远程分支时，使用 origin 上的同名分支。远程分支不存在时，使用本地分支。",
   "c6cf90f7bf8cd51f": "工作树子模块",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
   "ce7cbc4e256df670": "服务器和提供方更新",
   "474db3fce8eb73f9": "更新",
   "09f80834666668e9": "检查提供方更新",
@@ -7299,6 +7301,12 @@
   "d842d00ea0b81447": "分支",
   "b92ed6e2a1ff7185": "工作树",
   "4e224d52b9ff3685": "工作区",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",

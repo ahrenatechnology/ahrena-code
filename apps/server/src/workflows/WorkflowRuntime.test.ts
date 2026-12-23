@@ -26,11 +26,12 @@ import WorkflowRunSubjectMigration from "../persistence/Migrations/119_WorkflowR
 import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/122_WorkflowOpenedRunReceipts.ts";
 import WorkflowRunTagIndexMigration from "../persistence/Migrations/123_WorkflowRunTagIndex.ts";
 import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/131_WorkflowRunResultPreviews.ts";
+import WorkflowRunBuiltInMigration from "../persistence/Migrations/164_WorkflowRunBuiltIn.ts";
 import { type AgentResult, WorkflowAgents } from "./WorkflowAgents.ts";
 import * as WorkflowEngine from "./WorkflowEngine.ts";
 import * as WorkflowRuntime from "./WorkflowRuntime.ts";
 import * as Workflows from "./Workflows.ts";
-import { type WorkflowDefinition, workflow } from "./workflow.ts";
+import { type WorkflowDefinition, wait, workflow } from "./workflow.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 
 /** Waits to be let go. */
@@ -123,6 +124,7 @@ const setup = Effect.fn("setup")(function* (
       Effect.andThen(WorkflowOpenedRunReceiptsMigration),
       Effect.andThen(WorkflowRunTagIndexMigration),
       Effect.andThen(WorkflowRunResultPreviewsMigration),
+      Effect.andThen(WorkflowRunBuiltInMigration),
     ),
     database,
   );
@@ -978,5 +980,127 @@ it.effect("#605/AC-1 built-ins run with no user folder, an empty one or one that
     const refusedBuiltIn = yield* setup({ builtIn: [unstartable] });
     yield* refusedBuiltIn.fileSystem.writeFileString(refusedBuiltIn.at("mine.ts"), named("mine"));
     assert.strictEqual(yield* starts(refusedBuiltIn, "mine"), "theirs");
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+/** A server restart: a second runtime over the same database, with these built-ins shipped. */
+const restarted = (made: Effect.Success<ReturnType<typeof setup>>) =>
+  Layer.effectContext(made.made);
+const waiting = (name: string, says: string) =>
+  `Ahrena.workflow("${name}", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () => Effect.map(Ahrena.wait("go", { returns: Schema.String }), () => "${says}"));\n`;
+// Breaks the body outside a step, which pauses the run, when asked to; waits otherwise. Its
+// cleanup always fails, so a cancel leaves one pending.
+const userDelivery = `Ahrena.workflow("deliver-issue", { version: 1, payload: Schema.Struct({ pause: Schema.Boolean }), returns: Schema.String, onEnd: () => Effect.die(new Error("not yet")) }, ({ pause }) => pause ? Effect.die(new Error("broke")) : Effect.map(Ahrena.wait("go", { returns: Schema.String }), () => "theirs"));\n${waiting("deliver-issue", "theirs").replace("version: 1", "version: 2")}`;
+
+it.effect("#630/AC-1 #630/AC-2 a built-in never takes over the run of a user workflow", () =>
+  Effect.gen(function* () {
+    const ran: Array<string> = [];
+    const builtIn: Array<WorkflowDefinition> = [];
+    const made = yield* setup({ builtIn });
+    const { fileSystem, at, runtime } = made;
+    yield* fileSystem.writeFileString(at("mine.ts"), userDelivery);
+    const before = yield* Effect.gen(function* () {
+      const workflows = yield* Workflows.Workflows;
+      const start = (key: string, pause: boolean) =>
+        workflows.start("deliver-issue", { pause }, { idempotencyKey: key, version: 1 });
+      const open = yield* start("open", false);
+      const paused = yield* start("paused", true);
+      const cancelled = yield* start("cancelled", false);
+      yield* workflows.waitFor(open.runId, (run) => run.status === "waiting");
+      yield* workflows.waitFor(paused.runId, (run) => run.status === "paused");
+      yield* workflows.waitFor(cancelled.runId, (run) => run.status === "waiting");
+      yield* workflows.cancel(cancelled.runId);
+      const newer = yield* workflows.start(
+        "deliver-issue",
+        {},
+        { idempotencyKey: "newer", version: 2 },
+      );
+      yield* workflows.waitFor(newer.runId, (run) => run.status === "waiting");
+      return { open: open.runId, paused: paused.runId, newer: newer.runId };
+    }).pipe(
+      Effect.provide(runtime),
+      Effect.scoped,
+      Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
+    );
+
+    // No file left, as on a server with only the built-ins.
+    yield* fileSystem.remove(at("mine.ts"));
+    yield* fileSystem.remove(at("hold.ts"));
+    builtIn.push(
+      workflow(
+        "deliver-issue",
+        {
+          version: 1,
+          payload: Schema.Struct({}),
+          returns: Schema.String,
+          onEnd: () => Effect.sync(() => ran.push("onEnd")),
+        },
+        () => Effect.sync(() => (ran.push("body"), "ours")),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const workflows = yield* Workflows.Workflows;
+      const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      const detailOf = (tag: string) =>
+        `${tag} was started by a workflow file, and deliver-issue now ships with the server, so the run cannot be resumed.`;
+      for (const [runId, tag] of [
+        [before.open, "deliver-issue@1"],
+        [before.paused, "deliver-issue@1"],
+        [before.newer, "deliver-issue@2"],
+      ] as const) {
+        const { run } = yield* workflows.get(runId);
+        assert.isNotNull(run.endedAt);
+        assert.strictEqual(run.status, "stopped");
+        assert.strictEqual(run.detail, detailOf(tag));
+        // A version no built-in has is not registered at all, so resuming it says so.
+        yield* Effect.exit(workflows.resume(runId));
+        assert.include((yield* definitions.read).problem ?? "", detailOf(tag));
+      }
+      // Long enough for the paused-run and cleanup sweeps to have come due.
+      yield* TestClock.adjust("1 day");
+      yield* workflows.sweep;
+      assert.deepStrictEqual(ran, []);
+    }).pipe(Effect.provide(restarted(made)), Effect.scoped);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("#630/AC-3 #630/AC-4 other unfinished runs resume as before", () =>
+  Effect.gen(function* () {
+    const builtIn = [
+      workflow(
+        "deliver-issue",
+        { version: 1, payload: Schema.Struct({}), returns: Schema.String },
+        () => Effect.as(wait("go", { returns: Schema.String }), "ours"),
+      ),
+    ];
+    const made = yield* setup({ builtIn });
+    yield* made.fileSystem.writeFileString(made.at("mine.ts"), waiting("my-flow", "theirs"));
+    const runs = yield* Effect.gen(function* () {
+      const workflows = yield* Workflows.Workflows;
+      const runIds: Array<string> = [];
+      for (const name of ["my-flow", "deliver-issue"]) {
+        const { runId } = yield* workflows.start(name, {}, { idempotencyKey: name });
+        yield* workflows.waitFor(runId, (run) => run.status === "waiting");
+        runIds.push(runId);
+      }
+      return runIds;
+    }).pipe(
+      Effect.provide(made.runtime),
+      Effect.scoped,
+      Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
+    );
+    yield* Effect.gen(function* () {
+      const workflows = yield* Workflows.Workflows;
+      const results = [];
+      for (const [index, runId] of runs.entries()) {
+        yield* workflows.signal({ runId, wait: "go" }, "go on", { id: `s${index}` });
+        results.push((yield* workflows.waitFor(runId, (run) => run.endedAt !== null)).result);
+      }
+      assert.deepStrictEqual(results, ["theirs", "ours"]);
+    }).pipe(
+      Effect.provide(restarted(made)),
+      Effect.scoped,
+      Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
+    );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

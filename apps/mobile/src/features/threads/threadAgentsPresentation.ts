@@ -1,4 +1,6 @@
 import {
+  heavyRunQueue,
+  heavyRunQueueLabel,
   formatSubagentDisplayTitle,
   resolveSubagentMetadata,
   subagentCardDetail,
@@ -86,15 +88,20 @@ export function resolveSubagentRowPresentation(
     | "result"
     | "childThreadId"
     | "remoteChild"
+    | "slotQueuePosition"
   >,
   canOpenRemote = false,
   resolve: MessageResolver = mSource,
 ): SubagentRowPresentation {
   const live = isActiveSubagentStatus(subagent.status);
+  // No thread shell here, so only a task that reports its position reads as queued.
+  const queue = heavyRunQueue(subagent);
   return {
     title: rowTitle(subagent, resolve),
     detail: subagentCardPreview(subagent),
-    statusLabel: rowStatusLabel(orchestrationV2SubagentDisplayStatus(subagent), resolve),
+    statusLabel: queue
+      ? heavyRunQueueLabel(queue, resolve)
+      : rowStatusLabel(orchestrationV2SubagentDisplayStatus(subagent), resolve),
     tone: rowTone(subagent.status),
     live,
     canOpenThread:

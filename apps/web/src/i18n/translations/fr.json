@@ -3582,6 +3582,12 @@
   "d842d00ea0b81447": "Branche",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Espace de travail",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",
@@ -14978,6 +14984,7 @@
   "1549a5d96bbb3b25": "Approuver",
   "f398801cdffd7c63": "Vous avez approuvé",
   "7a05b13179a956f4": "Sans accès en écriture, votre approbation est visible mais ne compte pas pour les revues requises.",
+  "2b28f45376f05f99": "Impossible de démarrer la revue",
   "0521b5748d7f17ca": "Demander des modifications",
   "3b15f9504d621ef8": "Impossible de soumettre la revue",
   "796008d45d7ae861": "L’hôte a refusé la revue. Votre brouillon est toujours là pour réessayer.",
@@ -15754,6 +15761,7 @@
   "a47b852425d1385a": "Fusionnée",
   "1b604ba15b1939c0": "Ouvrir sur l’hôte",
   "90affb45e8855742": ["Ouvrir sur ", ["host"]],
+  "4aa549a5d5d1abf0": "Démarrer la revue",
   "3e8600bbd366d3b6": "Copier le lien",
   "dbffeb94bb6f66bb": "Copier autre chose",
   "6a3ad942ccef649c": "Impossible de copier le lien",
@@ -18273,6 +18281,11 @@
   "80fc6df49a3d2c86": "MACHINE",
   "ee27818aa1fa1c7c": "EXPIRES",
   "567f925f93e7cb7f": "The sign-in runs the AWS CLI on the session's machine, and the session stays in the CLI's own cache.",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
+  "8dfc44d8ae314d91": "Reset the heavy run limit to default",
+  "6c2065256e960f28": "Decrease heavy runs at once",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "56df68e7cd401269": "Increase heavy runs at once",
   "46d479d1b152442f": [["server"], " enregistré"],
   "d4a54e392cc7b9aa": [["server"], " ajouté"],
   "f59c4eab59b5c8dd": "Ajouter un serveur MCP",
@@ -22309,6 +22322,7 @@
   "dc537c6650e2c7b3": "installé cli versions plus récentes disponibles codex claude cursor grok fx kiro opencode",
   "e53f6cbec5550e10": "reprendre en cours actif interrompu travail redémarrer redémarrage machine plantage mise à jour bureau automatiquement",
   "613eaeb9848690c9": "caffeinate veille empêcher rester éveillé alimentation portable capot inhiber",
+  "ffa99b830f31520f": "queue concurrency parallel agents delegation implementation test review limit",
   "97da9f198299a802": "équilibré performances économie batterie avancé git fetch fournisseur état actualisation hôte énergie surveillance inactif politique",
   "2daed4667c7dad3b": "espace de travail par défaut mode brouillon local worktree",
   "bc2c491bd598d957": "Sous-modules",

@@ -3478,6 +3478,12 @@
   "d842d00ea0b81447": "Branch",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Workspace",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",
@@ -14717,6 +14723,7 @@
   "1549a5d96bbb3b25": "Approve",
   "f398801cdffd7c63": "You approved",
   "7a05b13179a956f4": "Without write access, your approval is visible but doesn't count toward required reviews.",
+  "2b28f45376f05f99": "Could not start the review",
   "0521b5748d7f17ca": "Request changes",
   "3b15f9504d621ef8": "The review could not be submitted",
   "796008d45d7ae861": "The host refused the review. Your draft is still here to try again.",
@@ -15489,6 +15496,7 @@
   "a47b852425d1385a": "Merged",
   "1b604ba15b1939c0": "Open on host",
   "90affb45e8855742": ["Open on ", ["host"]],
+  "4aa549a5d5d1abf0": "Start review",
   "3e8600bbd366d3b6": "Copy link",
   "dbffeb94bb6f66bb": "Copy other",
   "6a3ad942ccef649c": "Could not copy the link",
@@ -17978,6 +17986,11 @@
   "80fc6df49a3d2c86": "MACHINE",
   "ee27818aa1fa1c7c": "EXPIRES",
   "567f925f93e7cb7f": "The sign-in runs the AWS CLI on the session's machine, and the session stays in the CLI's own cache.",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
+  "8dfc44d8ae314d91": "Reset the heavy run limit to default",
+  "6c2065256e960f28": "Decrease heavy runs at once",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "56df68e7cd401269": "Increase heavy runs at once",
   "46d479d1b152442f": ["Saved ", ["server"]],
   "d4a54e392cc7b9aa": ["Added ", ["server"]],
   "f59c4eab59b5c8dd": "Add an MCP server",
@@ -21924,6 +21937,7 @@
   "dc537c6650e2c7b3": "installed cli versions newer available codex claude cursor grok fx kiro opencode",
   "e53f6cbec5550e10": "resume running active interrupted work restart reboot machine crash desktop update automatically",
   "613eaeb9848690c9": "caffeinate sleep prevent stay awake power laptop lid inhibit",
+  "ffa99b830f31520f": "queue concurrency parallel agents delegation implementation test review limit",
   "97da9f198299a802": "balanced performance battery saver advanced git fetch provider health refresh host power monitor idle policy",
   "2daed4667c7dad3b": "default workspace mode draft local worktree",
   "bc2c491bd598d957": "Submodules",

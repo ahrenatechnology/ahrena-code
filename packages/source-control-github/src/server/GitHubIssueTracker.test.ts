@@ -149,7 +149,7 @@ const decodeVariables = Schema.decodeUnknownSync(
   ),
 );
 
-function transport(httpClient: HttpClient.HttpClient) {
+function transport(httpClient: HttpClient.HttpClient, options?: { readonly ruled?: boolean }) {
   return GitHubRest.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
@@ -157,17 +157,21 @@ function transport(httpClient: HttpClient.HttpClient) {
         SourceControlRateLimit.layer,
         Layer.mock(GitHubCredentials.GitHubCredentials)({
           saved: () => Effect.succeedNone,
+          hasAccountRule: () => Effect.succeed(options?.ruled === true),
+          fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
           get: (host) =>
             Effect.succeed({
               host,
               token: Redacted.make("test-token"),
               source: "gh" as const,
               fingerprint: "test",
+              ...(options?.ruled === true ? { ruled: true } : {}),
             }),
         }),
         Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
-          enabled: false,
-          token: () => Effect.succeedNone,
+          enabled: true,
+          token: () =>
+            options === undefined ? Effect.succeedNone : Effect.succeedSome("app-token"),
           invalidate: () => Effect.void,
         }),
         Layer.succeed(HttpClient.HttpClient, httpClient),
@@ -237,7 +241,53 @@ const decodeBody = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
 
+/** A tracker whose GraphQL quota is spent, with the app signed in. */
+function spentTracker(options: { readonly ruled: boolean }) {
+  const sent: Array<string | undefined> = [];
+  const http = HttpClient.make((request) => {
+    sent.push(request.headers["authorization"]);
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        new Response(JSON.stringify({ errors: [{ type: "RATE_LIMITED", message: "Limited." }] }), {
+          headers: {
+            "content-type": "application/json",
+            "x-ratelimit-resource": "graphql",
+            "x-ratelimit-limit": "5000",
+            "x-ratelimit-remaining": "0",
+            // Far enough ahead to outlast the test clock.
+            "x-ratelimit-reset": "4102444800",
+          },
+        }),
+      ),
+    );
+  });
+  return {
+    sent,
+    api: GitHubIssueTracker.make.pipe(Effect.provide(transport(http, options))),
+  };
+}
+
 describe("GitHubIssueTracker", () => {
+  it.effect("reads a ruled repository's issue only as the rule's login", () =>
+    Effect.gen(function* () {
+      const test = spentTracker({ ruled: true });
+      const api = yield* test.api;
+      const target = { cwd: "/w", host: "github.com", scope: "acme/web", key: "42" };
+      yield* Effect.flip(api.getIssueLink(target));
+      expect(test.sent).toEqual(["Bearer test-token"]);
+    }),
+  );
+
+  it.effect("never asks another credential who the viewer is", () =>
+    Effect.gen(function* () {
+      const test = spentTracker({ ruled: false });
+      const api = yield* test.api;
+      yield* Effect.flip(api.getViewer({ cwd: "/w", host: "github.com" }));
+      expect(test.sent).toEqual(["Bearer app-token"]);
+    }),
+  );
+
   it.effect("reads only the fields needed to link a GitHub issue and rejects missing issues", () =>
     Effect.gen(function* () {
       const requests: unknown[] = [];

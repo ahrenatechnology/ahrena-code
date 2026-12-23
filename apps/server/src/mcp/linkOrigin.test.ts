@@ -145,6 +145,7 @@ const makeTestLayer = () => {
               worktreePath: null,
               ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
+              ...(input.taskRole === undefined ? {} : { taskRole: input.taskRole }),
               createdBy: input.createdBy,
               creationSource: input.creationSource,
             })
@@ -391,6 +392,14 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.deepEqual((yield* projections.getThreadShell(task))?.delegatedFrom, delegatedFrom);
       const claimed = yield* launch(claudeCode, "Claims a parent", { delegatedFrom });
       assert.equal((yield* projections.getThreadShell(claimed))?.delegatedFrom, undefined);
+
+      // The role is hidden from models, and still accepted from a link.
+      const limited = yield* launch(laptop, "Tests for the laptop", {
+        delegatedFrom,
+        taskRole: "test",
+      });
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      assert.equal((yield* threads.getThreadProjection(limited)).thread.taskRole, "test");
     }),
   );
 

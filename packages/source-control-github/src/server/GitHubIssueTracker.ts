@@ -16,6 +16,8 @@ import {
   type IssueTrackerApi,
 } from "@t3tools/source-control-core/server/IssueTracker";
 
+import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+
 import * as GitHubRest from "./GitHubRest.ts";
 import { readIssueTemplates } from "./gitHubIssueTemplates.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
@@ -152,7 +154,9 @@ export const make = Effect.gen(function* () {
         reason: reasonFor(error),
         detail: GraphQLClientError.isGraphQLClientError(error)
           ? `GitHub returned an unreadable ${operation} response.`
-          : FAILURE_DETAIL[reasonFor(error)],
+          : "exhausted" in error && error.exhausted !== undefined
+            ? error.message
+            : FAILURE_DETAIL[reasonFor(error)],
         ...("retryAt" in error && error.retryAt !== undefined ? { retryAt: error.retryAt } : {}),
         cause: error,
       });
@@ -232,7 +236,7 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  return {
+  const tracker = {
     kind: KIND,
     capabilities: CAPABILITIES,
 
@@ -240,6 +244,8 @@ export const make = Effect.gen(function* () {
       client.IssueViewer({}).pipe(
         graphql(input.host, "getViewer"),
         Effect.map(({ viewer }) => viewer.login),
+        // Another credential could answer as another login.
+        Effect.provideService(SourceControlRateLimit.CredentialFallback, false),
       ),
 
     listIssues: (input) =>
@@ -597,5 +603,28 @@ export const make = Effect.gen(function* () {
             : Effect.succeed(toIssueCandidates(repository)),
         ),
       ),
+  } satisfies IssueTrackerApi;
+
+  /** Runs `call` as the account Settings choose for the repository it names. */
+  const inRepository =
+    <I extends { readonly host: string; readonly scope: string }, A>(
+      call: (input: I) => Effect.Effect<A, IssueTrackerError>,
+    ) =>
+    (input: I) =>
+      api.withRepositoryAccount({ host: input.host, repository: input.scope }, call(input));
+
+  return {
+    ...tracker,
+    listIssues: inRepository(tracker.listIssues),
+    getIssue: inRepository(tracker.getIssue),
+    getIssueLink: inRepository(tracker.getIssueLink),
+    getComments: inRepository(tracker.getComments),
+    create: inRepository(tracker.create),
+    comment: inRepository(tracker.comment),
+    update: inRepository(tracker.update),
+    setState: inRepository(tracker.setState),
+    setReaction: inRepository(tracker.setReaction),
+    listTemplates: inRepository(tracker.listTemplates),
+    listCandidates: inRepository(tracker.listCandidates),
   } satisfies IssueTrackerApi;
 });

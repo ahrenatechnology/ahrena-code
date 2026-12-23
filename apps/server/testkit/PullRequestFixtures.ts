@@ -134,6 +134,7 @@ export function pullRequestServiceTestLayer(
     notifyLinkedThreadsChanged: Effect.void,
     refreshAfterTurn: () => Effect.void,
     withSharedProjectReads: (effect) => effect,
+    readThroughQuota: (_reference, { read }) => read,
     detail: unused("PullRequestService.detail"),
     preview: unused("PullRequestService.preview"),
     checks: unused("PullRequestService.checks"),

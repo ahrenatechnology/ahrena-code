@@ -20,6 +20,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import { GraphQLClient, GraphQLClientError, GraphQLGroup, GraphQLResolver } from "effect/graphql";
 import { HttpClient } from "effect/http";
 import * as RequestResolver from "effect/RequestResolver";
@@ -378,6 +379,12 @@ const isGitHubApiResponseError = Schema.is(GitHubRequestPolicy.GitHubApiResponse
 
 const isGitHubServerError = (error: unknown): boolean =>
   isGitHubApiResponseError(error) && error.status >= 500;
+
+const isSpentQuota = (error: unknown): boolean =>
+  (Predicate.isTagged(error, "GitHubApiRateLimitError") ||
+    Predicate.isTagged(error, "SourceControlRateLimitPausedError")) &&
+  Predicate.hasProperty(error, "resource") &&
+  error.resource !== undefined;
 
 const isMissingPullRef = ({ path, type }: GraphQLClientError.GraphQLError): boolean =>
   type === "NOT_FOUND" && path?.join(".") === "repository.pullRequest.baseRef.compare";
@@ -1565,11 +1572,10 @@ export const make = Effect.gen(function* () {
     const { token, fingerprint } = yield* api.credential(host);
     const key = `${fingerprint}\0${host}\0${input.path}`;
     const previous = yield* Cache.get(validators, key);
-    const response = yield* api
+    const read = { host, operation: input.operation, path: input.path };
+    const pinned = api
       .rest({
-        host,
-        operation: input.operation,
-        path: input.path,
+        ...read,
         ...(Option.isSome(previous) ? { ifNoneMatch: previous.value.etag } : {}),
       })
       .pipe(
@@ -1578,13 +1584,24 @@ export const make = Effect.gen(function* () {
           token,
           credentialFingerprint: fingerprint,
         }),
+        Effect.map((response) => ({ response, moved: false })),
       );
+    // A caller's own pin holds. Ours only keeps the validator with its credential, so a spent
+    // quota drops both and lets the policy choose.
+    const { response, moved } = yield* (yield* GitHubRequestPolicy.PinnedGitHubCredential) === null
+      ? pinned.pipe(
+          Effect.catchIf(isSpentQuota, () =>
+            api.rest(read).pipe(Effect.map((response) => ({ response, moved: true }))),
+          ),
+        )
+      : pinned;
     if (response.status === 304 && Option.isSome(previous)) {
       yield* Cache.set(validators, key, previous);
       return yield* decodeWith(input.cwd, input.operation, input.decode, previous.value.body);
     }
     const decoded = yield* decodeWith(input.cwd, input.operation, input.decode, response.body);
     const etag = response.headers["etag"]?.trim();
+    if (moved) return decoded;
     yield* etag
       ? Cache.set(validators, key, Option.some({ etag, body: response.body }))
       : Cache.invalidate(validators, key);
@@ -2377,6 +2394,8 @@ export const make = Effect.gen(function* () {
                   source,
                   ...(account === undefined ? {} : { account }),
                 }),
+                // Unpinned, the policy may answer with the other credential.
+                Effect.catchIf(isSpentQuota, () => listed),
               ),
         ),
       );

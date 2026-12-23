@@ -28,6 +28,12 @@ export const Interactive = Context.Reference<boolean>(
   { defaultValue: () => false },
 );
 
+/** Whether a request may move to another credential when the chosen one is out of quota. */
+export const CredentialFallback = Context.Reference<boolean>(
+  "@t3tools/source-control-core/server/SourceControlRateLimit/CredentialFallback",
+  { defaultValue: () => true },
+);
+
 interface RateLimitKey {
   readonly provider: SourceControlProviderKind;
   readonly host: string;
@@ -48,6 +54,27 @@ export function retryHint(retryAt: number): string {
   return Option.isSome(time) ? `Retry at ${DateTime.formatIso(time.value)}.` : "Retry later.";
 }
 
+/** Which credentials the request was allowed to try before it gave up. */
+export const QuotaExhaustion = Schema.Literals(["every-credential", "this-credential"]);
+
+export function exhaustedQuotaMessage(input: {
+  readonly host: string;
+  readonly resource: string;
+  readonly retryAt: number;
+  readonly waitMs: number;
+  readonly exhausted: typeof QuotaExhaustion.Type;
+}): string {
+  const time = DateTime.make(input.retryAt);
+  const resets = Option.isSome(time)
+    ? DateTime.formatIso(time.value).replace(/\.\d{3}Z$/u, "Z")
+    : "an unknown time";
+  const reach =
+    input.exhausted === "every-credential"
+      ? "every credential"
+      : "the credential this request may use";
+  return `GitHub quota for ${input.resource} on ${input.host} is exhausted for ${reach}. Resets at ${resets} (in ${Math.ceil(input.waitMs / 60_000)} min). Do not retry before then and do not use gh; continue other work or report the wait.`;
+}
+
 export class SourceControlRateLimitPausedError extends Schema.TaggedError<SourceControlRateLimitPausedError>()(
   "SourceControlRateLimitPausedError",
   {
@@ -55,9 +82,15 @@ export class SourceControlRateLimitPausedError extends Schema.TaggedError<Source
     host: Schema.String,
     retryAt: Schema.Number,
     resource: Schema.optionalKey(Schema.String),
+    exhausted: Schema.optionalKey(QuotaExhaustion),
+    waitMs: Schema.optionalKey(Schema.Number),
   },
 ) {
   get detail(): string {
+    const { host, resource, retryAt, waitMs, exhausted } = this;
+    if (resource !== undefined && waitMs !== undefined && exhausted !== undefined) {
+      return exhaustedQuotaMessage({ host, resource, retryAt, waitMs, exhausted });
+    }
     return `${this.provider} requests to ${this.host} are paused due to a rate limit. ${retryHint(this.retryAt)}`;
   }
 
