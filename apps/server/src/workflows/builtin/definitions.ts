@@ -144,7 +144,6 @@ const deliverIssue = workflow(
       plan: "Plano",
       route: "Responsável pela camada",
       wireframe: "Wireframe",
-      merge: "Merge",
     },
   },
   Effect.fnUntraced(function* ({ project, request, ...payload }) {
