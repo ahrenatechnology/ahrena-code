@@ -84,8 +84,8 @@ Starting again with the same key returns the first run, so use a new key to run 
 - A pull request opens only when the local check passed and the review approved, both on the commit being opened. After three rounds without an approval, the run asks you what to do and ends.
 - Each pull request it opens gets the review posted on it, as a comment and an `argos/verdict` status.
 - `build-frontend` waits for you to approve the wireframe before it writes any code.
-- The `build-*` workflows end with open pull requests. `deliver-issue` also merges them, once you approve the merge.
-- In a stack, each pull request above the first is rebased onto the base after the one below merges, which force-pushes its branch. It is checked and reviewed again, and you approve its new commit before it merges. The run stops on a conflict, a failed check, or a review that does not approve.
+- The `build-*` workflows end with open pull requests. `deliver-issue` also merges them, without asking you, once review approved the commit and its checks passed.
+- In a stack, each pull request above the first is rebased onto the base after the one below merges, which force-pushes its branch. It is checked and reviewed again, and it merges only if the new commit is approved and its checks pass. The run stops on a conflict, a failed check, or a review that does not approve.
 - `deliver-issue` merges only a commit that CI passed. A pull request with no CI checks is left open.
 - `review-change` only reads a pull request from a fork: it runs none of its code and pushes no fix.
 - Questions wait seven days. One left unanswered ends the run.

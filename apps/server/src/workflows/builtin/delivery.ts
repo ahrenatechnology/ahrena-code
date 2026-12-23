@@ -324,7 +324,7 @@ export const buildStack = Effect.fnUntraced(function* (
 
 /**
  * Move a layer onto the base once the one below it landed. The restack is a new commit, so it is
- * checked, reviewed, published and approved again before it can merge.
+ * checked, reviewed and published again, and only an approval of it lets it merge.
  */
 const restack = Effect.fnUntraced(function* (
   delivery: Delivery,
@@ -374,38 +374,14 @@ const restack = Effect.fnUntraced(function* (
         : inspected.why;
     return yield* stop(`${what} restackeado em ${headSha} não foi aprovado: ${why}`);
   }
-  const answer = yield* ask(`${at}/approval`, {
-    kind: "merge",
-    title: `O restack mudou o commit. Mergear #${opened.number} (${opened.layer}) em ${headSha}?`,
-    choices: ["Aprovar", "Não mergear"],
-    links: [{ label: `PR #${opened.number}`, url: opened.url }],
-    timeout: ANSWER_WITHIN,
-  });
-  if (Option.isNone(answer) || answer.value.choice !== "Aprovar") {
-    return yield* stop(`Merge não aprovado: ${what} e os de cima continuam abertos`);
-  }
   return headSha;
 });
 
-/** Merge the stack from the bottom up, each layer at a commit a person approved. */
+/** Merge the stack from the bottom up, each layer at a commit review approved and CI passed. */
 export const landStack = Effect.fnUntraced(function* (
   delivery: Delivery,
   stack: ReadonlyArray<StackedLayer>,
 ) {
-  const restackNote =
-    stack.length === 1
-      ? ""
-      : "\nCada camada acima da primeira é restackeada antes do merge, e o novo commit pede outra aprovação.";
-  const answer = yield* ask("merge-approval", {
-    kind: "merge",
-    title: `Mergear nesta ordem?\n${stack.map(({ opened }) => `#${opened.number} (${opened.layer}) em ${opened.headSha}`).join("\n")}${restackNote}`,
-    choices: ["Aprovar", "Não mergear"],
-    links: stack.map(({ opened }) => ({ label: `PR #${opened.number}`, url: opened.url })),
-    timeout: ANSWER_WITHIN,
-  });
-  if (Option.isNone(answer) || answer.value.choice !== "Aprovar") {
-    return yield* stop("Merge não aprovado: os PRs continuam abertos");
-  }
   for (const [at, layer] of stack.entries()) {
     const under = stack[at - 1];
     const { number, url } = layer.opened;
@@ -443,7 +419,7 @@ export const landStack = Effect.fnUntraced(function* (
     const { value } = yield* agent(`land/${at + 1}`, {
       ...inWorktree(delivery),
       returns: Landed,
-      brief: `A person approved merging ${url} at ${headSha}. Its lower layers are merged. Merge it into \`${delivery.base}\`. First find whether it is in a native stack: \`gh api --paginate repos/{owner}/{repo}/stacks\` lists them, layers bottom first; a 404 means the repository has none.\n- In a native stack: confirm that its head is exactly ${headSha} and that no open layer is below it, then land that layer alone with \`gh stack merge ${number} --yes --squash\`, never \`gh pr merge\`. \`gh stack merge\` has no head pin and reads a bare number as a stack number before a pull request number, so first confirm that no stack has number ${number}.\n- Otherwise: merge the way the repository merges, pinned to that commit (\`gh pr merge --match-head-commit ${headSha}\`).\nIf you cannot tell which kind it is, it is in a native stack and a stack has number ${number} or an open layer is below it, its base is another branch, its head is any other commit, a check is not green, or it conflicts, merge nothing: do not retarget, rebase, update or push; return \`merged\` false with the reason in Brazilian Portuguese. Delete no branch.\n\n${RULES}`,
+      brief: `The head ${headSha} of ${url} was approved by review and its required checks are green. Its lower layers are merged. Merge it into \`${delivery.base}\`. First find whether it is in a native stack: \`gh api --paginate repos/{owner}/{repo}/stacks\` lists them, layers bottom first; a 404 means the repository has none.\n- In a native stack: confirm that its head is exactly ${headSha} and that no open layer is below it, then land that layer alone with \`gh stack merge ${number} --yes --squash\`, never \`gh pr merge\`. \`gh stack merge\` has no head pin and reads a bare number as a stack number before a pull request number, so first confirm that no stack has number ${number}.\n- Otherwise: merge the way the repository merges, pinned to that commit (\`gh pr merge --match-head-commit ${headSha}\`).\nIf you cannot tell which kind it is, it is in a native stack and a stack has number ${number} or an open layer is below it, its base is another branch, its head is any other commit, a check is not green, or it conflicts, merge nothing: do not retarget, rebase, update or push; return \`merged\` false with the reason in Brazilian Portuguese. Delete no branch.\n\n${RULES}`,
     });
     if (!value.merged || value.headSha !== headSha) {
       return yield* stop(`PR #${number} não foi mergeado: ${value.reason}`);
