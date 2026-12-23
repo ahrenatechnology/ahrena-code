@@ -37,6 +37,9 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
+import * as Fiber from "effect/Fiber";
+import * as Duration from "effect/Duration";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -58,6 +61,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { MAX_WAIT_TIMEOUT_MS } from "../mcp/threadAccess.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
@@ -268,8 +272,11 @@ const boxToolkitLayer = (thread: BoxThread) => {
     Effect.gen(function* () {
       if ((yield* Ref.get(thread.launched)) !== threadId) return null;
       const linkOrigin = yield* Ref.get(thread.linkOrigin);
+      // A launched thread keeps its model, which is what a replayed launch answers with.
+      const launchedModel = (yield* Ref.get(thread.launchedWith))?.modelSelection;
       return {
         ...liveThreadShell(threadId, { runtimeMode: "full-access" }),
+        ...(launchedModel === undefined ? {} : { modelSelection: launchedModel }),
         projectId: boxProject,
         ...(linkOrigin === null ? {} : { linkOrigin }),
       };
@@ -3271,6 +3278,42 @@ it.effect("#644/AC-1 Ahrena Auto launches nothing past its eight handoffs", () =
       expect(refused.isError).toBe(true);
       expect(JSON.stringify(refused.content)).toContain("at most eight handoffs");
       expect(yield* Ref.get(thread.launched)).toBeNull();
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#644/AC-1 a linked machine that never answers does not hold Auto's other tasks", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* autoBox();
+      const arrived = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<void>();
+      yield* Ref.set(
+        thread.afterLaunch,
+        Deferred.succeed(arrived, undefined).pipe(Effect.andThen(Deferred.await(answer))),
+      );
+      const target = { environmentId: box.environmentId };
+      const hung = yield* autoDelegate(a, { target }).pipe(Effect.forkChild);
+      yield* Deferred.await(arrived);
+      const local = yield* autoDelegate(a, {
+        task: "Write the other part.",
+        clientRequestId: "auto-local",
+      }).pipe(Effect.forkChild);
+
+      yield* TestClock.adjust(Duration.millis(MAX_WAIT_TIMEOUT_MS));
+
+      const refused = yield* Fiber.join(hung);
+      expect(refused.isError, JSON.stringify(refused)).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain(
+        "The linked environment did not answer in time, and the task may already be running there.",
+      );
+      expect(placedOf(yield* Fiber.join(local)).childThreadId).not.toBeNull();
+
+      // The retry the message asks for records the one task there.
+      yield* Deferred.succeed(answer, undefined);
+      yield* Ref.set(thread.afterLaunch, Effect.void);
+      const retried = placedOf(yield* autoDelegate(a, { target }));
+      expect(retried.remoteChild?.environmentId).toBe(box.environmentId);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -3483,12 +3483,33 @@ const make = Effect.gen(function* () {
         auto ? autoHandoffLocks.withLock(scope.thread.threadId, effect) : effect;
       if (environmentId !== undefined) {
         // The task's child runs as an ordinary thread there; this thread keeps the task.
+        const delegation = remoteDelegation.delegate(scope, {
+          ...input,
+          title,
+          target: { ...input.target, environmentId },
+        });
         const { taskId } = yield* holdingHandoff(
-          remoteDelegation.delegate(scope, {
-            ...input,
-            title,
-            target: { ...input.target, environmentId },
-          }),
+          // Auto's other delegations wait on this one, so a silent machine is given up on.
+          // Both keys are idempotent, so a retry finds what already started there.
+          auto
+            ? delegation.pipe(
+                Effect.timeoutOrElse({
+                  duration: Duration.millis(MAX_WAIT_TIMEOUT_MS),
+                  orElse: () =>
+                    Effect.logWarning("remote-delegation.launch-unanswered", {
+                      environmentId,
+                      parentThreadId: scope.thread.threadId,
+                    }).pipe(
+                      Effect.andThen(
+                        failure(
+                          "orchestration_error",
+                          "The linked environment did not answer in time, and the task may already be running there. Retry with the same clientRequestId so no second task starts.",
+                        ),
+                      ),
+                    ),
+                }),
+              )
+            : delegation,
         );
         return yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
