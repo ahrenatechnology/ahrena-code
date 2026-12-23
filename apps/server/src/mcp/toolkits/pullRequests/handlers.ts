@@ -1390,19 +1390,27 @@ const make = Effect.gen(function* () {
         let offset = Number(cursor?.[1] ?? 0);
         let hostCursor = cursor?.[2] ?? "";
         const omitted: Array<string> = [];
+        let truncated = false;
         for (let pages = 0; ; pages++) {
           const slice = yield* pullRequests
             .diff({ ...ref, ...(hostCursor === "" ? {} : { cursor: hostCursor }) })
             .pipe(Effect.mapError(forgeFailure));
           const withheld = (slice.omittedFileStats ?? []).map((file) => file.path);
           let patch = slice.patch;
+          truncated ||= slice.truncated;
           if (input.path !== undefined) {
             patch = diffOfPath(slice.patch, input.path);
             // A file too large for the paged diff is only answered when asked for by name.
             if (withheld.includes(input.path)) {
-              patch = (yield* pullRequests
+              const named = yield* pullRequests
                 .diff({ ...ref, path: input.path })
-                .pipe(Effect.mapError(forgeFailure))).patch;
+                .pipe(Effect.mapError(forgeFailure));
+              patch = named.patch;
+              // The host counts a withheld file as truncation, which reading it by name undoes.
+              truncated = named.truncated;
+            } else {
+              const under = `${input.path}/`;
+              omitted.push(...withheld.filter((path) => path.startsWith(under)));
             }
           } else {
             omitted.push(...withheld);
@@ -1414,6 +1422,7 @@ const make = Effect.gen(function* () {
               diff: page.text,
               nextCursor: `${page.nextOffset}@${hostCursor}`,
               omitted,
+              truncated,
             };
           }
           // A filtered page can come up empty: read on, a bounded way, before answering.
@@ -1423,6 +1432,7 @@ const make = Effect.gen(function* () {
               diff: page.text,
               nextCursor: slice.nextCursor === null ? null : `0@${slice.nextCursor}`,
               omitted,
+              truncated,
             };
           }
           offset = 0;

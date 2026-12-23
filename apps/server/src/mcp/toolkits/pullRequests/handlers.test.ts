@@ -927,13 +927,17 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           });
           expect(yield* harness.call("pull_request_diff", { number: 3 })).toMatchObject({
             omitted: ["src/big.lock"],
+            truncated: true,
           });
           expect(
             (yield* harness.call("pull_request_diff", { number: 3, path: "src/a.ts" })).diff,
           ).toBe(wanted);
           expect(
-            (yield* harness.call("pull_request_diff", { number: 3, path: "src/big.lock" })).diff,
-          ).toBe(fileDiff("src/big.lock", 2));
+            yield* harness.call("pull_request_diff", { number: 3, path: "src" }),
+          ).toMatchObject({ omitted: ["src/big.lock"], truncated: true });
+          expect(
+            yield* harness.call("pull_request_diff", { number: 3, path: "src/big.lock" }),
+          ).toMatchObject({ diff: fileDiff("src/big.lock", 2), omitted: [], truncated: false });
         }),
       ),
     );

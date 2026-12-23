@@ -52,7 +52,7 @@ function harness(respond: (request: HttpClientRequest.HttpClientRequest) => Resp
   return { layer, requests };
 }
 
-const read = (path: string, ifNoneMatch?: string) =>
+const read = (path: string, ifNoneMatch?: string, maxResponseBytes?: number) =>
   Effect.gen(function* () {
     const reads = yield* GitHubRestReads.make;
     return yield* reads.get({
@@ -60,6 +60,7 @@ const read = (path: string, ifNoneMatch?: string) =>
       repository: "octo/hello",
       path,
       ...(ifNoneMatch === undefined ? {} : { ifNoneMatch }),
+      ...(maxResponseBytes === undefined ? {} : { maxResponseBytes }),
     });
   });
 
@@ -87,6 +88,20 @@ describe("GitHubRestReads", () => {
       const page = yield* read("repos/octo/hello", '"v1"');
       expect(page).toMatchObject({ notModified: true, body: "", nextPage: null });
       expect(fixture.requests[0]?.headers["if-none-match"]).toBe('"v1"');
+    }).pipe(Effect.provide(fixture.layer));
+  });
+
+  it.effect("drops a character the size limit cuts, and still refuses a binary body", () => {
+    const fixture = harness((request) =>
+      request.url.endsWith("/binary")
+        ? new Response(new Uint8Array([0xff, 0x61, 0x61]))
+        : new Response("aé"),
+    );
+    return Effect.gen(function* () {
+      const cut = yield* read("repos/octo/hello/text", undefined, 2);
+      const binary = yield* read("repos/octo/hello/binary", undefined, 2).pipe(Effect.flip);
+      expect(cut).toMatchObject({ body: "a", truncated: true });
+      expect(binary.detail).toContain("binary file");
     }).pipe(Effect.provide(fixture.layer));
   });
 

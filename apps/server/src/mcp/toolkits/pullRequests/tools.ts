@@ -817,6 +817,7 @@ const PullRequestDiffTool = Tool.make("pull_request_diff", {
     omitted: Schema.Array(Schema.String).annotate({
       description: "Files the host withheld from this page; read each with path.",
     }),
+    truncated: Schema.Boolean,
   }),
   failure: PullRequestToolError,
   dependencies: forgeDependencies,
