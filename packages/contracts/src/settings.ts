@@ -1529,7 +1529,21 @@ export const AUTO_DISPLAY_NAME_MAX_LENGTH = 40;
 
 const AutoDisplayName = TrimmedString.check(Schema.isMaxLength(AUTO_DISPLAY_NAME_MAX_LENGTH));
 
+const DEFAULT_MAX_HEAVY_AGENT_RUNS = 4;
+export const MIN_MAX_HEAVY_AGENT_RUNS = 1;
+export const MAX_MAX_HEAVY_AGENT_RUNS = 20;
+const MaxHeavyAgentRuns = Schema.Int.check(
+  Schema.isBetween({ minimum: MIN_MAX_HEAVY_AGENT_RUNS, maximum: MAX_MAX_HEAVY_AGENT_RUNS }),
+);
+
 export const ServerSettings = Schema.Struct({
+  /**
+   * Delegated `implementation`, `test` and `review` runs this machine executes at
+   * once. Runs past it wait queued; lowering it never stops an active one.
+   */
+  maxHeavyAgentRuns: MaxHeavyAgentRuns.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_MAX_HEAVY_AGENT_RUNS)),
+  ),
   // Keep existing installations enabled; disabling only gates new actions, never stored work.
   frameworkAgentCatalogEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
@@ -2410,6 +2424,7 @@ const ModelSelectionPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  maxHeavyAgentRuns: Schema.optionalKey(MaxHeavyAgentRuns),
   frameworkAgentCatalogEnabled: Schema.optionalKey(Schema.Boolean),
   frameworkAutoEnabled: Schema.optionalKey(Schema.Boolean),
   autoPersona: Schema.optionalKey(AutoPersona),

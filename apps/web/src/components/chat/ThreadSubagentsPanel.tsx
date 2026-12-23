@@ -8,6 +8,8 @@ import {
 } from "@t3tools/client-runtime/side-thread";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
+  heavyRunQueue,
+  heavyRunQueueLabel,
   formatSubagentDisplayTitle,
   resolveSubagentMetadata,
   subagentCardDetail,
@@ -189,13 +191,16 @@ function SubagentRowTrailing(props: {
   readonly status: ThreadSubagentOverviewRow["status"];
   readonly active: boolean;
   readonly attention?: string | null;
+  /** The row's second line says what the task waits for, so no status word beside the time. */
+  readonly queued?: boolean;
   readonly timing: ReturnType<typeof toSubagentElapsedInput>;
 }) {
   const m = useMessages();
   const failed = props.status === "failed";
   const hasElapsed = deriveSubagentElapsedMs(props.timing, 0) !== null;
   const showLabel =
-    props.active || failed || props.status === "waiting" || Boolean(props.attention) || !hasElapsed;
+    Boolean(props.attention) ||
+    (!props.queued && (props.active || failed || props.status === "waiting" || !hasElapsed));
   return (
     <span
       className={cn(
@@ -222,6 +227,10 @@ function SubagentRowTrailing(props: {
       ) : null}
     </span>
   );
+}
+
+function SubagentQueueLine(props: { readonly label: string }) {
+  return <span className="min-w-0 flex-1 truncate text-info">{props.label}</span>;
 }
 
 function SubagentRowLayout(props: {
@@ -348,6 +357,7 @@ function RemoteSubagentRow(props: {
 }) {
   const ctx = use(PanelCtx)!;
   const gt = useGT();
+  const m = useMessages();
   const trigger = useSideThreadTrigger();
   const { row, subagent } = props;
   const { remoteChild } = subagent;
@@ -373,6 +383,8 @@ function RemoteSubagentRow(props: {
     .get(remoteChild.environmentId)
     ?.find((entry) => entry.instanceId === subagent.providerInstanceId);
   const preview = formatCompactPreview(subagentDetailPreview(subagent));
+  const queue = heavyRunQueue({ ...subagent, status: row.status }, childShell?.source);
+  const queueLabel = queue ? heavyRunQueueLabel(queue, m) : null;
 
   return (
     <li className="list-none">
@@ -401,10 +413,13 @@ function RemoteSubagentRow(props: {
             status={row.status}
             active={row.active}
             timing={toSubagentElapsedInput(row)}
+            queued={queueLabel !== null}
           />
         }
         meta={
-          preview ? (
+          queueLabel !== null ? (
+            <SubagentQueueLine label={queueLabel} />
+          ) : preview ? (
             <span
               className={cn(
                 "min-w-0 flex-1 truncate",
@@ -420,6 +435,7 @@ function RemoteSubagentRow(props: {
         tooltip={
           <TooltipPopup side="left">
             <span className="block font-medium">{title}</span>
+            {queueLabel !== null ? <span className="block text-info">{queueLabel}</span> : null}
             <span className="block text-muted-foreground">
               {opener?.mode === "linked"
                 ? gt`Read the thread on ${{ label: remoteChild.label }}`
@@ -507,6 +523,12 @@ function SubagentRowItem(props: {
   const hasElapsed = deriveSubagentElapsedMs(timing, 0) !== null;
   // A parked agent is idle but alive; only its label and hover read as waiting.
   const shownStatus = status === "idle" && rawSubagent?.parked === true ? "waiting" : status;
+  const queue = heavyRunQueue({
+    status: shownStatus,
+    slotQueuePosition: subagent?.slotQueuePosition,
+  });
+  // A pending request outranks the queue: it is the person's move.
+  const queueLabel = queue && attention === null ? heavyRunQueueLabel(queue, m) : null;
   const stopTarget = resolvePanelSubagentStopTarget({
     subagent: rawSubagent ?? subagent,
     childThreadId,
@@ -662,10 +684,13 @@ function SubagentRowItem(props: {
             active={active}
             attention={attention}
             timing={timing}
+            queued={queueLabel !== null}
           />
         }
         meta={
-          modelLabel || branchLabel || preview ? (
+          queueLabel !== null ? (
+            <SubagentQueueLine label={queueLabel} />
+          ) : modelLabel || branchLabel || preview ? (
             <>
               {modelLabel ? <span className="shrink-0">{modelLabel}</span> : null}
               {branchLabel ? (
@@ -703,6 +728,7 @@ function SubagentRowItem(props: {
                 driver={driver}
                 elapsed={hasElapsed ? <AgentElapsed agent={timing} /> : null}
                 status={shownStatus}
+                statusLabel={queueLabel}
                 result={subagent.result}
                 progress={subagent.progress}
                 parentThread={ctx.currentThread ?? undefined}
@@ -715,7 +741,7 @@ function SubagentRowItem(props: {
             <TooltipPopup side="left">
               <span className="block font-medium">{title}</span>
               <span className="block text-muted-foreground">
-                {attention ?? threadRelationshipStatusLabel(shownStatus, m)}
+                {attention ?? queueLabel ?? threadRelationshipStatusLabel(shownStatus, m)}
               </span>
             </TooltipPopup>
           )

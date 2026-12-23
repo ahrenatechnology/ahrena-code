@@ -598,6 +598,17 @@ export const ExplicitThreadHandoff = Schema.Struct({
 });
 export type ExplicitThreadHandoff = typeof ExplicitThreadHandoff.Type;
 
+/** What a delegated task is for. */
+export const OrchestrationV2TaskRole = Schema.Literals([
+  "implementation",
+  "research",
+  "review",
+  "design",
+  "test",
+  "general",
+]);
+export type OrchestrationV2TaskRole = typeof OrchestrationV2TaskRole.Type;
+
 export const DistinctTaskLane = Schema.Struct({
   objective: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
   reason: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
@@ -679,6 +690,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   explicitHandoff: Schema.optional(Schema.NullOr(ExplicitThreadHandoff)),
   continuationFrom: Schema.optional(ThreadId),
   taskLane: Schema.optional(DistinctTaskLane),
+  /** The role the thread was delegated under; heavy roles share the machine's run slots. */
+  taskRole: Schema.optional(OrchestrationV2TaskRole),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -1350,6 +1363,11 @@ export const OrchestrationV2Subagent = Schema.Struct({
    * thread open; clients show it as waiting.
    */
   parked: Schema.optional(Schema.Literal(true)),
+  /**
+   * Set while the task's run waits for one of the machine's heavy run slots
+   * (`maxHeavyAgentRuns`): its place in that queue, 1 being the next to start.
+   */
+  slotQueuePosition: Schema.optional(PositiveInt),
   progress: Schema.optional(Schema.String),
   workflow: Schema.optional(OrchestrationV2SubagentWorkflow),
   result: Schema.NullOr(Schema.String),
@@ -3757,6 +3775,8 @@ export const OrchestrationV2Command = Schema.Union([
     group: Schema.optional(ThreadGroup),
     /** Only the server sets this; a client's thread.create never carries one. */
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
+    /** Only the server sets this, with `linkOrigin`: the role of a linked environment's task. */
+    taskRole: Schema.optional(OrchestrationV2TaskRole),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
@@ -4262,6 +4282,7 @@ export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("delegated_task.request"),
     lane: Schema.optional(DistinctTaskLane),
+    role: Schema.optional(OrchestrationV2TaskRole),
     agentSelection: Schema.optional(FrameworkSpecialistSelection),
     handoff: Schema.optional(TrimmedNonEmptyString),
     ...OrchestrationV2CreationFields,
