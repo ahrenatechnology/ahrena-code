@@ -222,6 +222,14 @@ describe("findGhApiUse", () => {
     "cd .. && gh pr view",
     "cd ~/other && gh pr view",
     "pushd /elsewhere && gh pr view",
+    "GH_TOKEN=$BOT gh pr review 12 --approve",
+    "GITHUB_TOKEN=x gh pr view",
+    "GH_ENTERPRISE_TOKEN=x gh pr view",
+    "GITHUB_ENTERPRISE_TOKEN=x gh pr view",
+    "GH_CONFIG_DIR=/other gh pr comment 12 -b x",
+    "GIT_DIR=/other/.git gh pr comment 12 -b x",
+    "GIT_WORK_TREE=/other gh pr view",
+    "export GH_TOKEN=x; gh pr view",
   ])("allows %j, which may target another repository", (command) => {
     assert.isNull(toolFor(command));
   });

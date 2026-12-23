@@ -385,12 +385,17 @@ interface ShellState {
   elsewhere: boolean;
 }
 
+/* These pick another login or repository than the tools use. */
+const ELSEWHERE_ASSIGNMENT =
+  /^(?:GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|GH_CONFIG_DIR|GIT_DIR|GIT_WORK_TREE)=/;
+
 function trackShell(
   state: ShellState,
   simple: ReadonlyArray<string>,
   context: GhCommandContext,
 ): void {
   for (const word of simple) {
+    state.elsewhere ||= ELSEWHERE_ASSIGNMENT.test(word);
     const assignment = /^GH_(REPO|HOST)=(.*)$/.exec(word);
     if (assignment === null) continue;
     const value = assignment[2] ?? "";
