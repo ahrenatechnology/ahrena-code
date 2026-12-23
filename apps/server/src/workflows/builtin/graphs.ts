@@ -77,7 +77,7 @@ const stack = (kinds: ReadonlyArray<LayerKind>): Part => ({
   steps: layer(kinds),
 });
 
-/** A layer moved onto the base after the one below it merged is approved again. */
+/** A layer moved onto the base after the one below it merged is reviewed again. */
 const restack: ReadonlyArray<Part> = [
   agent("{}/restack"),
   stopWhen("O restack parou"),
@@ -85,13 +85,9 @@ const restack: ReadonlyArray<Part> = [
   when("o check passou", ...review("{}/restack/review/1")),
   when("há um veredito", agent("{}/restack/publish")),
   stopWhen("O commit restackeado não foi aprovado"),
-  ask("{}/restack/approval"),
-  stopWhen("Merge não aprovado"),
 ];
 
 const land: ReadonlyArray<Part> = [
-  ask("merge-approval"),
-  stopWhen("Merge não aprovado: os PRs continuam abertos"),
   {
     repeat: "por PR, de baixo para cima",
     steps: [
