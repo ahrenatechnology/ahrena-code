@@ -28,6 +28,7 @@ import WorkflowExpiryIndexesMigration from "../../apps/server/src/persistence/Mi
 import WorkflowRunningStepIndexMigration from "../../apps/server/src/persistence/Migrations/156_WorkflowRunningStepIndex.ts";
 import WorkflowRunsParentWaitIndexMigration from "../../apps/server/src/persistence/Migrations/158_WorkflowRunsParentWaitIndex.ts";
 import WorkflowRunBuiltInMigration from "../../apps/server/src/persistence/Migrations/164_WorkflowRunBuiltIn.ts";
+import WorkflowRunStartedByMigration from "../../apps/server/src/persistence/Migrations/165_WorkflowRunStartedBy.ts";
 import type { WorkflowDefinition } from "../../apps/server/src/workflows/workflow.ts";
 import {
   type AgentResult,
@@ -108,6 +109,7 @@ const world = Effect.fn("gradeWorkflow.world")(function* (
       Effect.andThen(WorkflowRunningStepIndexMigration),
       Effect.andThen(WorkflowRunsParentWaitIndexMigration),
       Effect.andThen(WorkflowRunBuiltInMigration),
+      Effect.andThen(WorkflowRunStartedByMigration),
     ),
     database,
   );
