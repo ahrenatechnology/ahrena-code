@@ -579,8 +579,9 @@ const CONJUNCTIONS = new Set(["and", "or", "then"]);
 const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
 // Built-ins an `answer` turn may call besides the file writes and Bash (judged below). Everything
-// else is refused, except `Agent` running web-fetch: its own calls pass this same guard, which
-// `isolation` would leave. NotebookRead only reads; AskUserQuestion only asks and changes nothing.
+// else is refused, except `Agent` running web-fetch: its calls pass the guard of the turn they run
+// in, and `isolation` would run it outside. NotebookRead only reads; AskUserQuestion only asks and
+// changes nothing.
 const ANSWER_ALLOWED_BUILTINS = new Set([
   "Read",
   "NotebookRead",
@@ -886,8 +887,9 @@ export interface AutoRequestedSendOffer {
 
 /**
  * One guard per `answer` turn: it reads (Bash only when read-only) and creates new files in the
- * write roots, never replacing or editing one it did not create. It never spawns or sends, except to
- * its child tasks, to the user's own threads when they asked, or a message the user approved.
+ * write roots, never replacing or editing one it did not create. It spawns only the web-fetch agent
+ * and never sends, except to its child tasks, to the user's own threads when they asked, or a
+ * message the user approved.
  */
 export function makeAutoAnswerGuard(
   cwd: string | null,

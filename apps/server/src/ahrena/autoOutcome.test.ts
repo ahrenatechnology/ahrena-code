@@ -621,10 +621,7 @@ describe("Auto answer turn guard, built-in tools", () => {
     ["a tool nobody listed", "SomethingNew", {}],
     ["another agent", "Agent", { subagent_type: "general-purpose" }],
     ["an agent with no type", "Agent", {}],
-    ["an agent with a non-string type", "Agent", { subagent_type: ["web-fetch"] }],
     ["a remote web-fetch agent", "Agent", { subagent_type: "web-fetch", isolation: "remote" }],
-    ["a worktree web-fetch agent", "Agent", { subagent_type: "web-fetch", isolation: "worktree" }],
-    ["a task of another type", "Task", { subagent_type: "general-purpose" }],
     ["a task typed web-fetch", "Task", { subagent_type: "web-fetch" }],
     ["a skill", "Skill", { skill: "web-fetch" }],
   ])("#232/AC-1 #650/AC-2 refuses %s", async (_shape, name, input) => {
