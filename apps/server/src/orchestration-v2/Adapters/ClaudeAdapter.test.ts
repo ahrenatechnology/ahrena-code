@@ -88,12 +88,14 @@ import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
+import { TerminalToolkit } from "../../mcp/toolkits/terminal/tools.ts";
 import { HomeWidgetToolkit } from "../../mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../mcp/toolkits/feedback/tools.ts";
+import { GitHubToolkit } from "../../mcp/toolkits/github/tools.ts";
 import { IssuesToolkit } from "../../mcp/toolkits/issues/tools.ts";
 import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
 import { PullRequestsToolkit } from "../../mcp/toolkits/pullRequests/tools.ts";
@@ -821,6 +823,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ...Object.values(ProjectToolkit.tools),
       ...Object.values(EnvironmentToolkit.tools),
       ...Object.values(ThemeToolkit.tools),
+      ...Object.values(TerminalToolkit.tools),
       ...Object.values(HomeWidgetToolkit.tools),
       ...Object.values(PreviewControlsToolkit.tools),
       ...Object.values(HtmlToolkit.tools),
@@ -844,6 +847,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       device: DeviceToolkit,
       environment: EnvironmentToolkit,
       feedback: FeedbackToolkit,
+      github: GitHubToolkit,
       homeWidgets: HomeWidgetToolkit,
       html: HtmlToolkit,
       issues: IssuesToolkit,
@@ -853,6 +857,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       previewControls: PreviewControlsToolkit,
       project: ProjectToolkit,
       pullRequests: PullRequestsToolkit,
+      terminal: TerminalToolkit,
       theme: ThemeToolkit,
       thread: ThreadToolkit,
       toolSearch: ToolSearchToolkit,

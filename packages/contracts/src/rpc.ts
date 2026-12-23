@@ -301,6 +301,9 @@ import {
   PullRequestFilterOptionsInput,
   PullRequestOperationError,
   PullRequestReactionInput,
+  PullRequestStartReviewError,
+  PullRequestStartReviewInput,
+  PullRequestStartReviewResult,
   PullRequestRef,
   PullRequestRoutingResult,
   PullRequestRoutingIdentityInput,
@@ -482,6 +485,8 @@ import {
   WorkflowAnswerInput,
   WorkflowRequestError,
   WorkflowDefinitionChangeResult,
+  WorkflowDefinitionDraftInput,
+  WorkflowDefinitionDraftResult,
   WorkflowDefinitionDeleteInput,
   WorkflowDefinitionFiles,
   WorkflowDefinitionGetInput,
@@ -497,6 +502,8 @@ import {
   WorkflowCounts,
   WorkflowRunsUpdate,
   WorkflowRunsSubscribeInput,
+  WorkflowStartInput,
+  WorkflowStartResult,
 } from "./workflow.ts";
 import {
   ScheduledTaskDeleteInput,
@@ -732,11 +739,13 @@ export const WS_METHODS = {
   workflowsCounts: "workflows.counts",
   workflowsGet: "workflows.get",
   workflowsAbout: "workflows.about",
+  workflowsStart: "workflows.start",
   workflowsAnswer: "workflows.answer",
   workflowsResume: "workflows.resume",
   workflowsCancel: "workflows.cancel",
   workflowsGetDefinition: "workflows.getDefinition",
   workflowsSaveDefinition: "workflows.saveDefinition",
+  workflowsDraftDefinition: "workflows.draftDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
   workflowsGraph: "workflows.graph",
 
@@ -779,6 +788,7 @@ export const WS_METHODS = {
   pullRequestsArtifacts: "pullRequests.artifacts",
   pullRequestsReviewGuide: "pullRequests.reviewGuide",
   pullRequestsGenerateReviewGuide: "pullRequests.generateReviewGuide",
+  pullRequestsStartReview: "pullRequests.startReview",
   pullRequestsThreadComments: "pullRequests.threadComments",
   pullRequestsDiffFileContents: "pullRequests.diffFileContents",
   pullRequestsFilesViewed: "pullRequests.filesViewed",
@@ -1547,6 +1557,13 @@ const WsPullRequestsReviewGuideRpc = Rpc.make(WS_METHODS.pullRequestsReviewGuide
   payload: PullRequestRef,
   success: PullRequestReviewGuideResult,
   error: PullRequestRpcError,
+});
+
+/** Launches an Argos thread on an open pull request of a repository linked to the project. */
+const WsPullRequestsStartReviewRpc = Rpc.make(WS_METHODS.pullRequestsStartReview, {
+  payload: PullRequestStartReviewInput,
+  success: PullRequestStartReviewResult,
+  error: Schema.Union([PullRequestStartReviewError, EnvironmentAuthorizationError]),
 });
 
 const WsPullRequestsGenerateReviewGuideRpc = Rpc.make(WS_METHODS.pullRequestsGenerateReviewGuide, {
@@ -2714,6 +2731,12 @@ const WsWorkflowsAboutRpc = Rpc.make(WS_METHODS.workflowsAbout, {
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkflowsStartRpc = Rpc.make(WS_METHODS.workflowsStart, {
+  payload: WorkflowStartInput,
+  success: WorkflowStartResult,
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsWorkflowsAnswerRpc = Rpc.make(WS_METHODS.workflowsAnswer, {
   payload: WorkflowAnswerInput,
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
@@ -2739,6 +2762,12 @@ const WsWorkflowsSaveDefinitionRpc = Rpc.make(WS_METHODS.workflowsSaveDefinition
   payload: WorkflowDefinitionSaveInput,
   success: WorkflowDefinitionChangeResult,
   error: EnvironmentAuthorizationError,
+});
+
+const WsWorkflowsDraftDefinitionRpc = Rpc.make(WS_METHODS.workflowsDraftDefinition, {
+  payload: WorkflowDefinitionDraftInput,
+  success: WorkflowDefinitionDraftResult,
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 });
 
 const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefinition, {
@@ -2968,11 +2997,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsCountsRpc,
   WsWorkflowsGetRpc,
   WsWorkflowsAboutRpc,
+  WsWorkflowsStartRpc,
   WsWorkflowsAnswerRpc,
   WsWorkflowsResumeRpc,
   WsWorkflowsCancelRpc,
   WsWorkflowsGetDefinitionRpc,
   WsWorkflowsSaveDefinitionRpc,
+  WsWorkflowsDraftDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsWorkflowsGraphRpc,
   WsScheduledTasksSubscribeRpc,
@@ -3011,6 +3042,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPullRequestsArtifactsRpc,
   WsPullRequestsReviewGuideRpc,
   WsPullRequestsGenerateReviewGuideRpc,
+  WsPullRequestsStartReviewRpc,
   WsPullRequestsThreadCommentsRpc,
   WsPullRequestsDiffFileContentsRpc,
   WsPullRequestsFilesViewedRpc,

@@ -59,7 +59,7 @@ import { useVisibleElapsedClock } from "./use-visible-second-clock";
 import { useSubagentStop } from "./useSubagentStop";
 import { MetaSeparator, ThreadWorkflowGroup } from "./ThreadWorkflowGroup";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { useLinkedThreadReach } from "../../state/linkedThread";
+import { useLinkedThreadReach, useRemoteChildShell } from "../../state/linkedThread";
 
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
@@ -596,6 +596,7 @@ function AgentRowBody(props: {
   const { row, tree } = props;
   const gt = useGT();
   const messages = useMessages();
+  const remoteShell = useRemoteChildShell(row.subagent);
   const displaySubagent =
     row.subagent ??
     (row.childShell !== null
@@ -624,7 +625,12 @@ function AgentRowBody(props: {
       : row.childThreadId !== null
         ? { environmentId: tree.environmentId, threadId: row.childThreadId }
         : null;
-  const presentation = resolveSubagentRowPresentation(displaySubagent, target !== null, messages);
+  const presentation = resolveSubagentRowPresentation(
+    displaySubagent,
+    target !== null,
+    messages,
+    remoteShell,
+  );
 
   return (
     <TreeRow

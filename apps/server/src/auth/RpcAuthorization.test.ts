@@ -81,6 +81,8 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.terminalClear,
       WS_METHODS.terminalClose,
       WS_METHODS.previewStopLocalServer,
+      // Drafting a definitions file takes what saving one does.
+      WS_METHODS.workflowsDraftDefinition,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthTerminalOperateScope);
     }
@@ -110,6 +112,7 @@ describe("RPC authorization scopes", () => {
   it("lets readers inspect workflow runs while keeping steering behind operate scope", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.workflowsGet)).toBe(AuthOrchestrationReadScope);
     for (const method of [
+      WS_METHODS.workflowsStart,
       WS_METHODS.workflowsAnswer,
       WS_METHODS.workflowsResume,
       WS_METHODS.workflowsCancel,

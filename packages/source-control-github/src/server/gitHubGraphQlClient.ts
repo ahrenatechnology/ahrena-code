@@ -29,6 +29,9 @@ const hasQueryCost = Schema.is(
   }),
 );
 
+const carriesData = (data: unknown): boolean =>
+  typeof data === "object" && data !== null && Object.values(data).some((value) => value !== null);
+
 /**
  * The credential a refused answer was given to, as the not-found error records it, and whether
  * every miss is under `repository`: GitHub then read the repository with that credential.
@@ -140,6 +143,7 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
               operation: target.operation,
               resource: "graphql",
               allowReserve: target.allowReserve ?? (yield* SourceControlRateLimit.Interactive),
+              readOnly: request.kind === "query",
             },
             (headers, held) =>
               next({ ...request, query, headers: Headers.setAll(request.headers, headers) }).pipe(
@@ -150,6 +154,10 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
                 }),
                 Effect.map((answer) => {
                   const status = answer.status;
+                  const points =
+                    request.kind === "query" && hasQueryCost(answer.data)
+                      ? { points: answer.data.rateLimit.cost }
+                      : {};
                   const responseHeaders = answer.headers ?? Headers.empty;
                   const limit = GitHubRequestPolicy.rateLimitTag({
                     status: status ?? 200,
@@ -173,9 +181,21 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
                       (error) => error["type"] === "NOT_FOUND" || error["type"] === "FORBIDDEN",
                     );
                   return limit
-                    ? { _tag: limit, status, headers: responseHeaders }
+                    ? {
+                        _tag: limit,
+                        ...points,
+                        status,
+                        headers: responseHeaders,
+                        // Quota headers alone do not say the write was refused: the point it
+                        // spent may be the last one.
+                        applied:
+                          request.kind !== "query" &&
+                          (carriesData(answer.data) ||
+                            !errors.some(GitHubRequestPolicy.namesRateLimitError)),
+                      }
                     : {
                         _tag: "Ok" as const,
+                        ...points,
                         // The origin is local; never trust one GitHub's answer carries.
                         value: {
                           ...answer,
@@ -324,6 +344,9 @@ export const batchKey = (context: Context.Context<GitHubGraphQlTarget>) => {
       ?.credentialFingerprint ?? null,
     // A repository whose credential could not be chosen batches alone, never under another's.
     scoped === null ? null : (scoped.held?.fingerprint ?? `unchosen:${scoped.repository}`),
+    // The batch falls back as its first lookup may, so a ruled repository batches apart.
+    scoped?.ruled ?? false,
+    Context.get(context, SourceControlRateLimit.CredentialFallback),
     Context.getOrElse(context, SourceControlRateLimit.CredentialScope, () => ""),
   ]);
 };

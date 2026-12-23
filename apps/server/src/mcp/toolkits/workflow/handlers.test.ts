@@ -272,3 +272,18 @@ it.effect("a paged list asks for one run more than its limit to say whether more
     expect(asked).toEqual([{ limit: 3 }, { limit: 4, before: "r0" }, {}]);
   }),
 );
+
+it.effect("#670/AC-2 a run started through the tool names the invoking client", () =>
+  Effect.gen(function* () {
+    const named: Array<unknown> = [];
+    const workflows = {
+      start: (_name: string, _input: unknown, options: { readonly startedBy?: unknown }) =>
+        Effect.sync(() => (named.push(options.startedBy), { runId: "run-1" })),
+      get: () => Effect.succeed(emptyRun),
+    };
+    yield* call({ action: "start", workflow: "release", idempotencyKey: "named" }).pipe(
+      Effect.provide(handlersWith(workflows, { client: fullAccess })),
+    );
+    expect(named).toEqual([{ label: fullAccess.label }]);
+  }),
+);

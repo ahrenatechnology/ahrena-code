@@ -627,6 +627,68 @@ it.effect("gives the guest a command's detail and output, but no file diffs", ()
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("gives the guest a GitHub quota item without its logins", () =>
+  Effect.gen(function* () {
+    const { guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const quota = yield* writeItem("item:quota", {
+      type: "dynamic_tool",
+      status: "completed",
+      toolName: "ahrena-code.github_quota",
+      input: {},
+      output: { balances: [{ source: "gh", login: "octo-login" }] },
+    });
+
+    const detail = (yield* guestShares.item(session, quota)).item;
+    assert.deepInclude(detail, { type: "dynamic_tool", toolName: "ahrena-code.github_quota" });
+    assert.notInclude(JSON.stringify(detail), "octo-login");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+// Stored forms that name the quota tool somewhere other than in the tool name.
+it.effect.each([
+  {
+    form: "the Windows shell fallback",
+    fields: {
+      type: "command_execution",
+      input: "'{}' | & $env:AHRENA_ACP_MCP_CALL github_quota -",
+      output: "octo-login",
+    },
+  },
+  {
+    form: "a later call in one shell command",
+    fields: {
+      type: "dynamic_tool",
+      toolName: "ahrena-code.orchestrator_capabilities",
+      input: {
+        command: "acp-mcp-call orchestrator_capabilities '{}' && acp-mcp-call github_quota '{}'",
+      },
+      output: "octo-login",
+    },
+  },
+  {
+    form: "an OpenCode Code Mode script",
+    fields: {
+      type: "dynamic_tool",
+      toolName: "execute",
+      input: { code: 'return await tools["ahrena-code"].github_quota({});' },
+      output: "octo-login",
+    },
+  },
+] as const)("gives the guest no logins from $form", ({ fields }) =>
+  Effect.gen(function* () {
+    const { guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const quota = yield* writeItem("item:quota-form", { status: "completed", ...fields });
+
+    const detail = (yield* guestShares.item(session, quota)).item;
+    assert.notInclude(JSON.stringify(detail), "octo-login");
+    if (fields.type !== "command_execution") return;
+    const frames = yield* Stream.runCollect(yield* guestShares.commandOutput(session, quota));
+    assert.deepEqual(Array.from(frames), []);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("gives the guest a failed edit without the text it tried to write", () =>
   Effect.gen(function* () {
     const { orchestrator, guestShares, credential } = yield* shareThread;

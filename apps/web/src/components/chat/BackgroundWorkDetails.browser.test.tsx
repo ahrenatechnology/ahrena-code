@@ -1,4 +1,5 @@
 import "~/index.css";
+import { RegistryProvider } from "@effect/atom-react";
 import {
   EnvironmentId,
   NodeId,
@@ -35,6 +36,32 @@ vi.mock(import("../../state/orchestration"), async (importOriginal) => {
     },
   };
 });
+
+const projected = vi.hoisted(() => ({
+  parent: null as unknown,
+  shells: new Map<string, unknown>(),
+}));
+function setup(): void {
+  projected.parent = null;
+  projected.shells.clear();
+}
+vi.mock(import("../../state/threads"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const { Atom } = await import("effect/reactivity");
+  const parentAtom = Atom.make(() => projected.parent);
+  return {
+    ...actual,
+    environmentThreadDetails: {
+      ...actual.environmentThreadDetails,
+      threadAtom: (() => parentAtom) as never,
+    },
+  };
+});
+vi.mock(import("../../state/entities"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useQuietThreadShell: ((ref: { threadId: string } | null) =>
+    ref ? (projected.shells.get(ref.threadId) ?? null) : null) as never,
+}));
 
 import { render } from "../../../test/render";
 import { backgroundWorkNowItems } from "./ThreadActivityBanners";
@@ -179,4 +206,77 @@ it("offers Details for a task the line already shows only when the line is cut o
   await screen.rerender(view(601));
   await screen.getByRole("button", { name: "Details", exact: true }).click();
   await expect.element(page.getByText("Command output stream")).toBeVisible();
+});
+
+it("reads a pending task with no turn item as queued or held, not as its child thread (#642/AC-1 #642/AC-2)", async () => {
+  setup();
+  const record = (id: string, fields: object) => ({
+    id: NodeId.make(id),
+    origin: "app_owned",
+    status: "pending",
+    ...fields,
+  });
+  projected.parent = {
+    projection: {
+      subagents: [
+        record("queued", { slotQueuePosition: 2 }),
+        record("linked", {
+          status: "running",
+          remoteChild: {
+            environmentId: EnvironmentId.make("boat"),
+            threadId: ThreadId.make("linked-child"),
+          },
+        }),
+        record("held", { status: "idle" }),
+        record("working", { status: "running" }),
+      ],
+    },
+  };
+  projected.shells.set("queued-child", { source: { status: "idle" } });
+  projected.shells.set("linked-child", {
+    source: { status: "queued", activityRunStatus: null, latestRunId: null },
+  });
+  projected.shells.set("held-child", { source: { status: "completed" } });
+  projected.shells.set("working-child", { source: { status: "running" } });
+  const task = (taskId: string, childThreadId?: string) => ({
+    taskId,
+    kind: "subagent" as const,
+    description: `Task ${taskId}`,
+    ...(childThreadId ? { childThreadId: ThreadId.make(childThreadId) } : {}),
+  });
+  await using screen = await render(
+    <RegistryProvider>
+      <ThreadNow
+        attention={null}
+        goal={null}
+        work={
+          backgroundWorkNowItems({
+            environmentId: EnvironmentId.make("mac"),
+            threadId: ThreadId.make("parent"),
+            tasks: [
+              task("queued", "queued-child"),
+              task("linked"),
+              task("held", "held-child"),
+              task("working", "working-child"),
+            ],
+            turnItems: [],
+            stopDisabled: false,
+            stopping: false,
+            onStop: async () => undefined,
+            onOpenThread: () => undefined,
+          }).background
+        }
+      />
+    </RegistryProvider>,
+    { locale: "pt-BR" },
+  );
+  await screen.getByRole("button", { name: "Detalhes", exact: true }).click();
+  const details = page.getByRole("region", { name: "Trabalho em segundo plano" });
+  const row = (id: string) =>
+    details.getByText(`Task ${id}`, { exact: true }).element().parentElement?.textContent;
+  await expect.element(details.getByText("Task queued", { exact: true })).toBeVisible();
+  expect(row("queued")).toBe("Task queuedNa fila: aguardando vaga nesta máquina (posição 2)");
+  expect(row("linked")).toBe("Task linkedNa fila: aguardando vaga nesta máquina");
+  expect(row("held")).toBe("Task heldOcioso · pode ser retomado");
+  expect(row("working")).toBe("Task workingEm execução");
 });

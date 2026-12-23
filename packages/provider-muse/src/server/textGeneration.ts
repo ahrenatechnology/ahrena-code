@@ -333,6 +333,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
             operation,
             detail: "Muse returned invalid structured output.",
             cause,
+            invalidReply: true,
           }),
       ),
     );

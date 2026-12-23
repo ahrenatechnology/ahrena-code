@@ -1825,6 +1825,7 @@ export function PullRequestDetailPanel({
           repositoryUrl={repositoryUrl}
           openOnHostText={openOnHostText}
           onBack={onBack}
+          reviewProject={{ environmentId, projectId: reference.projectId }}
         />
         <div className="mr-4 flex h-7 shrink-0 select-none items-center justify-end gap-1">
           {detail ? (

@@ -1,6 +1,11 @@
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AuthAdministrativeClientScopes, connectDeviceVerificationCode } from "@t3tools/contracts";
+import {
+  AuthAdministrativeClientScopes,
+  type AuthClientSession,
+  AuthSessionId,
+  connectDeviceVerificationCode,
+} from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -1094,4 +1099,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       ),
     );
   },
+);
+
+it.effect("#670/AC-1 names the connected client by its own session, or generically", () =>
+  Effect.gen(function* () {
+    const sessionId = AuthSessionId.make("session-laptop");
+    const named = (current: boolean, label: string) =>
+      ({ current, client: { label, deviceType: "desktop" } }) as AuthClientSession;
+    const listing = (sessions: ReadonlyArray<AuthClientSession>) =>
+      EnvironmentAuth.currentClientCaller(
+        { listClientSessions: () => Effect.succeed(sessions) },
+        sessionId,
+      );
+    expect(yield* listing([named(false, "Phone"), named(true, "Laptop")])).toEqual({
+      label: "Laptop",
+      sessionId,
+    });
+    expect(
+      yield* EnvironmentAuth.currentClientCaller(
+        {
+          listClientSessions: () =>
+            Effect.fail(
+              new EnvironmentAuth.ServerAuthSessionsListError({ cause: new Error("down") }),
+            ),
+        },
+        sessionId,
+      ),
+    ).toEqual({ label: "Ahrena Code client", sessionId });
+  }),
 );

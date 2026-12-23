@@ -92,10 +92,11 @@ export function resolveSubagentRowPresentation(
   >,
   canOpenRemote = false,
   resolve: MessageResolver = mSource,
+  /** The thread carrying a task delegated to a linked machine, when this app is connected there. */
+  childShell?: Parameters<typeof heavyRunQueue>[1],
 ): SubagentRowPresentation {
   const live = isActiveSubagentStatus(subagent.status);
-  // No thread shell here, so only a task that reports its position reads as queued.
-  const queue = heavyRunQueue(subagent);
+  const queue = heavyRunQueue(subagent, childShell);
   return {
     title: rowTitle(subagent, resolve),
     detail: subagentCardPreview(subagent),

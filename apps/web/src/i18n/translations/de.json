@@ -1727,6 +1727,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Terminal ", ["count"], "-mal gelesen"],
+        "other": ["Terminal ", ["count"], "-mal gelesen"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, das Terminal ", ["count"], "-mal zu lesen"],
+        "other": ["Versucht, das Terminal ", ["count"], "-mal zu lesen"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -2606,6 +2626,26 @@
       {
         "one": [["merged"], " Pull Request gemergt, ", ["queued"], " eingereiht"],
         "other": [["merged"], " Pull Requests gemergt, ", ["queued"], " eingereiht"]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub-Kontingent ", ["count"], "-mal geprüft"],
+        "other": ["GitHub-Kontingent ", ["count"], "-mal geprüft"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "-mal versucht, das GitHub-Kontingent zu prüfen"],
+        "other": [["count"], "-mal versucht, das GitHub-Kontingent zu prüfen"]
       }
     ]
   ],
@@ -5920,6 +5960,7 @@
   "39521aab44a1af98": "Pull Request reviewen",
   "38fde2d59c82c5f1": "Pull Request mergen",
   "22f467e9b33118ac": "CI-Logs lesen",
+  "8aa95f7eb6cef654": "GitHub-Kontingent prüfen",
   "19a158e0e79f75a5": "CI erneut ausführen",
   "c0ccdf04ac123a4d": "Issues auflisten",
   "7ecbb6ac7c1ff728": "Ein Issue lesen",
@@ -13192,6 +13233,7 @@
     ")"
   ],
   "9b4dc845e7cc8735": "Entwicklung starten",
+  "cec66d933a28f1ab": "Dieser Thread ist bereits neben dem Panel geöffnet.",
   "72676bb6ee0259c2": "Status",
   "b41dac24853bef0c": "Beteiligung",
   "5bcb1854d06fdb27": [["hidden"], " ausgeblendet"],
@@ -14995,6 +15037,7 @@
   "1549a5d96bbb3b25": "Genehmigen",
   "f398801cdffd7c63": "Von dir genehmigt",
   "7a05b13179a956f4": "Ohne Schreibzugriff ist deine Genehmigung sichtbar, zählt aber nicht zu den erforderlichen Reviews.",
+  "2b28f45376f05f99": "Review konnte nicht gestartet werden",
   "0521b5748d7f17ca": "Änderungen anfordern",
   "3b15f9504d621ef8": "Das Review konnte nicht abgeschickt werden",
   "796008d45d7ae861": "Der Host hat das Review abgelehnt. Dein Entwurf ist noch da, um es erneut zu versuchen.",
@@ -15749,6 +15792,7 @@
   "a47b852425d1385a": "Gemergt",
   "1b604ba15b1939c0": "Auf dem Host öffnen",
   "90affb45e8855742": ["Auf ", ["host"], " öffnen"],
+  "4aa549a5d5d1abf0": "Review starten",
   "3e8600bbd366d3b6": "Link kopieren",
   "dbffeb94bb6f66bb": "Anderes kopieren",
   "6a3ad942ccef649c": "Der Link konnte nicht kopiert werden",
@@ -23541,6 +23585,12 @@
   "31d67745f32ff01e": "7 Tage",
   "034099202926ab1d": "30 Tage",
   "c641e18bae73f231": "90 Tage",
+  "19f88337bb7eecf2": "Baut ein Frontend-Feature in Schichten, je ein Pull Request.",
+  "a8bc9520120fa6db": "Baut eine Backend-Fähigkeit in Schichten, je ein Pull Request.",
+  "0afd32be8aaab27a": "Baut ein Datenprodukt in Schichten, je ein Pull Request.",
+  "1f1cc9ff7baec412": "Führt ein Issue oder eine Anfrage durch Planung, Umsetzung, Review und Merge.",
+  "4c75d112012b1cc0": "Prüft einen Pull Request, behebt die Funde und veröffentlicht das Urteil.",
+  "5788f0f68483ef48": "Integriert",
   "ce090394867122c2": "Ohne Speichern verlassen? Deine Änderungen an dieser Datei gehen verloren.",
   "b2b0196ed100a298": "Ungespeicherte Änderungen",
   "e2c568e32501dd8e": "Gespeichert und aktiv",
@@ -23552,6 +23602,8 @@
   "aa9de22e6979bf06": "Speichern fehlgeschlagen",
   "eb70fb86f07d8766": [["name"], " ist nicht verbunden"],
   "afa988b92bfd930b": "Ihre Workflows erscheinen wieder, sobald sie sich neu verbindet. Wähle eine andere Umgebung, um deren Läufe zu sehen.",
+  "5e97990643886aae": "Kein solcher integrierter Workflow",
+  "3d1e0de95f1ea29c": "Dieser Server liefert keinen Workflow mit diesem Namen.",
   "a35e203303a6dbf6": "Die Workflow-Dateien konnten nicht gelesen werden",
   "d06916c7f844b313": [
     ["file"],
@@ -23581,6 +23633,8 @@
   "5912d817be03247a": "Die Datei wurde auf der Festplatte geändert, während du sie bearbeitet hast. Speichern ersetzt diese Änderung.",
   "0b1e6f5608826387": "Datei laden und meine Änderungen verwerfen",
   "f47b4c06aeb77c1c": "Workflow-Dateien werden geladen…",
+  "21ddbb1754af3089": "Starten",
+  "e5dbb61da86e6489": "Starte diesen über einen Agenten oder die Befehlszeile: Er braucht eine Liste von Schichten.",
   "c7e4523200298174": [
     "Jede Datei in",
     " ",
@@ -23597,7 +23651,7 @@
   ],
   "0c165251a06f10f1": "Neue Datei",
   "8e97cf734b4463e7": "Erstellen",
-  "2ec0d5108fd6cebe": "Noch keine Workflows. Erstelle hier die erste Datei oder bitte einen Agenten, eine in diesem Ordner zu schreiben.",
+  "d46787dcf68e4cd6": "Noch keine eigenen Dateien. Lege hier die erste an oder bitte einen Agenten, eine in diesen Ordner zu schreiben.",
   "5601350626e8cfe9": "Lässt sich nicht laden",
   "a5f19ece7d52ed89": "Auslöser",
   "32f7c4accf3b315b": "Schritt",
@@ -23612,6 +23666,7 @@
   "c72704f818abfbb8": "Stopp",
   "d297cfb64fe2c3f0": "Übersprung",
   "41656188b84aeae2": "Ende",
+  "c95d5700d5649903": "manuell gestartet",
   "4006e0e3b56de804": "am Ende",
   "26b8918280e1734d": [
     "Startet ",
@@ -23874,6 +23929,7 @@
   "44d2da5f43eb82da": "Zurück zur Liste der Ausführungen",
   "653d4c0672c71cf7": "Ausführung abbrechen",
   "d7d74ac6a9f96f6a": "Stoppen",
+  "c2b74a21eee00178": ["gestartet von ", ["who"]],
   "3ef72248aecef948": ["dauerte ", ["duration"]],
   "4de86ef104523c56": ["bisher ", ["duration"]],
   "21e5f768537773a1": "Was die Ausführung berührt hat",
@@ -24038,6 +24094,19 @@
     " braucht eine Begründung."
   ],
   "5b89593fcd070edf": "hängt möglicherweise",
+  "75caf74f220a8d5c": "Projekt wählen",
+  "c881c18cc4d606c4": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " starten"
+  ],
+  "154840bf27480506": "Ein Plan mit mehr als einer Schicht wartet auf deine Freigabe. Gemergt wird, was das Review freigibt und die Prüfungen besteht.",
+  "931e1875ebca58e9": "Prüft den Pull Request, behebt die Funde und veröffentlicht das Urteil.",
+  "06fc70348e7c12dc": "Issue-URL oder Anfrage",
+  "59563a62e2480dde": "Basis-Branch (optional)",
+  "647f10cb52cda205": "URL des Pull Requests",
   "16f1a3f1b6ae2035": "Diesen Thread gibt es nicht mehr.",
   "4963c6955bddfb92": "Thread wird geladen…",
   "11dd359b78813cb2": "Workflows-Breadcrumb",

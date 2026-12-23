@@ -4,7 +4,9 @@ Checks that a model can write a working workflow definitions file from the
 [`ahrena-workflows` skill](../../skills/ahrena-workflows/SKILL.md) alone. Run it when the skill, the author
 API, or the way the server loads a definitions file changes.
 
-The model gets the skill's body and one task, and replies with a file. The grader loads that file
+The model gets the prompt the server's `workflows.draftDefinition` sends (the skill's body, an empty
+file, and one task as the request) and replies with a file. A results file from before this prompt is
+not a like-for-like baseline. The grader loads that file
 with the server's loader, registers it in the real engine on a throwaway database, and drives it
 with a stand-in for agents: it starts runs, delivers webhooks, answers questions, restarts the
 engine, and checks how each run ends. Nothing is judged by reading the code.

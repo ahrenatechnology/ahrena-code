@@ -323,6 +323,23 @@ it.effect(
     }),
 );
 
+it.effect("#626/AC-2 links only the repositories the project itself checks out", () =>
+  Effect.gen(function* () {
+    const service = yield* makeService({
+      projects: [
+        project({ id: "p1", title: "web", workspaceRoot: "/w", repository: "acme/web" }),
+        project({ id: "p2", title: "api", workspaceRoot: "/api", repository: "acme/api" }),
+      ],
+      providers: [fakePullRequestProvider(SourceControlProviderKind.make("github"), {})],
+    });
+    const links = (repository: string, host = "github.com") =>
+      service.linksRepository({ projectId: "p1" as ProjectId, host, repository, number: 1 });
+    assert.isTrue(yield* links("Acme/Web"));
+    assert.isFalse(yield* links("acme/api"));
+    assert.isFalse(yield* links("acme/web", "gitlab.com"));
+  }),
+);
+
 it.effect("lists GitHub Enterprise PRs for a stored unknown repository after host discovery", () =>
   Effect.gen(function* () {
     const service = yield* makeService({
@@ -4222,4 +4239,80 @@ it.effect("pauses anonymous Bitbucket reads and resumes background reads after c
       ),
     ),
   ),
+);
+
+it.effect("holds a read through a spent quota, never one a write invalidated", () =>
+  Effect.gen(function* () {
+    let spent = false;
+    const fallbacks: Array<boolean> = [];
+    const provider = fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+      getChangeRequest: () =>
+        Effect.gen(function* () {
+          if (!spent) return hostedChangeRequest("First");
+          const fallback = yield* SourceControlRateLimit.CredentialFallback;
+          fallbacks.push(fallback);
+          if (fallback) return hostedChangeRequest("Other credential");
+          return yield* new PullRequestProviderError({
+            provider: SourceControlProviderKind.make("github"),
+            operation: "getChangeRequest",
+            reason: "rate-limited",
+            detail: "spent",
+            rateLimitResource: "graphql",
+          });
+        }),
+      getChangeRequestActivity: () =>
+        Effect.succeed({
+          comments: [],
+          commits: [],
+          reviewThreads: [],
+          commentsTruncated: false,
+          commentCount: 0,
+        }),
+    });
+    const service = yield* makeService({
+      projects: [project({ id: "p1", title: "web", workspaceRoot: "/w", repository: "acme/web" })],
+      providers: [provider],
+    });
+    const reference = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
+    let outdated = false;
+    let writeInFlight = false;
+    const read = service.readThroughQuota(reference, {
+      section: "",
+      read: Effect.all({
+        detail: service.detail({ ...reference, allowStale: false }),
+        activity: service.activity(reference, "conversation"),
+        diff: Effect.succeedNone,
+      }).pipe(Effect.tap(() => (writeInFlight ? service.invalidate({ reference }) : Effect.void))),
+      outdated: () => Effect.sync(() => outdated),
+    });
+    const body = Effect.map(read, (answer) => [answer.detail.body, answer.staleAgeSeconds]);
+
+    assert.deepStrictEqual(yield* body, ["First", undefined]);
+    spent = true;
+    yield* TestClock.adjust("5 minutes");
+    assert.deepStrictEqual(yield* body, ["First", 300]);
+    assert.deepStrictEqual(fallbacks, [false]);
+
+    outdated = true;
+    assert.deepStrictEqual(yield* body, ["Other credential", undefined]);
+    outdated = false;
+
+    yield* service.invalidate({ reference });
+    assert.deepStrictEqual(yield* body, ["Other credential", undefined]);
+    assert.deepStrictEqual(fallbacks, [false, false, true, true]);
+
+    yield* TestClock.adjust("61 minutes");
+    assert.deepStrictEqual(yield* body, ["Other credential", undefined]);
+    assert.strictEqual(fallbacks.at(-1), true);
+
+    // A write landing mid-read leaves that answer unheld.
+    yield* service.invalidate({ reference });
+    spent = false;
+    writeInFlight = true;
+    assert.deepStrictEqual(yield* body, ["First", undefined]);
+    spent = true;
+    writeInFlight = false;
+    assert.deepStrictEqual(yield* body, ["Other credential", undefined]);
+    assert.strictEqual(fallbacks.at(-1), true);
+  }),
 );

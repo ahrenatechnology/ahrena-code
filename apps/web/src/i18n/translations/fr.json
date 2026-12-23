@@ -1735,6 +1735,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Terminal lu ", ["count"], " fois"],
+        "other": ["Terminal lu ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de lecture du terminal ", ["count"], " fois"],
+        "other": ["Tentative de lecture du terminal ", ["count"], " fois"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -2600,6 +2620,26 @@
       {
         "one": [["merged"], " pull request fusionnée, ", ["queued"], " en file"],
         "other": [["merged"], " pull requests fusionnées, ", ["queued"], " en file"]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Quota GitHub consulté ", ["count"], " fois"],
+        "other": ["Quota GitHub consulté ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de consultation du quota GitHub ", ["count"], " fois"],
+        "other": ["Tentatives de consultation du quota GitHub ", ["count"], " fois"]
       }
     ]
   ],
@@ -5888,6 +5928,7 @@
   "39521aab44a1af98": "Relire une pull request",
   "38fde2d59c82c5f1": "Fusionner une pull request",
   "22f467e9b33118ac": "Lire les journaux CI",
+  "8aa95f7eb6cef654": "Consulter le quota GitHub",
   "19a158e0e79f75a5": "Relancer la CI",
   "c0ccdf04ac123a4d": "Lister les tickets",
   "7ecbb6ac7c1ff728": "Lire un ticket",
@@ -13138,6 +13179,7 @@
     ")"
   ],
   "9b4dc845e7cc8735": "Démarrer le développement",
+  "cec66d933a28f1ab": "Ce fil est déjà ouvert à côté du panneau.",
   "72676bb6ee0259c2": "État",
   "b41dac24853bef0c": "Participation",
   "5bcb1854d06fdb27": [["hidden"], " masqués"],
@@ -14984,6 +15026,7 @@
   "1549a5d96bbb3b25": "Approuver",
   "f398801cdffd7c63": "Vous avez approuvé",
   "7a05b13179a956f4": "Sans accès en écriture, votre approbation est visible mais ne compte pas pour les revues requises.",
+  "2b28f45376f05f99": "Impossible de démarrer la revue",
   "0521b5748d7f17ca": "Demander des modifications",
   "3b15f9504d621ef8": "Impossible de soumettre la revue",
   "796008d45d7ae861": "L’hôte a refusé la revue. Votre brouillon est toujours là pour réessayer.",
@@ -15760,6 +15803,7 @@
   "a47b852425d1385a": "Fusionnée",
   "1b604ba15b1939c0": "Ouvrir sur l’hôte",
   "90affb45e8855742": ["Ouvrir sur ", ["host"]],
+  "4aa549a5d5d1abf0": "Démarrer la revue",
   "3e8600bbd366d3b6": "Copier le lien",
   "dbffeb94bb6f66bb": "Copier autre chose",
   "6a3ad942ccef649c": "Impossible de copier le lien",
@@ -23577,6 +23621,12 @@
   "31d67745f32ff01e": "7 jours",
   "034099202926ab1d": "30 jours",
   "c641e18bae73f231": "90 jours",
+  "19f88337bb7eecf2": "Construit une fonctionnalité frontend par couches, avec une pull request chacune.",
+  "a8bc9520120fa6db": "Construit une capacité backend par couches, avec une pull request chacune.",
+  "0afd32be8aaab27a": "Construit un produit de données par couches, avec une pull request chacune.",
+  "1f1cc9ff7baec412": "Mène une issue ou une demande par la planification, la construction, la revue et la fusion.",
+  "4c75d112012b1cc0": "Relit une pull request, corrige ce qu'il trouve et publie le verdict.",
+  "5788f0f68483ef48": "Intégré",
   "ce090394867122c2": "Quitter sans enregistrer ? Vos modifications de ce fichier seront perdues.",
   "b2b0196ed100a298": "Modifications non enregistrées",
   "e2c568e32501dd8e": "Enregistré et en service",
@@ -23588,6 +23638,8 @@
   "aa9de22e6979bf06": "Impossible d’enregistrer",
   "eb70fb86f07d8766": [["name"], " n’est pas connecté"],
   "afa988b92bfd930b": "Ses workflows réapparaissent quand il se reconnecte. Choisis un autre environnement pour voir ses exécutions.",
+  "5e97990643886aae": "Aucun workflow intégré de ce nom",
+  "3d1e0de95f1ea29c": "Ce serveur ne fournit aucun workflow portant ce nom.",
   "a35e203303a6dbf6": "Impossible de lire les fichiers de workflow",
   "d06916c7f844b313": [
     "Supprimer ",
@@ -23618,6 +23670,8 @@
   "5912d817be03247a": "Le fichier a changé sur le disque pendant votre modification. L’enregistrement remplace ce changement.",
   "0b1e6f5608826387": "Charger le fichier et abandonner mes modifications",
   "f47b4c06aeb77c1c": "Chargement des fichiers de workflow…",
+  "21ddbb1754af3089": "Démarrer",
+  "e5dbb61da86e6489": "Démarrez celui-ci depuis un agent ou la ligne de commande : il lui faut une liste de couches.",
   "c7e4523200298174": [
     "Chaque fichier de",
     " ",
@@ -23634,7 +23688,7 @@
   ],
   "0c165251a06f10f1": "Nouveau fichier",
   "8e97cf734b4463e7": "Créer",
-  "2ec0d5108fd6cebe": "Aucun workflow pour l’instant. Créez le premier fichier ici ou demandez à un agent d’en écrire un dans ce dossier.",
+  "d46787dcf68e4cd6": "Aucun fichier à vous pour l'instant. Créez le premier ici ou demandez à un agent d'en écrire un dans ce dossier.",
   "5601350626e8cfe9": "Ne se charge pas",
   "a5f19ece7d52ed89": "Déclencheur",
   "32f7c4accf3b315b": "Étape",
@@ -23649,6 +23703,7 @@
   "c72704f818abfbb8": "Arrêt",
   "d297cfb64fe2c3f0": "Saut",
   "41656188b84aeae2": "Fin",
+  "c95d5700d5649903": "démarré à la main",
   "4006e0e3b56de804": "à la fin",
   "26b8918280e1734d": [
     "Démarre ",
@@ -23914,6 +23969,7 @@
   "44d2da5f43eb82da": "Retour à la liste des exécutions",
   "653d4c0672c71cf7": "Annuler l’exécution",
   "d7d74ac6a9f96f6a": "Arrêter",
+  "c2b74a21eee00178": ["lancée par ", ["who"]],
   "3ef72248aecef948": ["a duré ", ["duration"]],
   "4de86ef104523c56": [["duration"], " jusqu’ici"],
   "21e5f768537773a1": "Ce que l’exécution a touché",
@@ -24078,6 +24134,19 @@
     " nécessite une raison."
   ],
   "5b89593fcd070edf": "peut-être bloquée",
+  "75caf74f220a8d5c": "Choisir un projet",
+  "c881c18cc4d606c4": [
+    "Démarrer ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "154840bf27480506": "Un plan de plusieurs couches attend votre approbation. Il fusionne ce que la revue approuve et qui passe les vérifications.",
+  "931e1875ebca58e9": "Relit la pull request, corrige ce qu'il trouve et publie le verdict.",
+  "06fc70348e7c12dc": "URL de l'issue ou demande",
+  "59563a62e2480dde": "Branche de base (facultatif)",
+  "647f10cb52cda205": "URL de la pull request",
   "16f1a3f1b6ae2035": "Ce fil n’existe plus.",
   "4963c6955bddfb92": "Chargement du fil…",
   "11dd359b78813cb2": "Fil d’Ariane des workflows",

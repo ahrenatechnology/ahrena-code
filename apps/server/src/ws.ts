@@ -174,6 +174,7 @@ import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts"
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
+import * as WorkflowDrafts from "./workflows/WorkflowDrafts.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
@@ -320,6 +321,7 @@ import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
+import * as PullRequestReview from "./pullRequest/PullRequestReview.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as IssueStartDevelopment from "./issue/IssueStartDevelopment.ts";
@@ -3410,6 +3412,7 @@ export const layerWsRpc = (
         const guestShares = yield* GuestShareService.GuestShareService;
         const contextWindowDetail = yield* ContextWindowDetailService.ContextWindowDetailService;
         const pullRequests = yield* PullRequestService.PullRequestService;
+        const pullRequestReview = yield* PullRequestReview.PullRequestReview;
         const issues = yield* IssueService.IssueService;
         const threadIssues = yield* ThreadIssueService.ThreadIssueService;
         const startDevelopment = yield* makeStartDevelopmentHandler({
@@ -3419,6 +3422,7 @@ export const layerWsRpc = (
         });
         const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
+        const workflowDrafts = yield* WorkflowDrafts.WorkflowDrafts;
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
         const deviceService = yield* DeviceService.DeviceService;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -3966,16 +3970,13 @@ export const layerWsRpc = (
             workflows.get(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
           [WS_METHODS.workflowsAbout]: (input) =>
             workflows.about(input).pipe(Effect.mapError(toWorkflowRequestError)),
+          [WS_METHODS.workflowsStart]: (input) =>
+            EnvironmentAuth.currentClientCaller(serverAuth, currentSessionId).pipe(
+              Effect.flatMap((startedBy) => Workflows.startRequested(workflows, input, startedBy)),
+            ),
           [WS_METHODS.workflowsAnswer]: (input) =>
-            serverAuth.listClientSessions(currentSessionId).pipe(
-              Effect.map((sessions) =>
-                EnvironmentAuth.clientSessionLabel(
-                  sessions.find((session) => session.current)?.client,
-                ),
-              ),
-              Effect.orElseSucceed(() => EnvironmentAuth.clientSessionLabel(undefined)),
+            EnvironmentAuth.currentClientCaller(serverAuth, currentSessionId).pipe(
               // The label names it to others; the session tells its own client the answer is its own.
-              Effect.map((label) => ({ label, sessionId: currentSessionId })),
               Effect.flatMap((answeredBy) =>
                 workflows.answer(
                   input.runId,
@@ -4000,6 +4001,7 @@ export const layerWsRpc = (
             workflowDefinitions.graph(input.workflow, input.version),
           [WS_METHODS.workflowsSaveDefinition]: (input) =>
             workflowDefinitions.save(input.name, input.source),
+          [WS_METHODS.workflowsDraftDefinition]: (input) => workflowDrafts.draft(input),
           [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
           [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
             scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
@@ -4465,6 +4467,36 @@ export const layerWsRpc = (
           [WS_METHODS.pullRequestsFilterOptions]: (input) => pullRequests.filterOptions(input),
           [WS_METHODS.pullRequestsRoutingIdentity]: (input) => pullRequests.routingIdentity(input),
           [WS_METHODS.pullRequestsRouting]: (input) => pullRequests.routing(input),
+          [WS_METHODS.pullRequestsStartReview]: (input) =>
+            startup
+              .enqueueCommand(
+                pullRequestReview.startReview({
+                  ...input,
+                  creationSource: input.creationSource ?? "web",
+                  sessionId: currentSessionId,
+                }),
+              )
+              .pipe(
+                // A resumed launch is a retry of one already counted.
+                Effect.tap((result) =>
+                  result.resumed
+                    ? Effect.void
+                    : analytics
+                        .record("client.thread.started", {
+                          ...originProps,
+                          workspaceStrategy: "root",
+                        })
+                        .pipe(
+                          Effect.andThen(analytics.record("client.turn.requested", originProps)),
+                          Effect.ignore,
+                        ),
+                ),
+                Effect.map(({ threadId }) => ({ threadId })),
+                Effect.catchTags({
+                  ServerRuntimeStartupError: (error) =>
+                    PullRequestReview.dependencyFailed("startup", "review-unavailable", error),
+                }),
+              ),
           [WS_METHODS.pullRequestsSummary]: (input) =>
             withPullRequestViewer(input, pullRequests.summary(input)),
           [WS_METHODS.pullRequestsStack]: (input) =>
@@ -5245,11 +5277,13 @@ export const layer = Layer.unwrap(
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
     const npmRelease = yield* NpmRelease.NpmRelease;
     const pullRequests = yield* PullRequestService.PullRequestService;
+    const pullRequestReview = yield* PullRequestReview.PullRequestReview;
     const issues = yield* IssueService.IssueService;
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueStartDevelopment = yield* IssueStartDevelopment.IssueStartDevelopment;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
+    const workflowDrafts = yield* WorkflowDrafts.WorkflowDrafts;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
@@ -5288,6 +5322,7 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
+              Layer.provide(Layer.succeed(PullRequestReview.PullRequestReview, pullRequestReview)),
               Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
               Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
               Layer.provide(
@@ -5303,6 +5338,7 @@ export const layer = Layer.unwrap(
                   reviewGuides,
                 ),
               ),
+              Layer.provide(Layer.succeed(WorkflowDrafts.WorkflowDrafts, workflowDrafts)),
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),

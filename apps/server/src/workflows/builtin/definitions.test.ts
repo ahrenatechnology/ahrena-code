@@ -19,6 +19,8 @@ import WorkflowRunSubjectMigration from "../../persistence/Migrations/119_Workfl
 import WorkflowOpenedRunReceiptsMigration from "../../persistence/Migrations/122_WorkflowOpenedRunReceipts.ts";
 import WorkflowRunTagIndexMigration from "../../persistence/Migrations/123_WorkflowRunTagIndex.ts";
 import WorkflowRunResultPreviewsMigration from "../../persistence/Migrations/131_WorkflowRunResultPreviews.ts";
+import WorkflowRunBuiltInMigration from "../../persistence/Migrations/164_WorkflowRunBuiltIn.ts";
+import WorkflowRunStartedByMigration from "../../persistence/Migrations/165_WorkflowRunStartedBy.ts";
 import { WorkflowAgents } from "../WorkflowAgents.ts";
 import * as WorkflowEngine from "../WorkflowEngine.ts";
 import { unavailable, WorkflowForge } from "../WorkflowForge.ts";
@@ -82,6 +84,35 @@ const capable = ({ step, commit }: Turn): Schema.Json => {
   throw new Error(`No agent was scripted for ${step}.`);
 };
 
+/** The nodes of `workflow`'s graph that the journaled step `name` is drawn as. */
+const drawnAs = (workflow: string, kind: string, name: string) => {
+  const nodes = builtInWorkflows.find((built) => built.name === workflow)?.graph?.nodes ?? [];
+  return nodes.filter((node) => {
+    const template = node.name ?? node.pattern;
+    const journaled = node.kind === "pullRequestWait" ? "wait" : node.kind;
+    if (journaled !== kind || template === undefined) return false;
+    const parts = template.split("{}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return new RegExp(`^${parts.join("[^/]+")}$`).test(name);
+  });
+};
+
+/** The nodes any run of this file reached, by workflow. */
+const reached = new Map<string, Set<string>>();
+
+/** Every step a run took is in the graph its workflow declares. */
+const assertDrawn = (
+  workflow: string,
+  steps: ReadonlyArray<{ readonly name: string; readonly kind: string }>,
+) => {
+  const seen = reached.get(workflow) ?? new Set<string>();
+  reached.set(workflow, seen);
+  for (const { kind, name } of steps) {
+    const nodes = drawnAs(workflow, kind, name);
+    assert.isNotEmpty(nodes, `${workflow} draws no ${kind} node for ${name}`);
+    for (const node of nodes) seen.add(node.id);
+  }
+};
+
 const play = Effect.fnUntraced(function* (
   workflow: string,
   input: Schema.Json,
@@ -106,6 +137,8 @@ const play = Effect.fnUntraced(function* (
       Effect.andThen(WorkflowOpenedRunReceiptsMigration),
       Effect.andThen(WorkflowRunTagIndexMigration),
       Effect.andThen(WorkflowRunResultPreviewsMigration),
+      Effect.andThen(WorkflowRunBuiltInMigration),
+      Effect.andThen(WorkflowRunStartedByMigration),
     ),
     database,
   );
@@ -179,10 +212,12 @@ const play = Effect.fnUntraced(function* (
           now.status === "paused" ||
           (now.status === "waiting" &&
             now.detail !== null &&
-            now.detail in answers &&
+            // An approval no test scripted is withdrawn at once, so an unexpected ask fails fast.
+            (now.detail in answers || now.detail.endsWith("approval")) &&
             !answered.has(now.detail)),
       );
       if (run.endedAt !== null || run.status === "paused" || run.detail === null) {
+        assertDrawn(workflow, (yield* workflows.get(runId)).steps);
         return { run, steps, prompts };
       }
       const name = run.detail;
@@ -219,13 +254,12 @@ const clean = (layer: string) => [
   `${layer}/pull-request`,
   `${layer}/publish`,
 ];
-/** A layer moved onto the base after the one below it merged, then approved and merged. */
+/** A layer moved onto the base after the one below it merged, then reviewed again and merged. */
 const restacked = (layer: string, number: number) => [
   `${layer}/restack`,
   `${layer}/restack/check/1`,
   ...reviewed(`${layer}/restack/`),
   `${layer}/restack/publish`,
-  `? ${layer}/restack/approval`,
   `land/${number}`,
 ];
 const opened = (steps: ReadonlyArray<string>) =>
@@ -471,7 +505,7 @@ const planned =
   ({ step }: Turn) =>
     step === "plan" ? plan(...names) : undefined;
 
-flow("#605/AC-1 deliver-issue plans, asks, builds, stacks and lands bottom first", () =>
+flow("#657/AC-1 deliver-issue lands an approved, green stack bottom first with no merge ask", () =>
   Effect.gen(function* () {
     const { run, steps } = yield* play(
       "deliver-issue",
@@ -482,8 +516,6 @@ flow("#605/AC-1 deliver-issue plans, asks, builds, stacks and lands bottom first
         answers: {
           "route/2": { choice: "domain" },
           "plan-approval": { choice: "Aprovar" },
-          "merge-approval": { choice: "Aprovar" },
-          "2-api/restack/approval": { choice: "Aprovar" },
         },
       },
     );
@@ -496,7 +528,6 @@ flow("#605/AC-1 deliver-issue plans, asks, builds, stacks and lands bottom first
       "issues",
       ...clean("1-domain"),
       ...clean("2-api"),
-      "? merge-approval",
       "land/1",
       ...restacked("2-api", 2),
     ]);
@@ -508,54 +539,48 @@ flow("#605/AC-1 deliver-issue asks for no plan approval when one layer answers t
     const { run, steps } = yield* play(
       "deliver-issue",
       { project: "app", request: issue(9) },
-      { says: planned("typescript"), answers: { "merge-approval": { choice: "Aprovar" } } },
+      { says: planned("typescript") },
     );
     assert.strictEqual(run.status, "completed", run.detail ?? "");
-    assert.deepStrictEqual(steps, [
-      "issue",
-      "plan",
-      ...clean("1-typescript"),
-      "? merge-approval",
-      "land/1",
-    ]);
+    assert.deepStrictEqual(steps, ["issue", "plan", ...clean("1-typescript"), "land/1"]);
   }),
 );
 
-flow("#605/AC-4 deliver-issue builds nothing unconfirmed and merges nothing unapproved", () =>
-  Effect.gen(function* () {
-    const input = { project: "app", request: "exportar pedidos" };
-    const says = planned("domain", "api");
-    const unplanned = yield* play("deliver-issue", input, {
-      says,
-      answers: { "plan-approval": "withdraw" },
-    });
-    assert.strictEqual(unplanned.run.status, "stopped");
-    assert.deepStrictEqual(unplanned.steps, ["issue", "plan", "? plan-approval"]);
-    const answers = {
-      "plan-approval": { choice: "Aprovar" },
-      "merge-approval": { choice: "Aprovar" },
-    };
-    const unmerged = yield* play("deliver-issue", input, {
-      says,
-      answers: { ...answers, "merge-approval": { choice: "Não mergear" } },
-    });
-    assert.strictEqual(unmerged.run.status, "stopped");
-    assert.strictEqual(opened(unmerged.steps).length, 2);
-    assert.strictEqual(unmerged.steps.at(-1), "? merge-approval");
-    // Approved, a merge still waits on green checks, and one that did not go in holds the rest.
-    const red = yield* play("deliver-issue", input, { says, answers, checks: () => "failure" });
-    assert.strictEqual(red.run.status, "stopped");
-    assert.strictEqual(red.steps.at(-1), "? merge-approval");
-    const moved = yield* play("deliver-issue", input, {
-      says: (turn) =>
-        turn.step === "land/1"
-          ? { merged: false, headSha: sha(99), reason: "the head moved" }
-          : says(turn),
-      answers,
-    });
-    assert.strictEqual(moved.run.status, "stopped");
-    assert.strictEqual(moved.steps.at(-1), "land/1");
-  }),
+flow(
+  "#657/AC-3 deliver-issue builds nothing unconfirmed and merges nothing that is not green",
+  () =>
+    Effect.gen(function* () {
+      const input = { project: "app", request: "exportar pedidos" };
+      const says = planned("domain", "api");
+      const unplanned = yield* play("deliver-issue", input, {
+        says,
+        answers: { "plan-approval": "withdraw" },
+      });
+      assert.strictEqual(unplanned.run.status, "stopped");
+      assert.deepStrictEqual(unplanned.steps, ["issue", "plan", "? plan-approval"]);
+      const answers = { "plan-approval": { choice: "Aprovar" } };
+      for (const [ci, why] of [
+        ["failure", "os checks não passaram"],
+        ["none", "nenhum check rodou"],
+      ] as const) {
+        const gated = yield* play("deliver-issue", input, { says, answers, checks: () => ci });
+        assert.strictEqual(gated.run.status, "stopped", ci);
+        assert.include(gated.run.detail ?? "", why);
+        assert.strictEqual(opened(gated.steps).length, 2);
+        assert.notInclude(gated.steps, "land/1");
+      }
+      // A merge that did not go in, on a conflict or a moved head, holds the rest.
+      const conflicted = yield* play("deliver-issue", input, {
+        says: (turn) =>
+          turn.step === "land/1"
+            ? { merged: false, headSha: sha(1), reason: "conflito com a base" }
+            : says(turn),
+        answers,
+      });
+      assert.strictEqual(conflicted.run.status, "stopped");
+      assert.include(conflicted.run.detail ?? "", "conflito com a base");
+      assert.strictEqual(conflicted.steps.at(-1), "land/1");
+    }),
 );
 
 const pullRequest = { project: "app", pullRequest: "https://github.com/me/app/pull/7" };
@@ -607,23 +632,21 @@ flow(
     }),
 );
 
-const landing = {
-  "plan-approval": { choice: "Aprovar" },
-  "merge-approval": { choice: "Aprovar" },
-  "2-api/restack/approval": { choice: "Aprovar" },
-};
+const landing = { "plan-approval": { choice: "Aprovar" } };
 const deliver = { project: "app", request: "exportar pedidos" };
 
-flow("#605/AC-1 an opened layer has its approval published before the merge is asked", () =>
+flow("#657/AC-1 an opened layer has its approval published before it is merged", () =>
   Effect.gen(function* () {
     const { steps, prompts } = yield* play("deliver-issue", deliver, {
       says: planned("typescript"),
-      answers: { "merge-approval": { choice: "Aprovar" } },
     });
     assert.deepStrictEqual(
       steps.slice(steps.indexOf("1-typescript/pull-request"), steps.indexOf("land/1")),
-      ["1-typescript/pull-request", "1-typescript/publish", "? merge-approval"],
+      ["1-typescript/pull-request", "1-typescript/publish"],
     );
+    const merge = prompts.get("land/1") ?? "";
+    assert.include(merge, `approved by review and its required checks are green`);
+    assert.notInclude(merge, "A person approved");
     const brief = prompts.get("1-typescript/publish") ?? "";
     assert.include(brief, "The verdict is decided: approve");
     assert.include(brief, sha(1));
@@ -637,11 +660,15 @@ flow("#605/AC-1 an opened layer has its approval published before the merge is a
   }),
 );
 
-flow("#605/AC-1 a restacked layer is checked, reviewed and approved again by its commit", () =>
+flow("#657/AC-2 a restacked layer is checked and reviewed again, then merges with no ask", () =>
   Effect.gen(function* () {
     const says = planned("domain", "api");
     const landed = yield* play("deliver-issue", deliver, { says, answers: landing });
     assert.strictEqual(landed.run.status, "completed", landed.run.detail ?? "");
+    assert.deepStrictEqual(
+      landed.steps.filter((step) => step.startsWith("? ")),
+      ["? plan-approval"],
+    );
     assert.include(
       landed.prompts.get("2-api/restack") ?? "",
       `git rebase --onto origin/main ${sha(1)} feat/2-api`,
@@ -659,6 +686,10 @@ flow("#605/AC-1 a restacked layer is checked, reviewed and approved again by its
         "2-api/restack/review/1/lens/ahrena-engineering-security:secrets",
         ({ commit }) => ({ headSha: sha(commit), findings: [finding("blocking")] }),
       ],
+      [
+        "2-api/restack/review/1/lens/ahrena-engineering-security:secrets",
+        ({ commit }) => ({ headSha: sha(commit), findings: [finding("unchecked")] }),
+      ],
     ];
     for (const [at, reply] of stops) {
       const stopped = yield* play("deliver-issue", deliver, {
@@ -666,15 +697,8 @@ flow("#605/AC-1 a restacked layer is checked, reviewed and approved again by its
         answers: landing,
       });
       assert.strictEqual(stopped.run.status, "stopped", at);
-      assert.notInclude(stopped.steps, "? 2-api/restack/approval");
       assert.notInclude(stopped.steps, "land/2");
     }
-    const refused = yield* play("deliver-issue", deliver, {
-      says,
-      answers: { ...landing, "2-api/restack/approval": { choice: "Não mergear" } },
-    });
-    assert.strictEqual(refused.run.status, "stopped");
-    assert.strictEqual(refused.steps.at(-1), "? 2-api/restack/approval");
   }),
 );
 
@@ -716,7 +740,6 @@ flow("#605/AC-3 in a mixed stack the skeleton is green from the last frontend la
       answers: {
         "plan-approval": { choice: "Aprovar" },
         "1-wireframe/approval": { choice: "Aprovar" },
-        "merge-approval": { choice: "Não mergear" },
       },
     });
     assert.deepStrictEqual(
@@ -747,6 +770,76 @@ flow("#605/AC-4 review-change runs nothing from an external fork's checkout", ()
     const own = yield* play("review-change", pullRequest);
     for (const step of reviewed("")) {
       assert.notInclude(own.prompts.get(step) ?? "", "Execution is not permitted", step);
+    }
+  }),
+);
+
+/** Answers that take every question the runs below are asked. */
+const everyAnswer = {
+  "no-wireframe": { choice: "Nenhuma tela muda" },
+  "route/2": { choice: "domain" },
+  "plan-approval": { choice: "Aprovar" },
+  "1-wireframe/approval": { choice: "Aprovar" },
+  "1-oltp/question/1": { choice: "Responder", reason: "ok" },
+  "1-oltp/escalation": { choice: "Descartar" },
+  "question/1": { choice: "Responder", reason: "ok" },
+  escalation: { choice: "Descartar" },
+};
+
+/** Lenses that report `severity` until the round `until`. */
+const lensesSay =
+  (severity: string, until: number) =>
+  ({ step, commit }: Turn) => {
+    const round = /review\/(\d)\/lens\//.exec(step)?.[1];
+    return round !== undefined && Number(round) <= until
+      ? { headSha: sha(commit), findings: [finding(severity)] }
+      : undefined;
+  };
+
+/** Runs that between them take every agent step and question of one workflow. */
+const tours: ReadonlyArray<
+  readonly [string, Schema.Json, (turn: Turn) => Schema.Json | undefined]
+> = [
+  ["build-frontend", { project: "app", layers: layers("wireframe") }, () => undefined],
+  ["build-frontend", { project: "app", layers: layers("state") }, () => undefined],
+  ["build-frontend", { project: "app", layers: layers("state") }, lensesSay("unchecked", 1)],
+  ["build-frontend", { project: "app", layers: layers("state") }, lensesSay("blocking", 3)],
+  ["build-backend", { project: "app", layers: layers("oltp") }, lensesSay("unchecked", 1)],
+  ["build-backend", { project: "app", layers: layers("oltp") }, lensesSay("blocking", 3)],
+  ["build-data", { project: "app", layers: layers("schema") }, lensesSay("unchecked", 1)],
+  ["build-data", { project: "app", layers: layers("schema") }, lensesSay("blocking", 3)],
+  ["deliver-issue", deliver, planned("api", null)],
+  ["deliver-issue", deliver, planned("state")],
+  ["deliver-issue", deliver, planned("wireframe")],
+  ["deliver-issue", deliver, (turn) => planned("oltp")(turn) ?? lensesSay("unchecked", 1)(turn)],
+  ["deliver-issue", deliver, (turn) => planned("oltp")(turn) ?? lensesSay("blocking", 3)(turn)],
+  ["review-change", pullRequest, lensesSay("unchecked", 1)],
+  ["review-change", pullRequest, lensesSay("blocking", 3)],
+];
+
+flow("#656/AC-2 every step a graph draws is one some run takes", () =>
+  Effect.gen(function* () {
+    reached.clear();
+    for (const [workflow, input, says] of tours) {
+      // A layer's question is named after the layer a tour builds.
+      const answers = Object.fromEntries(
+        Object.entries(everyAnswer).flatMap(([name, answer]) => [
+          [name, answer],
+          [name.replace("1-oltp", "1-schema"), answer],
+          [name.replace("1-oltp", "1-state"), answer],
+        ]),
+      );
+      yield* play(workflow, input, { says, answers });
+    }
+    for (const built of builtInWorkflows) {
+      const drawn = (built.graph?.nodes ?? [])
+        .filter((node) => node.kind !== "trigger" && node.kind !== "stop")
+        .map((node) => `${node.id} ${node.name ?? node.pattern}`);
+      assert.isNotEmpty(drawn, built.name);
+      const missed = drawn.filter(
+        (node) => !reached.get(built.name)?.has(node.split(" ")[0] ?? ""),
+      );
+      assert.deepStrictEqual(missed, [], built.name);
     }
   }),
 );

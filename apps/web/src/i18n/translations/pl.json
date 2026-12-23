@@ -1983,6 +1983,30 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Odczytano terminal ", ["count"], " razy"],
+        "many": ["Odczytano terminal ", ["count"], " razy"],
+        "one": ["Odczytano terminal ", ["count"], " raz"],
+        "other": ["Odczytano terminal ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano odczytać terminal ", ["count"], " razy"],
+        "many": ["Próbowano odczytać terminal ", ["count"], " razy"],
+        "one": ["Próbowano odczytać terminal ", ["count"], " raz"],
+        "other": ["Próbowano odczytać terminal ", ["count"], " razy"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
@@ -3229,6 +3253,30 @@
         "many": ["Scalono ", ["merged"], " pull requestów, w kolejce ", ["queued"]],
         "one": ["Scalono ", ["merged"], " pull request, w kolejce ", ["queued"]],
         "other": ["Scalono ", ["merged"], " pull requestów, w kolejce ", ["queued"]]
+      }
+    ]
+  ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Sprawdzono limit GitHub ", ["count"], " razy"],
+        "many": ["Sprawdzono limit GitHub ", ["count"], " razy"],
+        "one": ["Sprawdzono limit GitHub ", ["count"], " raz"],
+        "other": ["Sprawdzono limit GitHub ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano sprawdzić limit GitHub ", ["count"], " razy"],
+        "many": ["Próbowano sprawdzić limit GitHub ", ["count"], " razy"],
+        "one": ["Próbowano sprawdzić limit GitHub ", ["count"], " raz"],
+        "other": ["Próbowano sprawdzić limit GitHub ", ["count"], " razy"]
       }
     ]
   ],
@@ -6580,6 +6628,7 @@
   "39521aab44a1af98": "Przejrzyj pull request",
   "38fde2d59c82c5f1": "Scal pull request",
   "22f467e9b33118ac": "Przeczytaj logi CI",
+  "8aa95f7eb6cef654": "Sprawdź limit GitHub",
   "19a158e0e79f75a5": "Ponownie uruchom CI",
   "c0ccdf04ac123a4d": "Wyświetl listę zgłoszeń",
   "7ecbb6ac7c1ff728": "Przeczytaj zgłoszenie",
@@ -14179,6 +14228,7 @@
     ")"
   ],
   "9b4dc845e7cc8735": "Rozpocznij pracę",
+  "cec66d933a28f1ab": "Ten wątek jest już otwarty obok panelu.",
   "72676bb6ee0259c2": "Stan",
   "b41dac24853bef0c": "Udział",
   "5bcb1854d06fdb27": [["hidden"], " ukrytych"],
@@ -16152,6 +16202,7 @@
   "1549a5d96bbb3b25": "Zatwierdź",
   "f398801cdffd7c63": "Zatwierdzono przez Ciebie",
   "7a05b13179a956f4": "Bez uprawnień do zapisu Twoje zatwierdzenie jest widoczne, ale nie liczy się do wymaganych przeglądów.",
+  "2b28f45376f05f99": "Nie udało się rozpocząć recenzji",
   "0521b5748d7f17ca": "Zażądaj zmian",
   "3b15f9504d621ef8": "Nie udało się przesłać przeglądu",
   "796008d45d7ae861": "Host odrzucił przegląd. Twoja wersja robocza jest nadal tutaj, aby spróbować ponownie.",
@@ -17048,6 +17099,7 @@
   "a47b852425d1385a": "Scalone",
   "1b604ba15b1939c0": "Otwórz na hoście",
   "90affb45e8855742": ["Otwórz na ", ["host"]],
+  "4aa549a5d5d1abf0": "Rozpocznij recenzję",
   "3e8600bbd366d3b6": "Kopiuj link",
   "dbffeb94bb6f66bb": "Kopiuj inne",
   "6a3ad942ccef649c": "Nie udało się skopiować linku",
@@ -25141,6 +25193,12 @@
   "31d67745f32ff01e": "7 dni",
   "034099202926ab1d": "30 dni",
   "c641e18bae73f231": "90 dni",
+  "19f88337bb7eecf2": "Buduje funkcję frontendową warstwami, po jednym pull requeście.",
+  "a8bc9520120fa6db": "Buduje funkcję backendową warstwami, po jednym pull requeście.",
+  "0afd32be8aaab27a": "Buduje produkt danych warstwami, po jednym pull requeście.",
+  "1f1cc9ff7baec412": "Prowadzi zgłoszenie lub prośbę przez plan, budowę, przegląd i scalenie.",
+  "4c75d112012b1cc0": "Przegląda pull request, poprawia znalezione błędy i publikuje werdykt.",
+  "5788f0f68483ef48": "Wbudowany",
   "ce090394867122c2": "Wyjść bez zapisywania? Twoje zmiany w tym pliku zostaną utracone.",
   "b2b0196ed100a298": "Niezapisane zmiany",
   "e2c568e32501dd8e": "Zapisane i uruchomione",
@@ -25152,6 +25210,8 @@
   "aa9de22e6979bf06": "Nie udało się zapisać",
   "eb70fb86f07d8766": [["name"], " nie jest połączony"],
   "afa988b92bfd930b": "Jego workflowy pokażą się ponownie po ponownym połączeniu. Wybierz inne środowisko, aby zobaczyć jego uruchomienia.",
+  "5e97990643886aae": "Nie ma takiego wbudowanego workflow",
+  "3d1e0de95f1ea29c": "Ten serwer nie zawiera workflow o tej nazwie.",
   "a35e203303a6dbf6": "Nie udało się odczytać plików workflowów",
   "d06916c7f844b313": [
     "Usunąć ",
@@ -25182,6 +25242,8 @@
   "5912d817be03247a": "Plik zmienił się na dysku podczas edycji. Zapisanie nadpisze tę zmianę.",
   "0b1e6f5608826387": "Wczytaj plik i porzuć moje zmiany",
   "f47b4c06aeb77c1c": "Wczytywanie plików workflowów…",
+  "21ddbb1754af3089": "Uruchom",
+  "e5dbb61da86e6489": "Ten uruchom przez agenta lub wiersz poleceń: wymaga listy warstw.",
   "c7e4523200298174": [
     "Każdy plik w",
     " ",
@@ -25198,7 +25260,7 @@
   ],
   "0c165251a06f10f1": "Nowy plik",
   "8e97cf734b4463e7": "Utwórz",
-  "2ec0d5108fd6cebe": "Nie ma jeszcze workflowów. Utwórz tu pierwszy plik albo poproś agenta, żeby napisał jeden w tym folderze.",
+  "d46787dcf68e4cd6": "Nie masz jeszcze własnych plików. Utwórz tu pierwszy albo poproś agenta o napisanie go w tym folderze.",
   "5601350626e8cfe9": "Nie wczytuje się",
   "a5f19ece7d52ed89": "Wyzwalacz",
   "32f7c4accf3b315b": "Krok",
@@ -25213,6 +25275,7 @@
   "c72704f818abfbb8": "Zatrzymanie",
   "d297cfb64fe2c3f0": "Pominięcie",
   "41656188b84aeae2": "Koniec",
+  "c95d5700d5649903": "uruchamiany ręcznie",
   "4006e0e3b56de804": "na końcu",
   "26b8918280e1734d": [
     "Uruchamia ",
@@ -25480,6 +25543,7 @@
   "44d2da5f43eb82da": "Powrót do listy uruchomień",
   "653d4c0672c71cf7": "Anuluj uruchomienie",
   "d7d74ac6a9f96f6a": "Zatrzymaj",
+  "c2b74a21eee00178": ["uruchomione przez: ", ["who"]],
   "3ef72248aecef948": ["trwało ", ["duration"]],
   "4de86ef104523c56": [["duration"], " do tej pory"],
   "21e5f768537773a1": "Czego dotknęło uruchomienie",
@@ -25644,6 +25708,19 @@
     " wymaga podania powodu."
   ],
   "5b89593fcd070edf": "możliwe zawieszenie",
+  "75caf74f220a8d5c": "Wybierz projekt",
+  "c881c18cc4d606c4": [
+    "Uruchom ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "154840bf27480506": "Plan z więcej niż jedną warstwą czeka na twoją akceptację. Scalane jest to, co przegląd zatwierdzi i co przejdzie testy.",
+  "931e1875ebca58e9": "Przegląda pull request, poprawia znalezione błędy i publikuje werdykt.",
+  "06fc70348e7c12dc": "URL zgłoszenia lub prośba",
+  "59563a62e2480dde": "Gałąź bazowa (opcjonalnie)",
+  "647f10cb52cda205": "URL pull requesta",
   "16f1a3f1b6ae2035": "Ten wątek już tam nie ma.",
   "4963c6955bddfb92": "Wczytywanie wątku…",
   "11dd359b78813cb2": "Okruszek workflowów",

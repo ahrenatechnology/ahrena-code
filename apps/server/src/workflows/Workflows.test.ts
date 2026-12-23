@@ -50,6 +50,8 @@ import WorkflowRunSubjectMigration from "../persistence/Migrations/119_WorkflowR
 import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/122_WorkflowOpenedRunReceipts.ts";
 import WorkflowRunTagIndexMigration from "../persistence/Migrations/123_WorkflowRunTagIndex.ts";
 import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/131_WorkflowRunResultPreviews.ts";
+import WorkflowRunBuiltInMigration from "../persistence/Migrations/164_WorkflowRunBuiltIn.ts";
+import WorkflowRunStartedByMigration from "../persistence/Migrations/165_WorkflowRunStartedBy.ts";
 import * as WorkflowEngine from "./WorkflowEngine.ts";
 import {
   Issue,
@@ -1101,6 +1103,8 @@ const harness = Effect.fnUntraced(function* (
       Effect.andThen(WorkflowOpenedRunReceiptsMigration),
       Effect.andThen(WorkflowRunTagIndexMigration),
       Effect.andThen(WorkflowRunResultPreviewsMigration),
+      Effect.andThen(WorkflowRunBuiltInMigration),
+      Effect.andThen(WorkflowRunStartedByMigration),
     ),
     database,
   );
@@ -4144,4 +4148,35 @@ it.effect("the cleanup sweep reads no cancelled run whose version has no onEnd",
       }),
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "#670/AC-1 #670/AC-3 a run keeps who first started it, and none when nobody is known",
+  () =>
+    Effect.gen(function* () {
+      const { boot } = yield* harness();
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const request = (change: string) => ({
+            workflow: "review",
+            payload: { change },
+            idempotencyKey: change,
+          });
+          const laptop = { label: "Laptop", sessionId: "session-laptop" };
+          const named = yield* Workflows.startRequested(workflows, request("s1"), laptop);
+          // The key names the same run: whoever asks again did not start it.
+          yield* Workflows.startRequested(workflows, request("s1"), { label: "Phone" });
+          const nameless = yield* Workflows.startRequested(workflows, request("s2"));
+          const starter = (runId: string) =>
+            Effect.map(workflows.get(runId), ({ run }) => [run.startedBy, run.startedBySession]);
+          assert.deepStrictEqual(yield* starter(named.runId), ["Laptop", "session-laptop"]);
+          const unnamed = (yield* workflows.get(nameless.runId)).run;
+          assert.notProperty(unnamed, "startedBy");
+          assert.notProperty(unnamed, "startedBySession");
+          const listed = (yield* workflows.list()).find((run) => run.runId === named.runId);
+          assert.strictEqual(listed?.startedBy, "Laptop");
+        }),
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

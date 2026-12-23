@@ -217,10 +217,12 @@ export function V2LifecycleRow(props: {
   return null;
 }
 
-const STATUS_VISUALS: Record<
-  OrchestrationV2TurnItem["status"],
-  { dotClass: string; label: string | Msg }
-> = {
+interface SubagentStatusVisual {
+  dotClass: string;
+  label: string | Msg;
+}
+
+const STATUS_VISUALS: Record<OrchestrationV2TurnItem["status"], SubagentStatusVisual> = {
   pending: { dotClass: "bg-info", label: msg({ context: "subagent status" })`Queued` },
   running: { dotClass: "bg-info", label: msg({ context: "subagent status" })`Running` },
   waiting: { dotClass: "bg-info", label: msg({ context: "subagent status" })`Waiting` },
@@ -240,7 +242,9 @@ const STATUS_VISUALS: Record<
   },
 };
 
-function subagentStatusVisual(status: OrchestrationV2TurnItem["status"]) {
+export function subagentStatusVisual(
+  status: OrchestrationV2TurnItem["status"],
+): SubagentStatusVisual {
   return STATUS_VISUALS[status];
 }
 

@@ -230,12 +230,17 @@ function harness(input: {
                 source: "gh" as const,
                 fingerprint: `${host}:token`,
               })),
+          hasAccountRule: () => Effect.succeed(false),
           saved: () => Effect.succeedNone,
           fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
           invalidate: () => Effect.void,
         }),
         GitHubQuota.layer,
         SourceControlRateLimit.layer,
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("Unexpected HTTP request")),
+        ),
         appSignedOut,
       ),
     ),
@@ -648,11 +653,15 @@ describe("GitHubSourceControlProvider writes", () => {
 
   it.effect("looks up a bare repository name under the signed-in account on that host", () => {
     const requests: Array<string> = [];
+    const identityFallback: Array<boolean> = [];
     return Effect.gen(function* () {
       const gh = yield* makeProvider({
         rest: (input) =>
-          Effect.sync(() => {
+          Effect.gen(function* () {
             requests.push(`${input.host} ${input.method ?? "GET"} ${input.path}`);
+            if (input.path === "user") {
+              identityFallback.push(yield* SourceControlRateLimit.CredentialFallback);
+            }
             return input.path === "user"
               ? restResponse({ login: "me" })
               : restResponse({
@@ -678,6 +687,7 @@ describe("GitHubSourceControlProvider writes", () => {
         "code.example.test GET user",
         "code.example.test GET repos/me/notes",
       ]);
+      assert.deepStrictEqual(identityFallback, [false]);
       for (const repository of ["me/", "/notes", "a/b/c/d", "", "two words"]) {
         const error = yield* Effect.flip(gh.getRepositoryCloneUrls({ cwd: "/repo", repository }));
         assert.include(error.message, "Repositories are named owner/name.");
