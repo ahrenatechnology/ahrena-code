@@ -1,6 +1,11 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import {
+  environmentAllowsPullRequestReview,
+  offersPullRequestReview,
+  startPullRequestReview,
+} from "@t3tools/client-runtime/state/pull-request-review";
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { msg, select } from "gt-i18n";
 import type { StackNavigationProp } from "nitro-ui-navigation";
@@ -11,6 +16,7 @@ import { openUrl } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { commandError, forgeEnvironmentsAtom, pullRequests } from "../../state/forge.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import type { MenuEntry } from "../../ui/ContextMenu.tsx";
 import { confirmAlert, copyText, shareUrl, showAlert } from "../../ui/uikit.ts";
 import {
@@ -45,10 +51,59 @@ export const pullRequestRowsWritableAtom = Atom.family((environmentId: Environme
   ),
 );
 
+export const pullRequestReviewAllowedAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      environmentAllowsPullRequestReview(
+        get(pullRequests.startReview.permissionAtom(environmentId)),
+        get(environmentServerConfigsAtom).get(environmentId)?.settings,
+      ) &&
+      get(forgeEnvironmentsAtom).some(
+        (environment) => environment.environmentId === environmentId && environment.connected,
+      ),
+  ),
+);
+
+let reviewPending = false;
+
+/** Starts the server's review of a pull request and opens its thread, one at a time. */
+export async function startPullRequestRowReview(
+  navigation: StackNavigationProp<DetailRoutes>,
+  review: {
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+    readonly url: string;
+    readonly title: string;
+  },
+  splitRole: SplitRole | null = null,
+) {
+  if (reviewPending) return;
+  reviewPending = true;
+  const { environmentId, projectId, url, title } = review;
+  await startPullRequestReview(
+    { environmentId, projectId, url, creationSource: "mobile" },
+    {
+      start: (target) =>
+        runAtomCommand(appAtomRegistry, pullRequests.startReview, target, { reportFailure: false }),
+      openThread: ({ threadId }) =>
+        selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
+          environmentId,
+          threadId,
+          title,
+          subtitle: "",
+        }),
+      showError: () =>
+        void showAlert(mNow(msg("Could not start the review")), mNow(msg("Try again."))),
+    },
+  ).finally(() => {
+    reviewPending = false;
+  });
+}
+
 /** apps/mobile's PR row long-press menu; `writable` when this session may act on the PR. */
 export function pullRequestRowMenu(
   entry: EnvironmentPullRequestListEntry,
-  writable: boolean,
+  { writable, reviewable }: { readonly writable: boolean; readonly reviewable: boolean },
   resolve: MessageResolver,
 ): ReadonlyArray<MenuEntry> {
   const term = changeRequestTerm(entry.provider);
@@ -60,6 +115,9 @@ export function pullRequestRowMenu(
       ),
       systemImage: "arrow.up.right",
     },
+    ...(offersPullRequestReview(entry.state, reviewable)
+      ? [{ id: "start-review", title: resolve(msg("Start review")), systemImage: "eye" }]
+      : []),
     ...(writable && entry.state === "open"
       ? [
           {
@@ -179,6 +237,9 @@ export function selectPullRequestRowAction(
         "PullRequest",
         entryParams(entry),
       );
+      return;
+    case "start-review":
+      void startPullRequestRowReview(navigation, entry, splitRole);
       return;
     case "request-review":
       void act(navigation, entry, id, splitRole);

@@ -1,21 +1,11 @@
-import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  FRAMEWORK_REVISION,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { showPullRequestLinkContextMenu } from "./pullRequestLinkContextMenu";
-import type { PullRequestReviewApp } from "./pullRequestReview";
 
 const url = "https://github.com/acme/demo/pull/7";
-const modelSelection = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "opus" };
 
 function fakeApp(choice: "start-review" | null = null) {
   const show = vi.fn(async (_items: ReadonlyArray<{ readonly id: string }>) => choice);
@@ -24,20 +14,9 @@ function fakeApp(choice: "start-review" | null = null) {
     messages: async () => mSource,
     localApi: () => ({ contextMenu: { show } }) as never,
     scopeDenied: () => false,
-    readProject: () => ({}) as ReturnType<PullRequestReviewApp["readProject"]>,
-    readServerConfig: () =>
-      ({
-        frameworkCatalogRevision: FRAMEWORK_REVISION,
-        settings: { ...DEFAULT_SERVER_SETTINGS, defaultModelSelection: modelSelection },
-      }) as never,
-    readProviders: () => [
-      {
-        instanceId: modelSelection.instanceId,
-        driver: ProviderDriverKind.make("claudeAgent"),
-      } as never,
-    ],
-    launch: vi.fn(async (_target: unknown): Promise<AtomCommandResult<unknown, unknown>> =>
-      AsyncResult.success(undefined),
+    readServerConfig: () => ({ settings: DEFAULT_SERVER_SETTINGS }) as never,
+    start: vi.fn(async (_target: unknown) =>
+      AsyncResult.success({ threadId: ThreadId.make("thread") }),
     ),
     showError: vi.fn(),
   };
@@ -56,7 +35,6 @@ function openMenu(
       source: "mouse",
       review: {
         state: pullRequestState,
-        title: "Add a thing",
         environmentId: EnvironmentId.make("environment"),
         projectId: ProjectId.make("project"),
         openThread,
@@ -70,32 +48,19 @@ const shownIds = (app: ReturnType<typeof fakeApp>) =>
   app.show.mock.calls.flatMap(([items]) => items.map((item) => item.id));
 
 describe("pull request context menu review", () => {
-  it("#608/AC-1 launches an Argos thread on the pull request URL and opens it", async () => {
+  it("#627/AC-1 starts the review through the server and opens the returned thread", async () => {
     const app = fakeApp("start-review");
     const openThread = vi.fn();
     await openMenu(app, "open", openThread);
 
     expect(shownIds(app)).toContain("start-review");
-    expect(app.launch).toHaveBeenCalledExactlyOnceWith({
+    expect(app.start).toHaveBeenCalledExactlyOnceWith({
       environmentId: "environment",
-      input: expect.objectContaining({
-        message: expect.objectContaining({ text: url }),
-        bootstrap: {
-          createThread: expect.objectContaining({
-            agentSelection: {
-              id: "ahrena-engineering-code-review:argos",
-              revision: FRAMEWORK_REVISION,
-            },
-            projectId: "project",
-            title: "Add a thing",
-            modelSelection,
-          }),
-        },
-      }),
+      input: { projectId: "project", url, creationSource: "web" },
     });
-    expect(openThread).toHaveBeenCalledWith({
+    expect(openThread).toHaveBeenCalledExactlyOnceWith({
       environmentId: "environment",
-      threadId: expect.any(String),
+      threadId: "thread",
     });
   });
 

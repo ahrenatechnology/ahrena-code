@@ -424,6 +424,10 @@
       "types": "./src/state/issues.ts",
       "default": "./src/state/issues.ts"
     },
+    "./state/pull-request-review": {
+      "types": "./src/state/pullRequestReview.ts",
+      "default": "./src/state/pullRequestReview.ts"
+    },
     "./state/pull-requests": {
       "types": "./src/state/pullRequests.ts",
       "default": "./src/state/pullRequests.ts"

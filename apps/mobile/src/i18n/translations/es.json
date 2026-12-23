@@ -1662,6 +1662,7 @@
   "1ce483a90af73eba": "Cargando actividad…",
   "d7035804eab40896": "Ninguna actividad coincide con estos filtros.",
   "cbe632ee7db74b5b": "Hay más actividad disponible en el proveedor.",
+  "4aa549a5d5d1abf0": "Iniciar revisión",
   "9cafaac53d033b63": "Permitir ediciones de los mantenedores",
   "30eb15110eddb5cc": ["Abrir en ", ["provider"]],
   "8a1f9bbe21d7c3c8": "Anterior",
@@ -1875,6 +1876,7 @@
     ]
   ],
   "293787b26fcef422": "Revisión pendiente · Toca para editar",
+  "2b28f45376f05f99": "No se pudo iniciar la revisión",
   "98addeb0484faed6": [
     "Abrir la ",
     [

@@ -116,7 +116,6 @@ function NumberLink({
               {
                 ...reviewProject,
                 state: detail.state,
-                title: detail.title,
                 openThread: (ref) =>
                   void router.navigate({
                     to: "/$environmentId/$threadId",

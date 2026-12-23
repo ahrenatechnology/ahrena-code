@@ -48,6 +48,12 @@ import { usePullRequestFilesViewed } from "./usePullRequestFilesViewed";
 import { usePullRequestPermissions } from "./usePullRequestPermissions";
 import { usePullRequestDescription } from "./usePullRequestDescription";
 import { usePullRequestAction } from "./usePullRequestAction";
+import { useStartPullRequestReview } from "./useStartPullRequestReview";
+import {
+  environmentAllowsPullRequestReview,
+  offersPullRequestReview,
+} from "@t3tools/client-runtime/state/pull-request-review";
+import { useEnvironmentServerConfig } from "../../state/entities";
 import { annotatePullRequestDiff, reviewPosition } from "./pullRequestDiffComments";
 import { usePullRequestFileFilter } from "./usePullRequestFileFilter";
 import {
@@ -765,6 +771,14 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
   const permissions = usePullRequestPermissions(params, pr);
   const description = usePullRequestDescription(params, pr, permissions.canEditChangeRequest);
   const action = usePullRequestAction(params, pr);
+  const startReview = useStartPullRequestReview();
+  const canStartReview = useAtomValue(
+    composerPullRequests.startReview.permissionAtom(target.environmentId),
+  );
+  const reviewAllowed = environmentAllowsPullRequestReview(
+    canStartReview,
+    useEnvironmentServerConfig(target.environmentId)?.settings,
+  );
   const maintainerEdits = usePullRequestMaintainerEdits(
     params,
     pr,
@@ -837,6 +851,21 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
     )} actions`,
     icon: "ellipsis",
     items: [
+      ...(pr && offersPullRequestReview(pr.state, reviewAllowed)
+        ? [
+            {
+              id: "start-review",
+              title: gt`Start review`,
+              icon: "eye",
+              onPress: () =>
+                void startReview({
+                  environmentId: target.environmentId,
+                  projectId: target.input.projectId,
+                  url: pr.url,
+                }),
+            },
+          ]
+        : []),
       ...(permissions.verdicts.length
         ? [
             {

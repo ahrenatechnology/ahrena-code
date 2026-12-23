@@ -1,4 +1,8 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  environmentAllowsPullRequestReview,
+  offersPullRequestReview,
+} from "@t3tools/client-runtime/state/pull-request-review";
 import * as Dialog from "../../components/ui/Dialog";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
@@ -13,6 +17,7 @@ import { use, useRef, useState } from "react";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import type { MenuProps } from "../../components/ui/Menu.types";
 import { composerPullRequests } from "../../state/pull-requests";
+import { environmentServerConfigsAtom } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   canPerformPullRequestAction,
@@ -26,6 +31,7 @@ import { copyPullRequestLink, sharePullRequestLink } from "./pullRequestLink";
 import { pullRequestTarget } from "./usePullRequestDiff";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useOpenWorkspaceDetail } from "../layout/useOpenWorkspaceDetail";
+import { useStartPullRequestReview } from "./useStartPullRequestReview";
 
 // Keyed by the ids' text: the caller rebuilds the id array on every environment update, and a new
 // atom per array hands back a new Set, re-rendering the whole list.
@@ -33,6 +39,21 @@ const writableEnvironmentsAtom = Atom.family((key: string) => {
   const ids: readonly EnvironmentId[] = JSON.parse(key);
   return Atom.make(
     (get) => new Set(ids.filter((id) => get(composerPullRequests.runAction.permissionAtom(id)))),
+  );
+});
+
+const reviewEnvironmentsAtom = Atom.family((key: string) => {
+  const ids: readonly EnvironmentId[] = JSON.parse(key);
+  return Atom.make(
+    (get) =>
+      new Set(
+        ids.filter((id) =>
+          environmentAllowsPullRequestReview(
+            get(composerPullRequests.startReview.permissionAtom(id)),
+            get(environmentServerConfigsAtom).get(id)?.settings,
+          ),
+        ),
+      ),
   );
 });
 
@@ -51,6 +72,8 @@ export function usePullRequestListActions(
   const writableEnvironments = useAtomValue(
     writableEnvironmentsAtom(JSON.stringify(environmentIds)),
   );
+  const reviewEnvironments = useAtomValue(reviewEnvironmentsAtom(JSON.stringify(environmentIds)));
+  const startReview = useStartPullRequestReview();
   const run = useAtomCommand(composerPullRequests.runAction, { reportFailure: false });
   const pending = useRef(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -151,6 +174,10 @@ export function usePullRequestListActions(
       selectDetail({ name: "PullRequest", params: params(entry) });
       return;
     }
+    if (action === "start-review") {
+      void startReview(entry);
+      return;
+    }
     if (action === "request-review") {
       void perform(entry, action);
       return;
@@ -200,6 +227,9 @@ export function usePullRequestListActions(
         )}`,
         image: "arrow.up.right",
       },
+      ...(offersPullRequestReview(entry.state, reviewEnvironments.has(entry.environmentId))
+        ? [{ id: "start-review", title: gt`Start review`, image: "eye" }]
+        : []),
       ...(writableEnvironments.has(entry.environmentId) && entry.state === "open"
         ? [
             {
