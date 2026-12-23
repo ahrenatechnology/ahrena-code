@@ -2652,6 +2652,73 @@ function buildAcpStandardToolTurnItem(input: {
   }
 }
 
+/**
+ * Outside readers lose a `github_quota` report only if the stored item still shows what ran, whatever
+ * the agent called the call. A report never stays in search `results`, which every read sends whole.
+ */
+function withGitHubQuotaCommand(
+  item: OrchestrationV2TurnItem,
+  toolCall: AcpToolCallState,
+  terminalCommands: ReadonlyArray<string> = [],
+): OrchestrationV2TurnItem {
+  // A title that only names the tool is no command.
+  const namesTool =
+    item.type === "dynamic_tool" && item.toolName?.includes("github_quota") === true;
+  const command = [
+    toolCall.command,
+    ...terminalCommands,
+    namesTool ? undefined : toolCall.data.title,
+  ].find((value): value is string => typeof value === "string" && value.includes("github_quota"));
+  switch (item.type) {
+    case "command_execution":
+      return command === undefined || item.input.includes("github_quota")
+        ? item
+        : { ...item, input: command };
+    case "dynamic_tool":
+      return command === undefined
+        ? item
+        : { ...item, input: { ...unknownRecord(item.input), command } };
+    case "file_search": {
+      const { type: _type, pattern: _pattern, results, ...base } = item;
+      if (command === undefined && !holdsGitHubQuotaReport(results)) return item;
+      return quotaDynamicTool(base, command, results);
+    }
+    case "web_search": {
+      const { type: _type, patterns: _patterns, results, ...base } = item;
+      if (command === undefined && !holdsGitHubQuotaReport(results)) return item;
+      return quotaDynamicTool(base, command, results);
+    }
+    case "file_change": {
+      // With structured changes it is a real edit; without them the text is the call's output.
+      if (command === undefined || item.changes !== undefined) return item;
+      const { type: _type, fileName: _fileName, diffStr, newStr, ...base } = item;
+      return quotaDynamicTool(base, command, diffStr ?? newStr);
+    }
+    default:
+      return item;
+  }
+}
+
+const holdsGitHubQuotaReport = (value: unknown): boolean =>
+  /hourStartedAt|unattributed/.test(JSON.stringify(value) ?? "");
+
+function quotaDynamicTool(
+  base: Omit<
+    Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
+    "type" | "toolName" | "input"
+  >,
+  command: string | undefined,
+  output: unknown,
+): OrchestrationV2TurnItem {
+  return {
+    ...base,
+    type: "dynamic_tool",
+    toolName: base.title,
+    input: command === undefined ? {} : { command },
+    ...(output === undefined ? {} : { output }),
+  };
+}
+
 // Every child's transcript ends in a reply, so no closing reply is still to come.
 function subagentTranscriptRepliesSettled(subagent: ActiveAcpSubagent): boolean {
   const kinds = [...subagent.lastTranscriptEntryKinds.values()];
@@ -5022,13 +5089,14 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             !shouldPersistToolUpdate(context, key, previous, merged, merged.status)
           )
             return;
+          const terminalCommands = [
+            ...embeddedTerminalCommands(sessionId, toolCall.toolCallId),
+            ...(rootSessionId === null
+              ? []
+              : embeddedTerminalCommands(rootSessionId, toolCall.toolCallId)),
+          ];
           const mcpIdentity = extractMcpToolCallIdentity(merged, {
-            embeddedTerminalCommands: [
-              ...embeddedTerminalCommands(sessionId, toolCall.toolCallId),
-              ...(rootSessionId === null
-                ? []
-                : embeddedTerminalCommands(rootSessionId, toolCall.toolCallId)),
-            ],
+            embeddedTerminalCommands: terminalCommands,
           });
           const now = yield* DateTime.now;
           const status = projectedStatus ?? toolStatus(merged.status);
@@ -5038,41 +5106,45 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           yield* emitProviderEvent({
             type: "turn_item.updated",
             driver,
-            turnItem: {
-              id: providerTurnItemId(key),
-              threadId: subagent.childThreadId,
-              runId: null,
-              nodeId: subagent.childRootNodeId,
-              providerThreadId: subagent.task.providerThreadId,
-              providerTurnId: null,
-              nativeItemRef: { driver, nativeId: key, strength: "strong" },
-              parentItemId: null,
-              ordinal,
-              status,
-              title: merged.title ?? merged.kind ?? "Tool",
-              startedAt,
-              completedAt: completedAtForStatus(status, now),
-              updatedAt: now,
-              type: "dynamic_tool",
-              ...(mcpIdentity === undefined
-                ? {}
-                : mcpToolPresentation({
-                    serverName: mcpIdentity.server,
-                    toolName: mcpIdentity.tool,
-                    source: unknownRecord(
-                      (
-                        unknownRecord(unknownRecord(merged.data.rawOutput)?.result) ??
-                        unknownRecord(merged.data.rawOutput)
-                      )?._meta,
-                    )?.source,
-                  })),
-              toolName:
-                mcpIdentity === undefined
-                  ? (merged.title ?? merged.kind ?? "Tool")
-                  : `${mcpIdentity.server}.${mcpIdentity.tool}`,
-              input: merged.data.rawInput ?? null,
-              output: merged.data.rawOutput ?? merged.data.content ?? null,
-            },
+            turnItem: withGitHubQuotaCommand(
+              {
+                id: providerTurnItemId(key),
+                threadId: subagent.childThreadId,
+                runId: null,
+                nodeId: subagent.childRootNodeId,
+                providerThreadId: subagent.task.providerThreadId,
+                providerTurnId: null,
+                nativeItemRef: { driver, nativeId: key, strength: "strong" },
+                parentItemId: null,
+                ordinal,
+                status,
+                title: merged.title ?? merged.kind ?? "Tool",
+                startedAt,
+                completedAt: completedAtForStatus(status, now),
+                updatedAt: now,
+                type: "dynamic_tool",
+                ...(mcpIdentity === undefined
+                  ? {}
+                  : mcpToolPresentation({
+                      serverName: mcpIdentity.server,
+                      toolName: mcpIdentity.tool,
+                      source: unknownRecord(
+                        (
+                          unknownRecord(unknownRecord(merged.data.rawOutput)?.result) ??
+                          unknownRecord(merged.data.rawOutput)
+                        )?._meta,
+                      )?.source,
+                    })),
+                toolName:
+                  mcpIdentity === undefined
+                    ? (merged.title ?? merged.kind ?? "Tool")
+                    : `${mcpIdentity.server}.${mcpIdentity.tool}`,
+                input: merged.data.rawInput ?? null,
+                output: merged.data.rawOutput ?? merged.data.content ?? null,
+              },
+              merged,
+              terminalCommands,
+            ),
           });
         });
 
@@ -5324,7 +5396,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                       projectAsCommandExecution,
                       inputVariant,
                     });
-              yield* emitProviderEvent({ type: "turn_item.updated", driver, turnItem });
+              yield* emitProviderEvent({
+                type: "turn_item.updated",
+                driver,
+                turnItem: withGitHubQuotaCommand(turnItem, toolCall),
+              });
               return true;
             }
           }
@@ -7168,11 +7244,12 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             rawOutputRecord.type.trim().toLowerCase() === "bash" &&
             commandExitCode(rawOutput) !== undefined;
           const projectAsCommandExecution = inputVariant === "monitor" || outputIsBashResult;
+          const terminalCommands = embeddedTerminalCommands(
+            context.nativeThreadId,
+            toolCall.toolCallId,
+          );
           const mcpIdentity = extractMcpToolCallIdentity(toolCall, {
-            embeddedTerminalCommands: embeddedTerminalCommands(
-              context.nativeThreadId,
-              toolCall.toolCallId,
-            ),
+            embeddedTerminalCommands: terminalCommands,
           });
           let turnItem: OrchestrationV2TurnItem;
           if (toolCall.toolCallId.startsWith("acp-compaction:")) {
@@ -7359,7 +7436,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               input,
               ...(output === undefined ? {} : { output }),
             };
-            yield* emitProviderEvent({ type: "turn_item.updated", driver, turnItem });
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver,
+              turnItem: withGitHubQuotaCommand(turnItem, toolCall, terminalCommands),
+            });
             yield* rearmDeferredFinalize(context);
             return;
           } else {
@@ -7384,7 +7465,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               inputVariant,
             });
           }
-          yield* emitProviderEvent({ type: "turn_item.updated", driver, turnItem });
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver,
+            turnItem: withGitHubQuotaCommand(turnItem, toolCall, terminalCommands),
+          });
           if (
             projectedStatus === undefined &&
             flavor.subagentsOutlivingPrompt !== undefined &&

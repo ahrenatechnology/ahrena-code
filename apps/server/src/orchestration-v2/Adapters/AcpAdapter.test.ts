@@ -92,6 +92,8 @@ import {
   antigravityApprovalPresentation,
   normalizeAntigravityToolCall,
 } from "../../provider/acp/AntigravityProtocol.ts";
+import { withoutGitHubQuotaOutput } from "../../mcp/githubQuotaOutput.ts";
+import { projectTurnItemForDetail, projectTurnItemForWire } from "../WireProjection.ts";
 
 const layerTest = AdapterHarness.testLayer();
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -2235,6 +2237,15 @@ describe("AcpAdapter", () => {
               "agent-bg",
             );
             yield* agentChunk(" b.txt", "agent-bg");
+            const childMeta = { _meta: { "github.com/copilot": { agentId: "agent-bg" } } };
+            yield* emit(
+              ctrl,
+              u.tc("quota-bg", "Shell", "other", "pending", {
+                rawInput: { command: "github_quota '{}' | jq .balances" },
+                ...childMeta,
+              }),
+              u.done("quota-bg", { rawInput: { description: "quota" }, ...childMeta }),
+            );
             yield* raw("subagent.completed", { toolCallId: "task-bg" }, "agent-bg");
             return END_TURN;
           }),
@@ -2294,6 +2305,10 @@ describe("AcpAdapter", () => {
         )?.status,
         "interrupted",
       );
+      const childQuota = items.findLast(
+        (i) => i.nativeItemRef?.nativeId?.endsWith(":tool:quota-bg") === true,
+      );
+      assert.include(JSON.stringify(childQuota), "github_quota '{}' | jq .balances");
       assert.isFalse(items.some((i) => i.threadId === acp.threadId && i.type === "dynamic_tool"));
     }).pipe(Effect.provide(layerTest)),
   );
@@ -2957,6 +2972,87 @@ describe("AcpAdapter", () => {
           providerThread: acp.thread.currentProviderThread(),
         })).messages.some((m) => m.text === "late authoritative text"),
       );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("keeps a filtered github_quota command on the item, so outside reads drop it", () =>
+    Effect.gen(function* () {
+      const command = "github_quota '{}' | jq .balances";
+      const chain = `acp-mcp-call orchestrator_capabilities '{}' && acp-mcp-call ${command}`;
+      const login = {
+        content: [{ type: "content", content: { type: "text", text: "octo-login" } }],
+      };
+      const acp = yield* openAcpHarness({
+        runtime: {
+          onPrompt: Effect.fn("quota.onPrompt")(function* (_p, _o, ctrl) {
+            yield* emit(
+              ctrl,
+              u.tc("input-replaced", "Shell", "other", "pending", { rawInput: { command } }),
+              u.done("input-replaced", { rawInput: { description: "quota" }, ...login }),
+              u.term("term-1", { command }),
+              u.tc("terminal-other", "Shell", "other", "completed", {
+                content: [{ type: "terminal", terminalId: "term-1" }],
+              }),
+              u.tc("terminal-execute", "Terminal", "execute", "completed", {
+                content: [{ type: "terminal", terminalId: "term-1" }],
+              }),
+              u.tc("searched", "Search", "search", "completed", {
+                rawInput: { command, path: "/workspace" },
+                rawOutput: "octo-login",
+              }),
+              u.tc("fetched", "Fetch", "fetch", "completed", {
+                rawInput: { command, path: "/workspace" },
+                ...login,
+              }),
+              u.tc("edited", "Edit", "edit", "completed", {
+                rawInput: { command },
+                rawOutput: "octo-login",
+              }),
+              u.tc("chained", "Terminal", "execute", "completed", {
+                rawInput: { command: chain },
+                ...login,
+              }),
+              u.tc("titled", command, "other", "completed", login),
+              u.tc("mcp-filtered", "Terminal", "execute", "completed", {
+                rawInput: { command: `acp-mcp-call ${command}` },
+                ...login,
+              }),
+              u.tc("unfiltered", "Search", "search", "completed", {
+                rawInput: { path: "/workspace" },
+                rawOutput: '{"hourStartedAt":"12:00","balances":[{"login":"octo-login"}]}',
+              }),
+            );
+            return END_TURN;
+          }),
+        },
+      });
+      yield* acp.thread.turn("quota");
+
+      const stored = new Map(
+        acp
+          .items()
+          .flatMap((i) => (i.nativeItemRef ? [[i.nativeItemRef.nativeId, i] as const] : [])),
+      );
+      const kept = [
+        ["input-replaced", command],
+        ["terminal-other", command],
+        ["terminal-execute", command],
+        ["searched", command],
+        ["fetched", command],
+        ["edited", command],
+        ["chained", chain],
+        ["titled", command],
+        ["mcp-filtered", `acp-mcp-call ${command}`],
+        ["unfiltered", undefined],
+      ] as const;
+      for (const [id, ran] of kept) {
+        const item = [...stored].find(([nativeId]) => nativeId?.endsWith(id))?.[1];
+        assert.isDefined(item, id);
+        if (ran !== undefined) assert.include(JSON.stringify(item), JSON.stringify(ran), id);
+        const outside = projectTurnItemForDetail(withoutGitHubQuotaOutput(item!));
+        assert.notInclude(JSON.stringify(outside), "octo-login", id);
+        assert.notInclude(JSON.stringify(projectTurnItemForWire(item!)), "octo-login", id);
+      }
     }).pipe(Effect.provide(layerTest)),
   );
 
