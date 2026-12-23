@@ -56,7 +56,12 @@ describe("pull request context menu review", () => {
     expect(shownIds(app)).toContain("start-review");
     expect(app.start).toHaveBeenCalledExactlyOnceWith({
       environmentId: "environment",
-      input: { projectId: "project", url, creationSource: "web" },
+      input: {
+        projectId: "project",
+        url,
+        creationSource: "web",
+        clientRequestId: expect.any(String),
+      },
     });
     expect(openThread).toHaveBeenCalledExactlyOnceWith({
       environmentId: "environment",

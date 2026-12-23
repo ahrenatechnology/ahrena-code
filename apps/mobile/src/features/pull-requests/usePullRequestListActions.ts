@@ -1,8 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import {
-  environmentAllowsPullRequestReview,
-  offersPullRequestReview,
-} from "@t3tools/client-runtime/state/pull-request-review";
+import { environmentAllowsPullRequestReview } from "@t3tools/client-runtime/state/pull-request-review";
 import * as Dialog from "../../components/ui/Dialog";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
@@ -32,6 +29,7 @@ import { pullRequestTarget } from "./usePullRequestDiff";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useOpenWorkspaceDetail } from "../layout/useOpenWorkspaceDetail";
 import { useStartPullRequestReview } from "./useStartPullRequestReview";
+import { pullRequestReviewMenuItems, selectPullRequestReviewAction } from "./pullRequestReviewMenu";
 
 // Keyed by the ids' text: the caller rebuilds the id array on every environment update, and a new
 // atom per array hands back a new Set, re-rendering the whole list.
@@ -174,10 +172,7 @@ export function usePullRequestListActions(
       selectDetail({ name: "PullRequest", params: params(entry) });
       return;
     }
-    if (action === "start-review") {
-      void startReview(entry);
-      return;
-    }
+    if (selectPullRequestReviewAction(action, () => void startReview(entry))) return;
     if (action === "request-review") {
       void perform(entry, action);
       return;
@@ -227,9 +222,11 @@ export function usePullRequestListActions(
         )}`,
         image: "arrow.up.right",
       },
-      ...(offersPullRequestReview(entry.state, reviewEnvironments.has(entry.environmentId))
-        ? [{ id: "start-review", title: gt`Start review`, image: "eye" }]
-        : []),
+      ...pullRequestReviewMenuItems(
+        entry.state,
+        reviewEnvironments.has(entry.environmentId),
+        gt`Start review`,
+      ),
       ...(writableEnvironments.has(entry.environmentId) && entry.state === "open"
         ? [
             {

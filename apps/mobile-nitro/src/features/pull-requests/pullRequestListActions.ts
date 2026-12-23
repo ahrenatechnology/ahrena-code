@@ -1,11 +1,11 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
   environmentAllowsPullRequestReview,
-  offersPullRequestReview,
+  type PullRequestReviewSubject,
   startPullRequestReview,
 } from "@t3tools/client-runtime/state/pull-request-review";
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { msg, select } from "gt-i18n";
 import type { StackNavigationProp } from "nitro-ui-navigation";
@@ -26,6 +26,10 @@ import {
 } from "./pullRequestActions.ts";
 import { pullRequestTarget } from "./pullRequestDiff.ts";
 import type { EnvironmentPullRequestListEntry } from "./pullRequestList.ts";
+import {
+  pullRequestReviewMenuEntries,
+  selectPullRequestReviewAction,
+} from "./pullRequestReviewMenu.ts";
 import { canPerformPullRequestAction } from "./pullRequestPresentation.ts";
 
 function entryParams(entry: EnvironmentPullRequestListEntry): DetailRoutes["PullRequest"] {
@@ -69,14 +73,9 @@ let reviewPending = false;
 /** Starts the server's review of a pull request and opens its thread, one at a time. */
 export async function startPullRequestRowReview(
   navigation: StackNavigationProp<DetailRoutes>,
-  review: {
-    readonly environmentId: EnvironmentId;
-    readonly projectId: ProjectId;
-    readonly url: string;
-    readonly title: string;
-  },
+  review: PullRequestReviewSubject & { readonly title: string },
   splitRole: SplitRole | null = null,
-) {
+): Promise<void> {
   if (reviewPending) return;
   reviewPending = true;
   const { environmentId, projectId, url, title } = review;
@@ -115,9 +114,7 @@ export function pullRequestRowMenu(
       ),
       systemImage: "arrow.up.right",
     },
-    ...(offersPullRequestReview(entry.state, reviewable)
-      ? [{ id: "start-review", title: resolve(msg("Start review")), systemImage: "eye" }]
-      : []),
+    ...pullRequestReviewMenuEntries(entry.state, reviewable, resolve),
     ...(writable && entry.state === "open"
       ? [
           {
@@ -229,6 +226,8 @@ export function selectPullRequestRowAction(
   id: string,
   splitRole: SplitRole | null = null,
 ) {
+  const start = () => void startPullRequestRowReview(navigation, entry, splitRole);
+  if (selectPullRequestReviewAction(id, start)) return;
   switch (id) {
     case "open":
       selectSplitDetail<DetailRoutes, "PullRequest">(
@@ -237,9 +236,6 @@ export function selectPullRequestRowAction(
         "PullRequest",
         entryParams(entry),
       );
-      return;
-    case "start-review":
-      void startPullRequestRowReview(navigation, entry, splitRole);
       return;
     case "request-review":
       void act(navigation, entry, id, splitRole);

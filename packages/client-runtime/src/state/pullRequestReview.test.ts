@@ -22,8 +22,14 @@ const request = {
   creationSource: "mobile",
 } as const;
 
-function effects(result: Awaited<ReturnType<PullRequestReviewEffects<unknown>["start"]>>) {
-  return { start: vi.fn(async () => result), openThread: vi.fn(), showError: vi.fn() };
+type StartResult = Awaited<ReturnType<PullRequestReviewEffects<unknown>["start"]>>;
+
+function effects(result: StartResult) {
+  return {
+    start: vi.fn<PullRequestReviewEffects<unknown>["start"]>(async () => result),
+    openThread: vi.fn(),
+    showError: vi.fn(),
+  };
 }
 
 describe("pull request review offer", () => {
@@ -53,7 +59,12 @@ describe("startPullRequestReview", () => {
 
     expect(app.start).toHaveBeenCalledExactlyOnceWith({
       environmentId: "environment",
-      input: { projectId: "project", url: request.url, creationSource: "mobile" },
+      input: {
+        projectId: "project",
+        url: request.url,
+        creationSource: "mobile",
+        clientRequestId: expect.any(String),
+      },
     });
     expect(app.openThread).toHaveBeenCalledExactlyOnceWith({
       environmentId: "environment",
@@ -86,6 +97,30 @@ describe("startPullRequestReview", () => {
         projectId: "project",
       },
     ]);
+  });
+
+  it("reuses the request id on a retry after a transport failure only", async () => {
+    const lost: StartResult = AsyncResult.failure(Cause.die(new Error("socket closed")));
+    const opened: StartResult = AsyncResult.success({ threadId: ThreadId.make("thread") });
+    const refused: StartResult = AsyncResult.failure(
+      Cause.fail(
+        new PullRequestStartReviewError({ reason: "launch-failed", correlationId: "abc" }),
+      ),
+    );
+    const app = effects(opened);
+    app.start
+      .mockResolvedValueOnce(lost)
+      .mockResolvedValueOnce(opened)
+      .mockResolvedValueOnce(refused);
+    using _log = vi.spyOn(console, "log").mockImplementation(() => {});
+    for (let attempt = 0; attempt < 4; attempt++) await startPullRequestReview(request, app);
+
+    const [first, retry, afterSuccess, afterRefusal] = app.start.mock.calls.map(
+      ([target]) => target.input.clientRequestId,
+    );
+    expect(retry).toBe(first);
+    expect(afterSuccess).not.toBe(retry);
+    expect(afterRefusal).not.toBe(afterSuccess);
   });
 
   it("says nothing when the command is interrupted", async () => {

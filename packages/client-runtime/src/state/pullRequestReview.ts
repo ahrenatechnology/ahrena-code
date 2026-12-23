@@ -9,6 +9,7 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 
 import { scopeThreadRef } from "../environment/scoped.ts";
@@ -40,6 +41,9 @@ export interface PullRequestReviewRequest {
   readonly creationSource: "web" | "mobile";
 }
 
+/** What a menu knows about the pull request it offers to review. */
+export type PullRequestReviewSubject = Omit<PullRequestReviewRequest, "creationSource">;
+
 export interface PullRequestReviewEffects<E> {
   readonly start: (target: {
     readonly environmentId: EnvironmentId;
@@ -58,24 +62,39 @@ function failureFields(error: unknown) {
   return { code: tagged ? String(error._tag) : "unknown", correlationId: undefined };
 }
 
+// Attempts whose outcome is unknown, by pull request. The server answers a repeated id
+// with the thread it already started. Ids only need to differ, not to be secret, and
+// Hermes has no `crypto.randomUUID`.
+const unsettledRequestIds = new Map<string, string>();
+const requestIdPart = Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER).pipe(
+  Effect.map((value) => value.toString(36)),
+);
+const newRequestId = Effect.zipWith(requestIdPart, requestIdPart, (a, b) => `${a}-${b}`);
+
 /** Asks the server to start the review, then opens the thread it returns. */
 export async function startPullRequestReview<E>(
   { environmentId, projectId, url, creationSource }: PullRequestReviewRequest,
   effects: PullRequestReviewEffects<E>,
 ): Promise<void> {
+  const attempt = JSON.stringify([environmentId, projectId, url]);
+  const clientRequestId = unsettledRequestIds.get(attempt) ?? Effect.runSync(newRequestId);
+  unsettledRequestIds.set(attempt, clientRequestId);
   const result = await effects.start({
     environmentId,
-    input: { projectId, url, creationSource },
+    input: { projectId, url, creationSource, clientRequestId },
   });
   if (result._tag === "Success") {
+    unsettledRequestIds.delete(attempt);
     effects.openThread(scopeThreadRef(environmentId, result.value.threadId));
     return;
   }
   if (isAtomCommandInterrupted(result)) return;
+  const error = squashAtomCommandFailure(result);
+  if (isRefusal(error)) unsettledRequestIds.delete(attempt);
   Effect.runSync(
     Effect.logError("Pull request review did not start", {
       operation: "pullRequests.startReview",
-      ...failureFields(squashAtomCommandFailure(result)),
+      ...failureFields(error),
       environmentId,
       projectId,
     }),
