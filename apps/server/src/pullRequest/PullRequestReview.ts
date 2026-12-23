@@ -58,7 +58,11 @@ export class PullRequestReview extends Context.Service<
         /** The caller's auth session, which keeps its `clientRequestId` apart from another's. */
         readonly sessionId: AuthSessionId;
       },
-    ) => Effect.Effect<PullRequestStartReviewResult, PullRequestStartReviewError>;
+    ) => Effect.Effect<
+      // `resumed` marks a replayed `clientRequestId`, a start already counted.
+      PullRequestStartReviewResult & { readonly resumed: boolean },
+      PullRequestStartReviewError
+    >;
   }
 >()("ahrena-code/pullRequest/PullRequestReview") {}
 
@@ -262,7 +266,7 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
-    return { threadId: launched.threadId };
+    return { threadId: launched.threadId, resumed: launched.resumed };
   });
 
   return PullRequestReview.of({ resolveReviewTarget, startReview });

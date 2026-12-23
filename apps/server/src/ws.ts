@@ -4477,17 +4477,21 @@ export const layerWsRpc = (
                 }),
               )
               .pipe(
-                Effect.tap(() =>
-                  analytics
-                    .record("client.thread.started", {
-                      ...originProps,
-                      workspaceStrategy: "root",
-                    })
-                    .pipe(
-                      Effect.andThen(analytics.record("client.turn.requested", originProps)),
-                      Effect.ignore,
-                    ),
+                // A resumed launch is a retry of one already counted.
+                Effect.tap((result) =>
+                  result.resumed
+                    ? Effect.void
+                    : analytics
+                        .record("client.thread.started", {
+                          ...originProps,
+                          workspaceStrategy: "root",
+                        })
+                        .pipe(
+                          Effect.andThen(analytics.record("client.turn.requested", originProps)),
+                          Effect.ignore,
+                        ),
                 ),
+                Effect.map(({ threadId }) => ({ threadId })),
                 Effect.catchTags({
                   ServerRuntimeStartupError: (error) =>
                     PullRequestReview.dependencyFailed("startup", "review-unavailable", error),

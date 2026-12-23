@@ -128,7 +128,8 @@ const harness = (world: World = {}) => {
                   threadId: input.threadId ?? ThreadId.make("thread:review"),
                   // The service reads only the thread id of a launch.
                   projection: {} as never,
-                  resumed: false,
+                  resumed:
+                    launched.filter((other) => other.commandId === input.commandId).length > 1,
                 });
           },
         } satisfies Pick<ThreadLaunchService.ThreadLaunchService["Service"], "launch"> as never),
@@ -187,7 +188,7 @@ describe("PullRequestReview", () => {
       const { launched, start } = harness({
         settings: { defaultRuntimeMode: "auto-accept-edits" },
       });
-      expect(yield* start()).toEqual({ threadId: "thread:review" });
+      expect(yield* start()).toMatchObject({ threadId: "thread:review" });
       expect(launched).toHaveLength(1);
       expect(launched[0]).toMatchObject({
         projectId,
@@ -226,7 +227,10 @@ describe("PullRequestReview", () => {
       const { launched, start } = harness(world);
       const first = yield* start(URL_42, "retry-1");
       world.state = "merged";
-      expect(yield* start(URL_42, "retry-1")).toEqual(first);
+      const second = yield* start(URL_42, "retry-1");
+      expect(second.threadId).toBe(first.threadId);
+      expect(first).toMatchObject({ resumed: false });
+      expect(second).toMatchObject({ resumed: true });
       expect(new Set(launched.map((input) => input.commandId)).size).toBe(1);
     }),
   );
