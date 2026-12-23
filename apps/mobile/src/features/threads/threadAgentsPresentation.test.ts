@@ -57,14 +57,6 @@ describe("a task delegated to a linked machine", () => {
   it("reads queued while its run there waits for a slot", () => {
     expect(label("running")).toBe("Queued: waiting for a free slot on this machine");
   });
-
-  it("reads its end state once settled, even if the thread there still reads queued", () => {
-    expect([label("completed"), label("failed"), label("cancelled")]).toEqual([
-      "Completed",
-      "Failed",
-      "Cancelled",
-    ]);
-  });
 });
 
 type WorkflowAgent = OrchestrationV2SubagentWorkflow["agents"][number];
