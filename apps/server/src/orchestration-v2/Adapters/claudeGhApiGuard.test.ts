@@ -89,6 +89,11 @@ describe("findGhApiUse", () => {
     "gh pr view --web",
     "gh pr checks --watch",
     "gh pr diff > change.patch",
+    "gh pr create --fill",
+    "gh pr create --fill-first",
+    "gh pr create --fill-verbose -t t",
+    "gh pr edit 12 --add-reviewer @copilot",
+    "gh issue create -t t -b b -a @copilot",
     "gh pr list --author octocat",
     "gh pr list --head my-branch",
     "gh pr list --limit 500",
@@ -128,6 +133,11 @@ describe("findGhApiUse", () => {
     "pushd /elsewhere && gh pr view",
   ])("allows %j, which may target another repository", (command) => {
     assert.isNull(toolFor(command));
+  });
+
+  it("names how to close and reopen an issue with state names the tool accepts", () => {
+    assert.include(findGhApiUse("gh issue close 4", context)?.reason, '"Completed"');
+    assert.include(findGhApiUse("gh issue reopen 4", context)?.reason, '"Open"');
   });
 
   it("allows commands run from a shell outside the thread's directory", () => {

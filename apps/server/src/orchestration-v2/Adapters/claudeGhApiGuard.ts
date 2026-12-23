@@ -54,6 +54,9 @@ const jsonFields = (allowed: string): ValueCheck => {
 };
 const pageSize: ValueCheck = (value) => /^\d+$/.test(value) && Number(value) <= 100;
 
+/* The tools take logins, not gh's `@me` or `@copilot`. */
+const notAlias: ValueCheck = (value) => !value.split(",").some((name) => name.startsWith("@"));
+
 const jsonOutput = (fields: string) => ({
   "--json": jsonFields(fields),
   "-q --jq": anyValue,
@@ -120,7 +123,7 @@ export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
       "-H --head": (value) => !value.includes(":"),
       "-l --label": anyValue,
     },
-    switches: ["-d --draft", "-f --fill", "--fill-first", "--fill-verbose"],
+    switches: ["-d --draft"],
   }),
   writes("pr edit", "pull_request_update", "with `title`, `body`, labels or reviewers", {
     target: "pr",
@@ -129,7 +132,7 @@ export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
       ...text,
       "--add-label": anyValue,
       "--remove-label": anyValue,
-      "--add-reviewer": anyValue,
+      "--add-reviewer": notAlias,
     },
   }),
   writes("pr ready", "pull_request_update", "with `ready: true`", prStatus),
@@ -166,7 +169,7 @@ export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
       "-t --title": anyValue,
       ...text,
       "-l --label": anyValue,
-      "-a --assignee": (value) => value !== "@me",
+      "-a --assignee": notAlias,
     },
   }),
   writes("issue comment", "comment_on_issue", "with `url: {issueUrl}` and `body`", {
@@ -177,13 +180,13 @@ export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
   writes(
     "issue close",
     "set_issue_state",
-    'with `url: {issueUrl}` and `state: "closed"`',
+    'with `url: {issueUrl}` and `state: "Completed"`, or a closed state `read_issue` lists',
     issueStatus,
   ),
   writes(
     "issue reopen",
     "set_issue_state",
-    'with `url: {issueUrl}` and `state: "open"`',
+    'with `url: {issueUrl}` and `state: "Open"`, or an open state `read_issue` lists',
     issueStatus,
   ),
 ];
