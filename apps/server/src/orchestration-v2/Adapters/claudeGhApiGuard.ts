@@ -430,9 +430,11 @@ function mayNotMove(segments: ReadonlyArray<ShellSegment>): boolean {
   const firstOther = commands.findIndex(
     ({ words, end }) => end === "||" || cdTarget(commandWords(words)) === null,
   );
-  if (commands.slice(firstOther + 1).some(isCd)) return true;
+  // The first other command counts too: it may be a `cd` behind `{` or `if`, or before `||`.
+  if (commands.slice(firstOther).some(isCd)) return true;
   return segments.some(
     (segment, index) =>
+      segment.backticked ||
       segment.end === "(" ||
       segment.end === "|" ||
       // `&&` splits in two, the second half empty; a lone `&` backgrounds.

@@ -325,6 +325,10 @@ describe("findGhApiUse", () => {
     ["if true; then cd /workspace; fi; gh pr view", "/workspace/.claude/worktrees/x"],
     ["true || { cd /workspace; }; gh pr view", "/workspace/.claude/worktrees/x"],
     ["cd x || cd y; gh pr view", "/workspace"],
+    ["x=` cd /workspace `; gh pr merge --squash", "/workspace/.claude/worktrees/x"],
+    ["{ cd /elsewhere; gh pr comment 12 -b x; }", "/workspace"],
+    ["if cd /elsewhere; then gh pr view 12; fi", "/workspace"],
+    ["cd /workspace || gh pr merge --squash", "/workspace/.claude/worktrees/x"],
   ])("allows %j, whose cd may not move the shell that runs gh", (command, shellCwd) => {
     assert.isNull(toolFor(command, { shellCwd }));
   });
