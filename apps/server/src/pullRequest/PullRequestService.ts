@@ -220,6 +220,10 @@ export class PullRequestService extends Context.Service<
     ) => Effect.Effect<PullRequestSummary, PullRequestError>;
     /** Whether the reference's host batches summary reads; false when it cannot be resolved. */
     readonly batchesReads: (input: PullRequestRef) => Effect.Effect<boolean>;
+    /** Whether the reference's repository is one of the project's own checkouts. */
+    readonly linksRepository: (
+      input: PullRequestRef & { readonly host: string },
+    ) => Effect.Effect<boolean, PullRequestError>;
     /** Whether the host's plain merge also lands every open stack layer below; false when unknown. */
     readonly mergeLandsStack: (input: PullRequestRef) => Effect.Effect<boolean>;
     readonly stack: (
@@ -1513,6 +1517,21 @@ const make = Effect.gen(function* () {
     listWorkspaceProjects({ projectId }).pipe(
       Effect.map(({ supported }) => supported.length > 0),
       Effect.orElseSucceed(() => true),
+    );
+
+  // Stricter than `requireProject`, which also reads repositories the project does not check out.
+  const linksRepository: PullRequestService["Service"]["linksRepository"] = (ref) =>
+    listWorkspaceProjects({ projectId: ref.projectId }).pipe(
+      Effect.map(({ supported }) => {
+        const host = ref.host.toLowerCase();
+        const repository = ref.repository.toLowerCase();
+        const key = sourceControlDefinitions.canonicalRepositoryKey(`${host}/${repository}`);
+        return supported.some((candidate) =>
+          candidate.repositoryKey === null
+            ? candidate.host === host && candidate.repository.toLowerCase() === repository
+            : candidate.repositoryKey === key,
+        );
+      }),
     );
 
   const addressedProject: PullRequestService["Service"]["addressedProject"] = (projectId) =>
@@ -5218,6 +5237,7 @@ const make = Effect.gen(function* () {
     changes,
     servesProject,
     addressedProject,
+    linksRepository,
     preview: credentialCached(preview),
     threadComments,
     diff: credentialCached(diff),

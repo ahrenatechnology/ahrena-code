@@ -55,6 +55,7 @@ import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as PullRequestReview from "../pullRequest/PullRequestReview.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
@@ -194,6 +195,7 @@ const makeTestLayer = () => {
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(layerSeed),
     Layer.provide(layerLaunches),
+    Layer.provide(Layer.succeed(PullRequestReview.PullRequestReview, {} as never)),
     Layer.provideMerge(layerSupport),
   );
 };

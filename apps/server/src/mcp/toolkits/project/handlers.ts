@@ -28,7 +28,7 @@ import { resolveProjectFilePath } from "../../../project/T3ProjectFileLoader.ts"
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
-import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
+import * as PullRequestReview from "../../../pullRequest/PullRequestReview.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Project from "../../../project/ProjectService.ts";
@@ -324,6 +324,28 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
   (effect) => effect.pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
 );
 
+const resolveReviewPullRequest = Effect.fn("ProjectToolkit.resolveReviewPullRequest")(function* (
+  projectId: ProjectId,
+  url: string,
+) {
+  const reviews = yield* PullRequestReview.PullRequestReview;
+  const { target } = yield* reviews.resolveReviewTarget({ projectId, url }).pipe(
+    Effect.mapError(
+      (error) =>
+        new OrchestratorMcpFailure({
+          code: error.reason === "review-unavailable" ? "orchestration_error" : "invalid_request",
+          message:
+            error.reason === "invalid-url"
+              ? "Pass a recognized pull request URL in reviewPullRequest."
+              : `${error.message} No thread was created.${
+                  error.correlationId ? ` Correlation id: ${error.correlationId}` : ""
+                }`,
+        }),
+    ),
+  );
+  return target;
+});
+
 const launchesThread = McpToolAccess.startsThreads(
   (input: Tool.Parameters<typeof ProjectToolkit.tools.ahrena_thread_launch>) => input,
   (input, { runtimeMode, interactionMode, linkOrigin }) =>
@@ -337,21 +359,6 @@ const launchesThread = McpToolAccess.startsThreads(
           message: "A review thread requires pull request access.",
         });
       }
-      const reviewPullRequest =
-        input.reviewPullRequest === undefined
-          ? undefined
-          : yield* resolveTarget({ url: input.reviewPullRequest }, undefined).pipe(
-              Effect.tapError((cause) =>
-                Effect.logDebug("Invalid review pull request URL", { cause }),
-              ),
-              Effect.mapError(
-                () =>
-                  new OrchestratorMcpFailure({
-                    code: "invalid_request",
-                    message: "Pass a recognized pull request URL in reviewPullRequest.",
-                  }),
-              ),
-            );
       // A retry with the same key replays the first launch: the ids derive
       // from the caller and the key, and the launch service replays a
       // command it already accepted.
@@ -462,6 +469,11 @@ const launchesThread = McpToolAccess.startsThreads(
                 }),
               ),
             );
+      // A replayed launch already holds its pull request, which may have merged since.
+      const reviewPullRequest =
+        input.reviewPullRequest === undefined || replaying
+          ? undefined
+          : yield* resolveReviewPullRequest(projectId, input.reviewPullRequest);
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
       if (project !== undefined && input.workspaceStrategy?.type === "existing_worktree") {
         workspaceStrategy = {

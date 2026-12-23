@@ -131,7 +131,7 @@ const layerDispatchChokepointTest =
       Layer.provideMerge(layerReceiptsTest),
     );
 
-it("stamps authoritative provenance on commands that create threads or messages", () => {
+it("#626/AC-3 stamps authoritative provenance on commands that create threads or messages", () => {
   const command: OrchestrationV2Command = {
     type: "thread.create",
     createdBy: "agent",
