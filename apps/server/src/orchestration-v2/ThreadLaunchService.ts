@@ -75,6 +75,7 @@ import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import { bothAttemptsFailed } from "./DelegationBirthRetry.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 
@@ -159,6 +160,8 @@ type PreparationInput = Pick<
   readonly reusedWorktree?: { readonly baseRef: string };
   /** Set when an agent asked for this run, with the thread it asked from if it has one. */
   readonly askedByAgent?: { readonly threadId: ThreadId | undefined };
+  /** A delegated child's first preparation gets one silent second attempt. */
+  readonly retryOnFailure?: boolean;
 };
 
 export interface ThreadLaunchPreparationInput {
@@ -337,7 +340,41 @@ export class ThreadLaunchService extends Context.Service<
 
 const isThreadLaunchError = Schema.is(ThreadLaunchError);
 
+class ThreadLaunchRetriedError extends Schema.TaggedError<ThreadLaunchRetriedError>()(
+  "ThreadLaunchRetriedError",
+  { first: Schema.String, second: Schema.String },
+) {
+  override get message(): string {
+    return bothAttemptsFailed(this.first, this.second);
+  }
+}
+
+const isThreadLaunchRetriedError = Schema.is(ThreadLaunchRetriedError);
+
+const PERMANENT_PREPARATION_FAILURES: ReadonlySet<unknown> = new Set([
+  "ThreadLaunchBaseRefError",
+  "ThreadLaunchNotRepositoryError",
+  "ThreadLaunchRepositoryUnusableError",
+  "ThreadManagementProviderInstanceDisabledError",
+]);
+
+function isPermanentPreparationFailureValue(value: unknown): boolean {
+  let error = value;
+  const seen = new Set<unknown>();
+  while (typeof error === "object" && error !== null && !seen.has(error)) {
+    seen.add(error);
+    if ("_tag" in error && PERMANENT_PREPARATION_FAILURES.has(error._tag)) return true;
+    error = "cause" in error ? error.cause : undefined;
+  }
+  return false;
+}
+
+function isPermanentPreparationFailure(error: { readonly _tag: string }): boolean {
+  return PERMANENT_PREPARATION_FAILURES.has(error._tag);
+}
+
 function failureDetail(error: unknown): string {
+  if (isThreadLaunchRetriedError(error)) return error.message;
   if (isThreadLaunchError(error)) {
     const cause = error.cause;
     const detail = cause instanceof Error ? cause.message : String(cause);
@@ -1400,6 +1437,87 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** The typed reason a later attempt would hit again, when the folder itself shows one. */
+  const permanentPreparationFailure = (input: PreparationInput) =>
+    checkWorktreeBase({
+      projectId: input.projectId,
+      workspaceStrategy: input.workspaceStrategy,
+    }).pipe(Effect.flip, Effect.option, Effect.map(Option.filter(isPermanentPreparationFailure)));
+
+  const prepareAgain = Effect.fnUntraced(function* <E>(
+    input: PreparationInput,
+    run: { readonly threadId: ThreadId; readonly runId: RunId },
+    releaseWorkspace: Effect.Effect<void>,
+    cause: Cause.Cause<E>,
+  ) {
+    const error = Cause.squash(cause);
+    if (isPermanentPreparationFailureValue(error)) return yield* Effect.failCause(cause);
+    const permanent = yield* permanentPreparationFailure(input);
+    if (Option.isSome(permanent)) return yield* permanent.value;
+    const first = failureDetail(error);
+    const commandId = CommandId.make(`${input.commandId}:birth-retry`);
+    // Records the attempt before making it; a run that is no longer preparing refuses it.
+    yield* threads
+      .dispatch({
+        type: "prepared-run.progress",
+        commandId,
+        ...run,
+        phase: "worktree",
+        retryAfter: first,
+      })
+      .pipe(Effect.catchCause(() => Effect.failCause(cause)));
+    const thread = yield* threads.getThreadShell(run.threadId);
+    // A worktree the first attempt recorded is set up again, not created twice.
+    const reuse =
+      input.workspaceStrategy.type === "worktree" &&
+      thread !== null &&
+      thread.worktreePath !== null &&
+      thread.branch !== null
+        ? {
+            workspaceStrategy: {
+              type: "existing_worktree" as const,
+              worktreePath: thread.worktreePath,
+              branch: thread.branch,
+            },
+            reusedWorktree: { baseRef: input.workspaceStrategy.baseRef },
+          }
+        : {};
+    yield* prepareInBackground(
+      { ...input, ...reuse, commandId },
+      run.threadId,
+      run.runId,
+      releaseWorkspace,
+    ).pipe(
+      Effect.catchCauseIf(
+        (retryCause) => !Cause.hasInterrupts(retryCause),
+        (retryCause) =>
+          Effect.fail(
+            new ThreadLaunchRetriedError({
+              first,
+              second: failureDetail(Cause.squash(retryCause)),
+            }),
+          ),
+      ),
+    );
+  });
+
+  /** Prepares a workspace, once more for a delegated child if the first failure may pass. */
+  const prepareWithRetry = (
+    input: PreparationInput,
+    threadId: ThreadId,
+    runId: RunId | null,
+    releaseWorkspace: Effect.Effect<void>,
+  ) =>
+    prepareInBackground(input, threadId, runId, releaseWorkspace).pipe(
+      Effect.catchCauseIf(
+        (cause) => input.retryOnFailure === true && !Cause.hasInterrupts(cause),
+        (cause) =>
+          runId === null
+            ? Effect.failCause(cause)
+            : prepareAgain(input, { threadId, runId }, releaseWorkspace, cause),
+      ),
+    );
+
   const failPreparedRun = (
     input: Pick<PreparationInput, "commandId">,
     threadId: ThreadId,
@@ -1507,7 +1625,7 @@ const make = Effect.gen(function* () {
       ? yield* setupTracker.holdWorkspace(threadId)
       : Effect.void;
     const preparation = Effect.gen(function* () {
-      const prepare = prepareInBackground(input, threadId, runId, releaseWorkspace);
+      const prepare = prepareWithRetry(input, threadId, runId, releaseWorkspace);
       if (
         runId === null ||
         (input.workspaceStrategy.type !== "worktree" && input.reusedWorktree === undefined)
@@ -1964,6 +2082,27 @@ const make = Effect.gen(function* () {
       messageIds: [run.userMessageId],
     });
     const message = messages.find((candidate) => candidate.id === run.userMessageId);
+    // A delegated Scratch child gets its own folder, as a launched Scratch thread does.
+    let scratchFolder: string | null = null;
+    if (
+      workspacePreparation.type === "root" &&
+      (yield* managedFolders.isScratchProject(thread.projectId))
+    ) {
+      scratchFolder =
+        thread.worktreePath ??
+        Option.getOrNull(
+          yield* (
+            managedFolders
+              .folderForThread({
+                projectId: thread.projectId,
+                threadId: thread.id,
+                text: message?.text ?? thread.title,
+              })
+              // Without a folder of its own the child still runs, in the Scratch root.
+              .pipe(Effect.orElseSucceed(() => Option.none<string>()))
+          ),
+        );
+    }
     const reuse =
       workspacePreparation.type === "worktree" &&
       thread.worktreePath !== null &&
@@ -1981,7 +2120,13 @@ const make = Effect.gen(function* () {
       {
         commandId: input.commandId,
         projectId: thread.projectId,
-        workspaceStrategy: reuse?.strategy ?? workspacePreparation,
+        workspaceStrategy:
+          scratchFolder === null
+            ? (reuse?.strategy ?? workspacePreparation)
+            : { type: "existing_worktree", worktreePath: scratchFolder },
+        ...(thread.lineage.relationshipToParent === "subagent" && run.ordinal === 1
+          ? { retryOnFailure: true }
+          : {}),
         ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
         ...askedByAgent(thread, message),
         ...(reuse === null ? {} : { reusedWorktree: reuse.reusedWorktree }),

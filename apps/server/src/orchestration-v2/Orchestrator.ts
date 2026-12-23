@@ -26,6 +26,12 @@ import {
   autoModesDifferInstructions,
 } from "../ahrena/autoModesDiffer.ts";
 import {
+  birthRelaunchMessageId,
+  bothAttemptsFailed,
+  isRetryableTurnFailure,
+  PREPARATION_RETRY_OUTPUT_PREFIX,
+} from "./DelegationBirthRetry.ts";
+import {
   delegatedTaskText,
   isSameRoleDelegation,
   SAME_ROLE_NEEDS_LANE,
@@ -15312,6 +15318,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...state.preparationItem,
+          ...(command.retryAfter === undefined
+            ? {}
+            : { output: `${PREPARATION_RETRY_OUTPUT_PREFIX}${command.retryAfter}` }),
           workspacePreparation: "effects_possible",
           title: command.phase === "worktree" ? "Preparing worktree" : "Starting setup script",
           updatedAt: now,
@@ -15387,7 +15396,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : {}),
           status: "completed",
           title: "Workspace ready",
-          output: "Workspace preparation completed.",
+          // Keeps the record of a retried attempt, which also bars a turn relaunch.
+          output: state.preparationItem.output?.startsWith(PREPARATION_RETRY_OUTPUT_PREFIX)
+            ? `${state.preparationItem.output}\nWorkspace preparation completed.`
+            : "Workspace preparation completed.",
           exitCode: 0,
           completedAt: now,
           updatedAt: now,
@@ -18272,6 +18284,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** Why the attempt before this run failed, when this run was a delegated child's second. */
+  const failedFirstAttempt = Effect.fn("Orchestrator.failedFirstAttempt")(function* (
+    child: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+    run: OrchestrationV2Run,
+  ) {
+    const relaunched = run.userMessageId === birthRelaunchMessageId(child.thread.id);
+    const first = relaunched ? child.runs.find((other) => other.ordinal === 1) : run;
+    if (first === undefined || first.ordinal !== 1) return undefined;
+    const { turnItems } = yield* projectionStore.getThreadRecords(child.thread.id, ["turnItems"], {
+      turnItemRunIds: [first.id],
+      turnItemTypes: ["error", "command_execution"],
+    });
+    if (relaunched) return turnItems.find((item) => item.type === "error")?.failure.message;
+    // The preparation was retried, so the failed turn was already the second attempt.
+    const output = turnItems.find(
+      (item) =>
+        item.type === "command_execution" &&
+        item.input === WORKSPACE_PREPARATION_INPUT &&
+        item.output?.startsWith(PREPARATION_RETRY_OUTPUT_PREFIX) === true,
+    );
+    return output?.type === "command_execution"
+      ? output.output
+          ?.slice(PREPARATION_RETRY_OUTPUT_PREFIX.length)
+          .replace(/\nWorkspace preparation completed\.$/u, "")
+      : undefined;
+  });
+
   /**
    * Callers must hold the parent thread's dispatch lock: wake-policy updates the same
    * subagent row with full-row payloads, so unserialized writers clobber policy or terminal status.
@@ -18481,7 +18520,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
 
       const now = yield* DateTime.now;
-      const result = subagentResultForRun(childProjection, { ...childRun, status: outcome });
+      const reported = subagentResultForRun(childProjection, { ...childRun, status: outcome });
+      const firstAttempt =
+        options.task.id === forkedFrom.nodeId && terminalStatus === "failed"
+          ? yield* failedFirstAttempt(childControls, childRun)
+          : undefined;
+      const result =
+        firstAttempt === undefined
+          ? reported
+          : { ...reported, text: bothAttemptsFailed(firstAttempt, reported.text) };
       const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
         parentThreadId,
         task,
@@ -18620,6 +18667,93 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     });
 
+  /** Whether a delegated child's failed first turn is still owed its one relaunch. */
+  const birthRelaunchOwed = Effect.fn("Orchestrator.birthRelaunchOwed")(function* (
+    child: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+    run: OrchestrationV2Run,
+  ) {
+    if (
+      child.thread.lineage.relationshipToParent !== "subagent" ||
+      run.status !== "failed" ||
+      run.ordinal !== 1 ||
+      child.runs.some((other) => other.id !== run.id)
+    )
+      return false;
+    const { turnItems } = yield* projectionStore.getThreadRecords(child.thread.id, ["turnItems"], {
+      turnItemRunIds: [run.id],
+      turnItemTypes: ["error", "command_execution"],
+    });
+    const preparationRetried = turnItems.some(
+      (item) =>
+        item.type === "command_execution" &&
+        item.input === WORKSPACE_PREPARATION_INPUT &&
+        item.output?.startsWith(PREPARATION_RETRY_OUTPUT_PREFIX) === true,
+    );
+    const repeats = turnItems.some(
+      (item) =>
+        item.type === "error" &&
+        // No provider turn: preparation or session start failed, after its own retries or for good.
+        (item.providerTurnId === null || !isRetryableTurnFailure(item.failure)),
+    );
+    if (preparationRetried || repeats) return false;
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    return resolveProjectProviderInstanceEnabled(
+      settings,
+      child.thread.projectId,
+      run.providerInstanceId,
+    );
+  });
+
+  /**
+   * Sends the child its brief once more instead of reporting the failed first turn. The message id
+   * is the durable record of the attempt. False when there is nothing to relaunch.
+   */
+  const relaunchFailedBirth = Effect.fn("Orchestrator.relaunchFailedBirth")(function* (
+    child: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+    run: OrchestrationV2Run,
+  ) {
+    if (!(yield* birthRelaunchOwed(child, run))) return false;
+    const message = yield* projectionStore.getRunMessage(child.thread.id, run.id);
+    if (message === undefined) return false;
+    const relaunch: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> = {
+      type: "message.dispatch",
+      commandId: CommandId.make(`server:delegation-birth-retry:${child.thread.id}`),
+      threadId: child.thread.id,
+      messageId: birthRelaunchMessageId(child.thread.id),
+      text: message.text,
+      attachments: message.attachments,
+      ...(message.context === undefined ? {} : { context: message.context }),
+      // The sender frames the brief as the first turn saw it.
+      ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
+      modelSelection: run.modelSelection,
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "agent",
+      creationSource: "server",
+    };
+    // The caller holds the parent's lock, so only the child's is left to take.
+    return yield* threadDispatch
+      .withLock(child.thread.id, dispatchWithReceiptEffect(relaunch))
+      .pipe(
+        Effect.as(true),
+        // A relaunch the thread refuses leaves the first failure to be reported.
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterrupts(cause),
+          (cause) => {
+            const error = Cause.squash(cause);
+            return Effect.logWarning("Failed to relaunch a delegated task", {
+              operation: "delegation-birth-retry",
+              threadId: child.thread.id,
+              runId: run.id,
+              errorTag:
+                typeof error === "object" && error !== null && "_tag" in error
+                  ? error._tag
+                  : "Defect",
+            }).pipe(Effect.as(false));
+          },
+        ),
+      );
+  });
+
   const finalizeAppOwnedSubagent = Effect.fn("Orchestrator.finalizeAppOwnedSubagent")(function* (
     childThreadId: ThreadId,
     options?: { readonly settledContinuationOf?: RunId; readonly syncRunId?: RunId },
@@ -18674,6 +18808,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       )
         continue;
       const { resultRun } = task.id === forkedFrom.nodeId ? originalProgress : progress;
+      if (
+        task.id === forkedFrom.nodeId &&
+        !cancelled &&
+        task.result === null &&
+        task.completedAt === null &&
+        resultRun !== undefined &&
+        (yield* relaunchFailedBirth(childControls, resultRun))
+      )
+        continue;
       yield* finalizeAppOwnedSubagentTask(childControls, {
         ...options,
         task,
@@ -22150,6 +22293,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const progress = delegatedTaskProgress(child);
       if (progress.state !== "result_available") return true;
       if (progress.resultRun === undefined) return false;
+      // A failed first turn is no answer while its relaunch is on the way.
+      const parentThreadId = child.thread.lineage.parentThreadId;
+      if (parentThreadId !== null && (yield* birthRelaunchOwed(child, progress.resultRun))) {
+        const parent = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
+          subagentChildThreadIds: [childThreadId],
+        });
+        if (parent.subagents.some((task) => task.result === null && task.completedAt === null))
+          return true;
+      }
       return yield* childAwaitsFollowUp(child, child.runs, progress.resultRun);
     },
     (effect, childThreadId, _taskId?) =>
