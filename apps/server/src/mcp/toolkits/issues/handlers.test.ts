@@ -154,6 +154,9 @@ interface HarnessOptions {
   readonly trackers?: ReadonlyArray<StandaloneIssueTrackerApi>;
   readonly binding?: IssueTrackerProjectBinding;
   readonly issueOverrides?: Partial<IssueService.IssueService["Service"]> | null;
+  readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
+  /** What the handlers read for a thread; the tool access check keeps reading the real one. */
+  readonly getThreadShell?: Orchestrator.OrchestratorV2["Service"]["getThreadShell"];
 }
 
 const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (options: HarnessOptions = {}) {
@@ -270,7 +273,14 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (options: Ha
         ProjectService.ProjectService.of({
           ...real,
           getShell: (id) =>
-            Effect.succeed(id === PROJECT_ID ? Option.some(project) : Option.none()),
+            Effect.succeed(
+              id === PROJECT_ID
+                ? Option.some({
+                    ...project,
+                    repositoryIdentity: options.repositoryIdentity ?? project.repositoryIdentity,
+                  })
+                : Option.none(),
+            ),
           listShells: () => Effect.succeed([project]),
         }),
       ),
@@ -312,8 +322,19 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (options: Ha
     ),
   ).pipe(Layer.provide(ThreadIssueService.layer), Layer.provideMerge(layerIssueService));
 
+  const { getThreadShell } = options;
+  const layerThreadRead = Layer.effect(
+    Orchestrator.OrchestratorV2,
+    Effect.map(Orchestrator.OrchestratorV2, (real) =>
+      Orchestrator.OrchestratorV2.of({
+        ...real,
+        ...(getThreadShell === undefined ? {} : { getThreadShell }),
+      }),
+    ),
+  ).pipe(Layer.provide(layerThreadIssues));
   const built = yield* Layer.build(
     McpToolAccess.HandlersLayer.layer(IssuesHandlers.layer).pipe(
+      Layer.provide(layerThreadRead),
       Layer.provideMerge(layerThreadIssues),
       Layer.provide(GitHubReadsTestkit.layerNoGitHub),
     ),
@@ -376,6 +397,111 @@ describe("issue toolkit handlers", () => {
           .call("comment_on_issue", { repository: "evil/elsewhere", key: "7", body: "hi" })
           .pipe(Effect.flip);
         expect(result).toMatchObject({ _tag: "RepositoryWriteRefusedError" });
+      }),
+    ),
+  );
+
+  const gitlabScope = (scope: string) => ({
+    projectId: PROJECT_ID,
+    tracker: IssueTrackerKind.make("gitlab"),
+    host: "gitlab.com",
+    scope,
+  });
+  const gitlabIdentity = {
+    canonicalKey: "gitlab.com/group/own",
+    locator: {
+      source: "git-remote",
+      remoteName: "origin",
+      remoteUrl: "git@gitlab.com:group/own.git",
+    },
+    provider: SourceControlProviderKind.make("gitlab"),
+    displayName: "group/own",
+    name: "own",
+  } as const;
+
+  it.effect("refuses to comment on a GitLab project outside the thread's", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          repositoryIdentity: gitlabIdentity,
+          issueOverrides: {
+            ...defaultIssueOverrides,
+            resolveUrl: () =>
+              Effect.succeed({ ...gitlabScope("group/other"), key: "7", writable: true }),
+            comment: () => Effect.die("the host was written to"),
+          },
+        });
+        const result = yield* harness
+          .call("comment_on_issue", {
+            url: "https://gitlab.com/group/other/-/issues/7",
+            body: "hi",
+          })
+          .pipe(Effect.flip);
+        expect(result).toMatchObject({ _tag: "RepositoryWriteRefusedError" });
+      }),
+    ),
+  );
+
+  it.effect("comments on an issue of the thread's own GitLab project", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const commented: Array<string> = [];
+        const harness = yield* makeHarness({
+          repositoryIdentity: gitlabIdentity,
+          issueOverrides: {
+            ...defaultIssueOverrides,
+            projectScope: () => Effect.succeed(gitlabScope("group/own")),
+            comment: ((input) =>
+              Effect.sync(() => {
+                commented.push(`${input.scope}#${input.key}`);
+              })) as IssueService.IssueService["Service"]["comment"],
+          },
+        });
+        yield* harness.call("comment_on_issue", { key: "7", body: "hi" });
+        expect(commented).toEqual(["group/own#7"]);
+      }),
+    ),
+  );
+
+  it.effect.each([
+    [
+      "cannot be read",
+      Effect.fail(new Orchestrator.OrchestratorProjectionError({ threadId: THREAD_ID })),
+    ],
+    ["is gone", Effect.succeed(null)],
+  ] as const)("refuses a write when the calling thread %s", ([, shell]) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          getThreadShell: () => shell,
+          issueOverrides: {
+            ...defaultIssueOverrides,
+            comment: () => Effect.die("the host was written to"),
+          },
+        });
+        const result = yield* harness
+          .call("comment_on_issue", { projectId: PROJECT_ID, key: "7", body: "hi" })
+          .pipe(Effect.flip);
+        expect(result).toMatchObject({ _tag: "RepositoryWriteRefusedError" });
+      }),
+    ),
+  );
+
+  it.effect("refuses a dot segment as the repository name", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          issueOverrides: {
+            ...defaultIssueOverrides,
+            detail: () => Effect.die("the host was asked"),
+          },
+        });
+        for (const repository of ["octo/.", "octo/.."]) {
+          const result = yield* harness
+            .call("read_issue", { repository, key: "7" })
+            .pipe(Effect.flip);
+          expect(result).toMatchObject({ _tag: "AiError" });
+        }
       }),
     ),
   );

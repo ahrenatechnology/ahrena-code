@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import * as RepositoryScope from "./repositoryScope.ts";
 
 const PROJECT_ID = ProjectId.make("project-1");
@@ -108,6 +109,42 @@ it.layer(
         yield* check(PROJECT_ID, { host: "github.acme.test", repository: "octo/hello" }),
         allowed,
       );
+    }),
+  );
+
+  it.effect("allows the project's own issue scope on every git host that tracks issues", () =>
+    Effect.gen(function* () {
+      for (const [provider, host, path] of [
+        ["github", "github.com", "Octo/Hello"],
+        ["gitlab", "gitlab.com", "Group/Sub/Hello"],
+        ["forgejo", "codeberg.org", "Octo/Hello"],
+        ["gitcafe", "gitcafe.com", "Octo/Hello"],
+        ["tanstack-source", "tanstack.com", "Octo/Hello"],
+        ["azure-devops", "dev.azure.com", "Org/My%20Project/_git/Web"],
+      ] as const) {
+        const own: RepositoryIdentity = {
+          canonicalKey: `${host}/${path}`.toLowerCase(),
+          locator: {
+            source: "git-remote",
+            remoteName: "origin",
+            remoteUrl: `https://${host}/${path}`,
+          },
+          provider: SourceControlProviderKind.make(provider),
+          displayName: path,
+          name: path.split("/").at(-1)!,
+        };
+        const bindings = sourceControlDefinitions.issueBindings(own);
+        assert.strictEqual(bindings.length, 1, provider);
+        assert.strictEqual(
+          yield* check(
+            PROJECT_ID,
+            { host: bindings[0]!.host, repository: bindings[0]!.scope },
+            { ...project, repositoryIdentity: own, trackedFolders: [] },
+          ),
+          "allowed",
+          provider,
+        );
+      }
     }),
   );
 

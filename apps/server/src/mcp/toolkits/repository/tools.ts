@@ -8,6 +8,7 @@ import { GitHubApiPathRefusedError } from "../../../githubReads/apiPath.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { isGitHubRepositoryName } from "../../repositoryScope.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -33,7 +34,7 @@ const RepositoryToolError = Schema.Union([
 ]);
 
 const repository = Schema.optional(
-  Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/)).annotate({
+  Schema.String.check(isGitHubRepositoryName).annotate({
     description: "GitHub owner/name. Default: this thread's repository.",
   }),
 );

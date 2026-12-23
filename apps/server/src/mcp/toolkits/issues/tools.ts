@@ -60,9 +60,7 @@ export type IssueTargetInput = typeof IssueTargetInput.Type;
 
 const repositoryInput = (description: string) =>
   Schema.optional(
-    TrimmedNonEmptyString.check(
-      Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/),
-    ).annotate({ description }),
+    TrimmedNonEmptyString.check(RepositoryScope.isGitHubRepositoryName).annotate({ description }),
   );
 
 /** `IssueTargetInput` for the tools that act on the issue itself, not on a thread's link to it. */

@@ -353,7 +353,15 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
+    const fileSystem = yield* FileSystem.FileSystem;
     const directory = path.join(config.providerStatusCacheDir, "pull-requests");
+    // Entries hold answers from private repositories in plain text; keep them owner-only.
+    yield* fileSystem.makeDirectory(directory, { recursive: true }).pipe(
+      Effect.andThen(fileSystem.chmod(directory, 0o700)),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not restrict PR cache directory permissions.", { cause }),
+      ),
+    );
     return Layer.effect(PullRequestReadCache, make).pipe(
       Layer.provide(
         // Memoize cleanup acquisition with the store; Layer.tap runs per consumer.

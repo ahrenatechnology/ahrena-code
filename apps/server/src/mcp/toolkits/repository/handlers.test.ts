@@ -157,6 +157,25 @@ it.layer(
     }).pipe(Effect.scoped),
   );
 
+  it.effect("refuses a dot segment as the repository name without asking GitHub", () =>
+    Effect.gen(function* () {
+      const { asked, call } = yield* harness();
+      for (const repository of ["octo/.", "octo/.."]) {
+        const result = yield* call("repository_read", { repository }).pipe(Effect.flip);
+        assert.deepInclude(result, { _tag: "AiError" });
+      }
+      assert.deepStrictEqual(asked, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reads a repository whose name starts with a dot", () =>
+    Effect.gen(function* () {
+      const { asked, call } = yield* harness();
+      yield* call("repository_read", { repository: "octo/.github" });
+      assert.deepStrictEqual(asked, ["repos/octo/.github"]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("refuses a path outside the allow-list without asking GitHub", () =>
     Effect.gen(function* () {
       const { asked, call } = yield* harness();

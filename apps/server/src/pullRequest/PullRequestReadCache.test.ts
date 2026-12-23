@@ -9,6 +9,9 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as TestClock from "effect/testing/TestClock";
+import * as Path from "effect/Path";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ServerConfig from "../config.ts";
 import * as PullRequestReadCache from "./PullRequestReadCache.ts";
 
 const cacheLayer = (directory: string) =>
@@ -85,6 +88,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PR filesystem ca
       }
       assert.strictEqual((yield* fs.readDirectory(directory)).length, files);
     }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "closes an existing cache directory to other users",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pr-cache-" });
+        const directory = path.join(baseDir, "caches", "pull-requests");
+        yield* fs.makeDirectory(directory, { recursive: true });
+        yield* fs.chmod(directory, 0o755);
+        yield* Layer.build(
+          PullRequestReadCache.layer.pipe(Layer.provide(ServerConfig.layerTest(baseDir, baseDir))),
+        );
+        assert.strictEqual((yield* fs.stat(directory)).mode & 0o777, 0o700);
+      }),
   );
 
   it.effect("does not persist failed GitHub reads", () =>

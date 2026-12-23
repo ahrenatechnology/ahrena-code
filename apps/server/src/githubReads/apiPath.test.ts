@@ -36,6 +36,10 @@ describe("allowedApiPath", () => {
     "/repos/octo/hello#frag",
     "/repos/octo/hello/\npulls",
     "/graphql",
+    "/repos/octo/hello/secret-scanning/alerts",
+    "/repos/octo/hello/Secret-Scanning/alerts/1",
+    "/repos/octo/hello/hooks",
+    "/repos/octo/hello/HOOKS/1/deliveries",
   ])("refuses %j", (input) => {
     expect(allowedApiPath(input)).toBeNull();
   });

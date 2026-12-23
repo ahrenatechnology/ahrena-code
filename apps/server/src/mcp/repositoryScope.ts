@@ -7,6 +7,11 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
+/** `owner/name` as a tool takes it; `.` and `..` would walk out of the repository's API path. */
+export const isGitHubRepositoryName = Schema.isPattern(
+  /^[A-Za-z0-9][A-Za-z0-9-]*\/(?:\.*[A-Za-z0-9_-][A-Za-z0-9_.-]*|\.{3,})$/,
+);
+
 export class RepositoryWriteRefusedError extends Schema.TaggedError<RepositoryWriteRefusedError>()(
   "RepositoryWriteRefusedError",
   { repository: Schema.String, allowed: Schema.Array(Schema.String) },
@@ -76,6 +81,8 @@ const projectRepositories = Effect.fn("repositoryScope.projectRepositories")(fun
       identity.canonicalKey,
       ...(identity.origin === undefined ? [] : [identity.origin.canonicalKey]),
       ...(selector === null || host === null ? [] : [`${host}/${selector}`]),
+      // Where issues are not per repository (Azure DevOps: per project), the scope they are in.
+      ...sourceControlDefinitions.issueBindings(identity).map((own) => `${own.host}/${own.scope}`),
     ];
   });
   return [...new Set(keys.map((key) => key.toLowerCase()))];

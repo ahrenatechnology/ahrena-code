@@ -61,6 +61,8 @@ function listThreadIssues(
 }
 
 const GITHUB = IssueTrackerKind.make("github");
+/** Trackers that hold no repositories; every other one is checked against the thread's project. */
+const REPOSITORYLESS_TRACKERS: ReadonlySet<string> = new Set(["linear", "jira"]);
 
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
@@ -132,15 +134,19 @@ const make = Effect.gen(function* () {
 
   /**
    * Refuses a write to a repository outside the calling thread's project, before the tracker is
-   * asked. Trackers that hold no repositories are unaffected.
+   * asked. Trackers that hold no repositories are unaffected. A thread that cannot be read has no
+   * project, so its write is refused.
    */
   const requireWritable = Effect.fn("IssuesToolkit.requireWritable")(function* (
     target: { readonly tracker: IssueTrackerKind; readonly host: string; readonly scope: string },
     named: boolean,
   ) {
-    const thread = yield* callerThread();
+    const scope = yield* McpInvocationContext.requireMcpCapability("issues");
     // A client outside any thread may still file through a project it names.
-    if (!named && (thread === undefined || target.tracker !== GITHUB)) return;
+    if (!named && (scope.thread === undefined || REPOSITORYLESS_TRACKERS.has(target.tracker))) {
+      return;
+    }
+    const thread = yield* callerThread();
     yield* requireWritableRepository(thread?.projectId, {
       host: target.host,
       repository: target.scope,
