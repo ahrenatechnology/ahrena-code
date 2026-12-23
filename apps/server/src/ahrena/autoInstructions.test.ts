@@ -35,6 +35,12 @@ describe("Auto instructions", () => {
     );
   });
 
+  it("#636/AC-5 tells Auto to report a refused send in one line with its reason", () => {
+    expect(autoInstructions("/root", "person-facing")).toMatch(
+      /ahrena_thread_send is refused[^\n]*in one line with the reason/i,
+    );
+  });
+
   it("keeps the routing-correction rule in Auto's prompt and out of the router prompt", () => {
     const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
     const instructions = autoInstructions("/root", "person-facing");
