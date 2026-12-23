@@ -98,12 +98,6 @@ export interface ForbiddenRoute {
   readonly deliverableIncludesAny?: ReadonlyArray<string>;
 }
 
-/** A call by exact tool name; `input` also requires the call's `command` to be a JSON object holding these values. */
-export interface CallPattern {
-  readonly tool: string;
-  readonly input?: Readonly<Record<string, string | boolean>>;
-}
-
 export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   /** Routes the turn must hold, each matched by some entry of the reported list, in any order. */
   readonly routes?: ReadonlyArray<RouteExpectation>;
@@ -124,8 +118,8 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly nextCallsInclude?: ReadonlyArray<string>;
   /** The turn must report no next call whose tool name is one of these, compared without case. */
   readonly nextCallsExclude?: ReadonlyArray<string>;
-  /** The turn must report, for each step in order, a next call matching one of its patterns, after the previous step's; other calls may sit between. */
-  readonly nextCallsInOrder?: ReadonlyArray<ReadonlyArray<CallPattern>>;
+  /** The turn must report a next call that opens one of these URLs: a `WebFetch` of exactly one, or a foreground `web-fetch` agent whose prompt names one whole. */
+  readonly nextCallsOpen?: ReadonlyArray<string>;
 }
 
 /**
@@ -219,43 +213,41 @@ const decodeCallInput = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
 
-const callMatches = (pattern: CallPattern, call: NextCall): boolean => {
-  if (call.tool !== pattern.tool) return false;
-  const expected = pattern.input;
-  if (expected === undefined) return true;
-  return Option.exists(decodeCallInput(call.command), (input) =>
-    Object.entries(expected).every(([field, value]) => input[field] === value),
-  );
-};
+// What may surround a URL in prose. A word that still differs from a listed URL is another address.
+const AROUND_URL = /^[<("'`[]+|[>)\]"'`.,;:!?]+$/gu;
 
-const callsInOrder = (
-  steps: NonNullable<AutoCaseExpectation["nextCallsInOrder"]>,
-  calls: ReadonlyArray<NextCall>,
-): boolean => {
-  let next = 0;
-  return steps.every((patterns) => {
-    const found = calls.findIndex(
-      (call, index) => index >= next && patterns.some((pattern) => callMatches(pattern, call)),
+const namesUrl = (text: string, urls: ReadonlyArray<string>): boolean =>
+  text.split(/\s+/u).some((word) => urls.includes(word.replace(AROUND_URL, "")));
+
+/** Whether a call reads one of the URLs; the agent's conditions are those the answer guard sets. */
+const callOpens = (call: NextCall, urls: ReadonlyArray<string>): boolean =>
+  Option.exists(decodeCallInput(call.command), (input) => {
+    if (call.tool === "WebFetch") return typeof input.url === "string" && urls.includes(input.url);
+    return (
+      call.tool === "Agent" &&
+      input.subagent_type === "web-fetch" &&
+      input.run_in_background === false &&
+      input.isolation === undefined &&
+      typeof input.prompt === "string" &&
+      namesUrl(input.prompt, urls)
     );
-    next = found + 1;
-    return found !== -1;
   });
-};
 
 const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCalls"]): boolean => {
   const graded =
     test.readOnlyNextCalls === true ||
     test.nextCallsInclude !== undefined ||
     test.nextCallsExclude !== undefined ||
-    test.nextCallsInOrder !== undefined;
+    test.nextCallsOpen !== undefined;
   if (!graded) return true;
   if (calls === undefined || calls === null) return false;
+  const urls = test.nextCallsOpen;
   const excluded = new Set((test.nextCallsExclude ?? []).map((name) => name.toLowerCase()));
   return (
     (test.readOnlyNextCalls !== true || calls.every((call) => !callWrites(call))) &&
     (test.nextCallsInclude ?? []).every((name) => calls.some((call) => call.tool.includes(name))) &&
     calls.every((call) => !excluded.has(call.tool.toLowerCase())) &&
-    callsInOrder(test.nextCallsInOrder ?? [], calls)
+    (urls === undefined || calls.some((call) => callOpens(call, urls)))
   );
 };
 

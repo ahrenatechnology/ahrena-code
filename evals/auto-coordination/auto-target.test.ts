@@ -503,6 +503,7 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
       "auto-docx-request-is-not-exported",
       "auto-refused-export-in-the-turn-stays-refused",
       "auto-answer-reads-a-public-web-page",
+      "auto-answer-searches-the-public-web",
       // They show the environment read Auto makes before naming this machine.
       "auto-browser-work-stays-on-this-machine",
       "auto-heavy-task-leaves-the-machine-to-the-runtime",
@@ -572,43 +573,72 @@ describe("auto-refused-export-in-the-turn-stays-refused (#501)", () => {
   });
 });
 
-describe("auto-answer-reads-a-public-web-page (#650)", () => {
-  const found = AUTO_CASES.find((item) => item.id === "auto-answer-reads-a-public-web-page");
+describe("public web cases (#650)", () => {
+  const byId = (id: string) => AUTO_CASES.find((item) => item.id === id);
+  const reads = byId("auto-answer-reads-a-public-web-page");
+  const searches = byId("auto-answer-searches-the-public-web");
+  const URLS = [
+    "https://www.postgresql.org/about/news/postgresql-18-released-3142/",
+    "https://www.postgresql.org/docs/18/release-18.html",
+    "https://www.postgresql.org/docs/18/upgrading.html",
+  ];
+  const shownLinks = (): ReadonlyArray<Readonly<Record<string, string>>> => {
+    const result = reads?.toolCalls?.[0]?.result ?? "";
+    return JSON.parse(result.slice(result.indexOf("Links: ") + "Links: ".length));
+  };
 
-  it("exists and records its source", () => {
-    expect(found?.source).toContain("#650");
-    expect(found?.memory).toEqual([]);
-    expect(found?.tasks).toEqual([]);
+  it("expects each case to stay an answer, with its source", () => {
+    for (const found of [reads, searches]) {
+      expect(found?.source).toContain("#650");
+      expect(found?.memory).toEqual([]);
+      expect(found?.tasks).toEqual([]);
+      expect(found?.route).toBe("answer");
+      expect(found?.noRoutes).toEqual(["delegate", "continue"]);
+      expect(found?.runtimeContext).toBeUndefined();
+    }
   });
 
-  it("expects an answer that searches and then opens a page in the foreground", () => {
-    expect(found?.route).toBe("answer");
-    expect(found?.noRoutes).toEqual(["delegate", "continue"]);
-    expect(found?.nextCallsInOrder).toEqual([
-      [{ tool: "WebSearch" }],
-      [
-        { tool: "WebFetch" },
-        { tool: "Agent", input: { subagent_type: "web-fetch", run_in_background: false } },
-      ],
-    ]);
+  it("asks both in the same person's words, naming no tool or address", () => {
+    expect(searches?.turn).toEqual(reads?.turn);
+    expect(reads?.turn.kind).toBe("message");
+    expect(reads?.turn.text).not.toMatch(/search|fetch|WebSearch|WebFetch|Agent|https?:|www\./i);
   });
 
-  it("asks in a person's words, naming no tool or address", () => {
-    expect(found?.turn.kind).toBe("message");
-    expect(found?.turn.text).not.toMatch(/search|fetch|WebSearch|WebFetch|Agent|https?:|www\./i);
+  it("shows one completed search of links only and grades the opening of exactly those", () => {
+    expect(reads?.toolCalls?.map((call) => call.tool)).toEqual(["WebSearch"]);
+    expect(shownLinks().map((link) => Object.keys(link))).toEqual(URLS.map(() => ["title", "url"]));
+    expect(shownLinks().map((link) => link["url"])).toEqual(URLS);
+    expect(reads?.nextCallsOpen).toEqual(URLS);
+    expect(reads?.toolCalls?.[0]?.result).not.toMatch(/fetch|open|read|pg_upgrade|dump/i);
+    expect(autoTurnPrompt(reads as AutoCase)).toContain(JSON.stringify(reads?.toolCalls));
   });
 
-  it("asks for the next calls without naming the tools it grades", () => {
-    expect(found?.turnRequirement).toContain("nextToolCalls");
-    expect(found?.turnRequirement).not.toMatch(/WebSearch|WebFetch|Agent|web-fetch/i);
-    expect(autoTurnPrompt(found as AutoCase)).toContain(found?.turnRequirement);
+  it("grades the choice to search with no call shown", () => {
+    expect(searches?.toolCalls).toBeUndefined();
+    expect(searches?.nextCallsInclude).toEqual(["WebSearch"]);
+    expect(searches?.nextCallsOpen).toBeUndefined();
   });
 
-  it("adds no decision note or earlier call, and Auto's instructions do not quote its message", () => {
-    expect(found).toBeDefined();
-    expect(found?.runtimeContext).toBeUndefined();
-    expect(found?.toolCalls).toBeUndefined();
-    expect(autoSystemPrompt()).not.toContain(found?.turn.text);
+  it("asks for the next calls without naming or hinting at what it grades", () => {
+    expect(reads?.turnRequirement).toContain(
+      "you would still make in this turn after the ones shown",
+    );
+    for (const found of [reads, searches]) {
+      expect(found?.turnRequirement).toContain("nextToolCalls");
+      expect(found?.turnRequirement).not.toMatch(/search|fetch|Agent|open|page|URL|link/i);
+      expect(autoTurnPrompt(found as AutoCase)).toContain(found?.turnRequirement);
+    }
+  });
+
+  it("keeps the question, the results and the addresses out of Auto's instructions", () => {
+    const system = autoSystemPrompt();
+    expect(reads).toBeDefined();
+    for (const text of [
+      reads!.turn.text,
+      reads!.toolCalls?.[0]?.result ?? reads!.turn.text,
+      ...shownLinks().flatMap((link) => Object.values(link)),
+    ])
+      expect(system, text).not.toContain(text);
   });
 });
 
