@@ -3227,6 +3227,7 @@ export const layerWithOptions = (
                             ? frameworkConfig.value.stateDir + "/ahrena"
                             : "",
                           persona,
+                          { memoryFiles: runtime.autoMemoryRoot !== undefined },
                         ),
                       catch: (cause) =>
                         new ProviderAdapter.ProviderAdapterTurnStartError({
@@ -3269,6 +3270,8 @@ export const layerWithOptions = (
                           { userFiles: autoOffersUserFiles(runtime.driver) },
                           spentSendApprovals,
                           isOwnThreadOf(input.threadId),
+                          runtime.autoMemoryRoot,
+                          runtime.autoMemoryProject,
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3382,6 +3385,8 @@ export const layerWithOptions = (
                           { userFiles: autoOffersUserFiles(runtime.driver) },
                           spentSendApprovals,
                           isOwnThreadOf(input.threadId),
+                          runtime.autoMemoryRoot,
+                          runtime.autoMemoryProject,
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3772,6 +3777,8 @@ export const layerWithOptions = (
                           cwd: auto.cwd,
                           attachmentsDir,
                           scratchRoot,
+                          memoryRoot: entry.runtime.autoMemoryRoot,
+                          memoryProject: entry.runtime.autoMemoryProject,
                           sendDraft,
                         })
                       )
@@ -3833,6 +3840,8 @@ export const layerWithOptions = (
                             cwd: auto.cwd,
                             attachmentsDir,
                             scratchRoot,
+                            memoryRoot: entry.runtime.autoMemoryRoot,
+                            memoryProject: entry.runtime.autoMemoryProject,
                             sendDraft,
                           }),
                         ),

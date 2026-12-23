@@ -13,6 +13,7 @@ import {
   unwrapShellInvocation,
   type ReadOnlyShellOptions,
 } from "./readOnlyShell.ts";
+import { canAccessMemoryFile, canWriteMemoryFile, isAiMemoryReadTool } from "./autoMemory.ts";
 import { judgeExport, makeWritePolicy, pathExists, type WriteRootOptions } from "./writeRoots.ts";
 
 export function autoInteractionAllowsCompletion(
@@ -73,18 +74,24 @@ export const AUTO_COORDINATION_ACTION_TYPES = [
 // Provider-native tool discovery, the one coordination tool the app's own server does not serve.
 const NATIVE_TOOL_SEARCH = new Set(["toolsearch", "tool_search"]);
 
-const isCoordinationTool = (name: string): boolean =>
-  NATIVE_TOOL_SEARCH.has(name.toLowerCase()) || resolveAhrenaMcpToolName(name) !== null;
+const isCoordinationTool = (name: string, memoryRoot?: string): boolean =>
+  NATIVE_TOOL_SEARCH.has(name.toLowerCase()) ||
+  resolveAhrenaMcpToolName(name) !== null ||
+  (memoryRoot !== undefined && isAiMemoryReadTool(name));
 
 // `tool_call` relays one of the app's tools by name, so the target decides.
-function isProxiedCoordinationTool(input: unknown): boolean {
+function isProxiedCoordinationTool(input: unknown, memoryRoot?: string): boolean {
   if (typeof input !== "object" || input === null) return false;
   const fields = input as Record<string, unknown>;
   const target = fields.name ?? fields.toolName ?? fields.tool_name ?? fields.tool;
-  return typeof target === "string" && isCoordinationTool(target);
+  return typeof target === "string" && isCoordinationTool(target, memoryRoot);
 }
 
 export interface AutoSpecialistActionOptions extends ReadOnlyShellOptions {
+  // The Claude account's `projects` folder: files under `<project>/memory/` are the person's memory,
+  // which Auto may read in every project and edit only in the session's own (`memoryProject`).
+  readonly memoryRoot?: string | undefined;
+  readonly memoryProject?: string | undefined;
   readonly attachmentsDir?: string | undefined;
   readonly scratchRoot?: string | undefined;
   readonly home?: string | undefined;
@@ -149,7 +156,8 @@ function removesOrMovesFile(item: OrchestrationV2TurnItem): boolean {
 }
 
 // True when every edit is a file for the user: a create in a write root (`writeRoots.ts`), or an edit
-// of a path an earlier create of the run made. An edit of any other file, and an edit that names no
+// of a path an earlier create of the run made, or an in-place edit of the session's own project memory
+// file. An edit of any other file, and an edit that names no
 // operation, is work: the turn may only create files, and nothing guards an edit before it runs.
 function writesOnlyUserFiles(
   edits: ReadonlyArray<FileEdit>,
@@ -159,6 +167,13 @@ function writesOnlyUserFiles(
 ): boolean {
   const policy = makeWritePolicy(writeRootOptions(options));
   return edits.every((edit) => {
+    if (
+      creditsCreate &&
+      edit.operation !== undefined &&
+      isInPlaceOperation(edit.operation) &&
+      canWriteMemoryFile(options.memoryRoot, options.memoryProject, edit.path)
+    )
+      return true;
     const real = policy.realPath(edit.path);
     if (real === null || edit.operation === undefined) return false;
     if (CREATING_OPERATIONS.has(operationWord(edit.operation))) {
@@ -213,6 +228,7 @@ export function isAutoSpecialistAction(
   }
   if (item.type !== "dynamic_tool") return item.type === "web_search";
   if (item.toolName == null) return true;
+  if (readsMemory(item.toolName, item.input, options)) return false;
   if (options.sendDraft !== undefined && isOutboundMessageCall(item.toolName, item.input)) {
     const sends = options.sends ?? { count: 0 };
     // Only the Claude driver's pre-call hook puts the stored text in the call, so a send from any
@@ -235,8 +251,21 @@ export function isAutoSpecialistAction(
       item.nativeItemRef.driver,
     );
   if (resolveAhrenaMcpToolName(item.toolName) === "tool_call")
-    return !isProxiedCoordinationTool(item.input);
+    return !isProxiedCoordinationTool(item.input, options.memoryRoot);
   return !isCoordinationTool(item.toolName);
+}
+
+// An ai-memory read tool, or the Read tool on a file of the memory folder.
+function readsMemory(
+  toolName: string,
+  input: unknown,
+  options: AutoSpecialistActionOptions,
+): boolean {
+  if (options.memoryRoot === undefined) return false;
+  if (isAiMemoryReadTool(toolName)) return true;
+  if (toolName !== "Read") return false;
+  const path = recordOf(input).file_path;
+  return typeof path === "string" && canAccessMemoryFile(options.memoryRoot, path);
 }
 
 // True when any item of one run is specialist work. The items are judged in order, the way the run made
@@ -616,7 +645,8 @@ function hasWriteVerb(tokens: ReadonlyArray<string>): boolean {
 // A tool is refused unless its verb, the first word left once the server's own words
 // (`claude_ai_Slack` -> claude, ai, slack) are dropped from the front, is a read and no later
 // word is a write. A server word later in the name is judged like any other word.
-function isRefusedUnderAnswer(toolName: string): boolean {
+function isRefusedUnderAnswer(toolName: string, memoryRoot?: string): boolean {
+  if (memoryRoot !== undefined && isAiMemoryReadTool(toolName)) return false;
   const ahrena = resolveAhrenaMcpToolName(toolName);
   if (ahrena !== null && ANSWER_ALLOWED_AHRENA_TOOLS.has(ahrena)) return false;
   const [, server = "", ...tool] = toolName.startsWith("mcp__")
@@ -745,13 +775,13 @@ export function relayedTool(toolInput: unknown): unknown {
 }
 
 // `tool_call` relays another tool by name, so the target is judged, not the relay.
-function isRefusedCall(cwd: string | null, toolName: string, toolInput: unknown): boolean {
+function isRefusedCall(shell: ReadOnlyShellOptions, toolName: string, toolInput: unknown): boolean {
   if (resolveAhrenaMcpToolName(toolName) === "tool_call") {
     const target = relayedTool(toolInput);
-    return typeof target !== "string" || isRefusedUnderAnswer(target);
+    return typeof target !== "string" || isRefusedUnderAnswer(target, shell.memoryRoot);
   }
-  if (toolName.startsWith("mcp__")) return isRefusedUnderAnswer(toolName);
-  if (toolName === "Bash") return !isReadOnlyShellCommand(recordOf(toolInput).command, { cwd });
+  if (toolName.startsWith("mcp__")) return isRefusedUnderAnswer(toolName, shell.memoryRoot);
+  if (toolName === "Bash") return !isReadOnlyShellCommand(recordOf(toolInput).command, shell);
   return !ANSWER_ALLOWED_BUILTINS.has(toolName) && !FILE_WRITE_TOOLS.has(toolName);
 }
 
@@ -819,13 +849,15 @@ function createdPath(toolName: string, toolInput: unknown): string | null {
 }
 
 // Judges a file write: only a new file in a write root, at most AUTO_USER_FILES_LIMIT per turn, an
-// edit only of a file this turn created. Null when the call writes no file; a string is an export's
+// edit only of a file this turn created (or of the session's own project memory file). Null when the call writes no file; a string is an export's
 // own refusal text, returned as it is. The created set belongs to the returned function.
 type UserFileWriteCheck = (toolName: string, toolInput: unknown) => boolean | string | null;
 
 function makeUserFileWriteCheck(
   cwd: string | null,
   writeRoots: Omit<WriteRootOptions, "cwd">,
+  memoryRoot: string | undefined,
+  memoryProject: string | undefined,
 ): UserFileWriteCheck {
   const policy = makeWritePolicy({ ...writeRoots, cwd });
   const created = new Set<string>();
@@ -852,6 +884,7 @@ function makeUserFileWriteCheck(
     }
     const paths = writtenPaths(toolName, toolInput);
     if (paths === null) return null;
+    if (paths.every((path) => canWriteMemoryFile(memoryRoot, memoryProject, path))) return true;
     if (!paths.every((path) => policy.canWrite(path))) return false;
     // No await in this function: the existence check and the record are one step.
     const target = createdPath(toolName, toolInput);
@@ -882,8 +915,9 @@ export interface AutoRequestedSendOffer {
 
 /**
  * One guard per `answer` turn: it reads (Bash only when read-only) and creates new files in the
- * write roots, never replacing or editing one it did not create. It never spawns or sends, except to
- * its child tasks, to the user's own threads when they asked, or a message the user approved.
+ * write roots, never replacing or editing one it did not create, except the session's own project
+ * memory files. It never spawns or sends, except to its child tasks, to the user's own threads when
+ * they asked, or a message the user approved.
  */
 export function makeAutoAnswerGuard(
   cwd: string | null,
@@ -891,7 +925,10 @@ export function makeAutoAnswerGuard(
   options: Omit<WriteRootOptions, "cwd"> &
     Partial<AutoUserFilesOffer> &
     Partial<AutoApprovedSendOffer> &
-    Partial<AutoRequestedSendOffer> = {},
+    Partial<AutoRequestedSendOffer> & {
+      readonly memoryRoot?: string | undefined;
+      readonly memoryProject?: string | undefined;
+    } = {},
 ): AutoAnswerGuard {
   const {
     userFiles = true,
@@ -899,10 +936,13 @@ export function makeAutoAnswerGuard(
     spent = new Set<string>(),
     requestId = "",
     isOwnThread,
+    memoryRoot,
+    memoryProject,
     ...writeRoots
   } = options;
   const refusal = autoRestrictedInstructions({ userFiles }).answerRefusal;
-  const checkWrite = makeUserFileWriteCheck(cwd, writeRoots);
+  const checkWrite = makeUserFileWriteCheck(cwd, writeRoots, memoryRoot, memoryProject);
+  const shell = { cwd, memoryRoot };
   return async (toolName, toolInput) => {
     if (isOutboundMessageCall(toolName, toolInput)) {
       if (sendDraft === undefined || spent.has(requestId)) return AUTO_SEND_REFUSAL;
@@ -912,7 +952,7 @@ export function makeAutoAnswerGuard(
       spent.add(requestId);
       return send;
     }
-    if (isRefusedCall(cwd, toolName, toolInput)) return refusal;
+    if (isRefusedCall(shell, toolName, toolInput)) return refusal;
     const send = threadSendFields(toolName, toolInput);
     if (send !== null) {
       const allowed =
@@ -937,10 +977,15 @@ export const AUTO_RESTRICTED_WRITE_REFUSAL =
 function makeAutoRestrictedWriteGuard(
   cwd: string | null,
   options: Omit<WriteRootOptions, "cwd"> = {},
+  memoryRoot?: string,
+  memoryProject?: string,
 ): AutoAnswerGuard {
-  const checkWrite = makeUserFileWriteCheck(cwd, options);
+  const checkWrite = makeUserFileWriteCheck(cwd, options, memoryRoot, memoryProject);
   return async (toolName, toolInput) => {
-    if (toolName === "Bash" && !isReadOnlyShellCommand(recordOf(toolInput).command, { cwd }))
+    if (
+      toolName === "Bash" &&
+      !isReadOnlyShellCommand(recordOf(toolInput).command, { cwd, memoryRoot })
+    )
       return AUTO_RESTRICTED_WRITE_REFUSAL;
     const verdict = checkWrite(toolName, toolInput);
     return typeof verdict === "string"
@@ -979,6 +1024,8 @@ export function autoAnswerGuardFor(
   offer: Partial<AutoUserFilesOffer> = {},
   spent?: Set<string>,
   isOwnThread?: (threadId: string) => Promise<boolean>,
+  memoryRoot?: string,
+  memoryProject?: string,
 ): AutoAnswerGuard | undefined {
   if (!autoRunCarriesGuard(interaction, requestId, offer)) return undefined;
   const writeRoots = { attachmentsDir, scratchRoot };
@@ -991,6 +1038,8 @@ export function autoAnswerGuardFor(
         isOwnThread:
           interaction.runtimeDecision.requestedThreadSend === true ? isOwnThread : undefined,
         ...(spent === undefined ? {} : { spent }),
+        memoryRoot,
+        memoryProject,
       })
-    : makeAutoRestrictedWriteGuard(cwd, writeRoots);
+    : makeAutoRestrictedWriteGuard(cwd, writeRoots, memoryRoot, memoryProject);
 }

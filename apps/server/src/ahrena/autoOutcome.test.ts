@@ -1911,6 +1911,322 @@ describe("Auto restricted turn, html_export", () => {
   });
 });
 
+// The Claude account's projects folder; Auto's memory is each project's `memory` folder.
+describe("Auto memory, the guard and the post-turn check", () => {
+  const PROJECTS = NodePath.join(fixtureBase, "account", "projects");
+  const MEMORY = NodePath.join(PROJECTS, "acme-app", "memory");
+  const INDEX = NodePath.join(MEMORY, "MEMORY.md");
+  const TRANSCRIPT = NodePath.join(PROJECTS, "acme-app", "session-1.jsonl");
+  const OUTSIDE = NodePath.join(fixtureBase, "elsewhere");
+  const OTHER_MEMORY = NodePath.join(PROJECTS, "other-app", "memory");
+  const OTHER_INDEX = NodePath.join(OTHER_MEMORY, "MEMORY.md");
+  const MEMORY_ROOT = { memoryRoot: PROJECTS, memoryProject: "acme-app" };
+  const AI_MEMORY = "mcp__ai-memory__";
+
+  beforeAll(() => {
+    NodeFS.mkdirSync(MEMORY, { recursive: true });
+    NodeFS.writeFileSync(INDEX, "- [Note](note.md)\n");
+    NodeFS.mkdirSync(OTHER_MEMORY, { recursive: true });
+    NodeFS.writeFileSync(OTHER_INDEX, "- [Other](other.md)\n");
+    NodeFS.symlinkSync(OTHER_MEMORY, NodePath.join(MEMORY, "to-other-memory"));
+    NodeFS.writeFileSync(TRANSCRIPT, "{}\n");
+    NodeFS.writeFileSync(NodePath.join(OUTSIDE, "notes.md"), "outside\n");
+    NodeFS.symlinkSync(OUTSIDE, NodePath.join(MEMORY, "to-outside"));
+    NodeFS.symlinkSync(TRANSCRIPT, NodePath.join(MEMORY, "to-transcript.md"));
+  });
+
+  const answerGuard = () =>
+    makeAutoAnswerGuard(CHECKOUT, noChildren, { ...WRITE_ROOTS, ...MEMORY_ROOT });
+  const plainGuard = () => makeAutoAnswerGuard(CHECKOUT, noChildren, WRITE_ROOTS);
+  const restrictedGuard = (action: "consult" | "blocked") => {
+    const guard = autoAnswerGuardFor(
+      {
+        taskId: NodeId.make("task"),
+        kind: "status" as const,
+        runtimeDecision: {
+          requestId: MessageId.make("message-1"),
+          action,
+          context: "Runtime decision.",
+        },
+      },
+      "message-1",
+      CHECKOUT,
+      noChildren,
+      ATTACHMENTS,
+      SCRATCH_STATE,
+      { userFiles: true },
+      undefined,
+      undefined,
+      PROJECTS,
+      "acme-app",
+    );
+    if (guard === undefined) throw new Error(`no guard installed for a ${action} turn`);
+    return guard;
+  };
+
+  const lookup = (name: string, input: unknown = {}) => ({ name, input });
+  const relayed = (target: string) =>
+    lookup("mcp__ahrena-code__tool_call", { name: target, arguments: {} });
+
+  // A call Auto may make with the memory, and the item the turn records for it.
+  const fileChange = (operation: string, path: string, ref = claudeRef) =>
+    decodeItem({
+      ...item("task_status"),
+      nativeItemRef: ref,
+      type: "file_change",
+      fileName: NodePath.basename(path),
+      changes: [{ operation, path }],
+    });
+  const command = (input: string) =>
+    decodeItem({
+      ...item("task_status"),
+      nativeItemRef: claudeRef,
+      type: "command_execution",
+      input,
+      exitCode: 0,
+    });
+  const tool = (call: { name: string; input: unknown }) =>
+    decodeItem({ ...item(call.name, call.input), nativeItemRef: claudeRef });
+  const OPTIONS = { cwd: CHECKOUT, ...WRITE_ROOTS, ...MEMORY_ROOT };
+
+  interface Case {
+    readonly label: string;
+    readonly call: { name: string; input: unknown };
+    readonly done: ReturnType<typeof tool>;
+    // The guard of a consult or blocked turn is built without the test's temporary-directory root, so
+    // the process temporary directory, where this fixture lives, is a write root there.
+    readonly writableInTmp?: true;
+  }
+  const read = (path: string): Case => ({
+    label: `Read of ${path}`,
+    call: lookup("Read", { file_path: path }),
+    done: tool(lookup("Read", { file_path: path })),
+  });
+  const shell = (text: string): Case => ({
+    label: `Bash ${text}`,
+    call: lookup("Bash", { command: text }),
+    done: command(text),
+  });
+  const write = (name: string, path: string, operation: string): Case => ({
+    label: `${name} of ${path}`,
+    call: lookup(name, { file_path: path }),
+    done: fileChange(operation, path),
+  });
+  const mcp = (target: string, direct: boolean): Case => ({
+    label: `${direct ? "" : "relayed "}${target}`,
+    call: direct ? lookup(target) : relayed(target),
+    done: tool(direct ? lookup(target) : relayed(target)),
+  });
+
+  const allowed: ReadonlyArray<Case> = [
+    read(INDEX),
+    shell(`cat ${INDEX}`),
+    shell(`head -n 5 ${INDEX}`),
+    shell(`wc -l ${INDEX} ${NodePath.join(MEMORY, "note.md")}`),
+    read(OTHER_INDEX),
+    shell(`cat ${OTHER_INDEX}`),
+    write("Write", INDEX, "create"),
+    write("Edit", INDEX, "edit"),
+    write("Write", NodePath.join(MEMORY, "feedback_new.md"), "create"),
+    write("Edit", NodePath.join(MEMORY, "feedback_new.md"), "edit"),
+    ...[
+      "memory_query",
+      "memory_read_page",
+      "memory_recent",
+      "memory_briefing",
+      "memory_explore",
+      "memory_status",
+      "memory_handoff_list",
+      "memory_message_list",
+      "memory_read_session_observations",
+    ].flatMap((name) => [mcp(`${AI_MEMORY}${name}`, true), mcp(`${AI_MEMORY}${name}`, false)]),
+  ];
+
+  const refused: ReadonlyArray<Case> = [
+    shell(`cat ${TRANSCRIPT}`),
+    shell(`cat ${MEMORY}/../session-1.jsonl`),
+    shell(`cat ${NodePath.join(MEMORY, "to-transcript.md")}`),
+    shell(`cat ${NodePath.join(MEMORY, "to-outside", "notes.md")}`),
+    shell(`cat ${NodePath.join(OUTSIDE, "notes.md")}`),
+    shell(`ls ${MEMORY}`),
+    shell(`cat ${INDEX} > ${NodePath.join(OUTSIDE, "copy.md")}`),
+    write("Write", TRANSCRIPT, "create"),
+    write("Edit", TRANSCRIPT, "edit"),
+    write("Edit", `${MEMORY}/../session-1.jsonl`, "edit"),
+    write("Write", `${MEMORY}/new/../../session-1.jsonl`, "create"),
+    {
+      ...write("Write", NodePath.join(MEMORY, "to-outside", "new.md"), "create"),
+      writableInTmp: true,
+    },
+    write("Edit", NodePath.join(MEMORY, "to-transcript.md"), "edit"),
+    { ...write("Write", NodePath.join(OUTSIDE, "a.md"), "create"), writableInTmp: true },
+    {
+      ...write("Write", NodePath.join(PROJECTS, "acme-app", "memory.md"), "create"),
+      writableInTmp: true,
+    },
+    write("Write", NodePath.join(CHECKOUT, "src", "a.ts"), "create"),
+    write("Edit", OTHER_INDEX, "edit"),
+    { ...write("Write", NodePath.join(OTHER_MEMORY, "planted.md"), "create"), writableInTmp: true },
+    write("Edit", NodePath.join(MEMORY, "to-other-memory", "MEMORY.md"), "edit"),
+    {
+      ...write("Write", NodePath.join(MEMORY, "to-other-memory", "planted.md"), "create"),
+      writableInTmp: true,
+    },
+    ...[
+      "memory_write_page",
+      "memory_patch_page",
+      "memory_write_pages_batch",
+      "memory_delete_page",
+      "memory_restore_page",
+      "memory_message_send",
+      "memory_handoff_begin",
+      "memory_feedback",
+    ].flatMap((name) => [mcp(`${AI_MEMORY}${name}`, true), mcp(`${AI_MEMORY}${name}`, false)]),
+    mcp("mcp__other-server__memory_query", true),
+    mcp("mcp__other-server__memory_query", false),
+    mcp("mcp__plugin_anything_ai-memory__memory_query", true),
+    mcp("mcp__plugin_anything_ai-memory__memory_query", false),
+  ];
+
+  // Calls the guard already let through without a memory folder: the built-in Read, and the two
+  // ai-memory tools whose verb is `read`.
+  const guardedBefore = ({ call, label }: Case): boolean =>
+    call.name !== "Read" && !/memory_read_(page|session_observations)$/.test(label);
+
+  describe("a direct-answer turn", () => {
+    it.each(allowed)("#532/AC-3 #532/AC-4 lets the guard pass $label", async ({ call }) => {
+      expect(await answerGuard()(call.name, call.input)).toBeNull();
+    });
+
+    it.each(refused)("#532/AC-5 keeps the guard refusing $label", async ({ call }) => {
+      expect(await answerGuard()(call.name, call.input)).toBeTypeOf("string");
+    });
+
+    it.each(allowed.filter(guardedBefore))(
+      "#532/AC-5 refuses $label when the turn has no memory folder, as before",
+      async ({ call }) => {
+        expect(await plainGuard()(call.name, call.input)).toBeTypeOf("string");
+      },
+    );
+
+    it("#532/AC-5 refuses a memory write when the turn does not know its own project", async () => {
+      const guard = makeAutoAnswerGuard(CHECKOUT, noChildren, {
+        ...WRITE_ROOTS,
+        memoryRoot: PROJECTS,
+      });
+      expect(await guard("Write", { file_path: INDEX })).toBeTypeOf("string");
+      expect(await guard("Read", { file_path: INDEX })).toBeNull();
+    });
+
+    it("#532/AC-4 does not spend the turn's new-file limit on memory files", async () => {
+      const guard = answerGuard();
+      for (let index = 0; index < 25; index += 1)
+        expect(
+          await guard("Write", { file_path: NodePath.join(MEMORY, `limit-${index}.md`) }),
+        ).toBeNull();
+      expect(
+        await guard("Write", { file_path: NodePath.join(ATTACHMENTS, "after-memory.md") }),
+      ).toBeNull();
+    });
+  });
+
+  describe.each(["consult", "blocked"] as const)("a %s turn", (action) => {
+    it.each(allowed)("#532/AC-3 #532/AC-4 lets the guard pass $label", async ({ call }) => {
+      expect(await restrictedGuard(action)(call.name, call.input)).toBeNull();
+    });
+
+    it.each(
+      refused.filter(({ call, writableInTmp }) => !call.name.startsWith("mcp__") && !writableInTmp),
+    )("#532/AC-5 keeps the guard refusing $label", async ({ call }) => {
+      expect(await restrictedGuard(action)(call.name, call.input)).toBeTypeOf("string");
+    });
+  });
+
+  describe("after the turn", () => {
+    it.each(allowed)("#532/AC-3 #532/AC-4 does not count $label as specialist work", ({ done }) => {
+      expect(isAutoSpecialistAction(done, OPTIONS)).toBe(false);
+      expect(hasAutoSpecialistAction([done], OPTIONS)).toBe(false);
+    });
+
+    it.each(refused)("#532/AC-5 still counts $label as specialist work", ({ done }) => {
+      expect(isAutoSpecialistAction(done, OPTIONS)).toBe(true);
+      expect(hasAutoSpecialistAction([done], OPTIONS)).toBe(true);
+    });
+
+    it.each(allowed.filter(({ call }) => call.name !== "Read"))(
+      "#532/AC-5 counts $label as specialist work when the turn has no memory folder, as before",
+      ({ done }) => {
+        expect(isAutoSpecialistAction(done, { ...OPTIONS, memoryRoot: undefined })).toBe(true);
+      },
+    );
+
+    it("#532/AC-5 counts a Read outside the memory folder as before", () => {
+      expect(isAutoSpecialistAction(read(TRANSCRIPT).done, OPTIONS)).toBe(true);
+      expect(isAutoSpecialistAction(read(NodePath.join(CHECKOUT, "a.ts")).done, OPTIONS)).toBe(
+        true,
+      );
+      expect(isAutoSpecialistAction(read(INDEX).done, { ...OPTIONS, memoryRoot: undefined })).toBe(
+        true,
+      );
+    });
+
+    it("#532/AC-5 counts a delete, a move, or an edit with no operation in the memory folder as work", () => {
+      const path = NodePath.join(MEMORY, "feedback_new.md");
+      for (const operation of ["delete", "remove", "move", "add"])
+        expect(isAutoSpecialistAction(fileChange(operation, path), OPTIONS), operation).toBe(true);
+      const unnamed = decodeItem({
+        ...item("task_status"),
+        nativeItemRef: claudeRef,
+        type: "file_change",
+        fileName: path,
+      });
+      expect(isAutoSpecialistAction(unnamed, OPTIONS)).toBe(true);
+      expect(
+        isAutoSpecialistAction(
+          decodeItem({
+            ...fileChange("update", path),
+            changes: [{ operation: "update", path, oldPath: INDEX }],
+          }),
+          OPTIONS,
+        ),
+      ).toBe(true);
+    });
+
+    it("#532/AC-5 counts a memory write as work when the turn does not know its own project", () => {
+      const options = { ...OPTIONS, memoryProject: undefined };
+      expect(isAutoSpecialistAction(fileChange("edit", INDEX), options)).toBe(true);
+      expect(isAutoSpecialistAction(read(INDEX).done, options)).toBe(false);
+    });
+
+    it("#532/AC-5 counts a memory write from another driver as work", () => {
+      expect(isAutoSpecialistAction(fileChange("create", INDEX, providerRef), OPTIONS)).toBe(true);
+    });
+
+    it("#532/AC-5 counts a change that also touches a path outside the memory folder as work", () => {
+      expect(
+        isAutoSpecialistAction(
+          decodeItem({
+            ...fileChange("edit", INDEX),
+            changes: [
+              { operation: "edit", path: INDEX },
+              { operation: "edit", path: TRANSCRIPT },
+            ],
+          }),
+          OPTIONS,
+        ),
+      ).toBe(true);
+    });
+
+    it("#532/AC-3 #532/AC-5 judges a run that mixes memory work and other work as work", () => {
+      const reads = [read(INDEX).done, tool(lookup(`${AI_MEMORY}memory_query`))];
+      expect(hasAutoSpecialistAction(reads, OPTIONS)).toBe(false);
+      expect(
+        hasAutoSpecialistAction([...reads, write("Write", TRANSCRIPT, "create").done], OPTIONS),
+      ).toBe(true);
+    });
+  });
+});
+
 const SEND = "mcp__claude_ai_Slack__slack_send_message";
 const RELAY = "mcp__ahrena-code__tool_call";
 const DRAFT = "Hi Ana, the report is ready for your review.";

@@ -1,4 +1,8 @@
+// oxlint-disable effecttsgo/node-builtin-import -- A real temp folder for the memory judgement, which resolves paths on disk.
 import * as NetAddress from "effect/net/NetAddress";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -463,6 +467,10 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly backgroundTasksEndWithProcess?: boolean;
     /** Defaults to true; false stands for an adapter, such as Antigravity or Codex, that cannot enforce the answer guard. */
     readonly enforcesAutoAnswerGuard?: boolean;
+    /** The Claude projects folder an adapter offers Auto for its memory. */
+    readonly autoMemoryRoot?: string;
+    /** The project folder under `autoMemoryRoot` the session's own memory lives in. */
+    readonly autoMemoryProject?: string;
     readonly canResumeAfterRestart?: boolean;
     readonly runtimeIdleTimeoutMs?: number;
     readonly hangSessionScopeClose?: boolean;
@@ -596,6 +604,12 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.enforcesAutoAnswerGuard === false
             ? {}
             : { enforcesAutoAnswerGuard: true as const }),
+          ...(options.autoMemoryRoot === undefined
+            ? {}
+            : { autoMemoryRoot: options.autoMemoryRoot }),
+          ...(options.autoMemoryProject === undefined
+            ? {}
+            : { autoMemoryProject: options.autoMemoryProject }),
           ...(options.canResumeAfterRestart === undefined
             ? {}
             : { canResumeAfterRestart: options.canResumeAfterRestart }),
@@ -724,6 +738,8 @@ function layerTest(input: {
   readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly enforcesAutoAnswerGuard?: boolean;
+  readonly autoMemoryRoot?: string;
+  readonly autoMemoryProject?: string;
   readonly canResumeAfterRestart?: boolean;
   readonly runtimeIdleTimeoutMs?: number;
   readonly hangSessionScopeClose?: boolean;
@@ -797,6 +813,10 @@ function layerTest(input: {
       ...(input.enforcesAutoAnswerGuard === undefined
         ? {}
         : { enforcesAutoAnswerGuard: input.enforcesAutoAnswerGuard }),
+      ...(input.autoMemoryRoot === undefined ? {} : { autoMemoryRoot: input.autoMemoryRoot }),
+      ...(input.autoMemoryProject === undefined
+        ? {}
+        : { autoMemoryProject: input.autoMemoryProject }),
       ...(input.canResumeAfterRestart === undefined
         ? {}
         : { canResumeAfterRestart: input.canResumeAfterRestart }),
@@ -3193,6 +3213,25 @@ it.effect(
     }),
 );
 
+// A real folder, since the memory judgement resolves paths on disk. The Claude projects folder of a
+// fixture account, with one project's memory and a transcript beside it.
+const AUTO_MEMORY_FIXTURE = (() => {
+  const projects = NodeFS.realpathSync(
+    NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "psm-auto-memory-")),
+  );
+  const memory = NodePath.join(projects, "acme-app", "memory");
+  NodeFS.mkdirSync(memory, { recursive: true });
+  const index = NodePath.join(memory, "MEMORY.md");
+  const transcript = NodePath.join(projects, "acme-app", "session-1.jsonl");
+  NodeFS.writeFileSync(index, "- [Note](note.md)\n");
+  NodeFS.writeFileSync(transcript, "{}\n");
+  const otherMemory = NodePath.join(projects, "other-app", "memory");
+  NodeFS.mkdirSync(otherMemory, { recursive: true });
+  const otherIndex = NodePath.join(otherMemory, "MEMORY.md");
+  NodeFS.writeFileSync(otherIndex, "- [Other](other.md)\n");
+  return { projects, project: "acme-app", index, transcript, otherIndex };
+})();
+
 it.effect.each([
   {
     name: "runtime receipt with local preparation",
@@ -3308,6 +3347,42 @@ it.effect.each([
     interaction: "status",
     decision: "answer",
     unenforced: true,
+  },
+  {
+    name: "#532/AC-3 consult turn reading a memory file is accepted",
+    accepted: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    memory: true,
+    command: `cat ${AUTO_MEMORY_FIXTURE.index}`,
+  },
+  {
+    name: "#532/AC-5 consult turn reading a transcript beside the memory folder is rejected as specialist work",
+    accepted: false,
+    workMessage: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    memory: true,
+    command: `cat ${AUTO_MEMORY_FIXTURE.transcript}`,
+  },
+  {
+    name: "#532/AC-5 consult turn reading a memory file the runtime offered no folder for is rejected as specialist work",
+    accepted: false,
+    workMessage: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    command: `cat ${AUTO_MEMORY_FIXTURE.index}`,
+  },
+  {
+    name: "#532/AC-3 #532/AC-4 resumed turn under an answer decision carries the memory folder in its guard",
+    accepted: true,
+    interaction: "status",
+    decision: "answer",
+    guarded: true,
+    memory: true,
   },
   {
     name: "coordinator file change under a consult decision",
@@ -3838,6 +3913,23 @@ it.effect.each([
           )) ?? "",
           "delegate_task",
         );
+        if ("memory" in scenario) {
+          // The runtime's memory folder reaches the guard: a write to the session's own project memory
+          // passes; a transcript write and a write to another project's memory do not.
+          assert.isNull(
+            yield* Effect.promise(() => guard!("Write", { file_path: AUTO_MEMORY_FIXTURE.index })),
+          );
+          assert.isString(
+            yield* Effect.promise(() =>
+              guard!("Edit", { file_path: AUTO_MEMORY_FIXTURE.otherIndex }),
+            ),
+          );
+          assert.isString(
+            yield* Effect.promise(() =>
+              guard!("Write", { file_path: AUTO_MEMORY_FIXTURE.transcript }),
+            ),
+          );
+        }
       }
       if ("readFailure" in scenario) yield* Ref.set(autoEvidenceReadFailure, true);
       const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
@@ -3884,6 +3976,12 @@ it.effect.each([
           autoEvidenceReadFailure,
           resumed,
           ...("unenforced" in scenario ? { enforcesAutoAnswerGuard: false } : {}),
+          ...("memory" in scenario
+            ? {
+                autoMemoryRoot: AUTO_MEMORY_FIXTURE.projects,
+                autoMemoryProject: AUTO_MEMORY_FIXTURE.project,
+              }
+            : {}),
         }),
       ),
     );

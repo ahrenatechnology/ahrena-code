@@ -14,6 +14,9 @@ export interface ReadRootOptions {
   readonly cwd?: string | null | undefined;
   // The home `~` stands for; the process home when absent.
   readonly home?: string | undefined;
+  // The Claude account's `projects` folder; a file under `<project>/memory/` is the one other path
+  // `cat`, `head`, `tail` and `wc` may read.
+  readonly memoryRoot?: string | undefined;
 }
 
 export interface ReadPolicy {
@@ -21,6 +24,7 @@ export interface ReadPolicy {
   readonly readsCwd: boolean;
   // True when the word names a path that may be read.
   readonly canRead: (word: string) => boolean;
+  readonly memoryRoot?: string | undefined;
 }
 
 export interface Root {
@@ -176,5 +180,5 @@ export function makeReadPolicy(options: ReadRootOptions = {}): ReadPolicy {
     ]);
   };
 
-  return { readsCwd: checkout !== null, canRead };
+  return { readsCwd: checkout !== null, canRead, memoryRoot: options.memoryRoot };
 }
