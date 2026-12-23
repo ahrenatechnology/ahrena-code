@@ -26,6 +26,7 @@ function harness(respond: (request: HttpClientRequest.HttpClientRequest) => Resp
           fingerprint: "credential-a",
         }),
       saved: () => Effect.succeedNone,
+      hasAccountRule: () => Effect.succeed(false),
       fingerprint: () => Effect.succeed("credential-a"),
       invalidate: () => Effect.void,
     }),
