@@ -17840,7 +17840,7 @@
   "b02798098387a77e": "Sparade överhoppade körningar",
   "8c876bf61f962449": "Visa ett förutsagt nästa meddelande i det tomma inmatningsfältet efter en omgång, för leverantörer som stöder det. Tab använder det på webben och datorn, mellanslag i mobilen. Varje förslag är en extra cachad begäran i ditt abonnemang. Öppna trådar kan behöva startas om för att ta in en ändring.",
   "ab8c13ed56c1c28b": "Föreslå nästa prompt",
-  "09fecd288f4e2be5": "I GitHub-projekt använder Claude Ahrena Codes verktyg i stället för gh för det arbete med pull requests och issues som verktygen klarar. Öppna trådar kan behöva startas om för att ändringen ska slå igenom.",
+  "5886494a8a2b74df": "I GitHub-projekt använder Claude Ahrena Codes verktyg i stället för gh för att läsa pull requests och issues, och i Övervakat läge även för att ändra dem. Öppna trådar kan behöva startas om för att ändringen ska slå igenom.",
   "0029770444b0701c": "Återställ GitHub-verktyg för agenter till standard",
   "73b0909b5a444ea2": "GitHub-verktyg för agenter",
   "bfe8496c33b2169d": "Komprimering i bakgrunden",

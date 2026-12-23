@@ -2851,8 +2851,6 @@ const denyGhApiUse =
     readonly repository: ProviderAdapter.ProviderAdapterGitHubToolGuard["repository"];
     readonly threadCwd: string | null;
     readonly canWrite: boolean;
-    /** Writes are steered only while the session is still in bypass, call by call. */
-    readonly writesNeedBypass: boolean;
   }): HookCallback =>
   (hookInput) => {
     if (hookInput.hook_event_name !== "PreToolUse" || !ghApiGuardApplies(hookInput)) {
@@ -2865,9 +2863,8 @@ const denyGhApiUse =
             repository: context.repository,
             threadCwd: context.threadCwd,
             shellCwd: hookInput.cwd,
-            canWrite:
-              context.canWrite &&
-              (!context.writesNeedBypass || hookInput.permission_mode === "bypassPermissions"),
+            // Per call, as the session can leave the mode it opened in.
+            canWrite: context.canWrite && hookInput.permission_mode === "default",
           })
         : null;
     return Promise.resolve(
@@ -3031,15 +3028,13 @@ export function makeClaudeQueryOptions(input: {
     (launchArgSkipPermissions === null || launchArgSkipPermissions === "true"
       ? "bypassPermissions"
       : (input.permissionMode ?? "default"));
-  // Writes are steered only where the mode would not review the command: an Auto turn's guard
-  // passes Ahrena's tools, and other modes pre-approve every one of them. A person's own
-  // `Bash(gh ...)` ask or deny rules still do not cover the tool that replaces the command.
+  // A person's own `Bash(gh ...)` ask or deny rules do not cover the tool that replaces the command,
+  // so writes are steered only where each write tool asks. Under bypass, those rules must still run.
+  // An Auto turn's guard passes Ahrena's tools.
   const steersWrites =
     input.autoAnswerGuard === undefined &&
-    (input.pullRequestGate === undefined
-      ? permissionMode === "bypassPermissions"
-      : input.pullRequestGate === "ask" &&
-        (permissionMode === "default" || permissionMode === "bypassPermissions"));
+    input.pullRequestGate === "ask" &&
+    permissionMode === "default";
   // Needs Ahrena's MCP server for a tool to point at, and a shell to steer from.
   const ghGuard =
     input.githubToolGuard === undefined ||
@@ -3050,7 +3045,6 @@ export function makeClaudeQueryOptions(input: {
           repository: input.githubToolGuard.repository,
           threadCwd: input.cwd,
           canWrite: steersWrites && !input.githubToolGuard.linkFenced,
-          writesNeedBypass: input.pullRequestGate === undefined,
         };
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,

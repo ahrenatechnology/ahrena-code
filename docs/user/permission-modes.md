@@ -25,7 +25,7 @@ When an agent below **Full access** opens a PR using Ahrena Code's built-in pull
 
 - Declining cancels the push. There is no "always allow" option, and Plan mode prompts too.
 - Providers that can't show this prompt push without running hooks and inform the agent.
-- Direct shell commands (`git push`, `gh pr create`) follow the provider's normal command approval rules instead. In a GitHub project, Claude in **Full access** or **Supervised** may be directed from `gh pr create` to the built-in tool, unless [GitHub tools for agents](source-control.md) is off.
+- Direct shell commands (`git push`, `gh pr create`) follow the provider's normal command approval rules instead. In a GitHub project, Claude in **Supervised** may be directed from `gh pr create` to the built-in tool, unless [GitHub tools for agents](source-control.md) is off.
 
 ## Provider differences
 

@@ -19398,7 +19398,7 @@
   "b02798098387a77e": "Przechowywane pominięte uruchomienia",
   "8c876bf61f962449": "Pokazuj przewidywaną następną wiadomość w pustym composerze po turze, u dostawców, którzy to obsługują. W przeglądarce i na komputerze wpisuje ją Tab, na telefonie spacja. Każda to dodatkowe zapisane żądanie w ramach Twojego planu. Otwarte wątki mogą wymagać restartu, by uwzględnić zmianę.",
   "ab8c13ed56c1c28b": "Proponuj następny prompt",
-  "09fecd288f4e2be5": "W projektach GitHub Claude używa narzędzi Ahrena Code zamiast gh do tych działań na pull requestach i issues, które one obsługują. Otwarte wątki mogą wymagać ponownego uruchomienia, aby zmiana zadziałała.",
+  "5886494a8a2b74df": "W projektach GitHub Claude używa narzędzi Ahrena Code zamiast gh do odczytu pull requestów i issues, a w trybie Nadzorowany także do ich zmieniania. Otwarte wątki mogą wymagać ponownego uruchomienia, aby zmiana zadziałała.",
   "0029770444b0701c": "Przywróć domyślne ustawienie narzędzi GitHub dla agentów",
   "73b0909b5a444ea2": "Narzędzia GitHub dla agentów",
   "bfe8496c33b2169d": "Kompaktowanie w tle",

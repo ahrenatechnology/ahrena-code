@@ -17936,7 +17936,7 @@
   "b02798098387a77e": "Ejecuciones omitidas conservadas",
   "8c876bf61f962449": "Muestra un mensaje siguiente previsto en el cuadro de mensaje vacío tras un turno, en los proveedores que lo admiten. Tab lo usa en la web y el escritorio, y Espacio en el móvil. Cada uno es una solicitud extra en caché de tu plan. Los hilos abiertos pueden necesitar reiniciarse para aplicar un cambio.",
   "ab8c13ed56c1c28b": "Sugerir el siguiente prompt",
-  "09fecd288f4e2be5": "En proyectos de GitHub, Claude usa las herramientas de Ahrena Code en lugar de gh para lo que pueden hacer con pull requests e issues. Es posible que haya que reiniciar los hilos abiertos para aplicar el cambio.",
+  "5886494a8a2b74df": "En proyectos de GitHub, Claude usa las herramientas de Ahrena Code en lugar de gh para leer pull requests e issues, y en Supervisado también para modificarlos. Es posible que haya que reiniciar los hilos abiertos para aplicar el cambio.",
   "0029770444b0701c": "Restablecer las herramientas de GitHub para agentes",
   "73b0909b5a444ea2": "Herramientas de GitHub para agentes",
   "bfe8496c33b2169d": "Compactación en segundo plano",

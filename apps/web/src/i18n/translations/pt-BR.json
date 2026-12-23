@@ -17963,7 +17963,7 @@
   "b02798098387a77e": "Execuções ignoradas mantidas",
   "8c876bf61f962449": "Mostra uma próxima mensagem prevista no editor vazio após um turno, nos provedores que oferecem suporte. Tab a usa na web e no desktop, Espaço no celular. Cada uma é uma requisição extra em cache no seu plano. Threads abertas podem precisar ser reiniciadas para aplicar uma mudança.",
   "ab8c13ed56c1c28b": "Sugerir próximo prompt",
-  "09fecd288f4e2be5": "Em projetos do GitHub, o Claude usa as ferramentas do Ahrena Code no lugar do gh para o que elas conseguem fazer com pull requests e issues. Pode ser preciso reiniciar as threads abertas para aplicar a mudança.",
+  "5886494a8a2b74df": "Em projetos do GitHub, o Claude usa as ferramentas do Ahrena Code no lugar do gh para ler pull requests e issues e, no modo Supervisionado, também para alterá-los. Pode ser preciso reiniciar as threads abertas para aplicar a mudança.",
   "0029770444b0701c": "Restaurar o padrão das ferramentas do GitHub para agentes",
   "73b0909b5a444ea2": "Ferramentas do GitHub para agentes",
   "bfe8496c33b2169d": "Compactação em segundo plano",

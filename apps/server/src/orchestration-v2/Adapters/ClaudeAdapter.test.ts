@@ -605,6 +605,10 @@ describe("ClaudeAdapter GitHub tool steering", () => {
 
   it.effect.each([
     {
+      name: "the thread has full access",
+      input: { githubToolGuard: guard, runtimePolicy: { runtimeMode: "full-access" } },
+    },
+    {
       name: "approvals are off",
       input: {
         githubToolGuard: guard,
@@ -638,21 +642,20 @@ describe("ClaudeAdapter GitHub tool steering", () => {
     Effect.gen(function* () {
       const opened = yield* openGuardedTurn(input);
       assert.lengthOf(yield* bashReasons(opened, "gh pr view 12"), 1);
+      assert.deepEqual(yield* bashReasons(opened, "gh pr create -t t -b b"), []);
       assert.deepEqual(yield* bashReasons(opened, "gh pr merge 12 --squash"), []);
       assert.match(appendOf(opened), /^pr view[|:]/m);
       assert.notInclude(appendOf(opened), "|merge: pull_request_<verb>");
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  it.effect.each([
-    { name: "with full access", runtimePolicy: { runtimeMode: "full-access" } },
-    {
-      name: "where the person is asked first",
-      runtimePolicy: { runtimeMode: "approval-required" },
-    },
-  ] as const)("steers creating and merging $name", ({ runtimePolicy }) =>
+  it.effect("steers creating and merging where the person is asked first", () =>
     Effect.gen(function* () {
-      const opened = yield* openGuardedTurn({ githubToolGuard: guard, runtimePolicy });
+      const opened = yield* openGuardedTurn({
+        githubToolGuard: guard,
+        runtimePolicy: { runtimeMode: "approval-required" },
+      });
+      assert.lengthOf(yield* bashReasons(opened, "gh pr create -t t -b b"), 1);
       assert.lengthOf(yield* bashReasons(opened, "gh pr merge 12 --squash"), 1);
       assert.include(appendOf(opened), "|merge: pull_request_<verb>");
     }).pipe(Effect.provide(layerAdapterTest)),
@@ -706,9 +709,11 @@ describe("ClaudeAdapter GitHub tool steering", () => {
       ...overrides,
     });
 
+  const supervised = { permissionMode: "default", pullRequestGate: "ask" } as const;
+
   it.effect.each([
-    { launchArgs: "--dangerously-skip-permissions", permissionMode: "acceptEdits", denied: 1 },
-    { launchArgs: "--permission-mode acceptEdits", permissionMode: "bypassPermissions", denied: 0 },
+    { launchArgs: "--dangerously-skip-permissions", permissionMode: "default", denied: 0 },
+    { launchArgs: "--permission-mode default", permissionMode: "bypassPermissions", denied: 1 },
   ] as const)(
     "reads the permission mode after launch arguments: $launchArgs",
     ({ launchArgs, permissionMode, denied }) =>
@@ -716,41 +721,33 @@ describe("ClaudeAdapter GitHub tool steering", () => {
         const opened = queryOptions({
           settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs },
           permissionMode,
+          pullRequestGate: "ask",
         });
         assert.lengthOf(yield* bashReasons(opened, "gh pr merge 12 --squash"), denied);
+        assert.lengthOf(yield* bashReasons(opened, "gh pr view 12"), 1);
+        assert.equal(appendOf(opened).includes("|merge: pull_request_<verb>"), denied === 1);
       }),
   );
 
   it.effect("steers only reads where an Auto turn's guard passes Ahrena's tools", () =>
     Effect.gen(function* () {
-      const opened = queryOptions({
-        permissionMode: "bypassPermissions",
-        autoAnswerGuard: async () => null,
-      });
+      const opened = queryOptions({ ...supervised, autoAnswerGuard: async () => null });
       assert.lengthOf(yield* bashReasons(opened, "gh pr view 12"), 1);
       assert.deepEqual(yield* bashReasons(opened, "gh pr merge 12 --squash"), []);
       assert.notInclude(appendOf(opened), "|merge: pull_request_<verb>");
     }),
   );
 
-  it.effect.each(["default", "acceptEdits", undefined] as const)(
-    "stops steering writes once the session leaves bypass for %s",
+  it.effect.each(["bypassPermissions", "acceptEdits", undefined] as const)(
+    "stops steering writes once a supervised session moves to %s",
     (permission_mode) =>
       Effect.gen(function* () {
-        const opened = queryOptions({ permissionMode: "bypassPermissions" });
+        const opened = queryOptions(supervised);
         const left = { permission_mode };
         assert.deepEqual(yield* bashReasons(opened, "gh pr merge 12 --squash", left), []);
         assert.lengthOf(yield* bashReasons(opened, "gh pr view 1", left), 1);
         assert.lengthOf(yield* bashReasons(opened, "gh pr merge 12 --squash"), 1);
-        assert.lengthOf(yield* bashReasons(opened, "gh pr view 1"), 1);
       }),
-  );
-
-  it.effect("keeps steering a supervised thread's writes in any mode", () =>
-    Effect.gen(function* () {
-      const opened = queryOptions({ permissionMode: "default", pullRequestGate: "ask" });
-      assert.lengthOf(yield* bashReasons(opened, "gh pr merge 12 --squash"), 1);
-    }),
   );
 });
 

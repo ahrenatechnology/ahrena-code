@@ -2006,7 +2006,7 @@ function GitHubToolSteeringRow() {
       serverScoped
       {...setting("github-tool-steering")}
       settingKeys={["githubToolSteeringEnabled"]}
-      description={gt`In GitHub projects, Claude uses Ahrena Code's tools instead of gh for the pull request and issue work they can do. Open threads may need a restart to pick up a change.`}
+      description={gt`In GitHub projects, Claude uses Ahrena Code's tools instead of gh to read pull requests and issues, and in Supervised to change them too. Open threads may need a restart to pick up a change.`}
       resetAction={
         mixed ||
         settings.githubToolSteeringEnabled !==

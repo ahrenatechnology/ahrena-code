@@ -21,7 +21,7 @@ export interface GhCommandContext {
   readonly repository: GhRepository;
   readonly threadCwd: string | null;
   readonly shellCwd: string | null;
-  /** False where a tool that changes something is refused, or would skip the command's prompt. */
+  /** False where writes run as typed: their tool is refused, or would not ask first. */
   readonly canWrite: boolean;
 }
 
@@ -556,10 +556,9 @@ function ruleLines(canWrite: boolean): ReadonlyArray<string> {
 
 /** The system prompt's account of the same table, so it never names what the hook lets through. */
 export function ghApiGuardRules(canWrite: boolean): string {
-  const caveat = canWrite ? " (writes run if it would skip an approval)" : "";
   return [
-    `Denied \`gh\` commands; use the Ahrena Code tool${caveat}:`,
+    "Use the Ahrena Code tool, not `gh`:",
     ...ruleLines(canWrite),
-    "Other calls, `gh api` writes and piped, redirected or captured reads run.",
+    "Other calls and piped, redirected or captured reads run.",
   ].join("\n");
 }

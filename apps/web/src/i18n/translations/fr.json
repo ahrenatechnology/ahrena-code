@@ -18017,7 +18017,7 @@
   "b02798098387a77e": "Exécutions ignorées conservées",
   "8c876bf61f962449": "Affiche un prochain message suggéré dans la zone de saisie vide après un tour, pour les fournisseurs qui le prennent en charge. Tab l’utilise sur le web et le bureau, Espace sur mobile. Chaque suggestion est une requête en cache supplémentaire sur votre forfait. Les fils ouverts peuvent nécessiter un redémarrage pour appliquer un changement.",
   "ab8c13ed56c1c28b": "Suggérer le prochain prompt",
-  "09fecd288f4e2be5": "Dans les projets GitHub, Claude utilise les outils d'Ahrena Code au lieu de gh pour ce qu'ils savent faire avec les pull requests et les issues. Les fils ouverts peuvent devoir être redémarrés pour prendre en compte le changement.",
+  "5886494a8a2b74df": "Dans les projets GitHub, Claude utilise les outils d'Ahrena Code au lieu de gh pour lire les pull requests et les issues, et en mode Supervisé aussi pour les modifier. Les fils ouverts peuvent devoir être redémarrés pour prendre en compte le changement.",
   "0029770444b0701c": "Rétablir la valeur par défaut des outils GitHub pour les agents",
   "73b0909b5a444ea2": "Outils GitHub pour les agents",
   "bfe8496c33b2169d": "Compactage en arrière-plan",

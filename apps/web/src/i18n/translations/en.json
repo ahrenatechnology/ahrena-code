@@ -17731,7 +17731,7 @@
   "b02798098387a77e": "Skipped runs kept",
   "8c876bf61f962449": "Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "ab8c13ed56c1c28b": "Suggest next prompt",
-  "09fecd288f4e2be5": "In GitHub projects, Claude uses Ahrena Code's tools instead of gh for the pull request and issue work they can do. Open threads may need a restart to pick up a change.",
+  "5886494a8a2b74df": "In GitHub projects, Claude uses Ahrena Code's tools instead of gh to read pull requests and issues, and in Supervised to change them too. Open threads may need a restart to pick up a change.",
   "0029770444b0701c": "Reset GitHub tools for agents to default",
   "73b0909b5a444ea2": "GitHub tools for agents",
   "bfe8496c33b2169d": "Background compaction",

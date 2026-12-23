@@ -326,7 +326,7 @@ const claudeSystemAppend = () => {
     resume: false,
     cwd: null,
     mcpServers: { "ahrena-code": { type: "http", url: "http://127.0.0.1/mcp" } },
-    // On by default, so a GitHub thread pays for this rule, longest under Full access.
+    // A default GitHub thread: the rule is on, under Full access. Supervised's list is longer.
     permissionMode: "bypassPermissions",
     githubToolGuard: {
       repository: { host: "github.com", owner: "acme", name: "app" },

@@ -284,7 +284,7 @@ describe("ghApiGuardRules", () => {
     }
     assert.include(rules, "api repos/{owner}/{repo}/pulls/N");
     assert.include(rules, "piped, redirected or captured reads");
-    assert.include(rules, "`gh api` writes");
-    assert.equal(rules.includes("approval"), canWrite);
+    assert.include(rules, "Other calls");
+    assert.notInclude(rules, "approval");
   });
 });
