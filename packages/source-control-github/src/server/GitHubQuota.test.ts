@@ -132,6 +132,36 @@ describe("GitHubQuota", () => {
     }).pipe(Effect.provide(GitHubQuota.layer)),
   );
 
+  it.effect("reports a pause until the last window holding it resets, as admit does", () =>
+    Effect.gen(function* () {
+      const quota = yield* GitHubQuota.GitHubQuota;
+      yield* TestClock.setTime(RESET - 600_000);
+      const later = RESET + 1_800_000;
+      for (const [resource, remaining] of [
+        ["core", 0],
+        ["graphql", 500],
+      ] as const) {
+        yield* quota.observe("github.com", headers(remaining, resource));
+        yield* quota.observe("github.com", headers(remaining, resource, later));
+        assert.strictEqual(
+          (yield* Effect.flip(quota.admit("github.com", resource))).retryAt,
+          later,
+        );
+      }
+      assert.deepStrictEqual(
+        (yield* quota.report).balances.map(({ resource, paused, pausedUntil }) => [
+          resource,
+          paused,
+          pausedUntil,
+        ]),
+        [
+          ["core", "all", later],
+          ["graphql", "background", later],
+        ],
+      );
+    }).pipe(Effect.provide(GitHubQuota.layer)),
+  );
+
   it.effect("pauses on an implausible answer as before, and keeps it out of the report", () =>
     Effect.gen(function* () {
       const quota = yield* GitHubQuota.GitHubQuota;

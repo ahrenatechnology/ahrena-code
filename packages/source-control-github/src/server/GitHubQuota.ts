@@ -59,6 +59,8 @@ const isReportable = (
   Number.isSafeInteger(remaining) &&
   resetAtMs - now <= REPORT_HORIZON_MS;
 
+const isLow = ({ limit, remaining }: QuotaSnapshot) => remaining < limit * RESERVE_RATIO;
+
 const byPressure = (left: QuotaSnapshot, right: QuotaSnapshot) =>
   left.remaining / left.limit - right.remaining / right.limit;
 
@@ -96,19 +98,22 @@ interface QuotaReport extends Omit<SourceControlUsageReport, "balances"> {
 function balanceRow({ windows, ...balance }: Balance) {
   const [lowest] = windows;
   if (lowest === undefined) return [];
-  const paused =
-    lowest.remaining === 0
-      ? ("all" as const)
-      : lowest.remaining < lowest.limit * RESERVE_RATIO
-        ? ("background" as const)
-        : undefined;
+  const low = windows.filter(isLow);
+  const spent = low.filter((window) => window.remaining === 0);
+  // As `admit` does, a pause lasts until the last window causing it resets.
+  const holding = spent.length > 0 ? spent : low;
   return [
     {
       ...balance,
       limit: lowest.limit,
       remaining: lowest.remaining,
       resetAt: lowest.resetAtMs,
-      ...(paused === undefined ? {} : { paused, pausedUntil: lowest.resetAtMs }),
+      ...(holding.length === 0
+        ? {}
+        : {
+            paused: spent.length > 0 ? ("all" as const) : ("background" as const),
+            pausedUntil: Math.max(...holding.map((window) => window.resetAtMs)),
+          }),
     },
   ];
 }
@@ -242,7 +247,7 @@ const make = Effect.gen(function* () {
       const scope = yield* SourceControlRateLimit.CredentialScope;
       if (isReportable(quota, now)) yield* remember(host, quota, scope, holder, now);
       const key = keyOf(host, quota.resource, scope);
-      const low = quota.remaining < quota.limit * RESERVE_RATIO;
+      const low = isLow(quota);
       yield* Ref.update(lowBalances, (current) => {
         if (!low && !current.has(key)) return current;
         // GitHub can alternate between live reset windows for the same credential.
