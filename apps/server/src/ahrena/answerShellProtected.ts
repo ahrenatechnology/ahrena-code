@@ -36,7 +36,7 @@ const READS = new Set([
 
 // Test runners, linters and formatters: their arguments are filters and paths.
 export const RUNNERS: ReadonlySet<string> = new Set(
-  "pytest vitest jest mocha playwright rspec eslint prettier tsc oxlint oxfmt biome stylelint ruff mypy pyright black isort flake8 pylint".split(
+  "pytest unittest vitest jest mocha playwright rspec eslint prettier tsc oxlint oxfmt biome stylelint ruff mypy pyright black isort flake8 pylint".split(
     " ",
   ),
 );

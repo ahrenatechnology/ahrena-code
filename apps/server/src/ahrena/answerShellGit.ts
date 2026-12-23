@@ -40,7 +40,12 @@ const DISCARDING = new Set(
 // Those whose first operand is itself a subcommand.
 const NESTED = new Set(["stash", "reflog", "worktree", "remote", "submodule"]);
 
-const PROTECTED_BRANCHES = new Set(["main", "master", "trunk", "develop"]);
+const PROTECTED_BRANCHES = new Set(
+  "main master trunk develop gh-pages production staging release".split(" "),
+);
+
+// Pushing a version tag starts a release.
+const VERSION = /^v?\d+(\.\d+)+([-+].*)?$/;
 
 // The branch the remote calls its default, when the repository recorded one.
 function recordedDefault(directory: string | null, remote: string): string | null {
@@ -90,6 +95,8 @@ function gitPush(args: Words, directory: string | null): ShellVerdict {
     refs.some((ref) => {
       if (ref.text.startsWith("+") || ref.text.startsWith(":") || ref.text.includes("*"))
         return true;
+      // `tag <name>` pushes a tag.
+      if (ref.text === "tag" || ref.text.split(":").some((side) => VERSION.test(side))) return true;
       const target = ref.text.slice(ref.text.indexOf(":") + 1).replace(/^(refs\/)?heads\//, "");
       return (
         target === "" ||

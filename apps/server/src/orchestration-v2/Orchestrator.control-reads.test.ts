@@ -5256,10 +5256,7 @@ it.effect.each([
       const asked = scenario === "answer-requested-thread-send";
       assert.equal(
         saved.runtimeDecision?.requestedThreadSend,
-        scenario.endsWith("requested-thread-send") &&
-          scenario !== "answer-agent-requested-thread-send"
-          ? true
-          : undefined,
+        asked ? true : undefined,
         "#606/AC-1 only a person's own request records the requested thread send",
       );
       assert.equal(

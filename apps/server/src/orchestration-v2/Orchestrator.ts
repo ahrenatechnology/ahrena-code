@@ -20716,19 +20716,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = directAnswerContext;
           const { approvedSend, approvedDraftId } = command.proposal;
-          // Only a person can ask: an agent, notification or scheduled message is never the user's ask.
-          if (command.proposal.requestedThreadSend === true && isWrittenByPerson(message)) {
+          // Only a person can ask: an agent, notification or scheduled message is never the user's
+          // ask, and a handoff or an async answer is the person's turn in the model's words.
+          const askedByPerson =
+            isWrittenByPerson(message) &&
+            !/^(handoff|async-answer):/.test(message.id) &&
+            readAutoRequest(message).ownText !== "";
+          if (command.proposal.requestedThreadSend === true && askedByPerson) {
             requestedThreadSend = true;
             context = `${context}\nThe user asked for a message to another of their threads: send it with ahrena_thread_send, with no draft and no further ok.`;
           }
-          // A handoff and an async answer are the person's turns in the model's words, so they ask
-          // for no action.
-          if (
-            command.proposal.requestedOperationalAction === true &&
-            isWrittenByPerson(message) &&
-            !/^(handoff|async-answer):/.test(message.id) &&
-            readAutoRequest(message).ownText !== ""
-          ) {
+          if (command.proposal.requestedOperationalAction === true && askedByPerson) {
             requestedOperationalAction = true;
             context = `${context}\nThe user asked for a destructive or outward-facing action: do the one they asked for, with no further ok.`;
           }

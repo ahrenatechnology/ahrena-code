@@ -23,11 +23,19 @@ const ANYWHERE = new Set([".git", ".ssh", "launchagents", "launchdaemons"]);
 const HOME_FILES = new Set(
   (
     ".zshrc .zshenv .zprofile .zlogin .zlogout .bashrc .bash_profile .bash_login .bash_logout " +
-    ".profile .gitconfig .config/git/config .config/fish/config.fish"
+    ".profile .gitconfig .config/git/config .config/fish/config.fish " +
+    ".claude.json .claude/claude.md .codex/config.toml"
   ).split(" "),
 );
 
-function isProtected(path: string, homes: ReadonlyArray<string>): boolean {
+// Directly in the Claude config directory, whatever its name: the one that holds the memory's root.
+const CONFIG_DIR_FILES = /^(settings[^/]*\.json$|hooks(\/|$)|claude\.md$|\.claude\.json$)/;
+
+function isProtected(
+  path: string,
+  homes: ReadonlyArray<string>,
+  configDirs: ReadonlyArray<string>,
+): boolean {
   const lower = path.toLowerCase();
   const names = segmentsOf(lower);
   const claude = names.some((name, index) => {
@@ -38,7 +46,11 @@ function isProtected(path: string, homes: ReadonlyArray<string>): boolean {
     claude ||
     names.some((name) => ANYWHERE.has(name)) ||
     names.at(-1) === ".mcp.json" ||
-    homes.some((home) => HOME_FILES.has(NodePath.relative(home.toLowerCase(), lower)))
+    homes.some((home) => {
+      const relative = NodePath.relative(home.toLowerCase(), lower);
+      return HOME_FILES.has(relative) || relative.startsWith(".config/systemd/user/");
+    }) ||
+    configDirs.some((dir) => CONFIG_DIR_FILES.test(NodePath.relative(dir.toLowerCase(), lower)))
   );
 }
 
@@ -52,10 +64,14 @@ export function namesProtectedPath(word: string, options: ProtectedPathOptions =
       ? `${options.cwd}/${expanded}`
       : expanded;
   const homes = [home, resolveReal(home) ?? home];
+  const config = options.memoryRoot === undefined ? [] : [NodePath.dirname(options.memoryRoot)];
+  const configDirs = config.flatMap((dir) => [dir, resolveReal(dir) ?? dir]);
   // With no directory to start from, a relative path is judged by its name alone.
   const real = NodePath.isAbsolute(absolute) ? resolveReal(absolute) : null;
   return (
-    [NodePath.normalize(absolute), real ?? absolute].some((path) => isProtected(path, homes)) ||
+    [NodePath.normalize(absolute), real ?? absolute].some((path) =>
+      isProtected(path, homes, configDirs),
+    ) ||
     (NodePath.isAbsolute(absolute) &&
       isForeignMemoryWrite(options.memoryRoot, options.memoryProject, absolute))
   );

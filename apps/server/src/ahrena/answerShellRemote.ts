@@ -14,11 +14,22 @@ import {
   type Rule,
   type Words,
 } from "./answerShellWords.ts";
-import { abbreviatesLongOption, isReadOnlyGhApi, type ShellWord } from "./readOnlyShell.ts";
+import {
+  abbreviatesLongOption,
+  ghTargetsOtherHost,
+  isReadOnlyGhApi,
+  type ShellWord,
+} from "./readOnlyShell.ts";
 
 const namesEndpoint = (args: Words): boolean => args.some((arg) => MESSAGE_ENDPOINT.test(arg.text));
 
 // Everything but what a program is known to read needs the ask.
+
+// Every path after the first: the value of a trailing option may follow the destination.
+const destinations = (args: Words, valued: ReadonlySet<string> = new Set()): Words =>
+  args
+    .filter((arg, index) => !isOption(arg.text) && !valued.has(args[index - 1]?.text ?? ""))
+    .slice(1);
 
 const GH_VALUED = new Set(["-R", "--repo"]);
 const GH_READ_GROUPS = new Set(["search", "status", "browse", "help", "version", "completion"]);
@@ -45,7 +56,8 @@ export const gh: Rule = (args) => {
   const rest = args.slice(start + 1);
   if (group === "api")
     return ask(
-      hasUnresolvedOption(rest) ||
+      ghTargetsOtherHost(texts(args)) ||
+        hasUnresolvedOption(rest) ||
         (rest.some((arg) => arg.text === "graphql")
           ? !ghGraphqlQuery(rest)
           : !isReadOnlyGhApi(texts(rest))),
@@ -89,12 +101,13 @@ const spells = (name: string, full: ReadonlyArray<string>): boolean =>
 function curlWordSends(word: string, next: string): boolean {
   if (word.startsWith("--")) {
     const equals = word.indexOf("=");
-    const name = equals === -1 ? word : word.slice(0, equals);
+    // `--expand-data` is `--data` with variables filled in.
+    const name = (equals === -1 ? word : word.slice(0, equals)).replace(/^--expand-/, "--");
     const value = equals === -1 ? next : word.slice(equals + 1);
     if (name === "--url") return false;
     if (name === "--header") return value.startsWith("@");
-    // `name@file` reads the file into the URL.
-    if (name === "--url-query") return /^[^=]*@/.test(value);
+    // `name@file` reads the file into the request.
+    if (name === "--url-query" || name === "--variable") return /^[^=]*@/.test(value);
     if (spells(name, ["--request"])) return !READ_METHODS.has(value.toUpperCase());
     return spells(name, CURL_SENDS);
   }
@@ -126,12 +139,24 @@ export const curl: Rule = (args, context) => {
 
 const WGET_SENDS = ["--post-data", "--post-file", "--body-data", "--body-file", "--method"];
 
+// `-e` runs a wgetrc command, whose name ignores case, `-` and `_`.
+const wgetCommandSends = (args: Words): boolean =>
+  args.some((arg, index) => {
+    const short = /^-[A-Za-df-z]*e(.*)$/s.exec(arg.text);
+    if (short === null && !abbreviatesLongOption(arg.text, ["--execute"])) return false;
+    const equals = arg.text.indexOf("=");
+    const joined = short?.[1] ?? (equals === -1 ? "" : arg.text.slice(equals + 1));
+    const command = (joined || (args[index + 1]?.text ?? "")).toLowerCase().replace(/[-_\s]/g, "");
+    return /^((post|body)(data|file)|method)=/.test(command);
+  });
+
 export const wget: Rule = (args, context) => {
   if (namesEndpoint(args)) return "message";
   const sends =
     hasUnresolvedOption(args) ||
     args.some((arg) => arg.substituted) ||
-    hasLongFlag(args, WGET_SENDS);
+    hasLongFlag(args, WGET_SENDS) ||
+    wgetCommandSends(args);
   return sends ? unreadSend(context) : "allowed";
 };
 
@@ -159,23 +184,28 @@ export const httpie: Rule = (args, context, command) => {
 };
 
 const AWS_VALUED = new Set(["--region", "--profile", "--output", "--query", "--color"]);
+const S3_VALUED = new Set([...AWS_VALUED, "--exclude", "--include"]);
 
 export const aws: Rule = (args) => {
   const long = args.filter((arg) => arg.text.length > 6);
   if (hasLongFlag(long, ["--endpoint-url"])) return "needs-ask";
   const start = firstOperand(args, AWS_VALUED);
-  const [service = "", operation = "", ...rest] = texts(args.slice(start));
+  const [service = "", operation = ""] = texts(args.slice(start));
   // Mail, and a text message to a phone.
   if (/^sesv?2?$/.test(service) && operation.startsWith("send")) return "message";
   if (service === "sns" && operation === "publish" && hasLongFlag(long, ["--phone-number"]))
     return "message";
   if (service === "s3") {
-    const paths = rest.filter((word) => !isOption(word));
     if (hasUnresolvedOption(args) || hasLongFlag(args, ["--delete", "--acl", "--grants"]))
       return "needs-ask";
     if (operation === "ls" || operation === "presign") return "allowed";
     // A download only: the destination stays on this machine.
-    return ask(!(["cp", "sync"].includes(operation) && !paths.at(-1)?.startsWith("s3://")));
+    return ask(
+      !["cp", "sync"].includes(operation) ||
+        destinations(args.slice(start + 2), S3_VALUED).some(
+          (path) => path.dynamic || path.text.startsWith("s3://"),
+        ),
+    );
   }
   const reads = /^(describe|list|get|head|batch-get|filter|tail|lookup|help)($|-)/;
   return ask(!(service === "" || service === "help" || reads.test(operation)));
@@ -242,9 +272,13 @@ export const docker: Rule = (args) => {
       words.includes("--push") ||
       // A mounted directory or the host's privileges let the container delete what is outside it.
       (["run", "create"].includes(action) &&
-        words.some((word) => /^(-v|--volume|--mount|--privileged)($|=|[/.$~])/.test(word))),
+        words.some((word) =>
+          /^(-[A-Za-z]*v|--volume|--mount|--privileged)($|=|[/.$~])/.test(word),
+        )),
   );
 };
+
+const GSUTIL_VALUED = new Set(["-a", "-j", "-z", "-L", "-s", "-x"]);
 
 export const gsutil: Rule = (args) => {
   const start = firstOperand(args, new Set(["-o", "-h"]));
@@ -252,10 +286,11 @@ export const gsutil: Rule = (args) => {
   const rest = args.slice(start + 1);
   if (["", "ls", "cat", "stat", "du", "hash", "help", "version"].includes(operation))
     return "allowed";
-  const destination = rest.filter((arg) => !isOption(arg.text)).at(-1)?.text ?? "";
   return ask(
     !["cp", "rsync"].includes(operation) ||
-      destination.startsWith("gs://") ||
+      destinations(rest, GSUTIL_VALUED).some(
+        (path) => path.dynamic || /^(gs|s3):\/\//.test(path.text),
+      ) ||
       hasShortFlag(rest, /d/) ||
       hasUnresolvedOption(rest),
   );
@@ -277,12 +312,17 @@ export const shortcuts: Rule = (args) => {
 // `host:path`, or a URL: another machine.
 const isRemote = (word: ShellWord): boolean => /^[^/]*:/.test(word.text);
 
-export const scp: Rule = (args) => ask(args.some(isRemote));
+// A computed destination may be remote.
+const computedDestination = (args: Words): boolean =>
+  destinations(args).some((path) => path.dynamic);
+
+export const scp: Rule = (args) => ask(args.some(isRemote) || computedDestination(args));
 
 // `-e` names the program rsync runs to reach the other side.
 export const rsync: Rule = (args) =>
   ask(
     hasUnresolvedOption(args) ||
+      computedDestination(args) ||
       hasShortFlag(args, /e/) ||
       hasLongFlag(args, ["--rsh", "--rsync-path"]) ||
       args.some((arg) => isRemote(arg) || /^--(del|remove-s)/.test(arg.text)),

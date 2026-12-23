@@ -205,9 +205,6 @@ const cargo: Rule = (args, context, command) =>
     packageManager(args, context, command),
   ]);
 
-const pythonOrPip: Rule = (args, context, command) =>
-  worst([python(args, context, command), ask(texts(args).includes("pip") && clearsCache(args))]);
-
 const sysctl: Rule = (args) =>
   ask(
     hasUnresolvedOption(args) ||
@@ -295,7 +292,8 @@ const RULES: Readonly<Record<string, Rule>> = {
   kill,
   launchctl: reading("list print blame"),
   systemctl: reading("status list-units list-unit-files show cat is-active is-enabled", ["--user"]),
-  crontab: (args) => ask(!args.every((arg) => arg.text === "-l")),
+  // With no argument it installs what standard input holds.
+  crontab: (args) => ask(args.length === 0 || !args.every((arg) => arg.text === "-l")),
   // `diskutil apfs` groups its own verbs.
   diskutil: (args) => {
     const [verb = "list", nested = ""] = texts(args);
@@ -334,8 +332,8 @@ const RULES: Readonly<Record<string, Rule>> = {
   typeset: assignments,
   local: assignments,
   readonly: assignments,
-  python: pythonOrPip,
-  python3: pythonOrPip,
+  python,
+  python3: python,
   node,
   tsx: node,
   "ts-node": node,

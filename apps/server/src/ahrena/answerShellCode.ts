@@ -62,8 +62,8 @@ interface Interpreter {
   readonly inline: RegExp;
   // Options whose value is the next word, which is therefore not the script.
   readonly valued?: string;
-  // The option that names an installed module to run.
-  readonly module?: string;
+  // The option that names an installed module to run, alone or with the name joined to it.
+  readonly module?: RegExp;
 }
 
 // An interpreter given code on the line or on standard input can do any of the listed things; a script
@@ -74,16 +74,27 @@ function interpreter({ inline, valued = "", module }: Interpreter): Rule {
     for (let index = 0; index < args.length; index += 1) {
       const { text } = args[index]!;
       if (inline.test(text) || STDIN_PATH.test(text)) return unreadSend(context);
-      const isModule = module !== undefined && text.startsWith(module);
-      if (isModule || (!isOption(text) && !takesValue.has(text)))
-        return ask(args.some((arg) => arg.substituted));
+      const computed = () => ask(args.some((arg) => arg.substituted));
+      const option = module?.exec(text)?.[0];
+      if (option !== undefined) {
+        // The module is a program of its own, `python -m twine` as much as `twine`.
+        const name = text.slice(option.length);
+        const words = args.slice(index + 1);
+        const run = name === "" ? words : [{ ...args[index]!, text: name }, ...words];
+        return worst([computed(), context.judgeWords(run, context)]);
+      }
+      if (!isOption(text) && !takesValue.has(text)) return computed();
       if (takesValue.has(text)) index += 1;
     }
     return command.fed ? unreadSend(context) : "allowed";
   };
 }
 
-export const python = interpreter({ inline: /^-[A-Za-z]*c/, valued: "-X -W -Q", module: "-m" });
+export const python = interpreter({
+  inline: /^-[A-Za-z]*c/,
+  valued: "-X -W -Q",
+  module: /^-[bBdEiIOPqsStuvx]*m/,
+});
 export const node = interpreter({
   inline: /^(-p?e|-p|--eval|--print)/,
   valued: "-r --require --import --loader -C --conditions",

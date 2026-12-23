@@ -434,7 +434,7 @@ function repoValueAt(args: Words, index: number): string | undefined {
   return optionName(arg) === "--repo" ? arg.slice(arg.indexOf("=") + 1) : undefined;
 }
 
-function ghTargetsOtherHost(args: Words): boolean {
+export function ghTargetsOtherHost(args: Words): boolean {
   return args.some((arg, index) => {
     if (arg.startsWith("--host") || arg.includes("://")) return true;
     const repo = repoValueAt(args, index);

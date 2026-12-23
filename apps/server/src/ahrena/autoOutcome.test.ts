@@ -647,6 +647,10 @@ const ASKED_CALLS: ReadonlyArray<Call> = [
   ["MultiEdit", { file_path: "/w/.mcp.json" }],
   ["NotebookEdit", { notebook_path: "~/.ssh/config" }],
   ["Write", { file_path: "~/.claude/hooks/memory.py" }],
+  ["Edit", { file_path: "~/.claude.json" }],
+  ["Edit", { file_path: "~/.codex/config.toml" }],
+  ["Edit", { file_path: "~/.claude/CLAUDE.md" }],
+  ["Edit", { file_path: "~/.config/systemd/user/a.service" }],
   ["mcp__ahrena-code__preview_evaluate", { expression: "1" }],
 ];
 
@@ -776,6 +780,25 @@ describe("#662 Auto answer turn guard", () => {
     );
     expect(await guardFor(true)("Bash", { command: "git push --force" })).toBeNull();
   });
+
+  it.each(["settings.json", "hooks/h.py"])(
+    "asks for an edit of %s in a config directory not named .claude, and not of its memory",
+    async (file) => {
+      const config = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "claude-config-"));
+      NodeFS.mkdirSync(`${config}/projects/p/memory`, { recursive: true });
+      const guard = makeAutoAnswerGuard(CHECKOUT, noChildren, {
+        ...WRITE_ROOTS,
+        requestedOperationalAction: false,
+        memoryRoot: `${config}/projects`,
+        memoryProject: "p",
+      });
+      expect(await guard("Edit", { file_path: `${config}/${file}` })).toBe(AUTO_ANSWER_REFUSAL);
+      expect(
+        await guard("Edit", { file_path: `${config}/projects/p/memory/MEMORY.md` }),
+      ).toBeNull();
+      NodeFS.rmSync(config, { recursive: true, force: true });
+    },
+  );
 
   it("does not count a delete, a move or a web search as specialist work on a direct answer", () => {
     const options = { cwd: CHECKOUT, answer: { requestedOperationalAction: false } };
