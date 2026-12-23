@@ -260,7 +260,10 @@ export class GitManager extends Context.Service<
       readonly cwd: string;
       readonly reference: PullRequestRef;
     }) => Effect.Effect<PullRequestDetail, PullRequestService.PullRequestError>;
-    /** `pullRequestDetail` with the conversation, and the diff when given a cursor, read after it. */
+    /**
+     * `pullRequestDetail` with the conversation, and the diff when given a cursor, read after it.
+     * `staleAgeSeconds` marks an answer held from before the credential ran out of quota.
+     */
     readonly pullRequestRead: (input: {
       readonly cwd: string;
       readonly reference: PullRequestRef;
@@ -270,6 +273,7 @@ export class GitManager extends Context.Service<
         readonly detail: PullRequestDetail;
         readonly activity: ProviderChangeRequestActivity;
         readonly diff: Option.Option<PullRequestDiffResult>;
+        readonly staleAgeSeconds?: number;
       },
       PullRequestService.PullRequestError
     >;
@@ -4278,24 +4282,40 @@ export const make = Effect.gen(function* () {
   const pullRequestRead: GitManager["Service"]["pullRequestRead"] = Effect.fn(
     "GitManager.pullRequestRead",
   )(function* ({ cwd, reference, diff }) {
-    // Warms the conversation cache while the detail loads; the read below decides the result.
-    yield* pullRequests.activity(reference, "conversation").pipe(Effect.ignore, Effect.forkScoped);
-    // A detail refresh after this checkout's own push moves the cache keys, so the reads
-    // below never get the warm read when it could be stale.
-    const detail = yield* pullRequestDetail({ cwd, reference });
-    const [activity, diffResult] = yield* Effect.all(
-      [
-        pullRequests.activity(reference, "conversation"),
-        diff === undefined
-          ? Effect.succeedNone
-          : pullRequests
-              .diff({ ...reference, ...(diff.cursor === undefined ? {} : { cursor: diff.cursor }) })
-              .pipe(Effect.asSome),
-      ],
-      { concurrency: "unbounded" },
-    );
-    return { detail, activity, diff: diffResult };
-  }, Effect.scoped);
+    const read = Effect.gen(function* () {
+      // Warms the conversation cache while the detail loads; the read below decides the result.
+      yield* pullRequests
+        .activity(reference, "conversation")
+        .pipe(Effect.ignore, Effect.forkScoped);
+      // A detail refresh after this checkout's own push moves the cache keys, so the reads
+      // below never get the warm read when it could be stale.
+      const detail = yield* pullRequestDetail({ cwd, reference });
+      const [activity, diffResult] = yield* Effect.all(
+        [
+          pullRequests.activity(reference, "conversation"),
+          diff === undefined
+            ? Effect.succeedNone
+            : pullRequests
+                .diff({
+                  ...reference,
+                  ...(diff.cursor === undefined ? {} : { cursor: diff.cursor }),
+                })
+                .pipe(Effect.asSome),
+        ],
+        { concurrency: "unbounded" },
+      );
+      return { detail, activity, diff: diffResult };
+    }).pipe(Effect.scoped);
+    return yield* pullRequests.readThroughQuota(reference, {
+      section: diff === undefined ? "" : `diff:${diff.cursor ?? ""}`,
+      read,
+      // A shell `git push` invalidates nothing, but it moves the remote-tracking ref.
+      outdated: ({ detail }) =>
+        detail.headSha === undefined
+          ? Effect.succeed(false)
+          : remoteBranchLeftCommit(cwd, detail.headBranch, detail.headSha),
+    });
+  });
 
   const invalidateLocalStatus: GitManager["Service"]["invalidateLocalStatus"] = Effect.fn(
     "invalidateLocalStatus",
