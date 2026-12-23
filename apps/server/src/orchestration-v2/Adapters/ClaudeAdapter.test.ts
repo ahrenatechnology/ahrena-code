@@ -516,9 +516,16 @@ describe("ClaudeAdapter GitHub tool steering", () => {
   const bashReasons = (
     opened: ClaudeAdapter.ClaudeAgentSdkQueryOptions,
     command: string,
-    caller: { readonly agent_id?: string; readonly agent_type?: string } = {},
-  ) =>
-    Effect.forEach(
+    caller: {
+      readonly agent_id?: string;
+      readonly agent_type?: string;
+      readonly permission_mode?: string | undefined;
+    } = {},
+  ) => {
+    // A missing mode is left out of the input, as the SDK would.
+    const { permission_mode, ...ids } = { permission_mode: opened.permissionMode, ...caller };
+    const mode = permission_mode === undefined ? {} : { permission_mode };
+    return Effect.forEach(
       (opened.hooks?.PreToolUse ?? [])
         .filter((matcher) => matcher.matcher === "Bash")
         .flatMap((matcher) => matcher.hooks),
@@ -533,7 +540,8 @@ describe("ClaudeAdapter GitHub tool steering", () => {
               session_id: NATIVE_SESSION,
               transcript_path: "/transcript.jsonl",
               cwd: "/workspace",
-              ...caller,
+              ...mode,
+              ...ids,
             },
             "toolu-1",
             { signal },
@@ -550,6 +558,7 @@ describe("ClaudeAdapter GitHub tool steering", () => {
         ),
       ),
     );
+  };
 
   const appendOf = (opened: ClaudeAdapter.ClaudeAgentSdkQueryOptions) =>
     (opened.systemPrompt as { readonly append: string }).append;
@@ -721,6 +730,26 @@ describe("ClaudeAdapter GitHub tool steering", () => {
       assert.lengthOf(yield* bashReasons(opened, "gh pr view 12"), 1);
       assert.deepEqual(yield* bashReasons(opened, "gh pr merge 12 --squash"), []);
       assert.notInclude(appendOf(opened), "`gh pr merge`");
+    }),
+  );
+
+  it.effect.each(["default", "acceptEdits", undefined] as const)(
+    "stops steering writes once the session leaves bypass for %s",
+    (permission_mode) =>
+      Effect.gen(function* () {
+        const opened = queryOptions({ permissionMode: "bypassPermissions" });
+        const left = { permission_mode };
+        assert.deepEqual(yield* bashReasons(opened, "gh pr merge 12 --squash", left), []);
+        assert.lengthOf(yield* bashReasons(opened, "gh pr view 1", left), 1);
+        assert.lengthOf(yield* bashReasons(opened, "gh pr merge 12 --squash"), 1);
+        assert.lengthOf(yield* bashReasons(opened, "gh pr view 1"), 1);
+      }),
+  );
+
+  it.effect("keeps steering a supervised thread's writes in any mode", () =>
+    Effect.gen(function* () {
+      const opened = queryOptions({ permissionMode: "default", pullRequestGate: "ask" });
+      assert.lengthOf(yield* bashReasons(opened, "gh pr merge 12 --squash"), 1);
     }),
   );
 });
