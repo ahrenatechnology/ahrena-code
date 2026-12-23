@@ -5294,7 +5294,6 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
   it.effect("restarts after a Claude Code binary update only when the model changes", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      // The adapter only sees an update on a program it could execute.
       const root = yield* fileSystem.makeTempDirectoryScoped({
         directory: executableTempRoot(),
         prefix: "claude-program-",

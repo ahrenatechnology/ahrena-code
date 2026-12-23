@@ -466,7 +466,6 @@ function fakeClaudeCli(script: string): string {
   const dir = NodeFS.mkdtempSync(NodePath.join(executableTempRoot(), "t3-claude-cli-"));
   const cli = NodePath.join(dir, "claude");
   NodeFS.writeFileSync(cli, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-  // A CLI that cannot run would leave the tests waiting on its FIFO until they time out.
   NodeFS.accessSync(cli, NodeFS.constants.X_OK);
   return cli;
 }
