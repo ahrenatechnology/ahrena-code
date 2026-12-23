@@ -38,6 +38,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -874,6 +875,11 @@ const makeLaptop = (
   peerCapabilities: (
     capabilities: OrchestratorMcpCapabilitiesResult,
   ) => OrchestratorMcpCapabilitiesResult = (capabilities) => capabilities,
+  /** Runs before each thread read delegation makes here, so a test can fail one. */
+  beforeRead: (
+    threadId: ThreadId,
+    kinds: ReadonlyArray<string>,
+  ) => Effect.Effect<void, Orchestrator.OrchestratorV2Error> = () => Effect.void,
 ) =>
   Effect.gen(function* () {
     const linking = kept ?? (yield* layerLinkingEnvironment(laptop).pipe(Layer.build));
@@ -930,8 +936,17 @@ const makeLaptop = (
               ThreadManagement.ThreadManagementService,
               Effect.gen(function* () {
                 const threads = yield* ThreadManagement.ThreadManagementService;
+                const getThreadRecords: (typeof threads)["getThreadRecords"] = (
+                  threadId,
+                  kinds,
+                  options,
+                ) =>
+                  beforeRead(threadId, kinds).pipe(
+                    Effect.andThen(threads.getThreadRecords(threadId, kinds, options)),
+                  );
                 return {
                   ...threads,
+                  getThreadRecords,
                   getThreadEventSequence: (threadId: ThreadId) =>
                     beforeFollow.pipe(Effect.andThen(threads.getThreadEventSequence(threadId))),
                 };
@@ -3134,6 +3149,86 @@ it.effect("#644/AC-1 Ahrena Auto does not open an active specialist task a secon
       expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(1);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#644/AC-1 Auto does not repeat on a linked machine a task active here", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* autoBox();
+      const { childThreadId } = placedOf(yield* autoDelegate(a));
+
+      const refused = yield* autoDelegate(a, {
+        target: { environmentId: box.environmentId },
+        clientRequestId: "auto-again",
+      });
+
+      expect(refused.isError, JSON.stringify(refused)).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain(
+        `This specialist task is already active in ${childThreadId}.`,
+      );
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each(["the handoff count", "the active specialist's thread"] as const)(
+  "#644/AC-1 a failed read of %s launches nothing and logs why",
+  (read) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const thread = yield* makeBoxThread;
+        const b = yield* serveBox(thread);
+        const offers = yield* SubscriptionRef.make<
+          ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+        >([]);
+        const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
+        let broken: ((threadId: ThreadId, kinds: ReadonlyArray<string>) => boolean) | undefined;
+        const a = yield* makeLaptop(
+          database,
+          offers,
+          undefined,
+          Effect.void,
+          (capabilities) => capabilities,
+          (threadId, kinds) =>
+            broken?.(threadId, kinds)
+              ? Effect.fail(
+                  new Orchestrator.OrchestratorProjectionError({
+                    threadId,
+                    cause: new Error("read-detail-7b2d"),
+                  }),
+                )
+              : Effect.void,
+        );
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedParent(a, modelSelection, auto);
+        const { childThreadId } = placedOf(yield* autoDelegate(a));
+        broken =
+          read === "the handoff count"
+            ? (_, kinds) => kinds.includes("messages") && kinds.includes("subagents")
+            : (threadId) => threadId === childThreadId;
+        const logs: Array<unknown> = [];
+
+        const refused = yield* autoDelegate(a, {
+          target: { environmentId: box.environmentId },
+          clientRequestId: "auto-again",
+        }).pipe(
+          Effect.provide(Logger.layer([Logger.make(({ message }) => void logs.push(message))])),
+        );
+
+        expect(refused.isError, JSON.stringify(refused)).toBe(true);
+        expect(JSON.stringify(refused.content)).toContain("Unable to read the delegated tasks.");
+        expect(JSON.stringify(refused.content)).not.toContain("read-detail-7b2d");
+        expect(logs).toContainEqual([
+          "remote-delegation.active-task-read-failed",
+          {
+            parentThreadId,
+            ...(read === "the handoff count" ? {} : { threadId: childThreadId }),
+            errorTag: "OrchestratorProjectionError",
+          },
+        ]);
+        expect(yield* Ref.get(thread.launched)).toBeNull();
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("#644/AC-1 Ahrena Auto launches nothing past its eight handoffs", () =>

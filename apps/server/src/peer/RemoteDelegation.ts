@@ -340,12 +340,17 @@ const make = Effect.gen(function* () {
             messageIds: [parentRun.userMessageId],
           })
           .pipe(
+            Effect.tapError((cause) =>
+              Effect.logWarning("remote-delegation.active-task-read-failed", {
+                parentThreadId: scope.thread.threadId,
+                errorTag: cause._tag,
+              }),
+            ),
             Effect.mapError(
               () =>
-                // oxlint-disable-next-line t3code/require-error-cause -- MCP wire failure with no cause field; the caller learns only that the read failed
                 new OrchestratorMcpFailure({
                   code: "orchestration_error",
-                  message: "Unable to record the delegated task.",
+                  message: "Unable to read the delegated tasks.",
                 }),
             ),
           );
@@ -365,12 +370,18 @@ const make = Effect.gen(function* () {
             findThread: (threadId) =>
               threads.getThreadRecords(threadId, []).pipe(
                 Effect.map(({ thread }) => thread),
+                Effect.tapError((cause) =>
+                  Effect.logWarning("remote-delegation.active-task-read-failed", {
+                    parentThreadId: scope.thread.threadId,
+                    threadId,
+                    errorTag: cause._tag,
+                  }),
+                ),
                 Effect.mapError(
                   () =>
-                    // oxlint-disable-next-line t3code/require-error-cause -- MCP wire failure with no cause field; the caller learns only that the read failed
                     new OrchestratorMcpFailure({
                       code: "orchestration_error",
-                      message: "Unable to record the delegated task.",
+                      message: "Unable to read the delegated tasks.",
                     }),
                 ),
               ),
