@@ -569,11 +569,12 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
 
   // A Bash call's shell leads its own group and exits at once, so its `nohup … &` job is
   // re-parented, in the dead shell's group, before a poll records it.
-  // The job is Node, not `sleep`: macOS hides the launch environment of Apple binaries from `ps -E`.
+
+  // regression: #654, the job is Node, not `sleep`: macOS hides the launch environment of Apple binaries from `ps -E`.
   it.effect("stops a job the CLI detached before a poll saw it when the session closes", () =>
     Effect.gen(function* () {
       const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
-      // Writes once it is running: the FIFO opens before the shell execs Node.
+      // regression: #654, writes once it is running; the FIFO opens before the shell execs Node.
       const job = 'process.stdout.write("."); setTimeout(() => {}, 600_000)';
       const cli = fakeClaudeCli(
         [
