@@ -299,6 +299,32 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
   return layerWithRegistry(scenario, layerRegistry, options);
 }
 
+/** A caller that also reads the settings passes this as `serverSettings` and merges it, sharing one instance. */
+export function layerServerSettings(options: ProviderReplayLayerOptions) {
+  return (
+    options.serverSettings ??
+    Layer.unwrap(
+      Effect.map(ManagedPolicy.fromDocument("/test/policy.json", options.managedPolicy), (policy) =>
+        ServerSettings.layerTest(
+          {
+            // Replays were recorded without prompt suggestions, which ask the provider for more.
+            promptSuggestionsEnabled: false,
+            responseStreamingMode: options.responseStreamingMode ?? "turn",
+            ...(options.continueThreadsAfterServerUpdate === undefined
+              ? {}
+              : { continueThreadsAfterServerUpdate: options.continueThreadsAfterServerUpdate }),
+            ...(options.threadGroupsEnabled === undefined
+              ? {}
+              : { threadGroupsEnabled: options.threadGroupsEnabled }),
+            ...options.settings,
+          },
+          policy.summary,
+        ),
+      ),
+    ).pipe(Layer.orDie)
+  );
+}
+
 export function layerWithRegistry<Error>(
   scenario: Pick<OrchestratorV2ProviderReplayScenario, "name" | "runtimePolicyOverride">,
   registryLayer: Layer.Layer<
@@ -330,27 +356,7 @@ export function layerWithRegistry<Error>(
       };
     }),
   );
-  const layerServerSettings =
-    options.serverSettings ??
-    Layer.unwrap(
-      Effect.map(ManagedPolicy.fromDocument("/test/policy.json", options.managedPolicy), (policy) =>
-        ServerSettings.layerTest(
-          {
-            // Replays were recorded without prompt suggestions, which ask the provider for more.
-            promptSuggestionsEnabled: false,
-            responseStreamingMode: options.responseStreamingMode ?? "turn",
-            ...(options.continueThreadsAfterServerUpdate === undefined
-              ? {}
-              : { continueThreadsAfterServerUpdate: options.continueThreadsAfterServerUpdate }),
-            ...(options.threadGroupsEnabled === undefined
-              ? {}
-              : { threadGroupsEnabled: options.threadGroupsEnabled }),
-            ...options.settings,
-          },
-          policy.summary,
-        ),
-      ),
-    ).pipe(Layer.orDie);
+  const layerSettings = layerServerSettings(options);
   const wrapProjectionStore = options.wrapProjectionStore;
   // Projection writes go through the event sink's own store; the graph reads through this one.
   const layerProjectionStore =
@@ -490,7 +496,7 @@ export function layerWithRegistry<Error>(
             ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
         layerMcpProviderSessions,
         McpSessionRegistryTestkit.layer,
-        layerServerSettings,
+        layerSettings,
         layerServerConfig,
       ),
     ),

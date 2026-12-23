@@ -192,6 +192,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "./ProjectStore.ts";
@@ -271,6 +272,7 @@ import {
   isSnoozed,
   threadShellFromProjection,
   ProjectionStoreV2,
+  type ProjectionStoreV2Error,
   type ProjectionRecordField,
   type ProjectionTimelinePage,
   type ProjectionTimelinePageOptions,
@@ -313,6 +315,12 @@ import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  type HeavyRunGate,
+  isDelegatedWork,
+  isHeavyTaskRole,
+  makeHeavyRunGate,
+} from "./HeavyRunGate.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -804,6 +812,40 @@ export function threadHasUnfinishedWork(records: {
         run.status !== "rolled_back",
     ) || records.runtimeRequests.some((request) => request.status === "pending")
   );
+}
+
+/** The position after the last run queued on the thread. */
+function nextQueuePosition(runs: ReadonlyArray<OrchestrationV2Run>): number {
+  return (
+    Math.max(
+      0,
+      ...runs
+        .filter((run) => run.status === "queued")
+        .map((run) => run.queuePosition ?? run.ordinal),
+    ) + 1
+  );
+}
+
+/** Whether the command can put a run in one of the machine's heavy run slots. */
+function mayTakeHeavySlot(command: OrchestrationV2ServerCommand): boolean {
+  switch (command.type) {
+    case "delegated_task.request":
+      return isHeavyTaskRole(command.role);
+    case "message.dispatch":
+      return isDelegatedWork(command);
+    case "prepared-run.release":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Command metrics, plus the scope that releases a held heavy run slot when a command fails. */
+function withScopedCommandMetrics<A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  command: { readonly type: string },
+) {
+  return withCommandMetrics(Effect.scoped(effect), command);
 }
 
 function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
@@ -2451,6 +2493,48 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* eventSink.writeWithEffects({ events: withIds, effects, ...options });
     });
 
+  const publishSlotQueuePosition = Effect.fn("Orchestrator.publishSlotQueuePosition")(function* (
+    parentThreadId: ThreadId,
+    taskId: NodeId,
+    position: number | undefined,
+  ) {
+    const { subagents } = yield* projectionStore
+      .getThreadRecords(parentThreadId, ["subagents"], { subagentIds: [taskId] })
+      .pipe(
+        Effect.catchTags({
+          ProjectionStoreThreadNotFoundError: () => Effect.succeed({ subagents: [] }),
+        }),
+      );
+    const task = subagents.find((candidate) => candidate.id === taskId);
+    if (task === undefined || task.slotQueuePosition === position) return;
+    const { slotQueuePosition: _previous, ...rest } = task;
+    yield* writeSystemEvents([
+      {
+        type: "subagent.updated",
+        threadId: parentThreadId,
+        nodeId: taskId,
+        occurredAt: yield* DateTime.now,
+        payload: position === undefined ? rest : { ...rest, slotQueuePosition: position },
+      },
+    ]);
+  });
+
+  const heavyRunGate: HeavyRunGate<ProjectionStoreV2Error> = yield* makeHeavyRunGate({
+    rows: projectionStore.getHeavyRunRows,
+    limit: serverSettings.getSettings.pipe(
+      Effect.map((settings) => settings.maxHeavyAgentRuns),
+      Effect.orDie,
+    ),
+    recordedTasks: projectionStore.getSlotQueuedTasks,
+    withThreadLock: (threadId, effect) => threadDispatch.withLock(threadId, effect),
+    start: (threadId) => startNextQueuedRun(threadId, { fromSlotGate: true }),
+    publishPosition: ({ parentThreadId, taskId }, position) =>
+      threadDispatch.withLock(
+        parentThreadId,
+        publishSlotQueuePosition(parentThreadId, taskId, position),
+      ),
+  });
+
   const completionDeliveryRun = (
     projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs">,
     delivery: OrchestrationV2DelegatedCompletionDelivery | null | undefined,
@@ -3001,6 +3085,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         /** Treat the latest executed run as the one that just ended, as its run-end handler would. */
         readonly latestRunEnded?: boolean;
         readonly userStarted?: boolean;
+        /** The heavy run gate counted a free slot and holds it for this start. */
+        readonly fromSlotGate?: boolean;
       },
     ) {
       if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
@@ -3145,6 +3231,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             })),
         );
         return wakes.length > 0;
+      }
+      // Only the gate starts a heavy delegated run, also one a person asks for by name.
+      if (
+        options?.fromSlotGate !== true &&
+        (options?.queuedRunId === undefined || options.userStarted === true)
+      ) {
+        const waiting = projection.messages.find(
+          (candidate) => candidate.id === queuedRun.userMessageId,
+        );
+        if (
+          isHeavyTaskRole(projection.thread.taskRole) &&
+          waiting !== undefined &&
+          isDelegatedWork(waiting) &&
+          !isBufferedProviderNotification(waiting)
+        ) {
+          yield* heavyRunGate.signal;
+          return;
+        }
       }
       // Move queued ordinals after runs that started while they waited to preserve transcript and checkpoint order.
       // Started runs have prompts; cancelled queued messages do not.
@@ -4429,6 +4533,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         resumed += 1;
       }
     }
+    // Runs waiting for a heavy run slot are the gate's to start, such as after a restart.
+    yield* heavyRunGate.signal;
     return resumed;
   }).pipe(
     Effect.mapError(
@@ -4874,6 +4980,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.linkOrigin === undefined || command.delegatedFrom === undefined
         ? {}
         : { delegatedFrom: command.delegatedFrom }),
+      ...(command.linkOrigin === undefined || command.taskRole === undefined
+        ? {}
+        : { taskRole: command.taskRole }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
       lineage: {
         parentThreadId: null,
@@ -9870,13 +9979,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuePosition:
           queuedRunStop !== undefined
             ? 1
-            : (steerFollowUpQueuePosition ??
-              Math.max(
-                0,
-                ...projection.runs
-                  .filter((candidate) => candidate.status === "queued")
-                  .map((candidate) => candidate.queuePosition ?? candidate.ordinal),
-              ) + 1),
+            : (steerFollowUpQueuePosition ?? nextQueuePosition(projection.runs)),
         requestedAt: now,
         startedAt: null,
         completedAt: null,
@@ -10283,6 +10386,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ),
               mapDispatchError(command),
             );
+      // A heavy run past the machine's limit is recorded queued, for the gate to start.
+      const waitsForSlot =
+        dispatchMode.type !== "defer_start" &&
+        isHeavyTaskRole(projection.thread.taskRole) &&
+        isDelegatedWork(command) &&
+        command.creationSource !== "provider" &&
+        (yield* mapDispatchError(command)(heavyRunGate.mustWait));
       const run: OrchestrationV2Run = {
         id: runId,
         threadId: command.threadId,
@@ -10293,8 +10403,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         userMessageId: command.messageId,
         rootNodeId,
         activeAttemptId: attemptId,
-        status: dispatchMode.type === "defer_start" ? "preparing" : "starting",
-        queuePosition: null,
+        ...(waitsForSlot
+          ? { status: "queued" as const, queuePosition: nextQueuePosition(projection.runs) }
+          : {
+              status: dispatchMode.type === "defer_start" ? "preparing" : "starting",
+              queuePosition: null,
+            }),
         requestedAt: now,
         startedAt: null,
         completedAt: null,
@@ -10513,19 +10627,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: message,
       });
-      yield* emitEvent({
-        type: "turn-item.updated",
-        threadId: command.threadId,
-        runId,
-        nodeId: rootNodeId,
-        providerInstanceId: modelSelection.instanceId,
-        occurredAt: now,
-        payload: notificationTurnItem(
-          turnItem,
-          message,
-          yield* notificationTasks(command.threadId, message, projection.subagents),
-        ),
-      });
+      if (!waitsForSlot) {
+        yield* emitEvent({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          runId,
+          nodeId: rootNodeId,
+          providerInstanceId: modelSelection.instanceId,
+          occurredAt: now,
+          payload: notificationTurnItem(
+            turnItem,
+            message,
+            yield* notificationTasks(command.threadId, message, projection.subagents),
+          ),
+        });
+      }
       if (preparationTurnItem !== null) {
         yield* emitEvent({
           type: "turn-item.updated",
@@ -10571,7 +10687,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
         request: { type: "provider-turn.start", runId },
       } satisfies PendingOrchestrationEffectV2;
-      if (dispatchMode.type !== "defer_start") {
+      if (dispatchMode.type !== "defer_start" && !waitsForSlot) {
         yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
       }
       return;
@@ -11931,6 +12047,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         autoState: null,
         explicitHandoff: null,
         ...(command.lane ? { taskLane: command.lane } : {}),
+        ...(command.role === undefined ? {} : { taskRole: command.role }),
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
@@ -15337,7 +15454,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       const projection = yield* loadProjectionForCommand(
         command,
-        ["runs", "attempts", "nodes", "providerThreads", "turnItems"],
+        ["runs", "attempts", "nodes", "providerThreads", "turnItems", "messages"],
         { turnItemTypes: ["command_execution"], turnItemRunId: command.runId },
       );
       const state = preparedRunState(command, projection);
@@ -15348,6 +15465,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Run ${command.runId} is not awaiting workspace preparation.`,
         });
       }
+      const prompt = projection.messages.find(
+        (candidate) => candidate.id === state.run.userMessageId,
+      );
+      const waitsForSlot =
+        isHeavyTaskRole(projection.thread.taskRole) &&
+        prompt !== undefined &&
+        isDelegatedWork(prompt) &&
+        (yield* mapDispatchError(command)(heavyRunGate.mustWait));
       const now = yield* DateTime.now;
       const checkpointCwd = yield* resolveCheckpointCwd(
         projection.thread,
@@ -15412,8 +15537,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: state.rootNode.id,
         providerInstanceId: state.run.providerInstanceId,
         occurredAt: now,
-        payload: { ...state.run, status: "starting" },
+        payload: waitsForSlot
+          ? { ...state.run, status: "queued", queuePosition: nextQueuePosition(projection.runs) }
+          : { ...state.run, status: "starting" },
       });
+      if (waitsForSlot) return;
       yield* Ref.update(effects, (existing) => [
         ...existing,
         {
@@ -20989,7 +21117,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     cascadeIds: ReadonlyArray<ThreadId> = [],
     cancelledTask?: OrchestrationV2Subagent,
     pendingRestartStop?: PendingRestartStop,
-  ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
+  ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error, Scope.Scope> {
     // Invalidate before planning: a turn may start while this command holds the lock.
     if (
       command.type === "message.dispatch" ||
@@ -21087,6 +21215,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
     }
+
+    // Counting the free slots and committing the run that takes one must not interleave.
+    const takesSlot =
+      mayTakeHeavySlot(command) &&
+      (command.type === "delegated_task.request" ||
+        isHeavyTaskRole((yield* findThread(commandThreadId(command)))?.taskRole));
+    const releaseSlots = takesSlot ? yield* heavyRunGate.holdSlots : Effect.void;
 
     const plan = yield* dispatchOnce(command, cascadeIds, pendingRestartStop).pipe(
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
@@ -21278,6 +21413,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
 
+    yield* releaseSlots;
+
     if (committed.receipt.status === "rejected") {
       return yield* new OrchestratorCommandPreviouslyRejectedError({
         commandId: command.commandId,
@@ -21381,7 +21518,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       storedEvents: committed.storedEvents,
       ...(committed.committed ? {} : { replayed: true as const }),
     } satisfies OrchestratorV2DispatchResult;
-  }, withCommandMetrics);
+  }, withScopedCommandMetrics);
 
   // An accepted Stop must invalidate waiting retries before releasing the thread lock.
   const dispatchWithReceiptEffect: typeof dispatchCommandWithReceipt = (...args) => {
@@ -22019,6 +22156,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   // Projections already contain historical terminals; replaying them delays startup queue promotion with database size.
   const terminalEventsAfterSequence = yield* eventSink.latestSequence().pipe(Effect.orDie);
+  // A run ending or joining a queue, or a new limit, can change who holds a heavy run slot.
+  yield* Stream.merge(
+    eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.updated" }),
+    eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.created" }),
+  ).pipe(
+    Stream.filter(
+      (stored) =>
+        (stored.event.type === "run.updated" || stored.event.type === "run.created") &&
+        stored.event.payload.status !== "running",
+    ),
+    Stream.runForEach(() => heavyRunGate.signal),
+    withoutParentSpan,
+    Effect.forkScoped,
+  );
+  const settingsChanges = yield* serverSettings.subscribeChanges;
+  yield* settingsChanges.pipe(
+    Stream.runForEach(() => heavyRunGate.signal),
+    withoutParentSpan,
+    Effect.forkScoped,
+  );
   // Filter run updates before buffering so blocked queue promotion does not retain unrelated tool bodies.
   yield* eventSink
     .stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.updated" })
@@ -22157,6 +22314,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
 
   const recoverDelegatedTasks = Effect.gen(function* () {
+    // Startup recovery has rewritten the runs it found; a start before that would be cancelled.
+    yield* heavyRunGate.open;
     // Settle unread steers first. Stop can discard one without another run update to notify the parent.
     yield* projectionStore.getRecoveryThreadIds("unread-steers").pipe(
       Effect.flatMap((threadIds) =>
