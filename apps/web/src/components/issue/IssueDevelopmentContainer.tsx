@@ -89,7 +89,6 @@ export function IssueDevelopmentContainer({
 
   const openThread = (threadId: ThreadId) => {
     const ref = scopeThreadRef(environmentId, threadId);
-    // Navigating to the current route changes nothing on screen, so the click looks broken.
     if (isThreadRoutePathname(router.state.location.pathname, ref)) {
       toastManager.add({ type: "info", title: gt`This thread is already open beside the panel.` });
       return;
