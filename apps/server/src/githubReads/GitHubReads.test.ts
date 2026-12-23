@@ -1,7 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts";
 import type { SourceControlRestReads } from "@t3tools/source-control-core/server/driver";
+import * as SourceControlUsage from "@t3tools/source-control-core/server/SourceControlUsage";
 import { fakeSourceControlDriverInstance } from "@t3tools/source-control-testing/fakeSourceControlDriver";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -31,12 +33,19 @@ const harness = Effect.fnUntraced(function* (options: {
   readonly gate?: Effect.Effect<void>;
 }) {
   const asked: Array<Asked> = [];
+  const spenders: Array<SourceControlUsage.UsageSpender | undefined> = [];
+  const paths: Array<string> = [];
+  const usage: SourceControlUsage.SourceControlUsage = {
+    report: Effect.die("unused"),
+    recordPath: (path) => Effect.sync(() => void paths.push(path)),
+  };
   const restReads: SourceControlRestReads = {
     credentialScope: () => Effect.sync(() => options.credential?.() ?? "credential-a"),
     get: (input) =>
       Effect.gen(function* () {
         const request = { path: input.path, ifNoneMatch: input.ifNoneMatch };
         asked.push(request);
+        spenders.push(yield* SourceControlUsage.Spender);
         yield* options.gate ?? Effect.void;
         const answer = options.respond(request);
         return {
@@ -50,7 +59,7 @@ const harness = Effect.fnUntraced(function* (options: {
   };
   const drivers = SourceControlDrivers.SourceControlDrivers.of({
     kinds: [],
-    get: () => Effect.succeed({ ...fakeSourceControlDriverInstance("github"), restReads }),
+    get: () => Effect.succeed({ ...fakeSourceControlDriverInstance("github"), restReads, usage }),
     loaded: () => [],
   });
   const reads = yield* GitHubReads.make.pipe(
@@ -60,7 +69,7 @@ const harness = Effect.fnUntraced(function* (options: {
       PullRequestReadCache.make.pipe(Effect.provide(KeyValueStore.layerMemory)),
     ),
   );
-  return { reads, asked };
+  return { reads, asked, spenders, paths };
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitHubReads", (it) => {
@@ -166,6 +175,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitHubReads", (i
       yield* TestClock.adjust("4 minutes");
       yield* runs();
       assert.strictEqual(asked.length, 2);
+    }),
+  );
+
+  it.effect("charges a read to the calling thread and records the API path without its query", () =>
+    Effect.gen(function* () {
+      const { reads, spenders, paths } = yield* harness({ respond: () => ({ body: "{}" }) });
+      const spender = { threadId: ThreadId.make("thread-a"), tool: "github_api_read" };
+      yield* reads
+        .api({ ...TARGET, path: "repos/octo/hello/labels", query: { per_page: "5" } })
+        .pipe(Effect.provideService(SourceControlUsage.Spender, spender));
+      assert.deepStrictEqual(spenders, [spender]);
+      assert.deepStrictEqual(paths, ["/repos/octo/hello/labels"]);
     }),
   );
 

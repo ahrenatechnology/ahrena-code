@@ -306,6 +306,8 @@ export const make = Effect.gen(function* () {
     const query = new URLSearchParams(Object.entries(input.query).toSorted()).toString();
     // The path only: a query value can hold what a person searched for.
     yield* Effect.logInfo("github_api_read", { host: input.host, path: `/${input.path}` });
+    const driver = yield* drivers.get(SourceControlProviderKind.make("github"));
+    yield* driver?.usage?.recordPath(`/${input.path}`) ?? Effect.void;
     return yield* read({
       host: input.host,
       repository: input.repository,
