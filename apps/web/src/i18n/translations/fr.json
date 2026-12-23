@@ -1245,6 +1245,26 @@
       }
     ]
   ],
+  "54932d4c28fdc233": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " ticket mis à jour"],
+        "other": ["", ["count"], " tickets mis à jour"]
+      }
+    ]
+  ],
+  "099af824337a6eed": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de mise à jour de ", ["count"], " ticket"],
+        "other": ["Tentative de mise à jour de ", ["count"], " tickets"]
+      }
+    ]
+  ],
   "20f346f2c784002c": [
     [
       "count",
@@ -4393,6 +4413,20 @@
       }
     ]
   ],
+  "6b80280816818037": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Ticket mis à jour",
+        "declined": "Refus de mettre à jour un ticket",
+        "failed": "Impossible de mettre à jour un ticket",
+        "inProgress": "Mise à jour d’un ticket",
+        "other": "Mise à jour d’un ticket",
+        "stopped": "Arrêt de la mise à jour d’un ticket"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -5908,6 +5942,7 @@
   "751a7c7e9d81ed38": "Ouvrir un ticket",
   "73d61ab5913c6ed3": "Commenter un ticket",
   "412acd7029956ab1": "Modifier l’état d’un ticket",
+  "6c60b8bdb70a59df": "Mettre à jour un ticket",
   "565e362437d7ca22": "Associer un ticket",
   "05c2fd21900a554a": "Dissocier un ticket",
   "659c3e2a86becef7": "Vérifier les tickets associés",

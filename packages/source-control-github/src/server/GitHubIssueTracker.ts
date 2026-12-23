@@ -494,6 +494,33 @@ export const make = Effect.gen(function* () {
       }
     }),
 
+    setLabels: Effect.fn("GitHubIssueTracker.setLabels")(function* (input) {
+      // A dot segment is not a name: `labels/.` is the route that removes every label.
+      if (!input.applied && input.labels.some((label) => label === "." || label === "..")) {
+        return yield* invalid("setLabels", "GitHub cannot address a label with that name.");
+      }
+      const { path } = yield* verifiedIssue(input, "setLabels");
+      const write = (method: "POST" | "DELETE", segment: string, body?: unknown) =>
+        api
+          .rest({
+            host: input.host,
+            operation: "setLabels",
+            method,
+            path: `${path}/labels${segment}`,
+            body,
+          })
+          .pipe(Effect.mapError(fail("setLabels")));
+      if (input.applied) {
+        yield* write("POST", "", { labels: input.labels });
+        return;
+      }
+      yield* Effect.forEach(
+        input.labels,
+        (label) => write("DELETE", `/${encodeURIComponent(label)}`),
+        { discard: true },
+      );
+    }),
+
     setState: Effect.fn("GitHubIssueTracker.setState")(function* (input) {
       const { path, id, state, stateReason, owner, name, number } = yield* verifiedIssue(
         input,

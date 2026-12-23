@@ -235,6 +235,10 @@ export class IssueService extends Context.Service<
     readonly comment: (input: IssueCommentInput) => Effect.Effect<void, IssueError>;
     readonly update: (input: IssueUpdateInput) => Effect.Effect<void, IssueError>;
     readonly setState: (input: IssueSetStateInput) => Effect.Effect<void, IssueError>;
+    /** Adds labels, or with `applied` false takes them off; the issue's other labels stay. */
+    readonly setLabels: (
+      input: IssueRef & { readonly labels: ReadonlyArray<string>; readonly applied: boolean },
+    ) => Effect.Effect<void, IssueError>;
     readonly react: (input: IssueReactionInput) => Effect.Effect<void, IssueError>;
     /**
      * The tracker and container a project's own issues live in: the bound `scope` when named, else
@@ -907,6 +911,27 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  const setLabels: IssueService["Service"]["setLabels"] = (input) =>
+    requireWritable(input, "setLabels").pipe(
+      Effect.flatMap((project) =>
+        project.api.setLabels === undefined || !project.api.capabilities.labels
+          ? Effect.fail(unsupported("setLabels", "adding or removing labels"))
+          : project.api
+              .setLabels({
+                cwd: project.project.workspaceRoot,
+                host: project.host,
+                scope: project.scope,
+                key: input.key,
+                labels: input.labels,
+                applied: input.applied,
+              })
+              .pipe(
+                Effect.mapError(toIssueError("setLabels")),
+                Effect.ensuring(invalidateDetail(project, input.key)),
+              ),
+      ),
+    );
+
   const react: IssueService["Service"]["react"] = (input) =>
     requireWritable(input, "react").pipe(
       Effect.flatMap((project) =>
@@ -1126,6 +1151,7 @@ const make = Effect.gen(function* () {
     comment: interactive(traced("comment", comment)),
     update: interactive(traced("update", update)),
     setState: interactive(traced("setState", setState)),
+    setLabels: interactive(traced("setLabels", setLabels)),
     react: interactive(traced("react", react)),
     projectScope,
     resolveUrl,

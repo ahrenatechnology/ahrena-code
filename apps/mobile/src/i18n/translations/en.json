@@ -5630,6 +5630,26 @@
       }
     ]
   ],
+  "54932d4c28fdc233": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated ", ["count"], " issue"],
+        "other": ["Updated ", ["count"], " issues"]
+      }
+    ]
+  ],
+  "099af824337a6eed": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to update ", ["count"], " issue"],
+        "other": ["Tried to update ", ["count"], " issues"]
+      }
+    ]
+  ],
   "20f346f2c784002c": [
     [
       "count",
@@ -8685,6 +8705,20 @@
       }
     ]
   ],
+  "6b80280816818037": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Updated an issue",
+        "declined": "Declined to update an issue",
+        "failed": "Failed to update an issue",
+        "inProgress": "Updating an issue",
+        "other": "Updating an issue",
+        "stopped": "Stopped updating an issue"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -10182,6 +10216,7 @@
   "751a7c7e9d81ed38": "File an issue",
   "73d61ab5913c6ed3": "Comment on an issue",
   "412acd7029956ab1": "Change an issue's state",
+  "6c60b8bdb70a59df": "Update an issue",
   "565e362437d7ca22": "Link an issue",
   "05c2fd21900a554a": "Unlink an issue",
   "659c3e2a86becef7": "Check linked issues",

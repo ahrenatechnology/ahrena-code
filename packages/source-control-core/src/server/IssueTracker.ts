@@ -186,6 +186,14 @@ export interface IssueTrackerApi {
   ) => Effect.Effect<void, IssueTrackerError>;
 
   /**
+   * Adds labels, or with `applied` false takes them off, without rewriting the rest. Only called
+   * when `capabilities.labels` is true and `labels` is not empty.
+   */
+  readonly setLabels?: (
+    input: IssueTarget & { readonly labels: ReadonlyArray<string>; readonly applied: boolean },
+  ) => Effect.Effect<void, IssueTrackerError>;
+
+  /**
    * Moves the issue to the state `getIssue` listed under that name, and refuses any other: the
    * name comes from a client, so the tracker is what proves it.
    */

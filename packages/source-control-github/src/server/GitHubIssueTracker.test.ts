@@ -238,6 +238,49 @@ const decodeBody = Schema.decodeUnknownSync(
 );
 
 describe("GitHubIssueTracker", () => {
+  it.effect("adds and removes labels of an issue one by one, never of a pull request", () =>
+    Effect.gen(function* () {
+      const writes: Array<string> = [];
+      const http = HttpClient.make((request) => {
+        const text =
+          request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+        let response: unknown = [];
+        if (request.url === "https://api.github.com/graphql") {
+          const { variables } = decodeVariables(text);
+          const issue = variables["number"] === 42 ? { id: "I_42", state: "OPEN" } : null;
+          response = { data: { repository: { issue: issue && { ...issue, stateReason: null } } } };
+        } else {
+          writes.push(`${request.method} ${request.url} ${text}`.trim());
+        }
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(JSON.stringify(response), {
+              headers: { "content-type": "application/json" },
+            }),
+          ),
+        );
+      });
+      const api = yield* GitHubIssueTracker.make.pipe(Effect.provide(transport(http)));
+      const target = { cwd: "/w", host: "github.com", scope: "acme/web", key: "42" };
+      yield* api.setLabels!({ ...target, labels: ["p1"], applied: true });
+      yield* api.setLabels!({ ...target, labels: ["needs repro", "a/b"], applied: false });
+      expect(
+        yield* Effect.flip(api.setLabels!({ ...target, key: "50", labels: ["p1"], applied: true })),
+      ).toMatchObject({ operation: "setLabels", reason: "not-found" });
+      // A dot segment would turn the path into the one that removes every label.
+      expect(
+        yield* Effect.flip(api.setLabels!({ ...target, labels: ["."], applied: false })),
+      ).toMatchObject({ operation: "setLabels", reason: "failed" });
+      const labels = "https://api.github.com/repos/acme/web/issues/42/labels";
+      expect(writes).toEqual([
+        `POST ${labels} {"labels":["p1"]}`,
+        `DELETE ${labels}/needs%20repro`,
+        `DELETE ${labels}/a%2Fb`,
+      ]);
+    }),
+  );
+
   it.effect("reads only the fields needed to link a GitHub issue and rejects missing issues", () =>
     Effect.gen(function* () {
       const requests: unknown[] = [];

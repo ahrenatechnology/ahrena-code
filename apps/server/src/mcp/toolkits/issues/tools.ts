@@ -224,6 +224,15 @@ export type CreateIssueResult = typeof CreateIssueResult.Type;
 
 export const IssueWriteResult = Schema.Struct({ ...IssueIdentityAfterWrite });
 
+export const IssueUpdateResult = Schema.Struct({
+  ...IssueIdentity,
+  displayKey: Schema.String,
+  title: Schema.String,
+  state: IssueState,
+  labels: Schema.Array(Schema.String),
+  assignees: Schema.Array(Schema.String),
+});
+
 export const ThreadIssueEntry = Schema.Struct({
   ...IssueIdentity,
   source: ThreadIssueLinkSource,
@@ -363,6 +372,33 @@ const SetIssueStateTool = Tool.make("set_issue_state", {
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, true);
 
+const UpdateNames = Schema.Array(TrimmedNonEmptyString).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(25),
+);
+
+const IssueUpdateTool = Tool.make("issue_update", {
+  description:
+    "Edit an issue's title, body, labels or assignees. assignees replaces the current list ([] clears it); addLabels and removeLabels keep the other labels. set_issue_state closes or reopens.",
+  parameters: Schema.Struct({
+    repository: repositoryInput("GitHub owner/name. Default: this thread's project's."),
+    number: Schema.Int.check(Schema.isGreaterThan(0)),
+    title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(1024))),
+    body: Schema.optional(Schema.String.check(Schema.isMaxLength(65_536))),
+    addLabels: Schema.optional(UpdateNames),
+    removeLabels: Schema.optional(UpdateNames),
+    assignees: Schema.optional(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(25))),
+  }),
+  success: IssueUpdateResult,
+  failure: IssueToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Update issue")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true);
+
 const LinkIssueTool = Tool.make("link_issue", {
   description:
     "Link an issue to a thread so Ahrena Code shows it beside the thread. Link every issue you work on or file.",
@@ -409,6 +445,7 @@ export const IssuesToolkit = Toolkit.make(
   CreateIssueTool,
   CommentOnIssueTool,
   SetIssueStateTool,
+  IssueUpdateTool,
   LinkIssueTool,
   UnlinkIssueTool,
   ListThreadIssuesTool,
