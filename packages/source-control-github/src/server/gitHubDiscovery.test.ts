@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
@@ -117,20 +118,23 @@ it.effect.each([
 ])("reports $name saved GitHub token instead of another credential", (scenario) =>
   Effect.gen(function* () {
     const paths: Array<string> = [];
+    const identityFallback: Array<boolean> = [];
     const discovery = yield* GitHubSourceControlProvider.makeDiscovery.pipe(
       Effect.provide(
         Layer.mergeAll(
           Layer.mock(GitHubRest.GitHubRest)({
-            rest: (input) => {
-              paths.push(input.path);
-              return Effect.succeed({
-                status: 200,
-                headers: {},
-                body: JSON.stringify({ login: "octocat" }),
-                truncated: false,
-                invalidUtf8: false,
-              });
-            },
+            rest: (input) =>
+              Effect.gen(function* () {
+                paths.push(input.path);
+                identityFallback.push(yield* SourceControlRateLimit.CredentialFallback);
+                return {
+                  status: 200,
+                  headers: {},
+                  body: JSON.stringify({ login: "octocat" }),
+                  truncated: false,
+                  invalidUtf8: false,
+                };
+              }),
           }),
           Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({ enabled: false }),
           FileSystem.layerNoop({}),
@@ -176,6 +180,7 @@ it.effect.each([
     const item = yield* discovery.probe("/repo");
     const authenticated = scenario.status === "authenticated";
     assert.deepStrictEqual(paths, authenticated ? ["user"] : []);
+    assert.deepStrictEqual(identityFallback, authenticated ? [false] : []);
     assert.strictEqual(item.auth.status, scenario.status);
     assert.deepStrictEqual(
       item.auth.account,

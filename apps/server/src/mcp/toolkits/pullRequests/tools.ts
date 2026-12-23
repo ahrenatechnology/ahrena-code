@@ -691,6 +691,9 @@ export const ReadPullRequestResult = Schema.Struct({
       nextCursor: Schema.NullOr(Schema.String),
     }),
   ),
+  /** Set when the host's quota is spent and this is an answer held from before. */
+  stale: Schema.optional(Schema.Literal(true)),
+  staleAgeSeconds: Schema.optional(Schema.Int),
 });
 export type ReadPullRequestResult = typeof ReadPullRequestResult.Type;
 

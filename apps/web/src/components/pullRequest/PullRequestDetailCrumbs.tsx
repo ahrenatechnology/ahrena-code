@@ -1,4 +1,10 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProjectId,
+  PullRequestState,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
+import { useRouter } from "@tanstack/react-router";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { type M, useMessages, T, useGT, select } from "gt-react";
@@ -8,6 +14,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
+import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { openOnHostLabel, showPullRequestLinkContextMenu } from "./pullRequestLinkContextMenu";
@@ -20,9 +27,20 @@ interface CrumbsPullRequest {
   readonly number: number;
   readonly repository: string;
   readonly title: string;
+  readonly state: PullRequestState;
 }
 
-const openNumberContextMenu = (event: ReactMouseEvent, detail: CrumbsPullRequest, m: M): void => {
+interface ReviewProject {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+}
+
+const openNumberContextMenu = (
+  event: ReactMouseEvent,
+  detail: CrumbsPullRequest,
+  review: Parameters<typeof showPullRequestLinkContextMenu>[0]["review"],
+  m: M,
+): void => {
   event.preventDefault();
   event.stopPropagation();
   void showPullRequestLinkContextMenu({
@@ -30,6 +48,7 @@ const openNumberContextMenu = (event: ReactMouseEvent, detail: CrumbsPullRequest
     openLabel: openOnHostLabel(sourceControlClients.get(detail.provider), m),
     position: { x: event.clientX, y: event.clientY },
     source: contextMenuSourceOf(event),
+    review,
   });
 };
 
@@ -67,7 +86,9 @@ function NumberLink({
   toneClassName,
   openOnHostText,
   focusable,
+  reviewProject,
 }: {
+  reviewProject: ReviewProject;
   detail: CrumbsPullRequest;
   threadRef: ScopedThreadRef | null;
   toneClassName: string;
@@ -77,6 +98,7 @@ function NumberLink({
   const m = useMessages();
   const gt = useGT();
   const openLink = useOpenLink(threadRef);
+  const router = useRouter();
   return (
     <SharedTooltipTrigger
       render={
@@ -87,7 +109,23 @@ function NumberLink({
           onAuxClick={(event) => {
             if (event.button === 1) void openLink(detail.url, { event }).catch(console.error);
           }}
-          onContextMenu={(event) => openNumberContextMenu(event, detail, m)}
+          onContextMenu={(event) =>
+            openNumberContextMenu(
+              event,
+              detail,
+              {
+                ...reviewProject,
+                state: detail.state,
+                title: detail.title,
+                openThread: (ref) =>
+                  void router.navigate({
+                    to: "/$environmentId/$threadId",
+                    params: buildThreadRouteParams(ref),
+                  }),
+              },
+              m,
+            )
+          }
           className={cn(
             "inline-flex shrink-0 cursor-pointer items-center gap-0.5 font-medium underline-offset-2 hover:underline",
             toneClassName,
@@ -124,7 +162,9 @@ export function PullRequestDetailCrumbs({
   repositoryUrl,
   openOnHostText,
   onBack,
+  reviewProject,
 }: {
+  reviewProject: ReviewProject;
   detail: CrumbsPullRequest | null;
   threadRef: ScopedThreadRef | null;
   toneClassName: string | null;
@@ -186,6 +226,7 @@ export function PullRequestDetailCrumbs({
               toneClassName={toneClassName}
               openOnHostText={openOnHostText}
               focusable
+              reviewProject={reviewProject}
             />
           </>
         ) : null}
@@ -210,6 +251,7 @@ export function PullRequestDetailCrumbs({
               toneClassName={toneClassName}
               openOnHostText={openOnHostText}
               focusable={condensed}
+              reviewProject={reviewProject}
             />
             <SharedTooltipTrigger
               render={

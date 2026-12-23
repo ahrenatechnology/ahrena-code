@@ -226,6 +226,13 @@ describe("GitHubCredentials", () => {
         expect(yield* ruledFor("departed/web")).toBe(false);
         expect(yield* ruledFor("other/web")).toBe(false);
         expect(yield* ruledFor("same/web")).toBe(true);
+        // Whether a rule exists does not depend on which login ended up with the token.
+        const hasRule = (repository: string) =>
+          credentials.hasAccountRule("GitHub.com", repository);
+        expect(yield* hasRule("Acme/Handbook")).toBe(true);
+        expect(yield* hasRule("departed/web")).toBe(true);
+        expect(yield* hasRule("acme")).toBe(true);
+        expect(yield* hasRule("other/web")).toBe(false);
       }).pipe(Effect.provide(layer));
     },
   );

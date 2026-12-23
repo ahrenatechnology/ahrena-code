@@ -163,6 +163,7 @@ interface HarnessOptions {
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   readonly git?: Partial<GitManager.GitManager["Service"]>;
   readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
+  readonly staleAgeSeconds?: number;
 }
 
 const NO_GUIDE: PullRequestReviewGuideResult = { guide: null, run: null, currentHeadSha: "head-1" };
@@ -288,7 +289,14 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
                     }) ?? Effect.die("pullRequests.diff is not mocked")
                   ),
                 );
-          return { detail, activity, diff: diffResult };
+          return {
+            detail,
+            activity,
+            diff: diffResult,
+            ...(options.staleAgeSeconds === undefined
+              ? {}
+              : { staleAgeSeconds: options.staleAgeSeconds }),
+          };
         }),
       ...options.git,
     }),
@@ -1097,6 +1105,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           },
         });
         const compact = yield* harness.call("pull_request_read", {});
+        expect(compact.stale).toBeUndefined();
         expect(compact).toMatchObject({
           visibility: "private",
           headSha: "abc123",
@@ -1376,6 +1385,21 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           .call("pull_request_update", { title: "New title" })
           .pipe(Effect.flip);
         expect(error._tag).toBe("PullRequestBranchHasNoneError");
+      }),
+    );
+
+    it.effect("marks a pull request read held through a spent quota, with its age", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          thread: branchThread,
+          staleAgeSeconds: 300,
+          pullRequests: {
+            detail: () => Effect.succeed(detail),
+            activity: () => Effect.succeed(activity),
+          },
+        });
+        const result = yield* harness.call("pull_request_read", {});
+        expect(result).toMatchObject({ stale: true, staleAgeSeconds: 300 });
       }),
     );
 
