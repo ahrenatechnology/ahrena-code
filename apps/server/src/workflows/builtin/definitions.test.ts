@@ -83,6 +83,35 @@ const capable = ({ step, commit }: Turn): Schema.Json => {
   throw new Error(`No agent was scripted for ${step}.`);
 };
 
+/** The nodes of `workflow`'s graph that the journaled step `name` is drawn as. */
+const drawnAs = (workflow: string, kind: string, name: string) => {
+  const nodes = builtInWorkflows.find((built) => built.name === workflow)?.graph?.nodes ?? [];
+  return nodes.filter((node) => {
+    const template = node.name ?? node.pattern;
+    const journaled = node.kind === "pullRequestWait" ? "wait" : node.kind;
+    if (journaled !== kind || template === undefined) return false;
+    const parts = template.split("{}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return new RegExp(`^${parts.join("[^/]+")}$`).test(name);
+  });
+};
+
+/** The nodes any run of this file reached, by workflow. */
+const reached = new Map<string, Set<string>>();
+
+/** Every step a run took is in the graph its workflow declares. */
+const assertDrawn = (
+  workflow: string,
+  steps: ReadonlyArray<{ readonly name: string; readonly kind: string }>,
+) => {
+  const seen = reached.get(workflow) ?? new Set<string>();
+  reached.set(workflow, seen);
+  for (const { kind, name } of steps) {
+    const nodes = drawnAs(workflow, kind, name);
+    assert.isNotEmpty(nodes, `${workflow} draws no ${kind} node for ${name}`);
+    for (const node of nodes) seen.add(node.id);
+  }
+};
+
 const play = Effect.fnUntraced(function* (
   workflow: string,
   input: Schema.Json,
@@ -185,6 +214,7 @@ const play = Effect.fnUntraced(function* (
             !answered.has(now.detail)),
       );
       if (run.endedAt !== null || run.status === "paused" || run.detail === null) {
+        assertDrawn(workflow, (yield* workflows.get(runId)).steps);
         return { run, steps, prompts };
       }
       const name = run.detail;
@@ -749,6 +779,78 @@ flow("#605/AC-4 review-change runs nothing from an external fork's checkout", ()
     const own = yield* play("review-change", pullRequest);
     for (const step of reviewed("")) {
       assert.notInclude(own.prompts.get(step) ?? "", "Execution is not permitted", step);
+    }
+  }),
+);
+
+/** Answers that take every question the runs below are asked. */
+const everyAnswer = {
+  "no-wireframe": { choice: "Nenhuma tela muda" },
+  "route/2": { choice: "domain" },
+  "plan-approval": { choice: "Aprovar" },
+  "1-wireframe/approval": { choice: "Aprovar" },
+  "1-oltp/question/1": { choice: "Responder", reason: "ok" },
+  "1-oltp/escalation": { choice: "Descartar" },
+  "merge-approval": { choice: "Aprovar" },
+  "2-api/restack/approval": { choice: "Aprovar" },
+  "question/1": { choice: "Responder", reason: "ok" },
+  escalation: { choice: "Descartar" },
+};
+
+/** Lenses that report `severity` until the round `until`. */
+const lensesSay =
+  (severity: string, until: number) =>
+  ({ step, commit }: Turn) => {
+    const round = /review\/(\d)\/lens\//.exec(step)?.[1];
+    return round !== undefined && Number(round) <= until
+      ? { headSha: sha(commit), findings: [finding(severity)] }
+      : undefined;
+  };
+
+/** Runs that between them take every agent step and question of one workflow. */
+const tours: ReadonlyArray<
+  readonly [string, Schema.Json, (turn: Turn) => Schema.Json | undefined]
+> = [
+  ["build-frontend", { project: "app", layers: layers("wireframe") }, () => undefined],
+  ["build-frontend", { project: "app", layers: layers("state") }, () => undefined],
+  ["build-frontend", { project: "app", layers: layers("state") }, lensesSay("unchecked", 1)],
+  ["build-frontend", { project: "app", layers: layers("state") }, lensesSay("blocking", 3)],
+  ["build-backend", { project: "app", layers: layers("oltp") }, lensesSay("unchecked", 1)],
+  ["build-backend", { project: "app", layers: layers("oltp") }, lensesSay("blocking", 3)],
+  ["build-data", { project: "app", layers: layers("schema") }, lensesSay("unchecked", 1)],
+  ["build-data", { project: "app", layers: layers("schema") }, lensesSay("blocking", 3)],
+  ["deliver-issue", deliver, planned("api", null)],
+  ["deliver-issue", deliver, planned("state")],
+  ["deliver-issue", deliver, planned("wireframe")],
+  ["deliver-issue", deliver, (turn) => planned("oltp")(turn) ?? lensesSay("unchecked", 1)(turn)],
+  ["deliver-issue", deliver, (turn) => planned("oltp")(turn) ?? lensesSay("blocking", 3)(turn)],
+  ["review-change", pullRequest, lensesSay("unchecked", 1)],
+  ["review-change", pullRequest, lensesSay("blocking", 3)],
+];
+
+flow("#656/AC-2 every step a graph draws is one some run takes", () =>
+  Effect.gen(function* () {
+    reached.clear();
+    for (const [workflow, input, says] of tours) {
+      // A layer's question is named after the layer a tour builds.
+      const answers = Object.fromEntries(
+        Object.entries(everyAnswer).flatMap(([name, answer]) => [
+          [name, answer],
+          [name.replace("1-oltp", "1-schema"), answer],
+          [name.replace("1-oltp", "1-state"), answer],
+        ]),
+      );
+      yield* play(workflow, input, { says, answers });
+    }
+    for (const built of builtInWorkflows) {
+      const drawn = (built.graph?.nodes ?? [])
+        .filter((node) => node.kind !== "trigger" && node.kind !== "stop")
+        .map((node) => `${node.id} ${node.name ?? node.pattern}`);
+      assert.isNotEmpty(drawn, built.name);
+      const missed = drawn.filter(
+        (node) => !reached.get(built.name)?.has(node.split(" ")[0] ?? ""),
+      );
+      assert.deepStrictEqual(missed, [], built.name);
     }
   }),
 );

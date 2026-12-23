@@ -27,6 +27,7 @@ import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/122_Wo
 import WorkflowRunTagIndexMigration from "../persistence/Migrations/123_WorkflowRunTagIndex.ts";
 import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/131_WorkflowRunResultPreviews.ts";
 import WorkflowRunBuiltInMigration from "../persistence/Migrations/164_WorkflowRunBuiltIn.ts";
+import { builtInWorkflows } from "./builtin/definitions.ts";
 import { type AgentResult, WorkflowAgents } from "./WorkflowAgents.ts";
 import * as WorkflowEngine from "./WorkflowEngine.ts";
 import * as WorkflowRuntime from "./WorkflowRuntime.ts";
@@ -1102,5 +1103,82 @@ it.effect("#630/AC-3 #630/AC-4 other unfinished runs resume as before", () =>
       Effect.scoped,
       Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
     );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+const BUILT_IN_NAMES = [
+  "build-frontend",
+  "build-backend",
+  "build-data",
+  "deliver-issue",
+  "review-change",
+];
+
+it.effect("#656/AC-1 the definitions read lists the built-ins beside the user's files", () =>
+  Effect.gen(function* () {
+    const { runtime } = yield* setup({ builtIn: builtInWorkflows });
+    yield* Effect.gen(function* () {
+      const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      const { builtIn, files } = yield* definitions.read;
+      assert.deepStrictEqual(
+        files.map((file) => file.name),
+        ["hold.ts"],
+      );
+      assert.deepStrictEqual(
+        builtIn?.map(({ name, version }) => [name, version]),
+        BUILT_IN_NAMES.map((name) => [name, 1]),
+      );
+      const review = builtIn?.find(({ name }) => name === "review-change");
+      const payload = review?.payload as { properties: object } | undefined;
+      assert.hasAllKeys(payload?.properties, ["project", "base", "pullRequest"]);
+    }).pipe(Effect.provide(runtime), Effect.scoped);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("#656/AC-2 every built-in has a graph with its steps", () =>
+  Effect.gen(function* () {
+    const { runtime } = yield* setup({ builtIn: builtInWorkflows });
+    yield* Effect.gen(function* () {
+      const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      for (const name of BUILT_IN_NAMES) {
+        const graph = yield* definitions.graph(name, 1);
+        assert.deepStrictEqual([graph.workflow, graph.version, graph.gaps], [name, 1, []]);
+        assert.isNotEmpty(graph.entries, name);
+        assert.isNotEmpty(
+          graph.nodes.filter((node) => node.kind === "agent"),
+          name,
+        );
+        assert.isNotEmpty(graph.edges, name);
+        const ids = new Set(graph.nodes.map((node) => node.id));
+        const groups = new Set(graph.groups.map((group) => group.id));
+        for (const { from, to } of graph.edges) assert.isTrue(ids.has(from) && ids.has(to), name);
+        for (const { group } of graph.nodes) {
+          assert.isTrue(group === undefined || groups.has(group), name);
+        }
+      }
+      const missing = yield* Effect.flip(definitions.graph("review-change", 2));
+      assert.strictEqual(missing.message, "No workflow review-change@2 is registered.");
+    }).pipe(Effect.provide(runtime), Effect.scoped);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("#656/AC-3 a built-in is neither saved over nor deleted", () =>
+  Effect.gen(function* () {
+    const { fileSystem, at, runtime } = yield* setup({ builtIn: builtInWorkflows });
+    yield* Effect.gen(function* () {
+      const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      for (const name of BUILT_IN_NAMES) {
+        const saved = yield* definitions.save(`${name}.ts`, named(name));
+        assert.isFalse(saved.changed, name);
+        assert.include(saved.problems[0]?.message ?? "", "ships with the server");
+        assert.isFalse(yield* fileSystem.exists(at(`${name}.ts`)), name);
+        assert.isFalse((yield* definitions.remove(name)).changed, name);
+        assert.isFalse((yield* definitions.remove(`${name}.ts`)).changed, name);
+      }
+      assert.deepStrictEqual(
+        (yield* definitions.read).builtIn?.map(({ name }) => name),
+        BUILT_IN_NAMES,
+      );
+    }).pipe(Effect.provide(runtime), Effect.scoped);
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
