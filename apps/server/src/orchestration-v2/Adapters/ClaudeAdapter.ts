@@ -233,7 +233,7 @@ import {
   compileClaudeModelSelection,
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
-import { relayedTool } from "../../ahrena/autoOutcome.ts";
+import { relayedTool, autoSentDraftNote } from "../../ahrena/autoOutcome.ts";
 import { frameworkInstructions } from "../../ahrena/frameworkRuntime.ts";
 import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
@@ -2820,21 +2820,29 @@ const denyCdBeforeGit: HookCallback = (hookInput) => {
 // PreToolUse in the session, including a subagent started in an earlier turn: it fails closed, and
 // exempting a call by `agent_id` would open a write path during an answer turn.
 const denyToolCallUnderAnswer =
-  (guard: (toolName: string, toolInput: unknown) => Promise<string | null>): HookCallback =>
+  (guard: NonNullable<ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"]>): HookCallback =>
   async (hookInput) => {
-    const reason =
+    const verdict =
       hookInput.hook_event_name === "PreToolUse"
         ? await guard(hookInput.tool_name, hookInput.tool_input)
         : null;
-    return reason === null
-      ? {}
-      : {
-          hookSpecificOutput: {
-            hookEventName: "PreToolUse" as const,
-            permissionDecision: "deny" as const,
-            permissionDecisionReason: reason,
-          },
-        };
+    if (verdict === null) return {};
+    if (typeof verdict === "string")
+      return {
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse" as const,
+          permissionDecision: "deny" as const,
+          permissionDecisionReason: verdict,
+        },
+      };
+    // No permission decision: the rewritten call goes through the session's own permission flow.
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse" as const,
+        updatedInput: verdict.updatedInput,
+        additionalContext: autoSentDraftNote(verdict.omitted),
+      },
+    };
   };
 
 export function makeClaudeQueryOptions(input: {
@@ -2870,7 +2878,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
-  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<string | null>;
+  readonly autoAnswerGuard?: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
   readonly pullRequestGate?: ClaudePullRequestGate;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;

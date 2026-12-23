@@ -8,6 +8,7 @@ import {
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
 } from "../ahrena/autoOutcome.ts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
@@ -4967,7 +4968,23 @@ const ADMINISTRATIVE_CONTEXT = autoRestrictedInstructions({ userFiles: false }).
 const ADMINISTRATIVE_TOPICS_CONTEXT = autoRestrictedInstructions({
   userFiles: false,
 }).administrativeTopics;
-const APPROVED_DRAFT_REPLY = "Final text:\n> Hi Ana, the report is ready.\nOk to send it?";
+const APPROVED_DRAFT_REPLY =
+  "Final text:\n```draft\nHi Ana, the report is ready.\n```\nOk to send it?";
+const APPROVED_SEND_DRAFT = { id: "runtime:draft#1", text: "Hi Ana, the report is ready." };
+// The user's approval as a comment on a quote of the draft, from this thread or another one.
+const approvingQuote = (threadId: string) =>
+  serializeAssistantCitation({
+    version: 1,
+    environmentId: EnvironmentId.make("environment"),
+    threadId: ThreadId.make(threadId),
+    messageId: MessageId.make("runtime:draft"),
+    text: "the report is ready",
+    start: 0,
+    end: 19,
+    prefix: "",
+    suffix: "",
+    comment: "pode",
+  });
 
 const DIRECT_ANSWER_CONTEXT =
   "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
@@ -5012,6 +5029,9 @@ it.effect.each([
   "answer-with-topics",
   "answer-approved-send",
   "answer-approved-send-no-reply",
+  "answer-approved-send-citation",
+  "answer-approved-send-other-thread",
+  "answer-approved-send-unknown-draft",
   "planner-approved-send",
 ] as const)("Auto runtime persists $0 decisions before a provider can reply", (scenario) =>
   Effect.gen(function* () {
@@ -5049,7 +5069,11 @@ it.effect.each([
       createdBy: "user",
       creationSource: "web",
     });
-    if (scenario === "answer-approved-send" || scenario === "planner-approved-send") {
+    if (
+      (scenario.startsWith("answer-approved-send") &&
+        scenario !== "answer-approved-send-no-reply") ||
+      scenario === "planner-approved-send"
+    ) {
       const earlier = DateTime.subtract(now, { seconds: 10 });
       yield* projections.apply({
         id: EventId.make("event:runtime:draft"),
@@ -5086,15 +5110,20 @@ it.effect.each([
               ? "Which agents are available?"
               : scenario === "answer-direct" || scenario === "answer-with-topics"
                 ? "What does useMemo do?"
-                : scenario === "answer-approved-send" ||
-                    scenario === "answer-approved-send-no-reply" ||
-                    scenario === "planner-approved-send"
-                  ? "Isso, manda a mensagem completa"
-                  : scenario === "delegate-topics"
-                    ? AUTO_TOPICS_MESSAGE
-                    : scenario === "planner-no-go-signal"
-                      ? "Investigate an API failure"
-                      : "Investigate an API failure, pode seguir.",
+                : scenario === "answer-approved-send-citation"
+                  ? approvingQuote(threadId)
+                  : scenario === "answer-approved-send-other-thread"
+                    ? approvingQuote("another-thread")
+                    : scenario === "answer-approved-send" ||
+                        scenario === "answer-approved-send-unknown-draft" ||
+                        scenario === "answer-approved-send-no-reply" ||
+                        scenario === "planner-approved-send"
+                      ? "Isso, manda a mensagem completa"
+                      : scenario === "delegate-topics"
+                        ? AUTO_TOPICS_MESSAGE
+                        : scenario === "planner-no-go-signal"
+                          ? "Investigate an API failure"
+                          : "Investigate an API failure, pode seguir.",
       attachments: scenario === "steer-compact" ? [] : attachments,
       createdBy: "user",
       creationSource: "web",
@@ -5158,8 +5187,7 @@ it.effect.each([
     if (
       scenario === "answer-direct" ||
       scenario === "answer-with-topics" ||
-      scenario === "answer-approved-send" ||
-      scenario === "answer-approved-send-no-reply"
+      scenario.startsWith("answer-approved-send")
     ) {
       yield* orchestrator.dispatch({
         ...initial,
@@ -5169,27 +5197,43 @@ it.effect.each([
           agentSelection: null,
           handoff: "Explain useMemo.",
           ...(scenario === "answer-with-topics" ? { topics: CONTINUE_TOPICS } : {}),
-          ...(scenario.startsWith("answer-approved-send") ? { approvedSend: true } : {}),
+          ...(scenario.startsWith("answer-approved-send")
+            ? {
+                approvedSend: true,
+                approvedDraftId:
+                  scenario === "answer-approved-send-unknown-draft"
+                    ? "runtime:draft#2"
+                    : APPROVED_SEND_DRAFT.id,
+              }
+            : {}),
         },
       });
       const saved = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!;
       assert.equal(saved.resolution, "coordination");
       assert.equal(saved.runtimeDecision?.action, "answer");
+      const bound =
+        scenario === "answer-approved-send" || scenario === "answer-approved-send-citation";
       assert.equal(
         saved.runtimeDecision?.approvedSend,
-        scenario === "answer-approved-send" ? true : undefined,
-        "#571/AC-1 the router's approval is recorded on its own answer decision, and only there",
+        bound ? true : undefined,
+        "#601/AC-5 only an approval bound to a shown draft of this thread is recorded",
       );
-      assert.equal(
-        saved.runtimeDecision?.approvedDraft,
-        scenario === "answer-approved-send" ? APPROVED_DRAFT_REPLY : undefined,
-        "#571/AC-2 the approval records Auto's last reply before the message, and no reply drops it",
+      assert.deepEqual(
+        saved.runtimeDecision?.sendDraft,
+        bound ? APPROVED_SEND_DRAFT : undefined,
+        "#601/AC-3 the decision stores the approved draft's id and exact text",
       );
-      assert.equal(
-        saved.runtimeDecision?.context,
-        DIRECT_ANSWER_CONTEXT,
-        "#298/AC-3 an answer that carries topics gets the plain direct-answer context",
-      );
+      if (bound)
+        assert.include(
+          saved.runtimeDecision?.context,
+          `The user approved draft ${APPROVED_SEND_DRAFT.id}`,
+        );
+      else
+        assert.equal(
+          saved.runtimeDecision?.context,
+          DIRECT_ANSWER_CONTEXT,
+          "#298/AC-3 an answer that carries topics gets the plain direct-answer context",
+        );
       assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 0);
       return;
     }
@@ -5214,6 +5258,7 @@ it.effect.each([
             JSON.stringify({
               topics: null,
               approvedSend: false,
+              approvedDraftId: null,
               ...(scenario === "planner-approved-send"
                 ? {
                     action: "answer",
@@ -5221,6 +5266,7 @@ it.effect.each([
                     agentSelection: null,
                     handoff: "Send the approved Slack message.",
                     approvedSend: true,
+                    approvedDraftId: APPROVED_SEND_DRAFT.id,
                   }
                 : scenario === "planner-no-go-signal"
                   ? { ...initial.proposal, approvedSend: true }
@@ -5341,7 +5387,8 @@ it.effect.each([
           true,
           "#571/AC-1 the router's own answer carries its approval to the recorded decision",
         );
-        assert.equal(decision?.approvedDraft, APPROVED_DRAFT_REPLY);
+        assert.deepEqual(decision?.sendDraft, APPROVED_SEND_DRAFT);
+        assert.include(lastPrompt, `"draftId":"${APPROVED_SEND_DRAFT.id}","inLastReply":true`);
         return;
       }
       if (scenario === "planner-no-go-signal") {

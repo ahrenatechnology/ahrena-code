@@ -1,10 +1,14 @@
 import {
   type AutoCoordinationProposal,
   AutoCoordinationRouterOutput,
+  EnvironmentId,
   FRAMEWORK_REVISION,
+  MessageId,
   NodeId,
   type OrchestrationV2Subagent,
+  ThreadId,
 } from "@t3tools/contracts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -224,6 +228,7 @@ describe("Approval of a send Auto drafted", () => {
     agentSelection: null,
     handoff: "Send the approved Slack message.",
     topics: null,
+    approvedDraftId: null,
   };
   const field = AutoCoordinationRouterOutput.fields.approvedSend;
   const afterRow6 = AUTO_ROUTING_CRITERIA.split("\n6. ")[1] ?? "";
@@ -237,12 +242,75 @@ describe("Approval of a send Auto drafted", () => {
     expect(() => decode({ ...answer, approvedSend: "yes" })).toThrow();
   });
 
-  it("#571/AC-1 describes the field as the current message approving Auto's own pending send", () => {
+  it("#571/AC-1 describes the field as the user's own message approving a draft Auto showed", () => {
     const description = String(field.ast.annotations?.description ?? "");
-    expect(description).toContain("current user message itself explicitly approves");
-    expect(description).toContain("drafted and asked to send in its last reply");
+    expect(description).toContain("the user's own words");
+    expect(description).toContain("comment on a quote");
+    expect(description).toContain("a draft Auto showed");
     expect(description).toContain("False for a request to send with no draft shown");
     expect(description).toContain("answer");
+  });
+
+  it("#601/AC-3 tells the router which approval binds to which listed draft", () => {
+    const rule =
+      "either this request, for a listed draft whose inLastReply is true, or the user's comment on a quote of it";
+    expect(String(field.ast.annotations?.description ?? "")).toContain(rule);
+    expect(autoCoordinationPrompt({ text: "x", attachments: [] }, [])).toContain(rule);
+  });
+
+  it("#601/AC-3 requires the router to name the draft it judged approved", () => {
+    expect(decode({ ...answer, approvedSend: true, approvedDraftId: "r#1" }).approvedDraftId).toBe(
+      "r#1",
+    );
+    const { approvedDraftId: _id, ...unnamed } = answer;
+    expect(() => decode({ ...unnamed, approvedSend: true })).toThrow();
+  });
+
+  const threadId = ThreadId.make("thread-1");
+  const shown: ReadonlyArray<ConversationTurn> = [
+    { id: MessageId.make("ask"), role: "user", text: "Draft a note to Ana." },
+    {
+      id: MessageId.make("reply"),
+      role: "assistant",
+      text: "Draft:\n```draft\nHi Ana, the report is ready.\n```\nSend it?",
+    },
+  ];
+  const quote = (thread: string) =>
+    serializeAssistantCitation({
+      version: 1,
+      environmentId: EnvironmentId.make("env-1"),
+      threadId: ThreadId.make(thread),
+      messageId: MessageId.make("reply"),
+      text: "the report is ready",
+      start: 0,
+      end: 19,
+      prefix: "",
+      suffix: "",
+      comment: "pode",
+    });
+  const promptFor = (text: string) =>
+    autoCoordinationPrompt({ threadId, text, attachments: [] }, [], "neutral", shown);
+
+  it("#601/AC-3 gives the router the drafts shown and a quote's comment as the user's words on a draft id", () => {
+    const prompt = promptFor(quote("thread-1"));
+    expect(prompt).toContain('"draftId":"reply#1","inLastReply":true');
+    expect(prompt).toContain('"userComment":"pode","commentsOnDrafts":["reply#1"]');
+    expect(prompt).toContain('Request: {"text":"[quote 1]"');
+    expect(prompt).not.toContain("t3-citation:");
+  });
+
+  it("#601/AC-5 binds no draft to a quote of a message from another thread", () => {
+    const prompt = promptFor(quote("thread-2"));
+    expect(prompt).toContain('"commentsOnDrafts":[]');
+    expect(prompt).not.toContain('"commentsOnDrafts":["reply#1"]');
+  });
+
+  it("#601/AC-4 tells Auto to show a decision with the final text and ask once", () => {
+    for (const text of [row6, autoInstructions("/root", "person-facing")]) {
+      expect(text).toContain("```draft");
+      expect(text).toContain("show the decision together with the final text in one reply");
+      expect(text).toContain("ask once");
+    }
   });
 
   it("#571/AC-1 lets the proposal omit the field so older proposals still decode", () => {
@@ -256,10 +324,9 @@ describe("Approval of a send Auto drafted", () => {
       [],
     );
     expect(prompt).toContain("approvedSend");
+    expect(prompt).toContain("approvedDraftId");
     expect(row6).toContain("approvedSend");
-    expect(row6).toContain(
-      "approves the final text you showed in your last reply and asked to send",
-    );
+    expect(row6).toContain("approvedDraftId");
     expect(row6).toContain("action answer");
     expect(row6).toContain("false in every other case");
     expect(row1).toContain(
@@ -283,10 +350,12 @@ describe("Approval of a send Auto drafted", () => {
       action: "delegate",
       agentSelection: { id: AUTO_VISIBLE_AGENTS[0]!.id, revision: FRAMEWORK_REVISION },
       approvedSend: true,
+      approvedDraftId: "reply#1",
     };
     const decided = applyConversationMode(delegating, "Isso, manda a mensagem completa", []);
     expect(decided.action).toBe("answer");
     expect(decided.approvedSend).toBeUndefined();
+    expect(decided.approvedDraftId).toBeUndefined();
   });
 
   it("#571/AC-1 keeps the approval on an answer", () => {

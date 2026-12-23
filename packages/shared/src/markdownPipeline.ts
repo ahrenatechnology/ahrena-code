@@ -8,6 +8,7 @@ import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough";
 import { remarkGithubAlerts } from "./markdownGithubAlerts.ts";
@@ -625,4 +626,64 @@ export function decodeMarkdownLinkEscapes(href: string): string {
     if (link?.type === "link") return link.url;
   }
   return isWindowsAbsolutePath(href) ? href : href.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+}
+
+export interface ChatMarkdownCodeBlock {
+  readonly lang: string;
+  readonly meta: string;
+  readonly text: string;
+}
+
+function createCodeBlockProcessor() {
+  return unified().use(remarkParse).use(CHAT_MARKDOWN_REMARK_PLUGINS).use(remarkMath);
+}
+let codeBlockProcessor: ReturnType<typeof createCodeBlockProcessor> | undefined;
+
+// Containers whose content the reader sees as written. A quote is someone else's text, and a
+// footnote or a directive may not show at all.
+const SHOWN_CONTAINERS = new Set<string>(["root", "list", "listItem"]);
+
+const isClosedFence = (source: string): boolean => {
+  const lines = source.trimEnd().split(/\r\n?|\n/);
+  const marker = /^(?:`{3,}|~{3,})/.exec(lines[0] ?? "")?.[0];
+  const last = lines.at(-1)?.trim() ?? "";
+  return (
+    marker !== undefined &&
+    lines.length > 1 &&
+    last.length >= marker.length &&
+    last === marker.charAt(0).repeat(last.length)
+  );
+};
+
+/**
+ * The closed fenced blocks a reader of the chat is certain to see, parsed as the screen parses them.
+ * Raw HTML can hide whatever follows it (a comment, a collapsed section), so no block after any
+ * raw HTML counts.
+ */
+export function chatMarkdownShownCodeBlocks(markdown: string): Array<ChatMarkdownCodeBlock> {
+  const source = markdown.replace(/^\uFEFF/, "");
+  const processor = (codeBlockProcessor ??= createCodeBlockProcessor());
+  const blocks: Array<ChatMarkdownCodeBlock> = [];
+  let sawHtml = false;
+  const visit = (node: Root | RootContent, shown: boolean) => {
+    if (sawHtml) return;
+    if (node.type === "html") {
+      sawHtml = true;
+    } else if (node.type === "code") {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (shown && start !== undefined && isClosedFence(source.slice(start, end))) {
+        blocks.push({
+          lang: node.lang ?? "",
+          meta: node.meta ?? "",
+          text: node.value.replace(/\r\n?/g, "\n"),
+        });
+      }
+    } else if ("children" in node) {
+      const inner = shown && SHOWN_CONTAINERS.has(node.type);
+      node.children.forEach((child) => visit(child, inner));
+    }
+  };
+  visit(processor.runSync(processor.parse(source), source) as Root, true);
+  return blocks;
 }
