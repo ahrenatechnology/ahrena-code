@@ -32,6 +32,7 @@ const decision = (
     topics?: ReadonlyArray<string>;
     approvedSend?: boolean;
     approvedDraftId?: string;
+    requestedThreadSend?: boolean;
   } = {},
 ): AutoCoordinationProposal => ({
   action,
@@ -44,6 +45,9 @@ const decision = (
   ...(fields.topics === undefined ? {} : { topics: fields.topics }),
   ...(fields.approvedSend === undefined ? {} : { approvedSend: fields.approvedSend }),
   ...(fields.approvedDraftId === undefined ? {} : { approvedDraftId: fields.approvedDraftId }),
+  ...(fields.requestedThreadSend === undefined
+    ? {}
+    : { requestedThreadSend: fields.requestedThreadSend }),
 });
 const one = [{ id: DEFAULT_TASK_ID }];
 
@@ -76,6 +80,25 @@ describe("casePassed on the approved-send field", () => {
         undefined,
       ),
     ).toBe(true);
+  });
+});
+
+describe("casePassed on the requested-thread-send field", () => {
+  const asked = { action: "answer", tasks: [], requestedThreadSend: true };
+  const control = { action: "answer", tasks: [], requestedThreadSend: false };
+
+  it("#606/AC-1 passes an asked case only when the field is set", () => {
+    expect(casePassed(asked, decision("answer", { requestedThreadSend: true }), undefined)).toBe(
+      true,
+    );
+    expect(casePassed(asked, decision("answer"), undefined)).toBe(false);
+  });
+
+  it("#606/AC-1 passes a control case only when the field is not set", () => {
+    expect(casePassed(control, decision("answer"), undefined)).toBe(true);
+    expect(casePassed(control, decision("answer", { requestedThreadSend: true }), undefined)).toBe(
+      false,
+    );
   });
 });
 

@@ -11,6 +11,7 @@ import {
   isOrchestrationV2WorkActive,
   ThreadId,
 } from "@t3tools/contracts";
+import { isDelegatedWork, isHeavyTaskRole } from "./HeavyRunGate.ts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -603,11 +604,30 @@ export const make = Effect.gen(function* () {
         });
       }
       runs = runs.filter((run) => !keptRuns.some((kept) => kept.id === run.id));
+      const slotWaitingRunIds = new Set(
+        isHeavyTaskRole(projection.thread.taskRole) &&
+          retryableRuns.length === 0 &&
+          !projection.runs.some((run) =>
+            ["preparing", "starting", "running", "waiting"].includes(run.status),
+          )
+          ? queuedRuns
+              .filter(
+                (run) =>
+                  run.queueHeld !== true &&
+                  queuedMessages.some(
+                    (message) => message.id === run.userMessageId && isDelegatedWork(message),
+                  ),
+              )
+              .map((run) => run.id)
+          : [],
+      );
       const heldRuns = [
         ...retryableRuns,
         ...queuedRunsInDeliveryOrder({ runs: queuedRuns, messages: queuedMessages }),
       ];
       for (const [index, run] of heldRuns.entries()) {
+        // Waiting for a heavy run slot is not an interrupted turn: the gate still starts it.
+        if (slotWaitingRunIds.has(run.id)) continue;
         if (bufferedMessageIds.has(run.userMessageId)) {
           runs.push(run);
           continue;

@@ -65,6 +65,7 @@ export function ThreadSubagentGroup(props: {
       completedAt: live?.completedAt ?? item.completedAt,
       result: live?.result ?? item.result,
       progress: live?.progress ?? item.progress,
+      slotQueuePosition: live?.slotQueuePosition,
     };
   });
   const reach = useLinkedThreadReach(props.environmentId, agents);

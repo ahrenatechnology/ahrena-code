@@ -3106,7 +3106,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
 
   describe("child session titles", () => {
     const delegate = (
-      input: { readonly title?: string },
+      input: { readonly title?: string; readonly role?: "test" },
       userMessages: ReadonlyArray<string> = ["Please look at the diff."],
     ) =>
       Effect.gen(function* () {
@@ -3226,6 +3226,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.isTrue(Result.isSuccess(result));
         assert.lengthOf(commands, 1);
         assert.deepInclude(commands[0], { type: "delegated_task.request", title });
+      }),
+    );
+
+    it.effect("#610/AC-2 #611/AC-2 delegate_task hands the role to the orchestrator", () =>
+      Effect.gen(function* () {
+        const { commands } = yield* delegate({ title: "Run the suite", role: "test" });
+        assert.deepInclude(commands[0], { type: "delegated_task.request", role: "test" });
       }),
     );
   });
