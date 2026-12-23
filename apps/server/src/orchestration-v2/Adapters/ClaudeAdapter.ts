@@ -3305,6 +3305,7 @@ export const CLAUDE_AHRENA_MCP_TOOL_NAMES: ReadonlyArray<string> = [
   "mcp__ahrena-code__html_preview",
   "mcp__ahrena-code__html_render",
   "mcp__ahrena-code__issue_relations",
+  "mcp__ahrena-code__issue_update",
   "mcp__ahrena-code__link_issue",
   "mcp__ahrena-code__link_pull_request",
   "mcp__ahrena-code__link_pull_requests",

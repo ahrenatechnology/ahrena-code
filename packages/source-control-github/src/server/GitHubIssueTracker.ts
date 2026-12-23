@@ -30,6 +30,7 @@ import {
   planningStatusesOf,
   toPlanningState,
   decodeCreatedIssueJson,
+  decodeIssueLabelsJson,
   decodeIssueMetadataJson,
   toIssueCandidates,
   toIssueComments,
@@ -500,6 +501,48 @@ export const make = Effect.gen(function* () {
       }
     }),
 
+    setLabels: Effect.fn("GitHubIssueTracker.setLabels")(function* (input) {
+      // A dot segment is not a name: `labels/.` is the route that removes every label.
+      if (!input.applied && input.labels.some((label) => label === "." || label === "..")) {
+        return yield* invalid("setLabels", "GitHub cannot address a label with that name.");
+      }
+      const { path } = yield* verifiedIssue(input, "setLabels");
+      const write = (method: "POST" | "DELETE", segment: string, body?: unknown) =>
+        api
+          .rest({
+            host: input.host,
+            operation: "setLabels",
+            method,
+            path: `${path}/labels${segment}`,
+            body,
+          })
+          .pipe(Effect.mapError(fail("setLabels")));
+      if (input.applied) {
+        yield* write("POST", "", { labels: input.labels });
+        return;
+      }
+      // GitHub answers 404 for a label the issue does not carry, the same as for a refused write.
+      const response = yield* api
+        .rest({ host: input.host, operation: "setLabels", path: `${path}/labels?per_page=100` })
+        .pipe(Effect.mapError(fail("setLabels")));
+      const carried = decodeIssueLabelsJson(response.body);
+      if (Result.isFailure(carried)) {
+        return yield* new IssueTrackerError({
+          tracker: KIND,
+          operation: "setLabels",
+          reason: "failed",
+          detail: "GitHub returned an unreadable list of labels.",
+          cause: carried.failure,
+        });
+      }
+      const removed = new Set(input.labels.map((label) => label.trim().toLowerCase()));
+      yield* Effect.forEach(
+        carried.success.filter((label) => removed.has(label.trim().toLowerCase())),
+        (label) => write("DELETE", `/${encodeURIComponent(label)}`),
+        { discard: true },
+      );
+    }),
+
     setState: Effect.fn("GitHubIssueTracker.setState")(function* (input) {
       const { path, id, state, stateReason, owner, name, number } = yield* verifiedIssue(
         input,
@@ -623,6 +666,7 @@ export const make = Effect.gen(function* () {
     comment: inRepository(tracker.comment),
     update: inRepository(tracker.update),
     setState: inRepository(tracker.setState),
+    setLabels: inRepository(tracker.setLabels),
     setReaction: inRepository(tracker.setReaction),
     listTemplates: inRepository(tracker.listTemplates),
     listCandidates: inRepository(tracker.listCandidates),

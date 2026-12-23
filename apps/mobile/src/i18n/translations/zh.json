@@ -5313,6 +5313,24 @@
       }
     ]
   ],
+  "54932d4c28fdc233": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已更新 ", ["count"], " 个 issue"]
+      }
+    ]
+  ],
+  "099af824337a6eed": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试更新 ", ["count"], " 个 issue"]
+      }
+    ]
+  ],
   "20f346f2c784002c": [
     [
       "count",
@@ -8096,6 +8114,20 @@
       }
     ]
   ],
+  "6b80280816818037": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已更新 issue",
+        "declined": "已拒绝更新 issue",
+        "failed": "更新 issue 失败",
+        "inProgress": "正在更新 issue",
+        "other": "正在更新 issue",
+        "stopped": "已停止更新 issue"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -9590,6 +9622,7 @@
   "751a7c7e9d81ed38": "提交 issue",
   "73d61ab5913c6ed3": "评论 issue",
   "412acd7029956ab1": "更改 issue 状态",
+  "6c60b8bdb70a59df": "更新 issue",
   "565e362437d7ca22": "关联 issue",
   "05c2fd21900a554a": "取消关联 issue",
   "659c3e2a86becef7": "检查关联的 issue",

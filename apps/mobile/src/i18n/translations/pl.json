@@ -6028,6 +6028,30 @@
       }
     ]
   ],
+  "54932d4c28fdc233": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zaktualizowano ", ["count"], " zgłoszenie"],
+        "few": ["Zaktualizowano ", ["count"], " zgłoszenia"],
+        "many": ["Zaktualizowano ", ["count"], " zgłoszeń"],
+        "other": ["Zaktualizowano ", ["count"], " zgłoszeń"]
+      }
+    ]
+  ],
+  "099af824337a6eed": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano zaktualizować ", ["count"], " zgłoszenie"],
+        "few": ["Próbowano zaktualizować ", ["count"], " zgłoszenia"],
+        "many": ["Próbowano zaktualizować ", ["count"], " zgłoszeń"],
+        "other": ["Próbowano zaktualizować ", ["count"], " zgłoszeń"]
+      }
+    ]
+  ],
   "20f346f2c784002c": [
     [
       "count",
@@ -9696,6 +9720,20 @@
       }
     ]
   ],
+  "6b80280816818037": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zaktualizowano zgłoszenie",
+        "declined": "Odrzucono aktualizowanie zgłoszenia",
+        "failed": "Nie udało się zaktualizować zgłoszenia",
+        "inProgress": "Aktualizowanie zgłoszenia",
+        "other": "Aktualizowanie zgłoszenia",
+        "stopped": "Zatrzymano aktualizowanie zgłoszenia"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -11194,6 +11232,7 @@
   "751a7c7e9d81ed38": "Utwórz zgłoszenie",
   "73d61ab5913c6ed3": "Skomentuj zgłoszenie",
   "412acd7029956ab1": "Zmień stan zgłoszenia",
+  "6c60b8bdb70a59df": "Zaktualizuj zgłoszenie",
   "565e362437d7ca22": "Podłącz zgłoszenie",
   "05c2fd21900a554a": "Odłącz zgłoszenie",
   "659c3e2a86becef7": "Sprawdź podłączone zgłoszenia",

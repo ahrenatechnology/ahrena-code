@@ -1240,6 +1240,26 @@
       }
     ]
   ],
+  "54932d4c28fdc233": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Actualizó ", ["count"], " issue"],
+        "other": ["Actualizó ", ["count"], " issues"]
+      }
+    ]
+  ],
+  "099af824337a6eed": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó actualizar ", ["count"], " issue"],
+        "other": ["Intentó actualizar ", ["count"], " issues"]
+      }
+    ]
+  ],
   "20f346f2c784002c": [
     [
       "count",
@@ -4414,6 +4434,20 @@
       }
     ]
   ],
+  "6b80280816818037": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Actualizó una issue",
+        "declined": "Se rechazó actualizar una issue",
+        "failed": "No se pudo actualizar una issue",
+        "inProgress": "Actualizando una issue",
+        "other": "Actualizando una issue",
+        "stopped": "Se dejó de actualizar una issue"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -5930,6 +5964,7 @@
   "751a7c7e9d81ed38": "Abrir una issue",
   "73d61ab5913c6ed3": "Comentar en una issue",
   "412acd7029956ab1": "Cambiar el estado de una issue",
+  "6c60b8bdb70a59df": "Actualizar una issue",
   "565e362437d7ca22": "Vincular una issue",
   "05c2fd21900a554a": "Desvincular una issue",
   "659c3e2a86becef7": "Comprobar las issues vinculadas",

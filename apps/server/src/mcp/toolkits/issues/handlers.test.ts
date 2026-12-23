@@ -18,6 +18,7 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import {
   IssueTrackerError,
+  type IssueTrackerApi,
   type StandaloneIssueTrackerApi,
 } from "@t3tools/source-control-core/server/IssueTracker";
 import * as DateTime from "effect/DateTime";
@@ -37,6 +38,7 @@ import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
 import * as IssueTrackerBindings from "../../../persistence/IssueTrackerBindings.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as PullRequestReadCache from "../../../pullRequest/PullRequestReadCache.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as GitHubReadsTestkit from "../../../githubReads/GitHubReads.testkit.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -151,7 +153,9 @@ const defaultIssueOverrides: Partial<IssueService.IssueService["Service"]> = {
 
 interface HarnessOptions {
   readonly issues?: ReadonlyArray<ThreadIssueLink>;
-  readonly trackers?: ReadonlyArray<StandaloneIssueTrackerApi>;
+  readonly trackers?: ReadonlyArray<IssueTrackerApi>;
+  /** Collects the cache scopes a write forgets. */
+  readonly forgotten?: Array<string>;
   readonly binding?: IssueTrackerProjectBinding;
   readonly issueOverrides?: Partial<IssueService.IssueService["Service"]> | null;
   readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
@@ -336,7 +340,19 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (options: Ha
     McpToolAccess.HandlersLayer.layer(IssuesHandlers.layer).pipe(
       Layer.provide(layerThreadRead),
       Layer.provideMerge(layerThreadIssues),
-      Layer.provide(GitHubReadsTestkit.layerNoGitHub),
+      Layer.provide(
+        Layer.merge(
+          GitHubReadsTestkit.layerNoGitHub,
+          Layer.succeed(
+            PullRequestReadCache.PullRequestReadCache,
+            PullRequestReadCache.PullRequestReadCache.of({
+              get: (_key, lookup) => lookup,
+              invalidate: (scope) => Effect.sync(() => void options.forgotten?.push(scope)),
+              revalidated: () => Effect.die("unused"),
+            }),
+          ),
+        ),
+      ),
     ),
   );
   const toolkit = yield* IssuesToolkit.pipe(Effect.provideContext(built));
@@ -397,6 +413,162 @@ describe("issue toolkit handlers", () => {
           .call("comment_on_issue", { repository: "evil/elsewhere", key: "7", body: "hi" })
           .pipe(Effect.flip);
         expect(result).toMatchObject({ _tag: "RepositoryWriteRefusedError" });
+      }),
+    ),
+  );
+
+  /** The thread's GitHub tracker behind the real service, recording what is written to it. */
+  const makeGitHubTracker = (
+    writes: Array<unknown>,
+    overrides: Partial<IssueTrackerApi> = {},
+  ): IssueTrackerApi => {
+    let labels = [{ name: "bug", color: "ffffff" }];
+    let assignees: IssueDetail["assignees"] = [];
+    let title = detail.title;
+    return {
+      kind: GITHUB,
+      capabilities: detail.capabilities,
+      getViewer: () => Effect.succeed("user"),
+      listIssues: () => Effect.succeed({ items: [], nextCursor: null }),
+      getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
+      getIssue: ({ key }) =>
+        Effect.sync(() => ({ ...detail, reactions: [], key, title, labels, assignees })),
+      update: (input) =>
+        Effect.sync(() => {
+          writes.push(["update", input.key, input.title, input.assignees]);
+          title = input.title ?? title;
+          assignees =
+            input.assignees?.map((login) => ({ login, name: null, avatarUrl: null })) ?? assignees;
+        }),
+      setLabels: (input) =>
+        Effect.sync(() => {
+          writes.push(["setLabels", input.key, input.labels, input.applied]);
+          labels = input.applied
+            ? [...labels, ...input.labels.map((name) => ({ name, color: "ffffff" }))]
+            : labels.filter((label) => !input.labels.includes(label.name));
+        }),
+      ...overrides,
+    };
+  };
+
+  it.effect("updates an issue of the thread's own repository and returns it as it now is", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const writes: Array<unknown> = [];
+        const forgotten: Array<string> = [];
+        const harness = yield* makeHarness({
+          trackers: [makeGitHubTracker(writes)],
+          issueOverrides: null,
+          forgotten,
+        });
+        const updated = yield* harness.call("issue_update", {
+          number: 7,
+          title: "Renamed",
+          addLabels: ["p1"],
+          removeLabels: ["bug"],
+          assignees: ["octocat"],
+        });
+        expect(writes).toEqual([
+          ["setLabels", "7", ["p1"], true],
+          ["setLabels", "7", ["bug"], false],
+          ["update", "7", "Renamed", ["octocat"]],
+        ]);
+        expect(updated).toMatchObject({
+          key: "7",
+          title: "Renamed",
+          labels: ["p1"],
+          assignees: ["octocat"],
+        });
+        expect(forgotten).toEqual(["github:github.com/t3tools/ahrenacode"]);
+      }),
+    ),
+  );
+
+  it.effect("forgets cached reads when an issue update fails part way", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const forgotten: Array<string> = [];
+        const harness = yield* makeHarness({
+          trackers: [
+            makeGitHubTracker([], {
+              update: () =>
+                Effect.fail(
+                  new IssueTrackerError({
+                    tracker: GITHUB,
+                    operation: "update",
+                    reason: "failed",
+                    detail: "GitHub refused the edit.",
+                  }),
+                ),
+            }),
+          ],
+          issueOverrides: null,
+          forgotten,
+        });
+        const error = yield* harness
+          .call("issue_update", { number: 7, addLabels: ["p1"], title: "Renamed" })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({ _tag: "IssueOperationError", operation: "update" });
+        expect(forgotten).toEqual(["github:github.com/t3tools/ahrenacode"]);
+      }),
+    ),
+  );
+
+  it.effect("refuses to update an issue outside the thread's project before any host call", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          issueOverrides: {
+            detail: () => Effect.die("the host was asked"),
+            update: () => Effect.die("the host was written to"),
+            setLabels: () => Effect.die("the host was written to"),
+          },
+        });
+        const error = yield* harness
+          .call("issue_update", {
+            repository: "evil/elsewhere",
+            number: 7,
+            title: "Taken over",
+            addLabels: ["p1"],
+          })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({ _tag: "RepositoryWriteRefusedError" });
+      }),
+    ),
+  );
+
+  it.effect("refuses an issue update that changes nothing", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        const error = yield* harness.call("issue_update", { number: 7 }).pipe(Effect.flip);
+        expect(error).toMatchObject({ _tag: "IssueOperationError", operation: "update" });
+        expect(error.message).toContain("Nothing to change.");
+      }),
+    ),
+  );
+
+  it.effect("refuses to update by number in a tracker that does not number its issues", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          trackers: [makeLinearTracker({ update: () => Effect.die("the tracker was written to") })],
+          binding: { tracker: LINEAR, scope: "ENG" },
+          repositoryIdentity: {
+            canonicalKey: "example.com/own",
+            locator: {
+              source: "git-remote",
+              remoteName: "origin",
+              remoteUrl: "git@example.com:own.git",
+            },
+          },
+          issueOverrides: null,
+        });
+        const error = yield* harness
+          .call("issue_update", { number: 7, title: "Renamed" })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({ _tag: "IssueOperationError", operation: "update" });
+        expect(error.message).toContain("Pass repository");
       }),
     ),
   );

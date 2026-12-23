@@ -344,6 +344,50 @@ const make = Effect.gen(function* () {
         return identityOf(target);
       }),
     ),
+    issue_update: McpToolAccess.writesWithCapability((input) =>
+      Effect.gen(function* () {
+        const { title, body, addLabels, removeLabels, assignees } = input;
+        const editsFields = title !== undefined || body !== undefined || assignees !== undefined;
+        if (!editsFields && addLabels === undefined && removeLabels === undefined) {
+          return yield* new IssueOperationError({
+            operation: "update",
+            detail: "Nothing to change. Pass title, body, addLabels, removeLabels or assignees.",
+          });
+        }
+        const scope =
+          input.repository === undefined
+            ? yield* requireProjectScope(undefined)
+            : yield* repositoryScope(undefined, input.repository);
+        if (REPOSITORYLESS_TRACKERS.has(scope.tracker)) {
+          return yield* new IssueOperationError({
+            operation: "update",
+            detail: `${scope.tracker} issues have no number. Pass repository to edit a GitHub issue.`,
+          });
+        }
+        yield* requireWritable(scope, input.repository !== undefined);
+        const ref = { ...scope, key: String(input.number) };
+        yield* Effect.gen(function* () {
+          // Labels first: a tracker that cannot add or remove them refuses before any write.
+          if (addLabels !== undefined) {
+            yield* issues.setLabels({ ...ref, labels: addLabels, applied: true });
+          }
+          if (removeLabels !== undefined) {
+            yield* issues.setLabels({ ...ref, labels: removeLabels, applied: false });
+          }
+          if (editsFields) yield* issues.update({ ...ref, title, body, assignees });
+        }).pipe(Effect.ensuring(forget(scope)));
+        const detail = yield* issues.detail(ref);
+        return {
+          ...ref,
+          url: detail.url,
+          displayKey: detail.displayKey,
+          title: detail.title,
+          state: detail.state,
+          labels: detail.labels.map((label) => label.name),
+          assignees: detail.assignees.map((actor) => actor.login),
+        };
+      }),
+    ),
     link_issue: writesThread((input) =>
       Effect.gen(function* () {
         const thread = yield* requireThread(input.threadId);

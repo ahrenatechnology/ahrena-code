@@ -5500,6 +5500,24 @@
       }
     ]
   ],
+  "54932d4c28fdc233": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["", ["count"], " 件の Issue を更新しました"]
+      }
+    ]
+  ],
+  "099af824337a6eed": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["", ["count"], " 件の Issue を更新しようとしました"]
+      }
+    ]
+  ],
   "20f346f2c784002c": [
     [
       "count",
@@ -8432,6 +8450,20 @@
       }
     ]
   ],
+  "6b80280816818037": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Issue を更新しました",
+        "declined": "Issue の更新は拒否されました",
+        "failed": "Issue を更新できませんでした",
+        "inProgress": "Issue を更新しています",
+        "other": "Issue を更新しています",
+        "stopped": "Issue の更新を中止しました"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -9930,6 +9962,7 @@
   "751a7c7e9d81ed38": "Issue を作成",
   "73d61ab5913c6ed3": "Issue にコメント",
   "412acd7029956ab1": "Issue の状態を変更",
+  "6c60b8bdb70a59df": "Issue を更新",
   "565e362437d7ca22": "Issue をリンク",
   "05c2fd21900a554a": "Issue のリンクを解除",
   "659c3e2a86becef7": "リンクされた Issue を確認",

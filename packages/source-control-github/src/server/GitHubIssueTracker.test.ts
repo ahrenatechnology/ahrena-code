@@ -269,12 +269,70 @@ function spentTracker(options: { readonly ruled: boolean }) {
 }
 
 describe("GitHubIssueTracker", () => {
+  it.effect("adds and removes labels of an issue one by one, never of a pull request", () =>
+    Effect.gen(function* () {
+      const writes: Array<string> = [];
+      const http = HttpClient.make((request) => {
+        const text =
+          request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+        let response: unknown = [];
+        let status = 200;
+        if (request.url === "https://api.github.com/graphql") {
+          const { variables } = decodeVariables(text);
+          const issue = variables["number"] === 42 ? { id: "I_42", state: "OPEN" } : null;
+          response = { data: { repository: { issue: issue && { ...issue, stateReason: null } } } };
+        } else {
+          writes.push(`${request.method} ${request.url} ${text}`.trim());
+          if (request.method === "GET") response = [{ name: "Needs Repro" }, { name: "a/b" }];
+          if (request.url.endsWith("/labels/gone")) status = 404;
+        }
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(JSON.stringify(response), {
+              status,
+              headers: { "content-type": "application/json" },
+            }),
+          ),
+        );
+      });
+      const api = yield* GitHubIssueTracker.make.pipe(Effect.provide(transport(http)));
+      const target = { cwd: "/w", host: "github.com", scope: "acme/web", key: "42" };
+      yield* api.setLabels!({ ...target, labels: ["p1"], applied: true });
+      yield* api.setLabels!({ ...target, labels: ["needs repro", "gone", "a/b"], applied: false });
+      expect(
+        yield* Effect.flip(api.setLabels!({ ...target, key: "50", labels: ["p1"], applied: true })),
+      ).toMatchObject({ operation: "setLabels", reason: "not-found" });
+      // A dot segment would turn the path into the one that removes every label.
+      expect(
+        yield* Effect.flip(api.setLabels!({ ...target, labels: ["."], applied: false })),
+      ).toMatchObject({ operation: "setLabels", reason: "failed" });
+      const labels = "https://api.github.com/repos/acme/web/issues/42/labels";
+      expect(writes).toEqual([
+        `POST ${labels} {"labels":["p1"]}`,
+        `GET ${labels}?per_page=100`,
+        `DELETE ${labels}/Needs%20Repro`,
+        `DELETE ${labels}/a%2Fb`,
+      ]);
+    }),
+  );
+
   it.effect("reads a ruled repository's issue only as the rule's login", () =>
     Effect.gen(function* () {
       const test = spentTracker({ ruled: true });
       const api = yield* test.api;
       const target = { cwd: "/w", host: "github.com", scope: "acme/web", key: "42" };
       yield* Effect.flip(api.getIssueLink(target));
+      expect(test.sent).toEqual(["Bearer test-token"]);
+    }),
+  );
+
+  it.effect("labels a ruled repository's issue only as the rule's login", () =>
+    Effect.gen(function* () {
+      const test = spentTracker({ ruled: true });
+      const api = yield* test.api;
+      const target = { cwd: "/w", host: "github.com", scope: "acme/web", key: "42" };
+      yield* Effect.flip(api.setLabels!({ ...target, labels: ["p1"], applied: true }));
       expect(test.sent).toEqual(["Bearer test-token"]);
     }),
   );

@@ -433,6 +433,12 @@ export function decodeIssueMetadataJson(raw: string) {
   }));
 }
 
+const decodeIssueLabels = decodeJsonResult(Schema.Array(Schema.Struct({ name: Schema.String })));
+
+export function decodeIssueLabelsJson(raw: string) {
+  return Result.map(decodeIssueLabels(raw), (labels) => labels.map((label) => label.name));
+}
+
 export function decodeCreatedIssueJson(raw: string) {
   return Result.map(decodeCreatedIssue(raw), (issue) => ({
     number: issue.number,
