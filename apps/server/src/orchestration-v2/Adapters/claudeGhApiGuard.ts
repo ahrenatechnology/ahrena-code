@@ -151,11 +151,16 @@ export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
   writes("pr close", "pull_request_update", 'with `state: "closed"`', prStatus),
   writes("pr reopen", "pull_request_update", 'with `state: "open"`', prStatus),
   writes("pr comment", "pull_request_respond", "with `body`", { target: "pr", values: text }),
-  writes("pr review", "pull_request_review", "with `verdict` and `body`", {
-    target: "pr",
-    values: text,
-    switches: ["-a --approve", "-r --request-changes", "-c --comment"],
-  }),
+  writes(
+    "pr review",
+    "pull_request_review",
+    "with `verdict`, `body` and, to approve, `expectedHeadSha`",
+    {
+      target: "pr",
+      values: text,
+      switches: ["-a --approve", "-r --request-changes", "-c --comment"],
+    },
+  ),
   writes("pr merge", "pull_request_merge", "with `expectedHeadSha`, `method` and `auto`", {
     target: "pr",
     values: { "--match-head-commit": anyValue },

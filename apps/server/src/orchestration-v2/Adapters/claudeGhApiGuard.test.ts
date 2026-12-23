@@ -307,6 +307,7 @@ describe("findGhApiUse", () => {
     ["gh pr create -t t -b b -l bug", "`labels`"],
     ["gh issue create -t t -b b -l bug", "`labels`"],
     ["gh issue create -t t -b b -a octocat", "`assignees`"],
+    ["gh pr review 12 --approve", "`expectedHeadSha`"],
   ])("tells how to make the whole call for %j", (command, expected) => {
     assert.include(findGhApiUse(command, context)?.reason, expected);
   });
