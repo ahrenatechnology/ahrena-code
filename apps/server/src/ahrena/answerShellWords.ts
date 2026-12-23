@@ -1,12 +1,11 @@
 // What the rules of `answerShell.ts` share: the verdict, the word helpers and the one structural
 // predicate on a word the parser cannot resolve.
+import type { ProtectedPathOptions } from "./protectedPaths.ts";
 import { abbreviatesLongOption, type ShellCommand, type ShellWord } from "./readOnlyShell.ts";
 
 export type ShellVerdict = "allowed" | "needs-ask" | "message";
 
-export interface AnswerShellOptions {
-  readonly cwd?: string | null | undefined;
-  readonly home?: string | undefined;
+export interface AnswerShellOptions extends ProtectedPathOptions {
   // Ahrena's scratch folder; a working directory directly below it is the chat's scratchpad.
   readonly scratchRoot?: string | undefined;
   readonly tmpDirs?: ReadonlyArray<string> | undefined;
@@ -18,6 +17,8 @@ export interface Context {
   readonly line: string;
   // The line changes directory, so a relative path names nothing known.
   readonly moved: boolean;
+  // Where its `cd`s lead, so a relative word is judged there too.
+  readonly movedTo?: string | undefined;
   // The line sets TMPDIR, so `$TMPDIR` is not the temporary directory.
   readonly ownTmpdir: boolean;
   // The line creates a link, so a path may lead elsewhere by the time it is used.

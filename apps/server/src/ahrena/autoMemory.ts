@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A synchronous path judgement inside a tool-call hook.
 import * as NodePath from "node:path";
 
-import { realRoot, resolveReal } from "./readRoots.ts";
+import { contains, realRoot, resolveReal } from "./readRoots.ts";
 
 // What Auto may touch of the person's memory. It may read every project's `memory/` folder under the
 // Claude account's config directory (`<projects>/<project>/memory/`), but write only the session's own
@@ -57,6 +57,24 @@ export function canWriteMemoryFile(
 ): boolean {
   if (ownProject === undefined || !isFolderName(ownProject)) return false;
   return realMemoryProject(projectsDir, word) === ownProject;
+}
+
+// True for a write a direct answer must be asked for: `word` lies under the projects directory, as
+// written or by its real path, and is neither the session's own memory folder nor a file in it that
+// `canWriteMemoryFile` accepts. Later sessions read all of it.
+export function isForeignMemoryWrite(
+  projectsDir: string | undefined,
+  ownProject: string | undefined,
+  word: string,
+): boolean {
+  if (projectsDir === undefined) return false;
+  // `word/_` is accepted when `word` is the own memory folder itself.
+  if ([word, `${word}/_`].some((path) => canWriteMemoryFile(projectsDir, ownProject, path)))
+    return false;
+  const roots = [NodePath.resolve(projectsDir), realRoot(projectsDir)?.real ?? projectsDir];
+  return [NodePath.resolve(word), resolveReal(word) ?? word].some((path) =>
+    roots.some((root) => contains(root.toLowerCase(), path.toLowerCase())),
+  );
 }
 
 // Claude Code names a project's folder after the session's resolved working directory: every

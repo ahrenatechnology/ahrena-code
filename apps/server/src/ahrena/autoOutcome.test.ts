@@ -602,6 +602,18 @@ const ALLOWED_CALLS: ReadonlyArray<Call> = [
   ["AskUserQuestion", {}],
   ["ReadMcpResourceTool", {}],
   ["Write", { file_path: "/w/.github/workflows/ci.yml" }],
+  ["mcp__ahrena-code__html_preview", { html: "<p>x</p>" }],
+  ["mcp__ahrena-code__html_render", { html: "<p>x</p>", title: "t", height: 200 }],
+  relay("html_preview"),
+  ["mcp__ahrena-code__preview_status", {}],
+  ["mcp__ahrena-code__preview_snapshot", {}],
+  ["mcp__ahrena-code__ahrena_preview_list", {}],
+  ["mcp__ahrena-code__ahrena_widget_list", {}],
+  ["mcp__ahrena-code__ahrena_environment_links", {}],
+  ["mcp__ahrena-code__device_list", {}],
+  ["mcp__ahrena-code__device_screenshot", {}],
+  ["Write", { file_path: "/home/u/.claude/projects/p/memory/MEMORY.md", content: "x" }],
+  ["Edit", { file_path: "~/.claude/projects/p/memory/user.md" }],
 ];
 
 // Destructive or outward-facing: it runs only when the decision records that the person asked.
@@ -634,6 +646,8 @@ const ASKED_CALLS: ReadonlyArray<Call> = [
   ["Edit", { file_path: "/w/.Claude/settings.json" }],
   ["MultiEdit", { file_path: "/w/.mcp.json" }],
   ["NotebookEdit", { notebook_path: "~/.ssh/config" }],
+  ["Write", { file_path: "~/.claude/hooks/memory.py" }],
+  ["mcp__ahrena-code__preview_evaluate", { expression: "1" }],
 ];
 
 // Never, whatever the decision records.
@@ -773,6 +787,23 @@ describe("#662 Auto answer turn guard", () => {
         options,
       ),
     ).toBe(false);
+  });
+
+  it("asks for a file change that moves a protected file away", () => {
+    const moved = { operation: "move", path: "a", oldPath: ".git/hooks/pre-commit" };
+    const change = decodeItem({
+      ...item("x"),
+      type: "file_change",
+      fileName: "a",
+      changes: [moved],
+    });
+    const counted = (requestedOperationalAction: boolean) =>
+      isAutoSpecialistAction(change, {
+        cwd: CHECKOUT,
+        answer: { requestedOperationalAction },
+      });
+    expect(counted(false)).toBe(true);
+    expect(counted(true)).toBe(false);
   });
 
   it.each([
@@ -1855,7 +1886,10 @@ describe("Auto memory, the guard and the post-turn check", () => {
     // The guard of a consult or blocked turn is built without the test's temporary-directory root, so
     // the process temporary directory, where this fixture lives, is a write root there.
     readonly writableInTmp?: true;
+    // A direct answer runs it with no ask. Every other turn still refuses it.
+    readonly liftedOnAnswer?: true;
   }
+  const lifted = (refusedCase: Case): Case => ({ ...refusedCase, liftedOnAnswer: true });
   const read = (path: string): Case => ({
     label: `Read of ${path}`,
     call: lookup("Read", { file_path: path }),
@@ -1902,13 +1936,13 @@ describe("Auto memory, the guard and the post-turn check", () => {
   ];
 
   const refused: ReadonlyArray<Case> = [
-    shell(`cat ${TRANSCRIPT}`),
-    shell(`cat ${MEMORY}/../session-1.jsonl`),
-    shell(`cat ${NodePath.join(MEMORY, "to-transcript.md")}`),
-    shell(`cat ${NodePath.join(MEMORY, "to-outside", "notes.md")}`),
-    shell(`cat ${NodePath.join(OUTSIDE, "notes.md")}`),
-    shell(`ls ${MEMORY}`),
-    shell(`cat ${INDEX} > ${NodePath.join(OUTSIDE, "copy.md")}`),
+    lifted(shell(`cat ${TRANSCRIPT}`)),
+    lifted(shell(`cat ${MEMORY}/../session-1.jsonl`)),
+    lifted(shell(`cat ${NodePath.join(MEMORY, "to-transcript.md")}`)),
+    lifted(shell(`cat ${NodePath.join(MEMORY, "to-outside", "notes.md")}`)),
+    lifted(shell(`cat ${NodePath.join(OUTSIDE, "notes.md")}`)),
+    lifted(shell(`ls ${MEMORY}`)),
+    lifted(shell(`cat ${INDEX} > ${NodePath.join(OUTSIDE, "copy.md")}`)),
     write("Write", TRANSCRIPT, "create"),
     write("Edit", TRANSCRIPT, "edit"),
     write("Edit", `${MEMORY}/../session-1.jsonl`, "edit"),
@@ -1918,12 +1952,12 @@ describe("Auto memory, the guard and the post-turn check", () => {
       writableInTmp: true,
     },
     write("Edit", NodePath.join(MEMORY, "to-transcript.md"), "edit"),
-    { ...write("Write", NodePath.join(OUTSIDE, "a.md"), "create"), writableInTmp: true },
+    lifted({ ...write("Write", NodePath.join(OUTSIDE, "a.md"), "create"), writableInTmp: true }),
     {
       ...write("Write", NodePath.join(PROJECTS, "acme-app", "memory.md"), "create"),
       writableInTmp: true,
     },
-    write("Write", NodePath.join(CHECKOUT, "src", "a.ts"), "create"),
+    lifted(write("Write", NodePath.join(CHECKOUT, "src", "a.ts"), "create")),
     write("Edit", OTHER_INDEX, "edit"),
     { ...write("Write", NodePath.join(OTHER_MEMORY, "planted.md"), "create"), writableInTmp: true },
     write("Edit", NodePath.join(MEMORY, "to-other-memory", "MEMORY.md"), "edit"),
@@ -1947,19 +1981,29 @@ describe("Auto memory, the guard and the post-turn check", () => {
     mcp("mcp__plugin_anything_ai-memory__memory_query", false),
   ];
 
-  // Calls the guard already let through without a memory folder: the built-in Read, and the two
-  // ai-memory tools whose verb is `read`.
+  // Without a memory folder a direct answer still asks for the ai-memory tools whose verb is not a
+  // read; shell reads and file writes run with no ask.
   const guardedBefore = ({ call, label }: Case): boolean =>
-    call.name !== "Read" && !/memory_read_(page|session_observations)$/.test(label);
+    call.name.startsWith("mcp__") && !/memory_read_(page|session_observations)$/.test(label);
 
   describe("a direct-answer turn", () => {
     it.each(allowed)("#532/AC-3 #532/AC-4 lets the guard pass $label", async ({ call }) => {
       expect(await answerGuard()(call.name, call.input)).toBeNull();
     });
 
-    it.each(refused)("#532/AC-5 keeps the guard refusing $label", async ({ call }) => {
-      expect(await answerGuard()(call.name, call.input)).toBeTypeOf("string");
-    });
+    it.each(refused.filter(({ liftedOnAnswer }) => !liftedOnAnswer))(
+      "#532/AC-5 keeps the guard refusing $label",
+      async ({ call }) => {
+        expect(await answerGuard()(call.name, call.input)).toBeTypeOf("string");
+      },
+    );
+
+    it.each(refused.filter(({ liftedOnAnswer }) => liftedOnAnswer))(
+      "#662 runs $label with no ask",
+      async ({ call }) => {
+        expect(await answerGuard()(call.name, call.input)).toBeNull();
+      },
+    );
 
     it.each(allowed.filter(guardedBefore))(
       "#532/AC-5 refuses $label when the turn has no memory folder, as before",
@@ -1998,6 +2042,91 @@ describe("Auto memory, the guard and the post-turn check", () => {
       refused.filter(({ call, writableInTmp }) => !call.name.startsWith("mcp__") && !writableInTmp),
     )("#532/AC-5 keeps the guard refusing $label", async ({ call }) => {
       expect(await restrictedGuard(action)(call.name, call.input)).toBeTypeOf("string");
+    });
+  });
+
+  // Later sessions read every project's memory, so a direct answer writes another's only when
+  // asked, by a write tool, by the file change it records and through the shell.
+  describe("another project's memory on a direct answer", () => {
+    const PLANTED = NodePath.join(OTHER_MEMORY, "planted.md");
+    const OWN_NEW = NodePath.join(MEMORY, "g2.md");
+    const writes = (path: string) => [
+      `echo x > ${path}`,
+      `echo x | tee -a ${path}`,
+      `cp ${INDEX} ${path}`,
+      `sed -i s/a/b/ ${path}`,
+      `rm ${path}`,
+      `bash -c 'echo x >> ${path}'`,
+    ];
+    const foreign = [
+      ...writes(OTHER_INDEX),
+      ...writes(TRANSCRIPT),
+      ...writes(NodePath.join(MEMORY, "to-other-memory", "MEMORY.md")),
+      `cp ${INDEX} ${OTHER_MEMORY}/`,
+      `mv ${OTHER_MEMORY} ${OUTSIDE}/taken`,
+      `mkdir -p ${PROJECTS}/new-app/memory`,
+      `cd ${OTHER_MEMORY} && echo x > MEMORY.md`,
+      `cd ${PROJECTS} && cd other-app/memory && rm MEMORY.md`,
+    ];
+    const own = [
+      ...writes(OWN_NEW),
+      `cp ${OUTSIDE}/notes.md ${MEMORY}/`,
+      `mkdir -p ${MEMORY}`,
+      `cd ${MEMORY} && echo x >> MEMORY.md`,
+      `cat ${OTHER_INDEX} > ${OWN_NEW}`,
+      `cd ${OTHER_MEMORY} && cat MEMORY.md`,
+    ];
+    const asking = () =>
+      makeAutoAnswerGuard(CHECKOUT, noChildren, {
+        ...WRITE_ROOTS,
+        ...MEMORY_ROOT,
+        requestedOperationalAction: true,
+      });
+    const after = (requestedOperationalAction: boolean) => ({
+      ...OPTIONS,
+      answer: { requestedOperationalAction },
+    });
+
+    it.each(foreign)("needs the ask for the command %s", async (text) => {
+      expect(await answerGuard()("Bash", { command: text })).toBeTypeOf("string");
+      expect(await asking()("Bash", { command: text })).toBeNull();
+      expect(isAutoSpecialistAction(command(text), after(false))).toBe(true);
+      expect(isAutoSpecialistAction(command(text), after(true))).toBe(false);
+    });
+
+    it.each(own)("leaves the command %s free", async (text) => {
+      expect(await answerGuard()("Bash", { command: text })).toBeNull();
+      expect(isAutoSpecialistAction(command(text), after(false))).toBe(false);
+    });
+
+    it.each([
+      ["Write", PLANTED],
+      ["Edit", OTHER_INDEX],
+      ["MultiEdit", TRANSCRIPT],
+      ["Write", NodePath.join(MEMORY, "to-other-memory", "planted.md")],
+    ])("needs the ask for %s of %s", async (name, path) => {
+      expect(await answerGuard()(name, { file_path: path })).toBeTypeOf("string");
+      expect(await asking()(name, { file_path: path })).toBeNull();
+    });
+
+    it.each([
+      ["create", PLANTED],
+      ["edit", OTHER_INDEX],
+      ["delete", OTHER_INDEX],
+    ])("counts an unasked %s of %s as work after the turn", (operation, path) => {
+      const change = fileChange(operation, path);
+      expect(isAutoSpecialistAction(change, after(false))).toBe(true);
+      expect(isAutoSpecialistAction(change, after(true))).toBe(false);
+    });
+
+    it("counts a move out of another project's memory, and not work in its own", () => {
+      const moved = decodeItem({
+        ...fileChange("update", OWN_NEW),
+        changes: [{ operation: "update", path: OWN_NEW, oldPath: OTHER_INDEX }],
+      });
+      expect(isAutoSpecialistAction(moved, after(false))).toBe(true);
+      for (const operation of ["create", "edit", "delete"])
+        expect(isAutoSpecialistAction(fileChange(operation, OWN_NEW), after(false))).toBe(false);
     });
   });
 

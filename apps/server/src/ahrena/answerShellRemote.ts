@@ -225,6 +225,7 @@ export const docker: Rule = (args) => {
   const grouped = DOCKER_GROUPS.has(first);
   const action = grouped ? subcommand(args.slice(start + 1), DOCKER_VALUED) : first;
   const removesVolumes = hasShortFlag(args, /v/) || hasLongFlag(args, ["--volumes"]);
+  const removesImages = first === "rmi" || (first === "image" && /^(rm|remove)$/.test(action));
   // A computed word matters where it may be the action, or an option of one that discards or mounts.
   const open =
     args
@@ -233,6 +234,7 @@ export const docker: Rule = (args) => {
     (/^(down|rm|remove|run|create|build)$/.test(action) && hasUnresolvedOption(args));
   return ask(
     open ||
+      removesImages ||
       words.includes("prune") ||
       (first === "volume" && /^(rm|remove)$/.test(action)) ||
       (/^(down|rm|remove)$/.test(action) && removesVolumes) ||
@@ -277,9 +279,12 @@ const isRemote = (word: ShellWord): boolean => /^[^/]*:/.test(word.text);
 
 export const scp: Rule = (args) => ask(args.some(isRemote));
 
+// `-e` names the program rsync runs to reach the other side.
 export const rsync: Rule = (args) =>
   ask(
     hasUnresolvedOption(args) ||
+      hasShortFlag(args, /e/) ||
+      hasLongFlag(args, ["--rsh", "--rsync-path"]) ||
       args.some((arg) => isRemote(arg) || /^--(del|remove-s)/.test(arg.text)),
   );
 

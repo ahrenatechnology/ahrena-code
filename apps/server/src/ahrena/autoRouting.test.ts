@@ -101,6 +101,10 @@ describe("Routing row 6 as a closed rule", () => {
     expect(row5).toContain("The task needs a specialist's knowledge or skill");
     expect(row5).toContain("to the agent whose card holds that domain");
     expect(row5).toContain("The delegation triggers are each the need for one");
+    expect(row5).toContain("architecture and technical design; product management; data");
+    expect(row5).toContain("a programming language; a cloud");
+    // Domains, not a list of example tasks in brackets.
+    expect(row5.replace(/\((conversation mode, above|a new task)\)/g, "")).not.toContain("(");
     expect(row5).not.toMatch(/beyond one trivial edit|long-running work or work that can/i);
   });
 

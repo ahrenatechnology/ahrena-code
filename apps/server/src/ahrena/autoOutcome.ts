@@ -292,10 +292,13 @@ export function isAutoSpecialistAction(
   // A direct answer writes files and reads the web.
   if (answer !== undefined && item.type === "web_search") return false;
   if (answer !== undefined && item.type === "file_change") {
-    const protectedWrite = (fileEdits(item) ?? []).some((edit) =>
-      namesProtectedPath(edit.path, options),
-    );
-    return protectedWrite && !answer.requestedOperationalAction;
+    // Both ends of a move count. The contract requires `fileName`, so a change always names a path.
+    const paths = (item.changes ?? []).flatMap((change) => [
+      change.path,
+      change.oldPath ?? change.path,
+    ]);
+    const unsafe = [item.fileName, ...paths].some((path) => namesProtectedPath(path, options));
+    return unsafe && !answer.requestedOperationalAction;
   }
   if (item.type === "file_change") {
     if (removesOrMovesFile(item)) return true;
@@ -601,6 +604,16 @@ const ANSWER_ALLOWED_AHRENA_TOOLS = new Set([
   "ahrena_theme_read",
   "ahrena_groups_list",
   "ahrena_terminal_read",
+  // Pages shown in the chat, and looks at what is already open.
+  "html_preview",
+  "html_render",
+  "preview_status",
+  "preview_snapshot",
+  "ahrena_preview_list",
+  "ahrena_widget_list",
+  "ahrena_environment_links",
+  "device_list",
+  "device_screenshot",
 ]);
 
 // First word of a tool name that only reads; every other first word is refused, known or not.
@@ -1111,7 +1124,7 @@ export function makeAutoAnswerGuard(
     requestedOperationalAction = false,
     ...writeRoots
   } = options;
-  const shell = { ...writeRoots, cwd, memoryRoot };
+  const shell = { ...writeRoots, cwd, memoryRoot, memoryProject };
   const checkExport = makeUserFileWriteCheck(cwd, writeRoots, memoryRoot, memoryProject);
   const refusals = {
     "needs-ask": AUTO_ANSWER_REFUSAL,

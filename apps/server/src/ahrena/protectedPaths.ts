@@ -2,14 +2,21 @@
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { isForeignMemoryWrite } from "./autoMemory.ts";
 import { resolveReal, segmentsOf } from "./readRoots.ts";
 
-// Files that run something later or grant access: a direct answer writes one only when asked.
+// Files that run something later or grant access, and other projects' memory: a direct answer writes
+// one only when asked.
 
 export interface ProtectedPathOptions {
   readonly cwd?: string | null | undefined;
   readonly home?: string | undefined;
+  readonly memoryRoot?: string | undefined;
+  readonly memoryProject?: string | undefined;
 }
+
+export const expandHome = (word: string, home: string = NodeOS.homedir()): string =>
+  word.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => home);
 
 const ANYWHERE = new Set([".git", ".ssh", "launchagents", "launchdaemons"]);
 
@@ -38,7 +45,7 @@ function isProtected(path: string, homes: ReadonlyArray<string>): boolean {
 /** True when `word`, as written or by its real path, names such a file. The case is ignored. */
 export function namesProtectedPath(word: string, options: ProtectedPathOptions = {}): boolean {
   const home = options.home ?? NodeOS.homedir();
-  const expanded = word.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => home);
+  const expanded = expandHome(word, home);
   const absolute = NodePath.isAbsolute(expanded)
     ? expanded
     : options.cwd
@@ -47,5 +54,9 @@ export function namesProtectedPath(word: string, options: ProtectedPathOptions =
   const homes = [home, resolveReal(home) ?? home];
   // With no directory to start from, a relative path is judged by its name alone.
   const real = NodePath.isAbsolute(absolute) ? resolveReal(absolute) : null;
-  return [NodePath.normalize(absolute), real ?? absolute].some((path) => isProtected(path, homes));
+  return (
+    [NodePath.normalize(absolute), real ?? absolute].some((path) => isProtected(path, homes)) ||
+    (NodePath.isAbsolute(absolute) &&
+      isForeignMemoryWrite(options.memoryRoot, options.memoryProject, absolute))
+  );
 }

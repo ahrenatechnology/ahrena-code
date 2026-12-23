@@ -131,7 +131,8 @@ function gitOverride(setting: string, context: Context): ShellVerdict {
 const REDIRECTS_PUSH = /^(remote|url|push|include|includeif)(\.|$)/i;
 const CONFIG_VALUED = new Set(["-f", "--file", "--type", "--default", "--blob", "--comment"]);
 
-function gitConfig(args: Words, context: Context): ShellVerdict {
+// The key and value operands of a `config` call, and whether it writes.
+function configCall(args: Words) {
   const operands = texts(args).filter(
     (word, index) => !isOption(word) && !CONFIG_VALUED.has(args[index - 1]?.text ?? ""),
   );
@@ -147,7 +148,12 @@ function gitConfig(args: Words, context: Context): ShellVerdict {
     "--remove-section",
   ]);
   const reads = verb === "get" || verb === "list" || args.some((a) => /^--get|^-l$/.test(a.text));
-  const writes = !reads && (flagged || /set|remove|rename/.test(verb) || operands.length > 1);
+  const writes = !reads && (flagged || /set|remove|rename|edit/.test(verb) || operands.length > 1);
+  return { operands, writes };
+}
+
+function gitConfig(args: Words, context: Context): ShellVerdict {
+  const { operands, writes } = configCall(args);
   if (writes && operands.slice(0, 2).some((word) => REDIRECTS_PUSH.test(word))) return "needs-ask";
   const at = args.findIndex((arg) => GIT_RUNS.test(arg.text));
   return at === -1 ? "allowed" : gitSetting(args[at]!.text, args[at + 1]?.text, context);
@@ -299,3 +305,21 @@ export const git: Rule = (args, context) => {
   );
   return worst(verdicts);
 };
+
+// Subcommands that create or move files at a path the line names.
+const WRITES_PATH = new Set("mv clone init worktree format-patch archive bundle".split(" "));
+
+/**
+ * The words of a `git` call that may name a file it writes. Other calls change the repository they
+ * run in, and a commit message is text, not a path.
+ */
+export function gitWritten(args: Words): ReadonlyArray<string> {
+  const start = firstOperand(args, GIT_VALUED);
+  const name = args[start]?.text ?? "";
+  const rest = args.slice(start + 1);
+  const writes =
+    WRITES_PATH.has(name) ||
+    hasLongFlag(rest, ["--output"]) ||
+    (name === "config" && configCall(rest).writes);
+  return writes ? texts(rest) : [];
+}

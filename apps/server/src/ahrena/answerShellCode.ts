@@ -1,6 +1,8 @@
 // The rules of `answerShell.ts` for programs that run code or other commands.
 import {
   ask,
+  hasLongFlag,
+  hasShortFlag,
   hasUnresolvedOption,
   isOption,
   programOf,
@@ -17,7 +19,7 @@ const ASSIGNMENT = /^([A-Za-z_]\w*)\+?=(.*)$/s;
 const RUN_BY_VARIABLE =
   /^(GIT_SSH_COMMAND|GIT_EXTERNAL_DIFF|GIT_PAGER|GIT_EDITOR|GIT_SEQUENCE_EDITOR|GIT_ASKPASS|SSH_ASKPASS|PAGER|EDITOR|VISUAL)$/;
 const LOADS_CODE =
-  /^(BASH_ENV|ENV|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|GIT_SSH|GIT_CONFIG\w*|GIT_EXEC_PATH)$/;
+  /^(BASH_ENV|ENV|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|GIT_SSH|GIT_CONFIG\w*|GIT_EXEC_PATH|RIPGREP_CONFIG_PATH)$/;
 
 // The verdict of a `NAME=value` word, or null when the word is not one.
 export function judgeAssignment(word: string, context: Context): ShellVerdict | null {
@@ -89,6 +91,10 @@ export const node = interpreter({
 export const ruby = interpreter({ inline: /^-[A-Za-z]*[eE]/, valued: "-r -I -C" });
 export const perl = interpreter({ inline: /^-[A-Za-z]*[eE]/, valued: "-I -M -m" });
 export const swift = interpreter({ inline: /^-e$/ });
+export const php = interpreter({ inline: /^-[rRBE]/, valued: "-c -d" });
+export const lua = interpreter({ inline: /^-e/, valued: "-l" });
+export const rscript = interpreter({ inline: /^-e$/ });
+export const tclsh = interpreter({ inline: /^-c$/ });
 
 export const deno: Rule = (args, context, command) =>
   args.some((arg) => arg.text === "eval" || arg.text === "repl")
@@ -139,4 +145,44 @@ export const fd: Rule = (args, context) => {
   return at === -1 ? "allowed" : judgeRun(args.slice(at + 1), context);
 };
 
-export const awk: Rule = (args) => ask(args.some((arg) => /system\s*\(|\|\s*"/.test(arg.text)));
+// `system()`, or a pipe into or out of a command. Strings are emptied so a `"|"` is not a pipe.
+const AWK_RUNS = /system\s*\(|\|&?\s*(getline|"")|\bprintf?\b[^;{}\n]*(?<!\|)\|(?!\|)/;
+export const awk: Rule = (args) =>
+  ask(args.some((arg) => AWK_RUNS.test(arg.text.replace(/"(\\.|[^"\\])*"/g, '""'))));
+
+// The `e` command, after an optional address, and the `e` flag of `s///`.
+const SED_COMMAND =
+  /(^|[;{}\n])\s*((\d+|\$|\/(\\.|[^/\\])*\/)(\s*,\s*([+~]?\d+|\$|\/(\\.|[^/\\])*\/))?\s*!?\s*)?e($|[\s;}])/;
+const SED_FLAG =
+  /(^|[;{}\n\d$/])\s*!?\s*s([^\w\s\\])(\\.|(?!\2)[^\\])*\2(\\.|(?!\2)[^\\])*\2[gpiImM\d]*e/;
+
+export const sed: Rule = (args) =>
+  ask(
+    args.some((arg) => {
+      const script = arg.text.replace(/^(--expression=|-[A-Za-z]*e)/, "");
+      return SED_COMMAND.test(script) || SED_FLAG.test(script);
+    }),
+  );
+
+// `!` runs a shell from an editor command, and `ex` also reads its commands from standard input.
+const EDITOR_RUNS = /(^|[+:|%$\d\s])!|system\s*\(|^[+:]?term(inal)?($|\s)/;
+export const editor: Rule = (args, _context, command) =>
+  ask(command.fed || args.some((arg) => EDITOR_RUNS.test(arg.text)));
+
+export const tar: Rule = (args) =>
+  ask(
+    hasShortFlag(args, /I/) ||
+      hasLongFlag(args, ["--to-command", "--use-compress-program"]) ||
+      args.some((arg) => /(^|=)exec=/.test(arg.text)),
+  );
+
+// A makefile from standard input, or one given on the line.
+export const make: Rule = (args) =>
+  ask(
+    args.some(
+      (arg, index) =>
+        /^(-E|--eval($|=))/.test(arg.text) ||
+        /^(-f|--(make)?file=)(-|\/dev\/stdin)$/.test(arg.text) ||
+        (/^(-f|--(make)?file)$/.test(args[index - 1]?.text ?? "") && STDIN_PATH.test(arg.text)),
+    ),
+  );

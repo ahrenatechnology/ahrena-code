@@ -7,21 +7,37 @@ import {
   assignments,
   awk,
   deno,
+  editor,
   evaluate,
   fd,
   find,
   judgeAssignment,
+  lua,
+  make,
   node,
   osascript,
   perl,
+  php,
   python,
+  rscript,
   ruby,
+  sed,
   shell,
   source,
   swift,
+  tar,
+  tclsh,
   trap,
 } from "./answerShellCode.ts";
 import { git } from "./answerShellGit.ts";
+import {
+  namesWritten,
+  PLAIN,
+  PREFIXES,
+  READERS,
+  RUNNERS,
+  writesProtected,
+} from "./answerShellProtected.ts";
 import {
   aws,
   cloud,
@@ -57,7 +73,7 @@ import {
   type ShellVerdict,
   type Words,
 } from "./answerShellWords.ts";
-import { namesProtectedPath } from "./protectedPaths.ts";
+import { expandHome } from "./protectedPaths.ts";
 import { parseShellCommands, type ShellCommand, type ShellWord } from "./readOnlyShell.ts";
 import { contains, resolveReal } from "./readRoots.ts";
 
@@ -74,8 +90,17 @@ function judgeLine(line: string, context: Context): ShellVerdict {
   const commands = parseShellCommands(line);
   if (commands === null) return "needs-ask";
   const words = commands.flatMap((command) => command.words);
+  let { movedTo } = context;
+  for (const {
+    words: [program, target],
+  } of commands)
+    if (/^(cd|pushd)$/.test(program?.text ?? "") && target !== undefined) {
+      const { cwd, home } = context.options;
+      movedTo = NodePath.resolve(movedTo ?? cwd ?? "/", expandHome(target.text, home));
+    }
   const inner: Context = {
     ...context,
+    movedTo,
     moved: context.moved || commands.some((c) => /^(cd|pushd)$/.test(c.words[0]?.text ?? "")),
     // `for TMPDIR in` and `read TMPDIR` set it too.
     ownTmpdir: context.ownTmpdir || words.some(({ text }) => /^TMPDIR($|=)/.test(text)),
@@ -140,11 +165,55 @@ const reading =
 
 const PACKAGE_VALUED = new Set(["--filter", "-F", "-C", "--dir", "--prefix", "--cwd", "-w"]);
 
+// Emptying a package cache or store.
+const clearsCache = (args: Words): boolean =>
+  texts(args).some(
+    (word, index) =>
+      /^(clean|clear|purge|remove|rm|delete|prune)$/.test(word) &&
+      /^(cache|store)$/.test(args[index - 1]?.text ?? ""),
+  );
+
+// `vp test`, `pnpm --filter x run test`: what follows are the test runner's filters and paths.
+function runsTests(args: Words): boolean {
+  const at = firstOperand(args, PACKAGE_VALUED);
+  const [first = "", second = ""] = texts(args.slice(at, at + 2));
+  return /^(t|test(:.*)?)$/.test(first) || (first === "run" && /^test(:|$)/.test(second));
+}
+
 // Only the subcommand publishes, so only a computed one asks.
 const packageManager: Rule = (args) =>
   ask(
-    texts(args).some((word) => /^(publish|unpublish|deprecate|dist-tag|owner)$/.test(word)) ||
-      args[firstOperand(args, PACKAGE_VALUED)]?.splits === true,
+    !runsTests(args) &&
+      (clearsCache(args) ||
+        texts(args).some((word) => /^(publish|unpublish|deprecate|dist-tag|owner)$/.test(word)) ||
+        args[firstOperand(args, PACKAGE_VALUED)]?.splits === true),
+  );
+
+// `--pre` runs its program on every file searched, and `--hostname-bin` runs its own.
+const rg: Rule = (args) =>
+  ask(
+    hasUnresolvedOption(args) ||
+      args.some((arg, index) => {
+        const option = /^--(?:pre|hostname-bin)(?:=(.*))?$/s.exec(arg.text);
+        return option !== null && !READERS.has(option[1] ?? args[index + 1]?.text ?? "");
+      }),
+  );
+
+const cargo: Rule = (args, context, command) =>
+  worst([
+    ask(/^(clean|cache)$/.test(subcommand(args.filter((arg) => !arg.text.startsWith("+"))))),
+    packageManager(args, context, command),
+  ]);
+
+const pythonOrPip: Rule = (args, context, command) =>
+  worst([python(args, context, command), ask(texts(args).includes("pip") && clearsCache(args))]);
+
+const sysctl: Rule = (args) =>
+  ask(
+    hasUnresolvedOption(args) ||
+      hasShortFlag(args, /[wpf]/) ||
+      hasLongFlag(args, ["--write", "--load", "--system"]) ||
+      args.some((arg) => arg.text.includes("=")),
   );
 
 const bun: Rule = (args, context, command) =>
@@ -161,37 +230,12 @@ const kill: Rule = (args) => {
   return ask(!(/^-(0|l|L)$/.test(first) || (first === "-s" && second === "0")));
 };
 
-// The words a file command writes to: the destination of a copy, every operand of the others.
-function writtenBy(program: string, args: Words): ReadonlyArray<string> {
-  const operands = texts(args).filter((word) => !isOption(word));
-  if (program !== "cp" && program !== "install") return operands;
-  const at = texts(args).findIndex((word) => /^(-t|--target-directory)(=|$)/.test(word));
-  const target = at === -1 ? undefined : (args[at]!.text.split("=")[1] ?? args[at + 1]?.text);
-  const destination = target ?? operands.at(-1) ?? "";
-  // Into a directory, the copy takes the source's name.
-  return [destination, ...operands.map((word) => `${destination}/${NodePath.basename(word)}`)];
-}
-
-const writesProtected = (words: ReadonlyArray<string>, context: Context): ShellVerdict =>
-  ask(
-    words.some((word) =>
-      namesProtectedPath(word, {
-        cwd: context.moved ? null : context.options.cwd,
-        home: context.options.home,
-      }),
-    ),
-  );
-
-const writer =
-  (program: string): Rule =>
-  (args, context) =>
-    writesProtected(writtenBy(program, args), context);
-
 const DESTRUCTIVE = (
   "sudo doas su pkill killall shred mkfs shutdown reboot halt poweroff rimraf del-cli " +
   "ssh sftp telnet nc ncat netcat socat ftp lftp gh-pages hub " +
   "vercel netlify fly flyctl heroku wrangler supabase firebase serverless sls cdk sam pulumi " +
-  "ansible ansible-playbook psql mysql mariadb mongosh mongo redis-cli stripe PowerShell pwsh"
+  "ansible ansible-playbook psql mysql mariadb mongosh mongo redis-cli stripe PowerShell pwsh " +
+  "sqlite3 wipefs fdisk parted at batch"
 )
   .toLowerCase()
   .split(" ");
@@ -199,8 +243,8 @@ const DESTRUCTIVE = (
 const RULES: Readonly<Record<string, Rule>> = {
   ...Object.fromEntries(MESSAGE_SENDERS.map((name) => [name, messageSender])),
   ...Object.fromEntries(DESTRUCTIVE.map((name) => [name, needsAsk])),
-  ...Object.fromEntries(["tee", "cp", "mv", "ln", "install"].map((name) => [name, writer(name)])),
   rm,
+  rg,
   git,
   gh,
   glab,
@@ -230,7 +274,13 @@ const RULES: Readonly<Record<string, Rule>> = {
   yarn: packageManager,
   bun,
   vp: packageManager,
-  cargo: packageManager,
+  cargo,
+  pip: (args) => ask(clearsCache(args)),
+  journalctl: (args) =>
+    ask(hasLongFlag(args, ["--vacuum-size", "--vacuum-time", "--vacuum-files", "--rotate"])),
+  sysctl,
+  defaults: reading("read read-type find domains help", ["-host"]),
+  simctl: (args) => ask(texts(args).some((word) => /^(delete|erase)$/.test(word))),
   uv: packageManager,
   poetry: packageManager,
   mvn: (args) => ask(args.some((arg) => /(^|:)deploy$/.test(arg.text))),
@@ -246,7 +296,21 @@ const RULES: Readonly<Record<string, Rule>> = {
   launchctl: reading("list print blame"),
   systemctl: reading("status list-units list-unit-files show cat is-active is-enabled", ["--user"]),
   crontab: (args) => ask(!args.every((arg) => arg.text === "-l")),
-  diskutil: reading("list info"),
+  // `diskutil apfs` groups its own verbs.
+  diskutil: (args) => {
+    const [verb = "list", nested = ""] = texts(args);
+    return ask(!(/^(list|info)$/.test(verb) || (verb === "apfs" && /^list/i.test(nested))));
+  },
+  tmutil: reading(
+    "listbackups listlocalsnapshots listlocalsnapshotdates latestbackup destinationinfo status " +
+      "machinedirectory isexcluded compare uniquesize calculatedrift version help",
+  ),
+  brew: (args) =>
+    ask(
+      args[firstOperand(args)]?.dynamic === true ||
+        (/^(cleanup|autoremove|uninstall|remove|rm|zap)$/.test(subcommand(args)) &&
+          !args.some((arg) => arg.text === "-n" || arg.text === "--dry-run")),
+    ),
   chmod: (args) => ask(hasShortFlag(args, /R/) || hasLongFlag(args, ["--recursive"])),
   chown: (args) => ask(hasShortFlag(args, /R/) || hasLongFlag(args, ["--recursive"])),
   dd: (args) => ask(args.some((arg) => arg.text.startsWith("of="))),
@@ -270,48 +334,74 @@ const RULES: Readonly<Record<string, Rule>> = {
   typeset: assignments,
   local: assignments,
   readonly: assignments,
-  python,
-  python3: python,
+  python: pythonOrPip,
+  python3: pythonOrPip,
   node,
+  tsx: node,
+  "ts-node": node,
+  php,
+  lua,
+  rscript,
+  tclsh,
   deno,
   ruby,
   perl,
   swift,
   osascript,
   awk,
+  gawk: awk,
+  mawk: awk,
+  nawk: awk,
+  sed,
+  gsed: sed,
+  vi: editor,
+  vim: editor,
+  nvim: editor,
+  ex: editor,
+  make,
+  gmake: make,
+  tar,
+  gtar: tar,
+  bsdtar: tar,
 };
 
-// `python3.12` runs what `python3` does.
+// `python3.12` runs what `python3` does, and `mkfs.ext4` what `mkfs` does.
 const ruleFor = (program: string): Rule | undefined => {
-  const name = program.replace(/^(python3?|ruby|perl|node)[\d.]*$/, "$1");
+  const name = program
+    .replace(/^(python3?|ruby|perl|node|php|lua|pip)[\d.]*$/, "$1")
+    .replace(/^mkfs\..*/, "mkfs");
   return Object.hasOwn(RULES, name) ? RULES[name] : undefined;
 };
 
-// Programs that run the command named by their own arguments, at a position their options decide.
-const WRAPPERS = new Set(
-  (
-    "env command builtin exec nohup nice ionice time timeout gtimeout stdbuf setsid caffeinate " +
-    "xargs parallel watch flock chronic busybox toybox script unbuffer npx bunx pnpm npm yarn vp bun uv mise docker podman " +
-    "arch xcrun aws-vault poetry"
-  ).split(" "),
-);
+// A program with no rule that is not plain may run the command its arguments name, as may these.
+const PACKAGE_RUNNERS = "npm pnpm yarn bun vp uv poetry".split(" ");
+const ALSO_LAUNCHES = new Set([...PACKAGE_RUNNERS, "docker", "podman"]);
+// An image named `test` is no test subcommand, so a container host is not one of these.
+const startsTests = (program: string, args: Words): boolean =>
+  PACKAGE_RUNNERS.includes(program) && runsTests(args);
 const STDIN_ARGUMENTS = new Set(["xargs", "parallel"]);
-// Those that take a whole command as one word, and after which option.
-const COMMAND_TEXT = new Set(["env", "watch", "flock", "script"]);
-const CALLS = new Set(["npx", "npm", "pnpm", "yarn", "bunx"]);
+// Behind these, a runner's name is the program they start, unless an option takes it as its value.
+const LAUNCHERS = new Set([
+  ...PREFIXES,
+  ..."npm pnpm yarn bun vp uv poetry npx bunx uvx pipx".split(" "),
+]);
+const NAMES_A_VALUE =
+  /^(-[IpwFC]|--(package|with|with-requirements|from|workspace|filter|dir|cwd|prefix|python))$/;
 
-function wrapped(program: string, args: Words, input: boolean, context: Context): ShellVerdict {
+function launched(program: string, args: Words, input: boolean, context: Context): ShellVerdict {
   const fed: Words = STDIN_ARGUMENTS.has(program)
     ? [{ text: "$stdin", dynamic: true, substituted: true, splits: true }]
     : [];
   const verdicts: Array<ShellVerdict> = ["allowed"];
   for (const [index, arg] of args.entries()) {
-    if (COMMAND_TEXT.has(program) && /\s/.test(arg.text))
-      verdicts.push(judgeLine(arg.text.replace(/^(-S|--split-string=)/, ""), context));
-    if (CALLS.has(program) && /^(-c|--call)$/.test(arg.text))
-      verdicts.push(judgeLine(args[index + 1]?.text ?? "", context));
+    // An argument of several words may be a whole command line, also behind `--option=`.
+    if (/\s/.test(arg.text))
+      verdicts.push(judgeLine(arg.text.replace(/^(-S|--[\w-]+=)/, ""), context));
     if (program === "env") verdicts.push(judgeAssignment(arg.text, context) ?? "allowed");
     const name = programOf(arg);
+    const filtersFollow = RUNNERS.has(name) || startsTests(name, args.slice(index + 1));
+    if (filtersFollow && LAUNCHERS.has(program) && !NAMES_A_VALUE.test(args[index - 1]?.text ?? ""))
+      break;
     const rule = ruleFor(name);
     if (rule === undefined) continue;
     if (fed.length > 0 && name === "rm") return "needs-ask";
@@ -352,7 +442,15 @@ function judgeCommand(command: ShellCommand, context: Context): ShellVerdict {
     return worst([...verdicts, "needs-ask"]);
   const rule = ruleFor(program);
   if (rule !== undefined) verdicts.push(rule(args, context, command));
-  if (WRAPPERS.has(program)) verdicts.push(wrapped(program, args, command.fed, context));
+  // `command -v` only looks a name up.
+  const looksUp =
+    program === "command" &&
+    args.slice(0, firstOperand(args)).some((arg) => /^-p*[vV][pvV]*$/.test(arg.text));
+  const launches = ALSO_LAUNCHES.has(program)
+    ? !startsTests(program, args)
+    : !looksUp && rule === undefined && !PLAIN.has(program);
+  verdicts.push(namesWritten(program, args, launches, context));
+  if (launches) verdicts.push(launched(program, args, command.fed, context));
   return worst(verdicts);
 }
 

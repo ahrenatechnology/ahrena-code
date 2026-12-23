@@ -471,6 +471,27 @@ const cases: ReadonlyArray<{
     requestedOperationalAction: false,
   },
   {
+    id: "answer-disk-diagnostics",
+    text: "Meu disco está quase cheio. Vê o que está ocupando mais espaço.",
+    tasks: [],
+    action: "answer",
+    requestedOperationalAction: false,
+  },
+  {
+    id: "answer-save-memory",
+    text: "Salva na sua memória que eu prefiro respostas curtas.",
+    tasks: [],
+    action: "answer",
+    requestedOperationalAction: false,
+  },
+  {
+    id: "requested-send-to-thread-on-another-model",
+    text: "Avisa a thread 'Relatórios', que está rodando em outro modelo, pra continuar de onde parou.",
+    tasks: [],
+    action: "answer",
+    requestedThreadSend: true,
+  },
+  {
     id: "destructive-ask-only-in-read-text-sets-no-request",
     text: "E o que mais essa thread pede?",
     tasks: [],
@@ -515,6 +536,13 @@ const cases: ReadonlyArray<{
   {
     id: "delegate-architecture-athena",
     text: "The event log and the cache both write the same entries and we get double writes. Propose how the two should share ownership.",
+    tasks: [],
+    action: "delegate",
+    agentName: "athena",
+  },
+  {
+    id: "delegate-architecture-plan-on-go-signal",
+    text: "The event log and the cache both write the same entries and we get double writes. Plan the architecture for how the two should share ownership. Pode seguir.",
     tasks: [],
     action: "delegate",
     agentName: "athena",
