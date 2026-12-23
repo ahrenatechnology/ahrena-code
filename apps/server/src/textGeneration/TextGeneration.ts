@@ -36,6 +36,8 @@ export type {
   ThreadTitleGenerationResult,
   TranscriptionPostProcessingInput,
   TranscriptionPostProcessingResult,
+  WorkflowDraftGenerationInput,
+  WorkflowDraftGenerationResult,
 } from "@t3tools/provider-core/server/textGeneration";
 
 export class TextGeneration extends Context.Service<TextGeneration, ProviderTextGeneration>()(
@@ -48,7 +50,8 @@ type TextGenerationOp =
   | "generateBranchName"
   | "generateThreadTitle"
   | "generateReviewGuide"
-  | "generateTranscriptionPostProcessing";
+  | "generateTranscriptionPostProcessing"
+  | "generateWorkflowDraft";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -265,6 +268,22 @@ export const make = Effect.gen(function* () {
         null,
         (service, modelSelection) =>
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
+      );
+    }),
+    generateWorkflowDraft: Effect.fn("TextGeneration.generateWorkflowDraft")(function (input) {
+      return generate(
+        "generateWorkflowDraft",
+        input.modelSelection,
+        null,
+        (service, modelSelection) =>
+          service.generateWorkflowDraft?.({ ...input, modelSelection }) ??
+          Effect.fail(
+            new TextGenerationError({
+              operation: "generateWorkflowDraft",
+              detail: "The selected provider cannot draft workflows.",
+              unsupported: true,
+            }),
+          ),
       );
     }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {

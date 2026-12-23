@@ -210,6 +210,19 @@ export const makeLazyProviderTextGeneration = Effect.fn("ProviderTextGeneration.
       );
 
     return {
+      generateWorkflowDraft: (input) =>
+        Effect.flatMap(
+          resolve("generateWorkflowDraft"),
+          (service) =>
+            service.generateWorkflowDraft?.(input) ??
+            Effect.fail(
+              new TextGenerationError({
+                operation: "generateWorkflowDraft",
+                detail: `${options.driver} cannot draft workflows.`,
+                unsupported: true,
+              }),
+            ),
+        ),
       generateTranscriptionPostProcessing: (input) =>
         Effect.flatMap(resolve("generateTranscriptionPostProcessing"), (service) =>
           service.generateTranscriptionPostProcessing(input),

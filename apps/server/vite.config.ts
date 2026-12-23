@@ -1,5 +1,6 @@
 import "vite-plus/test/config";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- tsdown needs the asset path when it reads this config.
+// oxlint-disable effecttsgo/node-builtin-import -- tsdown needs asset paths and contents when it reads this config.
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { defineConfig, mergeConfig } from "vite-plus";
 
@@ -22,6 +23,10 @@ export { shouldBundleCliDependency };
 
 const repoEnv = loadRepoEnv();
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
+const workflowsSkillPath = NodePath.join(
+  import.meta.dirname,
+  "../../skills/ahrena-workflows/SKILL.md",
+);
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
   process.env.APP_VERSION?.trim() ||
@@ -154,6 +159,8 @@ export default mergeConfig(
         js: "#!/usr/bin/env node\n",
       },
       define: {
+        // The server drafts workflows from the skill, and packaged builds carry no repo.
+        __AHRENA_WORKFLOWS_SKILL__: JSON.stringify(NodeFS.readFileSync(workflowsSkillPath, "utf8")),
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
         __AHRENA_CODE_TELEMETRY_KEY__: JSON.stringify(

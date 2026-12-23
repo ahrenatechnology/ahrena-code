@@ -279,6 +279,20 @@ export const WorkflowDefinitionSaveInput = Schema.Struct({
   name: Schema.String,
   source: Schema.String,
 });
+/** A file as an editor holds it, saved or not, and what a person asks to have changed in it. */
+export const WorkflowDefinitionDraftInput = Schema.Struct({
+  name: Schema.String,
+  source: Schema.String,
+  request: Schema.String,
+});
+export type WorkflowDefinitionDraftInput = typeof WorkflowDefinitionDraftInput.Type;
+/** A proposed new file. It is neither saved nor run: saving it is `WorkflowDefinitionSaveInput`. */
+export const WorkflowDefinitionDraftResult = Schema.Struct({
+  source: Schema.String,
+  /** What a static read finds wrong with `source`. */
+  problems: Schema.Array(WorkflowDefinitionProblem),
+});
+export type WorkflowDefinitionDraftResult = typeof WorkflowDefinitionDraftResult.Type;
 export const WorkflowDefinitionDeleteInput = Schema.Struct({ name: Schema.String });
 export const WorkflowDefinitionChangeResult = Schema.Struct({
   /** The file was written or deleted. */
