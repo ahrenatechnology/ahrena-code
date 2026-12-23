@@ -66,8 +66,12 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
         if (input.action === "start") {
           const name = yield* required(input.workflow, "workflow");
           const idempotencyKey = yield* required(input.idempotencyKey, "idempotencyKey");
+          const { client } = yield* McpInvocationContext.McpInvocationContext;
           const { runId } = yield* workflows
-            .start(name, input.input === undefined ? {} : input.input, { idempotencyKey })
+            .start(name, input.input === undefined ? {} : input.input, {
+              idempotencyKey,
+              ...(client === undefined ? {} : { startedBy: { label: client.label } }),
+            })
             .pipe(Effect.mapError(refused));
           return yield* workflows.get(runId).pipe(Effect.mapError(refused));
         }

@@ -3968,17 +3968,13 @@ export const layerWsRpc = (
             workflows.get(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
           [WS_METHODS.workflowsAbout]: (input) =>
             workflows.about(input).pipe(Effect.mapError(toWorkflowRequestError)),
-          [WS_METHODS.workflowsStart]: (input) => Workflows.startRequested(workflows, input),
+          [WS_METHODS.workflowsStart]: (input) =>
+            EnvironmentAuth.currentClientCaller(serverAuth, currentSessionId).pipe(
+              Effect.flatMap((startedBy) => Workflows.startRequested(workflows, input, startedBy)),
+            ),
           [WS_METHODS.workflowsAnswer]: (input) =>
-            serverAuth.listClientSessions(currentSessionId).pipe(
-              Effect.map((sessions) =>
-                EnvironmentAuth.clientSessionLabel(
-                  sessions.find((session) => session.current)?.client,
-                ),
-              ),
-              Effect.orElseSucceed(() => EnvironmentAuth.clientSessionLabel(undefined)),
+            EnvironmentAuth.currentClientCaller(serverAuth, currentSessionId).pipe(
               // The label names it to others; the session tells its own client the answer is its own.
-              Effect.map((label) => ({ label, sessionId: currentSessionId })),
               Effect.flatMap((answeredBy) =>
                 workflows.answer(
                   input.runId,

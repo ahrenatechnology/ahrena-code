@@ -215,6 +215,8 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     resumesAt: resumes,
     parentRunId: row.parent_run_id,
     parentStep: row.parent_wait,
+    ...(row.started_by === null ? {} : { startedBy: row.started_by }),
+    ...(row.started_by_session === null ? {} : { startedBySession: row.started_by_session }),
     // Left out of a run with none: most have none, and every run is in each whole list sent.
     ...(row.tags_json === "[]"
       ? {}
@@ -417,6 +419,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         input: payload.input,
         parent: options.parent,
         builtIn: definition.builtIn,
+        startedBy: options.startedBy,
       });
       // The key is unique, so the row holding it is the run, even one another version started.
       const holder = yield* store.runByKey(name, options.idempotencyKey);

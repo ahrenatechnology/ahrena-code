@@ -65,6 +65,8 @@ export interface RunSummaryRow {
   readonly result_json: string | null;
   readonly parent_run_id: string | null;
   readonly parent_wait: string | null;
+  readonly started_by: string | null;
+  readonly started_by_session: string | null;
   readonly pauses: number | bigint;
   /** Paused until a person resumes it, whatever the workflow's `resumeAfter` says. */
   readonly held: number | bigint;
@@ -76,6 +78,12 @@ export interface RunRow extends RunSummaryRow {
   readonly input_json: string | null;
   /** 1 when the workflow that ships with the server started it, 0 when a file did. */
   readonly built_in: number | bigint;
+}
+/** Who started a run, as the server knows them. */
+export interface RunStarter {
+  readonly label: string;
+  /** The client session, where one did. A name is shared; this is not. */
+  readonly sessionId?: string | undefined;
 }
 const CANCEL_STOP_PASS = "engine/cancel-stop-pass";
 
@@ -268,6 +276,7 @@ export class WorkflowStore extends Context.Service<
       readonly parent?: RunParent | undefined;
       /** Whether the workflow that ships with the server is starting it, not a file. */
       readonly builtIn?: boolean | undefined;
+      readonly startedBy?: RunStarter | undefined;
     }) => Effect.Effect<void>;
     readonly runStatus: (
       runId: string,
@@ -602,7 +611,7 @@ export const make = Effect.gen(function* () {
           SELECT run_id FROM workflow_run_references
           WHERE ${sql.in("kind", touchedKinds)} AND kind = ${subject.kind} AND key = ${subject.key}
         ))`;
-  const runColumns = sql`run_id, workflow, idempotency_key, version, engine_tag, title, status, detail, parent_run_id, parent_wait, pauses, held, tags_json, subject_json, started_at, updated_at, ended_at`;
+  const runColumns = sql`run_id, workflow, idempotency_key, version, engine_tag, title, status, detail, parent_run_id, parent_wait, started_by, started_by_session, pauses, held, tags_json, subject_json, started_at, updated_at, ended_at`;
   const summaryColumns = sql`${runColumns}, result_json`;
   const previewColumns = sql`${runColumns}, COALESCE(
     (SELECT preview_json FROM workflow_run_result_previews WHERE run_id = workflow_runs.run_id),
@@ -910,12 +919,14 @@ export const make = Effect.gen(function* () {
       const inserted = yield* sql`
           INSERT INTO workflow_runs (
             run_id, workflow, version, engine_tag, idempotency_key, title, status, input_json,
-            parent_run_id, parent_wait, started_at, updated_at, built_in
+            parent_run_id, parent_wait, started_at, updated_at, built_in, started_by,
+            started_by_session
           ) VALUES (
             ${run.runId}, ${run.workflow}, ${run.version}, ${run.engineTag},
             ${run.idempotencyKey}, ${`${run.workflow} ${run.idempotencyKey}`}, 'running',
             ${jsonText(run.input)}, ${run.parent?.runId ?? null}, ${run.parent?.wait ?? null},
-            ${at}, ${at}, ${run.builtIn === true ? 1 : 0}
+            ${at}, ${at}, ${run.builtIn === true ? 1 : 0}, ${run.startedBy?.label ?? null},
+            ${run.startedBy?.sessionId ?? null}
           )
           ON CONFLICT DO NOTHING
           RETURNING run_id
