@@ -8,17 +8,19 @@ import type {
   IssueRef,
   ThreadId,
 } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
+import { toastManager } from "~/components/ui/toast";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useAnyEnvironmentHiding, useEnvironmentThreadRefs } from "~/state/entities";
 import { issueEnvironment } from "~/state/issues";
 import { environmentPresentations } from "~/state/presentation";
 import { useEnvironmentQuery } from "~/state/query";
 import { environmentThreadShells } from "~/state/threads";
-import { buildThreadRouteParams } from "~/threadRoutes";
+import { buildThreadRouteParams, isThreadRoutePathname } from "~/threadRoutes";
 
 import { IssueDevelopment, type IssueDevelopmentThreads } from "./IssueDevelopment";
 import { issueStartAction } from "./issueDevelopment.logic";
@@ -46,7 +48,9 @@ export function IssueDevelopmentContainer({
   openKey,
   onSelectPullRequest,
 }: IssueDevelopmentContainerProps): ReactNode {
+  const gt = useGT();
   const navigate = useNavigate();
+  const router = useRouter();
   const issue = {
     tracker: detail.tracker,
     host: detail.host,
@@ -83,11 +87,15 @@ export function IssueDevelopmentContainer({
       ? { status: "ready", threads: visible }
       : { status: relations.error === null ? "loading" : "failed" };
 
-  const openThread = (threadId: ThreadId) =>
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
-    });
+  const openThread = (threadId: ThreadId) => {
+    const ref = scopeThreadRef(environmentId, threadId);
+    // Navigating to the current route changes nothing on screen, so the click looks broken.
+    if (isThreadRoutePathname(router.state.location.pathname, ref)) {
+      toastManager.add({ type: "info", title: gt`This thread is already open beside the panel.` });
+      return;
+    }
+    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+  };
 
   return (
     <IssueDevelopment
