@@ -1544,6 +1544,13 @@ export const ServerSettings = Schema.Struct({
   maxHeavyAgentRuns: MaxHeavyAgentRuns.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_MAX_HEAVY_AGENT_RUNS)),
   ),
+  /**
+   * The linked environment that runs the `implementation`, `test` and `review`
+   * tasks Ahrena Auto delegates without naming a machine; null is this machine.
+   */
+  defaultExecutionEnvironmentId: Schema.NullOr(EnvironmentId).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   // Keep existing installations enabled; disabling only gates new actions, never stored work.
   frameworkAgentCatalogEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
@@ -1705,6 +1712,8 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Claude and Codex predict the next prompt after completed turns. On unless stored false; see `ServerSettingsFullWire`. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Claude is steered from `gh` API commands to Ahrena's GitHub tools. Open threads follow after a restart. */
+  githubToolSteeringEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Beta: harnesses compact a thread's context beside the turn. Codex threads follow a change at their next turn. */
   backgroundCompactionEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -2425,6 +2434,7 @@ const ModelSelectionPatch = Schema.Struct({
 
 export const ServerSettingsPatch = Schema.Struct({
   maxHeavyAgentRuns: Schema.optionalKey(MaxHeavyAgentRuns),
+  defaultExecutionEnvironmentId: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
   frameworkAgentCatalogEnabled: Schema.optionalKey(Schema.Boolean),
   frameworkAutoEnabled: Schema.optionalKey(Schema.Boolean),
   autoPersona: Schema.optionalKey(AutoPersona),
@@ -2561,6 +2571,7 @@ export const ServerSettingsPatch = Schema.Struct({
   projectProviderPolicies: Schema.optionalKey(ProjectProviderPoliciesPatch),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
+  githubToolSteeringEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),
   mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
   dismissedMcpSignIns: Schema.optionalKey(Schema.Array(Schema.String)),

@@ -20,6 +20,7 @@ import WorkflowOpenedRunReceiptsMigration from "../../persistence/Migrations/122
 import WorkflowRunTagIndexMigration from "../../persistence/Migrations/123_WorkflowRunTagIndex.ts";
 import WorkflowRunResultPreviewsMigration from "../../persistence/Migrations/131_WorkflowRunResultPreviews.ts";
 import WorkflowRunBuiltInMigration from "../../persistence/Migrations/164_WorkflowRunBuiltIn.ts";
+import WorkflowRunStartedByMigration from "../../persistence/Migrations/165_WorkflowRunStartedBy.ts";
 import { WorkflowAgents } from "../WorkflowAgents.ts";
 import * as WorkflowEngine from "../WorkflowEngine.ts";
 import { unavailable, WorkflowForge } from "../WorkflowForge.ts";
@@ -137,6 +138,7 @@ const play = Effect.fnUntraced(function* (
       Effect.andThen(WorkflowRunTagIndexMigration),
       Effect.andThen(WorkflowRunResultPreviewsMigration),
       Effect.andThen(WorkflowRunBuiltInMigration),
+      Effect.andThen(WorkflowRunStartedByMigration),
     ),
     database,
   );

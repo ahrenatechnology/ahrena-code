@@ -633,6 +633,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.maxHeavyAgentRuns !== DEFAULT_UNIFIED_SETTINGS.maxHeavyAgentRuns
       ? [gt`Heavy runs at once on this machine`]
       : []),
+    ...(settings.defaultExecutionEnvironmentId !==
+    DEFAULT_UNIFIED_SETTINGS.defaultExecutionEnvironmentId
+      ? [gt`Default execution machine`]
+      : []),
     ...(settings.defaultThreadEnvMode !== DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode
       ? [gt`New thread mode`]
       : []),
@@ -771,6 +775,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       backgroundActivityProfile: DEFAULT_UNIFIED_SETTINGS.backgroundActivityProfile,
       automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
       providerHealthRefreshInterval: DEFAULT_UNIFIED_SETTINGS.providerHealthRefreshInterval,
+      defaultExecutionEnvironmentId: DEFAULT_UNIFIED_SETTINGS.defaultExecutionEnvironmentId,
       defaultThreadEnvMode: DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode,
       newWorktreesStartFromOrigin: DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin,
       addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
@@ -1995,6 +2000,46 @@ function PromptSuggestionsRow() {
   );
 }
 
+function GitHubToolSteeringRow() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["githubToolSteeringEnabled"]);
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...setting("github-tool-steering")}
+      settingKeys={["githubToolSteeringEnabled"]}
+      description={gt`In GitHub projects, Claude uses Ahrena Code's tools instead of gh to read pull requests and issues, and in Supervised to change them too. Open threads may need a restart to pick up a change.`}
+      resetAction={
+        mixed ||
+        settings.githubToolSteeringEnabled !==
+          DEFAULT_UNIFIED_SETTINGS.githubToolSteeringEnabled ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset GitHub tools for agents to default`}
+            onClick={() =>
+              updateSettings({
+                githubToolSteeringEnabled: DEFAULT_UNIFIED_SETTINGS.githubToolSteeringEnabled,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["githubToolSteeringEnabled"]}
+          checked={settings.githubToolSteeringEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ githubToolSteeringEnabled: Boolean(checked) })
+          }
+          aria-label={gt`GitHub tools for agents`}
+        />
+      }
+    />
+  );
+}
+
 /** The Providers panel can render without a settings scope, as its tests do; this row needs one. */
 export function CompactIdleThreadsRow() {
   return useOptionalSettingsScope() === null ? null : <ScopedCompactIdleThreadsRow />;
@@ -2446,6 +2491,7 @@ export function ThreadsSettingsPanel() {
           }
         />
         <PromptSuggestionsRow />
+        <GitHubToolSteeringRow />
         <AdvancedSettings
           targetIds={[setting("thread-title-instructions").id, setting("response-streaming").id]}
         >

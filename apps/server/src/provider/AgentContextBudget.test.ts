@@ -328,6 +328,12 @@ const claudeSystemAppend = () => {
     resume: false,
     cwd: null,
     mcpServers: { "ahrena-code": { type: "http", url: "http://127.0.0.1/mcp" } },
+    // A default GitHub thread: the rule is on, under Full access. Supervised's list is longer.
+    permissionMode: "bypassPermissions",
+    githubToolGuard: {
+      repository: { host: "github.com", owner: "acme", name: "app" },
+      linkFenced: false,
+    },
   });
   return typeof systemPrompt === "object" && "append" in systemPrompt ? systemPrompt.append : "";
 };

@@ -109,6 +109,7 @@ import {
 } from "./RestartBackgroundNote.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { resolveGitHubToolGuard } from "./githubToolGuard.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ContextWindowDetailCache from "./ContextWindowDetailCache.ts";
@@ -695,6 +696,15 @@ export const layerWithOptions = (
             Effect.map((settings) => settings.promptSuggestionsEnabled),
             Effect.orElseSucceed(() => false),
           );
+      const githubToolGuard = (threadId: ThreadId) =>
+        Option.isNone(serverSettings) || Option.isNone(projectService)
+          ? Effect.undefined
+          : resolveGitHubToolGuard({
+              threadId,
+              settings: serverSettings.value.getSettings,
+              thread: projectionStore.getThread(threadId),
+              project: projectService.value.getShell,
+            });
       // Labs flag, read live: Codex picks it up when a thread loads, the others at once.
       const backgroundCompactionEnabled = Option.isNone(serverSettings)
         ? Effect.succeed(false)
@@ -3217,6 +3227,7 @@ export const layerWithOptions = (
                             ? frameworkConfig.value.stateDir + "/ahrena"
                             : "",
                           persona,
+                          { memoryFiles: runtime.autoMemoryRoot !== undefined },
                         ),
                       catch: (cause) =>
                         new ProviderAdapter.ProviderAdapterTurnStartError({
@@ -3259,6 +3270,8 @@ export const layerWithOptions = (
                           { userFiles: autoOffersUserFiles(runtime.driver) },
                           spentSendApprovals,
                           isOwnThreadOf(input.threadId),
+                          runtime.autoMemoryRoot,
+                          runtime.autoMemoryProject,
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3372,6 +3385,8 @@ export const layerWithOptions = (
                           { userFiles: autoOffersUserFiles(runtime.driver) },
                           spentSendApprovals,
                           isOwnThreadOf(input.threadId),
+                          runtime.autoMemoryRoot,
+                          runtime.autoMemoryProject,
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3762,6 +3777,8 @@ export const layerWithOptions = (
                           cwd: auto.cwd,
                           attachmentsDir,
                           scratchRoot,
+                          memoryRoot: entry.runtime.autoMemoryRoot,
+                          memoryProject: entry.runtime.autoMemoryProject,
                           sendDraft,
                         })
                       )
@@ -3823,6 +3840,8 @@ export const layerWithOptions = (
                             cwd: auto.cwd,
                             attachmentsDir,
                             scratchRoot,
+                            memoryRoot: entry.runtime.autoMemoryRoot,
+                            memoryProject: entry.runtime.autoMemoryProject,
                             sendDraft,
                           }),
                         ),
@@ -4254,6 +4273,7 @@ export const layerWithOptions = (
                       ? {}
                       : { contextWindowDetails: contextWindowDetails.value }),
                     backgroundCompaction: backgroundCompactionEnabled,
+                    githubToolGuard,
                     ...(input.resumeFromSession === undefined
                       ? {}
                       : { resumeFromSession: input.resumeFromSession }),

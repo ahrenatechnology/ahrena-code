@@ -88,6 +88,8 @@ export class Workflows extends Context.Service<
         readonly idempotencyKey: string;
         /** The run that waits for this one. A run started with a key has one parent or none. */
         readonly parent?: WorkflowStore.RunParent;
+        /** The client that asked for the run, as the server knows it. */
+        readonly startedBy?: WorkflowStore.RunStarter;
         /** The version to run, when the caller holds a definition. Without it, the newest. */
         readonly version?: number;
         /** What a new run is about. A start that finds its run already there leaves it be. */
@@ -229,9 +231,13 @@ const refuse = Effect.fn("Workflows.disabled")(function* () {
 export const startRequested = (
   workflows: Workflows["Service"],
   input: WorkflowStartInput,
+  startedBy?: WorkflowStore.RunStarter,
 ): Effect.Effect<WorkflowStartResult, WorkflowRequestError> =>
   workflows
-    .start(input.workflow, input.payload, { idempotencyKey: input.idempotencyKey })
+    .start(input.workflow, input.payload, {
+      idempotencyKey: input.idempotencyKey,
+      ...(startedBy === undefined ? {} : { startedBy }),
+    })
     .pipe(Effect.mapError((error) => new WorkflowRequestError({ message: error.message })));
 
 /** The service with nothing registered and no engine behind it. */

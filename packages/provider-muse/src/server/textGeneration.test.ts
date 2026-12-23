@@ -142,6 +142,16 @@ it.layer(NodeServices.layer)("Muse text generation", (it) => {
     }),
   );
 
+  it.effect("marks a reply it cannot decode as invalid", () =>
+    Effect.gen(function* () {
+      const test = fixture(finish("not JSON"));
+      const service = yield* test.make;
+      expect(yield* service.generateThreadTitle(titleInput).pipe(Effect.flip)).toMatchObject({
+        invalidReply: true,
+      });
+    }),
+  );
+
   it.effect("settles when the transport closes before completion", () =>
     Effect.gen(function* () {
       const test = fixture();

@@ -93,6 +93,7 @@ import {
 } from "@t3tools/client-runtime/workflows";
 import type { WorkflowPaneTab } from "./workflowPane.logic";
 import { WorkflowReferenceChip } from "./WorkflowReferences";
+import { WorkflowRunStarter } from "./WorkflowRunStarter";
 import { useWorkflowThreadOpen } from "./useWorkflowThreadOpen";
 
 /** An agent's thread, as a step names it: the linked environment it is in, or null for this one. */
@@ -571,6 +572,7 @@ export function WorkflowRunFeed({
                 </Var>
               </T>
             </span>
+            <WorkflowRunStarter startedBy={run.startedBy} />
             {run.status === "paused" ? null : (
               <>
                 <span aria-hidden>·</span>

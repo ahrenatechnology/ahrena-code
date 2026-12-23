@@ -160,6 +160,13 @@ describe("searchSettings", () => {
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
 
+  it.each(["default execution machine", "workstation", "delegation", "remote"])(
+    "finds the default execution machine row by %s (#646 #644/AC-7)",
+    (query) => {
+      expect(searchSettings(query).map((item) => item.id)).toContain("default-execution-machine");
+    },
+  );
+
   it("finds keybinding commands by label, command id, and default key", () => {
     expect(searchSettings("toggle sidebar")[0]?.id).toBe("keybinding-sidebar.toggle");
     expect(searchSettings("sidebar.toggle")[0]?.id).toBe("keybinding-sidebar.toggle");

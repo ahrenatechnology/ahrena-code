@@ -90,6 +90,7 @@ import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -128,6 +129,7 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { isHeavyTaskRole } from "../orchestration-v2/HeavyRunGate.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import { requireChildTitle } from "./requireChildTitle.ts";
@@ -1616,6 +1618,9 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  // A task in a linked environment is counted against Auto's handoff limit only after it has
+  // launched there, so one thread's Auto delegations take turns from the check to the record.
+  const autoHandoffLocks = yield* KeyedLock.make<ThreadId>();
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -2153,6 +2158,45 @@ const make = Effect.gen(function* () {
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
 
+  /**
+   * Where Auto's heavy task with no target runs: the person's default execution
+   * machine, or here, with the line that says so, when it does not answer.
+   */
+  const placeOnDefaultMachine = Effect.fn("OrchestratorMcpService.placeOnDefaultMachine")(
+    function* (scope: McpThreadInvocationScope, requested: string | undefined) {
+      const here = { environmentId: undefined, fallback: undefined };
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const machine = PeerForwarding.remoteTarget(
+        scope,
+        settings.defaultExecutionEnvironmentId ?? undefined,
+      );
+      if (machine === undefined) return here;
+      const there = { environmentId: machine, fallback: undefined };
+      // A retry goes where the accepted delegation went, whatever answers now.
+      if (requested !== undefined) {
+        const commandId = stableCommandId({
+          scope,
+          requestKey: requested,
+          operation: "delegate-task",
+        });
+        if (yield* threadManagement.hasReceipt(commandId)) return here;
+        if (
+          yield* threadManagement.hasReceipt(
+            RemoteDelegation.remoteDelegateCommandId(scope, requested),
+          )
+        ) {
+          return there;
+        }
+      }
+      if (yield* remoteDelegation.answers(scope, machine)) return there;
+      return {
+        environmentId: undefined,
+        fallback:
+          "The default execution machine did not answer, so this task runs on this machine.",
+      };
+    },
+  );
+
   const taskNotFound = Effect.fn("OrchestratorMcpService.taskNotFound")(function* (
     scope: McpThreadInvocationScope,
     taskId: NodeId,
@@ -2354,6 +2398,7 @@ const make = Effect.gen(function* () {
     const result = {
       taskId: task.id,
       childThreadId: task.childThreadId,
+      ...(task.fallback === undefined ? {} : { fallback: task.fallback }),
       link: formatThreadLink(
         { environmentId: scope.environmentId, threadId: task.childThreadId },
         childControls.thread.title,
@@ -3403,31 +3448,73 @@ const make = Effect.gen(function* () {
         input.title,
       );
       const title = firstLineTitle(checkedTitle) ?? checkedTitle;
-      const environmentId =
-        input.target === undefined
-          ? undefined
-          : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
-      if (input.target !== undefined && environmentId !== undefined) {
-        const { parent } = yield* loadThreadCaller(callerScope, "delegate_task");
-        if (parent.thread.agentSelection?.id === AHRENA_AUTO_ID) {
-          return yield* failure(
-            "invalid_request",
-            "Ahrena Auto delegates locally with the current account and model. Omit target.",
-          );
-        }
-        yield* requireCapability(callerScope);
-        const scope = yield* requireThreadScope(callerScope, "delegate_task");
+      const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
+      const auto = parent.thread.agentSelection?.id === AHRENA_AUTO_ID;
+      // Auto picks where a task runs, never who pays for it or which model does it.
+      if (
+        auto &&
+        [
+          input.target?.providerInstanceId,
+          input.target?.driverKind,
+          input.target?.model,
+          input.target?.options,
+        ].some((picked) => picked !== undefined)
+      ) {
+        return yield* failure(
+          "invalid_request",
+          "Ahrena Auto may only pick the machine and project (target.environmentId and target.projectId). Omit the other target fields.",
+        );
+      }
+      if (auto && (!input.agentSelection || !input.handoff)) {
+        return yield* failure(
+          "invalid_request",
+          "Ahrena Auto requires agentSelection and handoff.",
+        );
+      }
+      const placement =
+        auto && input.target === undefined && isHeavyTaskRole(input.role)
+          ? yield* placeOnDefaultMachine(scope, input.clientRequestId)
+          : {
+              environmentId: PeerForwarding.remoteTarget(callerScope, input.target?.environmentId),
+              fallback: undefined,
+            };
+      const { environmentId } = placement;
+      const holdingHandoff = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        auto ? autoHandoffLocks.withLock(scope.thread.threadId, effect) : effect;
+      if (environmentId !== undefined) {
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId } = yield* remoteDelegation.delegate(scope, {
+        const delegation = remoteDelegation.delegate(scope, {
           ...input,
           title,
           target: { ...input.target, environmentId },
         });
+        const { taskId } = yield* holdingHandoff(
+          // Auto's other delegations wait on this one, so a silent machine is given up on.
+          // Both keys are idempotent, so a retry finds what already started there.
+          auto
+            ? delegation.pipe(
+                Effect.timeoutOrElse({
+                  duration: Duration.millis(MAX_WAIT_TIMEOUT_MS),
+                  orElse: () =>
+                    Effect.logWarning("remote-delegation.launch-unanswered", {
+                      environmentId,
+                      parentThreadId: scope.thread.threadId,
+                    }).pipe(
+                      Effect.andThen(
+                        failure(
+                          "orchestration_error",
+                          "The linked environment did not answer in time, and the task may already be running there. Retry with the same clientRequestId so no second task starts.",
+                        ),
+                      ),
+                    ),
+                }),
+              )
+            : delegation,
+        );
         return yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
       }
-      const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
       if (
         input.target?.projectId !== undefined &&
         input.target.projectId !== parent.thread.projectId
@@ -3435,15 +3522,6 @@ const make = Effect.gen(function* () {
         return yield* failure(
           "invalid_request",
           "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
-        );
-      }
-      if (
-        parent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
-        (!input.agentSelection || !input.handoff || input.target !== undefined)
-      ) {
-        return yield* failure(
-          "invalid_request",
-          "Ahrena Auto requires agentSelection and handoff; omit target to preserve the current account and model.",
         );
       }
       const parentRun =
@@ -3469,7 +3547,7 @@ const make = Effect.gen(function* () {
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target: auto ? undefined : input.target,
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
@@ -3594,8 +3672,8 @@ const make = Effect.gen(function* () {
           // ThreadManagementService.dispatch is the chokepoint for this command
           // type's own enablement check, using the same command id and its
           // receipt-replay exemption, so no separate assert runs here.
-          const result = yield* threadManagement
-            .dispatch({
+          const result = yield* holdingHandoff(
+            threadManagement.dispatch({
               type: "delegated_task.request",
               createdBy: "agent",
               creationSource: "mcp",
@@ -3608,6 +3686,7 @@ const make = Effect.gen(function* () {
               ...(input.lane ? { lane: input.lane } : {}),
               ...(input.agentSelection ? { agentSelection: input.agentSelection } : {}),
               ...(input.handoff ? { handoff: input.handoff } : {}),
+              ...(placement.fallback === undefined ? {} : { fallback: placement.fallback }),
               title,
               modelSelection: target.modelSelection,
               runtimeMode,
@@ -3617,17 +3696,17 @@ const make = Effect.gen(function* () {
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
               completionWake: input.mode === "wait" ? "settled_only" : "always",
-            })
-            .pipe(
-              Effect.mapError((error) =>
-                error._tag === "ThreadManagementProviderInstanceDisabledError"
-                  ? threadManagementFailure(error)
-                  : failure(
-                      "orchestration_error",
-                      `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
-              ),
-            );
+            }),
+          ).pipe(
+            Effect.mapError((error) =>
+              error._tag === "ThreadManagementProviderInstanceDisabledError"
+                ? threadManagementFailure(error)
+                : failure(
+                    "orchestration_error",
+                    `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                  ),
+            ),
+          );
           const taskEvent = result.storedEvents.find(
             (stored) =>
               stored.event.type === "subagent.updated" &&

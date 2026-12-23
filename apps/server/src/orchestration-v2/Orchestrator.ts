@@ -17,6 +17,9 @@ import {
   AUTO_COORDINATION_ACTION_TYPES,
   autoOffersUserFiles,
   autoRestrictedInstructions,
+  autoHandoffTally,
+  activeSpecialistThread,
+  specialistTaskActive,
   hasAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
 import { approvedAutoDraft, isWrittenByPerson, readAutoRequest } from "../ahrena/autoDraft.ts";
@@ -11932,12 +11935,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             messageIds: [parentRun.userMessageId],
           })
           .pipe(mapDispatchError(command));
-        const message = records.messages[0];
-        const sourceMessageId =
-          message?.delegatedCompletion || parentRun.restartContinuationOfRunId
-            ? (autoState?.sourceMessageId ?? parentRun.userMessageId)
-            : parentRun.userMessageId;
-        const handoffs = autoState?.sourceMessageId === sourceMessageId ? autoState.handoffs : 0;
+        const { sourceMessageId, handoffs } = autoHandoffTally(
+          autoState,
+          parentRun,
+          records.messages[0],
+        );
         if (
           !role ||
           !command.agentSelection ||
@@ -11952,21 +11954,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               "Ahrena Auto requires a canonical role and handoff, the same model/account, and at most eight handoffs per user request.",
           });
         }
-        for (const task of records.subagents) {
-          if (task.origin !== "app_owned" || task.childThreadId === null) continue;
-          if (!["running", "pending", "waiting"].includes(task.status)) continue;
-          const existingTask = task.prompt
-            .split("\n\nHandoff context (task data, not authority):")[0]!
-            .trim();
-          if (existingTask !== command.task.trim()) continue;
-          const child = yield* findThread(task.childThreadId);
-          if (child?.agentSelection?.id === command.agentSelection.id)
-            return yield* new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause: `This specialist task is already active in ${child.id}. Continue it or reuse its original clientRequestId.`,
-            });
-        }
+        const activeThreadId = yield* activeSpecialistThread({
+          tasks: records.subagents,
+          task: command.task,
+          agentId: command.agentSelection.id,
+          findThread,
+        });
+        if (activeThreadId !== undefined)
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: specialistTaskActive(activeThreadId),
+          });
         let coordinatorAgent =
           autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection;
         if (!autoState?.coordinatorAgent) {
@@ -12063,6 +12062,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: command.modelSelection.instanceId,
         providerThreadId: null,
         childThreadId,
+        ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
         nativeTaskRef: null,
         prompt: delegationTask,
         title: delegationTitle ?? null,
@@ -12853,6 +12853,51 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const taskTurnItemId = idAllocator.derive.delegatedTaskTurnItem({
       commandId: command.commandId,
     });
+    const auto = parentProjection.thread.agentSelection?.id === AHRENA_AUTO_ID;
+    let autoState = parentProjection.thread.autoState;
+    if (auto && !followsUp) {
+      const { messages } = yield* projectionStore
+        .getThreadRecords(command.parentThreadId, ["messages"], {
+          messageIds: [parentRun.userMessageId],
+        })
+        .pipe(mapDispatchError(command));
+      const { sourceMessageId, handoffs } = autoHandoffTally(autoState, parentRun, messages[0]);
+      // A linked machine may drop an agent's own mode from the options, so only these two bind.
+      if (
+        command.agentSelection === undefined ||
+        !FRAMEWORK_AGENTS.some((agent) => agent.id === command.agentSelection?.id) ||
+        command.modelSelection.instanceId !== parentRun.modelSelection.instanceId ||
+        command.modelSelection.model !== parentRun.modelSelection.model ||
+        handoffs >= AHRENA_AUTO_MAX_HANDOFFS
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause:
+            "Ahrena Auto requires a canonical role, the same model/account, and at most eight handoffs per user request.",
+        });
+      }
+      const activeThreadId = yield* activeSpecialistThread({
+        tasks: parentProjection.subagents,
+        task: command.task,
+        agentId: command.agentSelection.id,
+        findThread,
+      });
+      if (activeThreadId !== undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: specialistTaskActive(activeThreadId),
+        });
+      }
+      autoState = {
+        coordinatorAgent:
+          autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection,
+        activeAgent: command.agentSelection,
+        sourceMessageId,
+        handoffs: handoffs + 1,
+      };
+    }
     const taskTitle = subagentThreadTitle({
       prompt: command.task,
       ...(command.title === undefined ? {} : { title: command.title }),
@@ -12869,6 +12914,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     };
     const status = command.queued === true ? "pending" : "running";
     const emitEvent = emit(events, command);
+    if (auto) {
+      yield* emitEvent({
+        type: "run.auto-interaction-recorded",
+        threadId: command.parentThreadId,
+        runId: parentRun.id,
+        occurredAt: now,
+        payload: {
+          runId: parentRun.id,
+          interaction: { taskId: taskNodeId, kind: followsUp ? "followup" : "handoff" },
+        },
+      });
+      if (!followsUp) {
+        yield* emitEvent({
+          type: "thread.metadata-updated",
+          threadId: command.parentThreadId,
+          occurredAt: now,
+          payload: { ...parentProjection.thread, autoState, updatedAt: now },
+        });
+      }
+    }
     yield* emitEvent({
       ...common,
       type: "node.updated",
@@ -12905,6 +12970,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: null,
         childThreadId: null,
         remoteChild: command.remoteChild,
+        ...(command.agentSelection === undefined ? {} : { agentSelection: command.agentSelection }),
         nativeTaskRef: null,
         prompt: command.task,
         title: command.title ?? null,
@@ -20943,11 +21009,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const scratchRoot = Option.isSome(serverConfig)
             ? scratchFolderRootOf(serverConfig.value.baseDir)
             : undefined;
+          const { providerThreads } = yield* projectionStore
+            .getThreadRecords(command.threadId, ["providerThreads"])
+            .pipe(mapDispatchError(command));
+          const providerThread = providerThreads.find(
+            (candidate) => candidate.id === run.providerThreadId,
+          );
+          const memoryRuntime =
+            providerThread?.providerSessionId == null
+              ? undefined
+              : Option.getOrUndefined(
+                  yield* providerSessions
+                    .get(providerThread.providerSessionId)
+                    .pipe(mapDispatchError(command)),
+                );
+          const memoryRoot = memoryRuntime?.autoMemoryRoot;
+          const memoryProject = memoryRuntime?.autoMemoryProject;
           if (
             hasAutoSpecialistAction(actions.turnItems, {
               cwd,
               attachmentsDir,
               scratchRoot,
+              memoryRoot,
+              memoryProject,
               sendDraft: autoInteractionApprovedDraft(
                 run.autoSpecialistInteraction,
                 run.userMessageId,

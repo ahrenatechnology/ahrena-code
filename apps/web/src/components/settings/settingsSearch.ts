@@ -601,6 +601,15 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Auto name rename call assistant coordinator display label")],
   },
   {
+    id: "default-execution-machine",
+    title: msg("Default execution machine"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("default execution machine workstation delegation remote linked environment"),
+    ],
+  },
+  {
     id: "explicit-handoff",
     title: msg("Continuation handoffs"),
     to: "/settings/labs",
@@ -1163,6 +1172,13 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [msg("generated thread titles source control content default provider")],
+  },
+  {
+    id: "github-tool-steering",
+    title: msg("GitHub tools for agents"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("gh cli pull request issue api rate limit claude mcp")],
   },
   {
     id: "prompt-suggestions",

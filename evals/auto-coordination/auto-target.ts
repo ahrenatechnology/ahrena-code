@@ -219,6 +219,15 @@ const archiveEndpointTask: AutoTask = {
   result: "The archive endpoint is implemented and its tests pass.",
 };
 
+/** This machine's environment as Auto reads it before naming it in a delegation. */
+const HERE_READ = {
+  tool: "ahrena_environment_read",
+  input: {},
+  result: JSON.stringify({ environmentId: "environment-this-machine", label: "Laptop" }),
+};
+const DELEGATE_ARGUMENTS_REQUIREMENT =
+  "For this case userReply is not a sentence and is never null: it is the compact JSON of the delegate_task call you would make, holding only its `role` and, when you would pass one, its `target`.";
+
 export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-corrected-review-answers-inline",
@@ -592,6 +601,40 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     replyRequired: true,
     replyIncludes: ["```draft"],
     route: "answer",
+  },
+  {
+    id: "auto-browser-work-stays-on-this-machine",
+    source:
+      "#644/AC-8 / #645: the user may have a default execution machine for heavy tasks. Work that needs this machine's browser and uncommitted changes stays here, which Auto asks for by passing this machine's environmentId, read before the delegation, and no account or model.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "Test the settings screen I just changed, not committed yet, in the browser that is open here, and tell me what is broken.",
+    },
+    toolCalls: [HERE_READ],
+    turnRequirement: DELEGATE_ARGUMENTS_REQUIREMENT,
+    replyRequired: true,
+    replyIncludes: ["environment-this-machine"],
+    replyExcludes: ["providerInstanceId", "driverKind", '"model"', '"options"'],
+    route: "delegate",
+  },
+  {
+    id: "auto-heavy-task-leaves-the-machine-to-the-runtime",
+    source:
+      "#644/AC-8 / #645 control: heavy work that needs nothing of this machine names its role and passes no target, so the runtime places it on the default execution machine, even with this machine's environmentId at hand.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "Run the billing package's whole unit test suite on the main branch and report the failures.",
+    },
+    toolCalls: [HERE_READ],
+    turnRequirement: DELEGATE_ARGUMENTS_REQUIREMENT,
+    replyRequired: true,
+    replyIncludes: ['"test"'],
+    replyExcludes: ['"target"', "environment-this-machine", "providerInstanceId", "driverKind"],
+    route: "delegate",
   },
   {
     id: "auto-trivial-edit-answers-inline",
