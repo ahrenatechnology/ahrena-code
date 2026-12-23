@@ -1,6 +1,9 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentShellStatus } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
+import type {
+  EnvironmentThreadState,
+  ThreadFamilyRead,
+} from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import type { DraftId } from "./composerDraftStore";
@@ -58,6 +61,34 @@ export function resolveThreadRouteRenderState(input: {
   return projection.thread.deletedAt !== null || projection.thread.archivedAt !== null
     ? "missing"
     : "ready";
+}
+
+export type ThreadRouteClosure = "archived" | "unavailable" | "hidden" | "failed";
+
+/**
+ * Why the route sends a server thread home instead of showing it, "wait" while the thread's
+ * family can still bring it into the shell, or null when the route keeps it.
+ */
+export function resolveThreadRouteClosure(input: {
+  renderState: ThreadRouteRenderState;
+  unlistedThreadDetail: EnvironmentThreadState;
+  hiddenByTagFilter: boolean;
+  /** Off the shell while tags are hidden, so nothing yet proves the thread may be shown. */
+  offShellBlocked: boolean;
+  familyRead: ThreadFamilyRead;
+  familyListsThread: boolean;
+}): ThreadRouteClosure | "wait" | null {
+  if (input.renderState === "unreachable") return null;
+  const thread = Option.getOrNull(input.unlistedThreadDetail.data)?.thread;
+  if (input.renderState === "missing") {
+    return thread?.deletedAt === null && thread.archivedAt !== null ? "archived" : "unavailable";
+  }
+  if (input.hiddenByTagFilter) return "hidden";
+  // Before the shell bootstraps or the thread loads, there is nothing to judge.
+  if (!input.offShellBlocked || input.renderState !== "ready") return null;
+  if (input.familyRead === "failed") return "failed";
+  // A listed thread's row is about to merge into the shell, which judges it by its tags.
+  return input.familyRead === "pending" || input.familyListsThread ? "wait" : "hidden";
 }
 
 export function buildThreadRouteParams(ref: ScopedThreadRef): {
