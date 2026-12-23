@@ -2604,6 +2604,29 @@ export function summarizeT3ToolCalls(
               );
       break;
     }
+    case "github-quota": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Checked GitHub quota ${{ count }} time`,
+                other: part`Checked GitHub quota ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to check GitHub quota ${{ count }} time`,
+                other: part`Tried to check GitHub quota ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "ci-logs": {
       const count = selected.length;
       label = done

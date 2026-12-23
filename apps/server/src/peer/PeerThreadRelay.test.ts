@@ -9,6 +9,7 @@ import {
   OrchestrationV2TurnItem,
   type PeerLinkThreadReadError,
   PEER_LINK_THREAD_HISTORY_ROUTE,
+  PEER_LINK_THREAD_ITEM_ROUTE,
   PEER_LINK_THREAD_STREAM_ROUTE,
   ThreadId,
   TurnItemId,
@@ -160,7 +161,7 @@ const serveBox = <E = never, R = never>(options?: {
     );
     const publish = (event: OrchestrationV2DomainEvent) =>
       eventSink.write({ events: [event] }).pipe(Effect.map((stored) => stored[0]!));
-    return { ...peer, publish, endStream, closed, snapshotSequence };
+    return { ...peer, publish, endStream, closed, snapshotSequence, threads: realThreads };
   });
 
 /** A, holding the link and relaying B's threads to its own clients. */
@@ -274,6 +275,52 @@ it.effect("serves a thread only to a link's own session", () =>
       expect(yield* statusOf({ authorization: linkBearer, origin: "https://app.t3.codes" })).toBe(
         403,
       );
+    }),
+  ).pipe(Effect.provide(Layer.merge(NodeHttpServer.layerTest, FetchHttpClient.layer))),
+);
+
+it.effect("serves a linked environment a GitHub quota item without its logins", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const now = DateTime.makeUnsafe("2026-10-05T00:00:00.000Z");
+      const quota = yield* decodeTurnItem({
+        id: boxItem,
+        threadId: boxThread,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        type: "dynamic_tool",
+        status: "completed",
+        title: null,
+        toolName: "mcp__ahrena-code__github_quota",
+        input: {},
+        output: { balances: [{ source: "gh", login: "octo-login" }] },
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      });
+      const b = yield* serveBox({ turnItems: [quota] });
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b, "read-only");
+      const { token } = yield* a.links.resolve(box.environmentId);
+      const http = yield* HttpClient.HttpClient;
+      const response = yield* http.execute(
+        HttpClientRequest.get(
+          `${b.url}${PEER_LINK_THREAD_ITEM_ROUTE}?thread=${encodeURIComponent(boxThread)}&item=${encodeURIComponent(boxItem)}`,
+        ).pipe(HttpClientRequest.setHeaders({ authorization: `Bearer ${token}` })),
+      );
+      const linked = yield* response.text;
+
+      expect(response.status).toBe(200);
+      expect(linked).toContain("github_quota");
+      expect(linked).not.toContain("octo-login");
+      // The owner's own read is the stored item.
+      const own = yield* b.threads.getTurnItem({ threadId: boxThread, itemId: boxItem });
+      expect(own.item).toMatchObject({ output: { balances: [{ login: "octo-login" }] } });
     }),
   ).pipe(Effect.provide(Layer.merge(NodeHttpServer.layerTest, FetchHttpClient.layer))),
 );

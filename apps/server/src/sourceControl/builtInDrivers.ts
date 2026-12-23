@@ -4,6 +4,7 @@ import type {
   SourceControlDriverInstance,
 } from "@t3tools/source-control-core/server/driver";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import * as SourceControlUsage from "@t3tools/source-control-core/server/SourceControlUsage";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -77,6 +78,8 @@ export const make = Effect.gen(function* () {
     const scope = yield* Scope.fork(serverScope);
     const instance = yield* driver.make.pipe(
       Scope.provide(scope),
+      // The first caller builds the driver, whose own fibers must not be charged to it.
+      Effect.provideService(SourceControlUsage.Spender, undefined),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
     loaded.set(kind, instance);

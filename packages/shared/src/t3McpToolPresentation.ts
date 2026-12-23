@@ -90,6 +90,7 @@ export type T3McpToolSummaryAction =
   | "merge-pr"
   | "review-pr"
   | "ci-logs"
+  | "github-quota"
   | "ci-rerun"
   | "browser"
   | "device"
@@ -225,6 +226,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "pull-request",
   ),
   ci_logs: tool(["Read", "Reading", "Read", "CI logs"], "ci-logs", "pull-request"),
+  github_quota: tool(["Check", "Checking", "Checked", "GitHub quota"], "github-quota"),
   ci_rerun: tool(["Re-run", "Re-running", "Re-ran", "CI"], "ci-rerun", "pull-request"),
   pull_request_merge: tool(
     ["Merge", "Merging", "Merged", "a pull request"],
