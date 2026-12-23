@@ -415,6 +415,7 @@ const layerStartupDependencies = (options: {
             }),
           ),
         prepareRun: () => Effect.void,
+        isScratchFolderProject: () => Effect.succeed(false),
       }),
     ),
     Layer.succeed(

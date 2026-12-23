@@ -4124,6 +4124,8 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     phase: Schema.Literals(["worktree", "setup"]),
+    /** Why the previous attempt failed, when this one is its single automatic retry. */
+    retryAfter: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     type: Schema.Literal("prepared-run.fail"),
