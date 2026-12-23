@@ -306,8 +306,6 @@ export class ThreadLaunchService extends Context.Service<
       | ThreadLaunchRepositoryUnusableError
       | TaskFolderError
     >;
-    /** True for Scratch and for a folder inside it that is not a repository: never a worktree. */
-    readonly isScratchFolderProject: (projectId: ProjectId) => Effect.Effect<boolean>;
     /** True only when the project's folder is known not to be a Git repository. */
     readonly isNonGitProject: (projectId: ProjectId) => Effect.Effect<boolean>;
     /**
@@ -660,21 +658,6 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
   });
-
-  const isScratchFolderProject: ThreadLaunchService["Service"]["isScratchFolderProject"] =
-    Effect.fn("ThreadLaunchService.isScratchFolderProject")(function* (projectId) {
-      if (yield* managedFolders.isScratchProject(projectId)) return true;
-      const root = yield* managedFolders.scratchRoot;
-      const project = yield* projects
-        .getById(projectId)
-        .pipe(Effect.orElseSucceed(() => Option.none()));
-      return (
-        Option.isSome(root) &&
-        Option.isSome(project) &&
-        isWithinRoot(path, project.value.workspaceRoot, root.value) &&
-        (yield* isNonGitProject(projectId))
-      );
-    });
 
   /**
    * A recorded worktree strategy can outlive the ref it names: tasks saved before
@@ -2232,7 +2215,6 @@ const make = Effect.gen(function* () {
   return ThreadLaunchService.of({
     launch,
     checkWorktreeBase,
-    isScratchFolderProject,
     isNonGitProject,
     childWorktreeRepositories,
     resolveClientWorkspaceStrategy,

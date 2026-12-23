@@ -74,7 +74,6 @@ import {
 } from "../sourceControl/threadPullRequests.ts";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-  WORKSPACE_MISSING_ERROR_CODE,
   type ChatAttachment,
   CommandId,
   type GuestMessageId,
@@ -18693,10 +18692,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const repeats = turnItems.some(
       (item) =>
         item.type === "error" &&
-        (!isRetryableTurnFailure(item.failure) ||
-          item.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE ||
-          item.failure.code === WORKSPACE_MISSING_ERROR_CODE ||
-          item.failure.code === "project_provider_policy_denied"),
+        // No provider turn: preparation or session start failed, after its own retries or for good.
+        (item.providerTurnId === null || !isRetryableTurnFailure(item.failure)),
     );
     if (preparationRetried || repeats) return false;
     const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);

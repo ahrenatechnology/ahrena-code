@@ -36,6 +36,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
@@ -79,7 +80,7 @@ const scope: McpInvocationScope = {
   issuedAt: 1,
 };
 
-type ParentWorkspace = "scratch" | "folder" | "repository";
+type ParentWorkspace = "scratch" | "scratch-subfolder" | "folder" | "repository";
 
 interface CoordinatorOptions {
   readonly workspace: ParentWorkspace;
@@ -110,6 +111,12 @@ const createParentProject = Effect.fn("test.createParentProject")(function* (
   if (workspace === "folder") {
     const fileSystem = yield* FileSystem.FileSystem;
     projectRoot = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-birth-retry-plain-" });
+  } else if (workspace === "scratch-subfolder") {
+    // A project of its own on a folder inside the Scratch root, which is not Scratch itself.
+    const fileSystem = yield* FileSystem.FileSystem;
+    yield* folders.ensureScratchProject;
+    projectRoot = `${Option.getOrThrow(yield* folders.scratchRoot)}/plain-project`;
+    yield* fileSystem.makeDirectory(projectRoot, { recursive: true });
   } else {
     const git = yield* GitVcsDriver.GitVcsDriver;
     const author = ["-c", "user.name=t", "-c", "user.email=t@example.test"];
@@ -319,7 +326,10 @@ const withCoordinator = <A, E, R>(
     }),
   ).pipe(Effect.provide(NodeServices.layer));
 
-const failure = (message: string, failureClass: "provider_error" | "validation_error") =>
+const failure = (
+  message: string,
+  failureClass: "provider_error" | "validation_error" | "permission_error",
+) =>
   makeProviderFailure({
     cause: new Error(message),
     message,
@@ -346,16 +356,18 @@ describe("delegated task birth", () => {
     ),
   );
 
-  it.live("#607/AC-1 #607/AC-5 a folder that is not a repository is refused at once", () =>
-    withCoordinator({ workspace: "folder" }, (c) =>
-      Effect.gen(function* () {
-        const error = yield* Effect.flip(c.delegate);
-        assert.include(error.message, c.projectRoot);
-        assert.include(error.message, "is not a Git repository");
-        assert.include(error.message, 'isolation "shared"');
-        assert.isUndefined(yield* c.task);
-      }),
-    ),
+  it.live.each(["folder", "scratch-subfolder"] as const)(
+    "#607/AC-1 #607/AC-5 a %s project that is not a repository is refused at once",
+    (workspace) =>
+      withCoordinator({ workspace }, (c) =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(c.delegate);
+          assert.include(error.message, c.projectRoot);
+          assert.include(error.message, "is not a Git repository");
+          assert.include(error.message, 'isolation "shared"');
+          assert.isUndefined(yield* c.task);
+        }),
+      ),
   );
 
   it.live("#607/AC-2 a workspace preparation that fails once is retried in silence", () =>
@@ -402,9 +414,16 @@ describe("delegated task birth", () => {
       cause: "is not a Git repository",
       attempts: 0,
     },
+    {
+      name: "a disabled provider",
+      options: { workspace: "repository" },
+      cause: "is disabled",
+      attempts: 1,
+      disableProvider: true,
+    },
   ] as const)(
     "#607/AC-5 $name is reported at once, without a second attempt",
-    ({ options, cause, attempts }) =>
+    ({ options, cause, attempts, ...row }) =>
       withCoordinator(options, (c, { worktreeAttempts }) =>
         Effect.gen(function* () {
           const run = (yield* c.projection(parentThreadId)).runs[0]!;
@@ -426,6 +445,13 @@ describe("delegated task birth", () => {
           });
           const childThreadId = (yield* c.task)!.childThreadId!;
           const childRun = (yield* c.projection(childThreadId)).runs[0]!;
+          if ("disableProvider" in row) {
+            // Switched off after the request was accepted, before its workspace is prepared.
+            const settings = yield* ServerSettings.ServerSettingsService;
+            yield* settings.updateSettings({
+              providerInstances: { [instanceId]: { driver, enabled: false } },
+            });
+          }
           yield* c.threadLaunch.prepareRun({
             commandId,
             threadId: childThreadId,
@@ -486,15 +512,17 @@ describe("delegated task birth", () => {
     ),
   );
 
-  it.live("#607/AC-5 a first turn that fails for good is reported at once", () =>
-    withCoordinator({ workspace: "repository" }, (c) =>
-      Effect.gen(function* () {
-        yield* c.delegate;
-        yield* c.until(c.childTurnCount(1));
-        yield* c.endTurn(c.childTurns()[0]!, failure("bad request", "validation_error"));
-        yield* c.until(c.taskIs("failed"));
-        assert.lengthOf(c.childTurns(), 1);
-      }),
-    ),
+  it.live.each(["validation_error", "permission_error"] as const)(
+    "#607/AC-5 a first turn that fails with %s is reported at once",
+    (failureClass) =>
+      withCoordinator({ workspace: "repository" }, (c) =>
+        Effect.gen(function* () {
+          yield* c.delegate;
+          yield* c.until(c.childTurnCount(1));
+          yield* c.endTurn(c.childTurns()[0]!, failure("refused", failureClass));
+          yield* c.until(c.taskIs("failed"));
+          assert.lengthOf(c.childTurns(), 1);
+        }),
+      ),
   );
 });
