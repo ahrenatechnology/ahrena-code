@@ -245,17 +245,21 @@ describe("GitHubIssueTracker", () => {
         const text =
           request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
         let response: unknown = [];
+        let status = 200;
         if (request.url === "https://api.github.com/graphql") {
           const { variables } = decodeVariables(text);
           const issue = variables["number"] === 42 ? { id: "I_42", state: "OPEN" } : null;
           response = { data: { repository: { issue: issue && { ...issue, stateReason: null } } } };
         } else {
           writes.push(`${request.method} ${request.url} ${text}`.trim());
+          if (request.method === "GET") response = [{ name: "Needs Repro" }, { name: "a/b" }];
+          if (request.url.endsWith("/labels/gone")) status = 404;
         }
         return Effect.succeed(
           HttpClientResponse.fromWeb(
             request,
             new Response(JSON.stringify(response), {
+              status,
               headers: { "content-type": "application/json" },
             }),
           ),
@@ -264,7 +268,7 @@ describe("GitHubIssueTracker", () => {
       const api = yield* GitHubIssueTracker.make.pipe(Effect.provide(transport(http)));
       const target = { cwd: "/w", host: "github.com", scope: "acme/web", key: "42" };
       yield* api.setLabels!({ ...target, labels: ["p1"], applied: true });
-      yield* api.setLabels!({ ...target, labels: ["needs repro", "a/b"], applied: false });
+      yield* api.setLabels!({ ...target, labels: ["needs repro", "gone", "a/b"], applied: false });
       expect(
         yield* Effect.flip(api.setLabels!({ ...target, key: "50", labels: ["p1"], applied: true })),
       ).toMatchObject({ operation: "setLabels", reason: "not-found" });
@@ -275,7 +279,8 @@ describe("GitHubIssueTracker", () => {
       const labels = "https://api.github.com/repos/acme/web/issues/42/labels";
       expect(writes).toEqual([
         `POST ${labels} {"labels":["p1"]}`,
-        `DELETE ${labels}/needs%20repro`,
+        `GET ${labels}?per_page=100`,
+        `DELETE ${labels}/Needs%20Repro`,
         `DELETE ${labels}/a%2Fb`,
       ]);
     }),

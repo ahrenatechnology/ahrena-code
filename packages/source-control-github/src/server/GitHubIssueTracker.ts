@@ -28,6 +28,7 @@ import {
   planningStatusesOf,
   toPlanningState,
   decodeCreatedIssueJson,
+  decodeIssueLabelsJson,
   decodeIssueMetadataJson,
   toIssueCandidates,
   toIssueComments,
@@ -514,8 +515,23 @@ export const make = Effect.gen(function* () {
         yield* write("POST", "", { labels: input.labels });
         return;
       }
+      // GitHub answers 404 for a label the issue does not carry, the same as for a refused write.
+      const response = yield* api
+        .rest({ host: input.host, operation: "setLabels", path: `${path}/labels?per_page=100` })
+        .pipe(Effect.mapError(fail("setLabels")));
+      const carried = decodeIssueLabelsJson(response.body);
+      if (Result.isFailure(carried)) {
+        return yield* new IssueTrackerError({
+          tracker: KIND,
+          operation: "setLabels",
+          reason: "failed",
+          detail: "GitHub returned an unreadable list of labels.",
+          cause: carried.failure,
+        });
+      }
+      const removed = new Set(input.labels.map((label) => label.trim().toLowerCase()));
       yield* Effect.forEach(
-        input.labels,
+        carried.success.filter((label) => removed.has(label.trim().toLowerCase())),
         (label) => write("DELETE", `/${encodeURIComponent(label)}`),
         { discard: true },
       );
