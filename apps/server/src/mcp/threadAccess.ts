@@ -7,6 +7,7 @@ import {
   EnvironmentId,
   isProviderNativeSubagentThread,
   isRuntimeModeAbove,
+  linkOriginIsFenced,
   OrchestratorMcpFailure,
   orchestratorMcpReadOnlySubagentSend,
   type ProjectId,
@@ -256,6 +257,69 @@ export const assertTargetWithinLimits = (
         }),
     ),
   );
+
+const fencedSessionOf = ({ linkOrigin }: Pick<OrchestrationV2ThreadShell, "linkOrigin">) =>
+  linkOrigin !== undefined && linkOriginIsFenced(linkOrigin) ? linkOrigin.sessionId : undefined;
+
+/** True when the router recorded that the user asked, in the calling turn, for a send to a thread. */
+const userAskedForThreadSend = Effect.fn("mcp.userAskedForThreadSend")(function* (
+  threads: ThreadManagement.ThreadManagementService["Service"],
+  thread: NonNullable<McpInvocationContext.McpInvocationScope["thread"]>,
+) {
+  const records = yield* threads
+    .getThreadRecords(thread.threadId, ["runs"], {
+      runStatuses: ThreadManagement.ACTIVE_RUN_STATUSES,
+    })
+    .pipe(Effect.mapError(unavailable));
+  const run = ThreadManagement.latestActiveRun(records);
+  const decision = run?.autoSpecialistInteraction?.runtimeDecision;
+  return (
+    run?.providerInstanceId === thread.providerInstanceId &&
+    decision?.requestId === run.userMessageId &&
+    decision.action === "answer" &&
+    decision.requestedThreadSend === true
+  );
+});
+
+/**
+ * Refuses a send to a thread running above the sender's modes, and returns the modes it was held
+ * to. The one exception is the runtime mode of a thread of the user's own that they asked, in this
+ * turn, to have it sent to.
+ */
+export const assertSendWithinLimits = Effect.fn("mcp.assertSendWithinLimits")(function* (
+  sender: Pick<Caller, "scope" | "threads" | "limits">,
+  target: Pick<
+    OrchestrationV2ThreadShell,
+    "id" | "runtimeMode" | "interactionMode" | "linkOrigin" | "deletedAt"
+  >,
+) {
+  const { scope, threads } = sender;
+  let { limits } = sender;
+  const above = isRuntimeModeAbove(target.runtimeMode, limits.runtimeMode);
+  if (above && scope.thread !== undefined && target.deletedAt === null) {
+    const shell = yield* threads
+      .getThreadShell(scope.thread.threadId)
+      .pipe(Effect.mapError(unavailable));
+    if (
+      shell !== null &&
+      fencingLinkOrigin({ scope, caller: shell })?.sessionId === fencedSessionOf(target) &&
+      (yield* userAskedForThreadSend(threads, scope.thread))
+    ) {
+      limits = { ...limits, runtimeMode: target.runtimeMode };
+    }
+  }
+  yield* assertTargetWithinLimits(limits, target, scope.client).pipe(
+    Effect.mapError((error) =>
+      error.code === "runtime_mode_escalation_denied" && scope.thread !== undefined
+        ? new OrchestratorMcpFailure({
+            code: error.code,
+            message: `Refused by the permission-mode rule: thread "${target.id}" runs in ${target.runtimeMode} runtime mode, above the sender's ${limits.runtimeMode}. Such a send is allowed only to one of the user's own threads, when they asked for it in the current request. In an Auto chat the user can ask for this send explicitly, in their own words; otherwise have them act directly in the target thread. This call does not create an approval request.`,
+          })
+        : error,
+    ),
+  );
+  return limits;
+});
 
 /** Sends refuse provider-run subagents before any dispatch or claim, so the refusal can name the parent. */
 export const assertSendableThread = (

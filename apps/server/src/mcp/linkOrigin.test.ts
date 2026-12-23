@@ -4,10 +4,12 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   ContextTransferId,
+  DEFAULT_FRAMEWORK_AGENT,
   EnvironmentId,
   EventId,
   MessageId,
   NodeId,
+  type OrchestrationV2Command,
   type OrchestrationV2Run,
   type OrchestratorMcpThreadListResult,
   ProjectId,
@@ -74,13 +76,18 @@ const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: () => Effect.die("No provider process needed for these commands"),
 };
+const otherInstanceId = ProviderInstanceId.make("codex-other");
 
 const makeTestLayer = () => {
   const layerDatabase = SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer));
   const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "t3-link-origin-" }).pipe(
     Layer.provide(NodeServices.layer),
   );
-  const layerSettings = ServerSettings.layerTest();
+  const layerSettings = ServerSettings.layerTest({
+    providerInstances: {
+      [otherInstanceId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+    },
+  });
   const layerEnvironment = Layer.succeed(
     ServerEnvironment.ServerEnvironment,
     ServerEnvironment.ServerEnvironment.of({
@@ -99,7 +106,10 @@ const makeTestLayer = () => {
   );
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "link-origin" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    ProviderAdapterRegistry.layerFromAdapters([
+      adapter,
+      { ...adapter, instanceId: otherInstanceId },
+    ]),
     { databaseLayer: layerDatabase, runEffectWorker: false, threadGroupsEnabled: true },
   );
   const layerOrchestration = ThreadManagement.layer.pipe(
@@ -285,6 +295,189 @@ const usersOwnThread = Effect.gen(function* () {
     creationSource: "web",
   });
   return threadId;
+});
+
+const createThread = Effect.fn(function* (
+  name: string,
+  input: Partial<Extract<OrchestrationV2Command, { type: "thread.create" }>> = {},
+) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const threadId = ThreadId.make(`thread:${name}`);
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make(`create:${name}`),
+    threadId,
+    projectId,
+    title: name,
+    modelSelection: { instanceId, model: "gpt-5" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+    ...input,
+  });
+  return threadId;
+});
+
+/** An Auto chat in a turn the user wrote, with the router's `answer` decision recorded on it. */
+const autoSender = Effect.fn(function* (
+  name: string,
+  options: {
+    readonly asked?: boolean;
+    readonly interactionMode?: "plan" | "default";
+  } = {},
+) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const threadId = yield* createThread(name, {
+    runtimeMode: "approval-required",
+    interactionMode: options.interactionMode ?? "default",
+    agentSelection: DEFAULT_FRAMEWORK_AGENT,
+  });
+  yield* orchestrator.dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make(`ask:${name}`),
+    threadId,
+    messageId: MessageId.make(`ask:${name}`),
+    text: "Tell the release thread the pipeline is ready",
+    attachments: [],
+    createdBy: "user",
+    creationSource: "web",
+    dispatchMode: { type: "start_immediately" },
+  });
+  const run = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+  yield* orchestrator.dispatch({
+    type: "auto.request.resolve",
+    commandId: CommandId.make(`route:${name}`),
+    threadId,
+    runId: run.id,
+    attemptId: run.activeAttemptId!,
+    childThreadId: null,
+    proposal: {
+      action: "answer",
+      taskId: null,
+      agentSelection: null,
+      handoff: "Send the message to the thread.",
+      ...(options.asked === true ? { requestedThreadSend: true } : {}),
+    },
+  });
+  return {
+    environmentId: boxEnvironmentId,
+    requestNamespace: `provider-session:${name}`,
+    thread: {
+      threadId,
+      providerSessionId: `provider-session:${name}`,
+      providerInstanceId: instanceId,
+    },
+    client: undefined,
+    capabilities: new Set(["orchestration"]),
+    issuedAt: 0,
+  } satisfies McpInvocationContext.McpInvocationScope;
+});
+
+const send = (scope: McpInvocationContext.McpInvocationScope, threadId: ThreadId) =>
+  call(scope, "ahrena_thread_send", {
+    threadId,
+    message: "The pipeline is ready.",
+    clientRequestId: `${scope.requestNamespace}:${threadId}`,
+  });
+
+const failureText = (result: McpSchema.CallToolResult) => {
+  const text = result.content[0];
+  return result.isError === true && text?.type === "text" ? text.text : "";
+};
+
+const messageCount = (threadId: ThreadId) =>
+  ProjectionStore.ProjectionStoreV2.pipe(
+    Effect.flatMap((projections) => projections.getThreadRecords(threadId, ["messages"])),
+    Effect.map(({ messages }) => messages.length),
+  );
+
+it.layer(makeTestLayer())("sending to the user's own threads", (it) => {
+  it.effect("#636/AC-1 sends across models and providers and keeps the target's model", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sender = yield* autoSender("across-models");
+      const modelSelection = { instanceId: otherInstanceId, model: "another-model" };
+      const target = yield* createThread("other-model-target", {
+        modelSelection,
+        runtimeMode: "approval-required",
+      });
+
+      const result = yield* send(sender, target);
+
+      assert.equal(result.isError, false, JSON.stringify(result.content));
+      assert.equal(yield* messageCount(target), 1);
+      assert.deepEqual((yield* projections.getThreadShell(target))?.modelSelection, modelSelection);
+    }),
+  );
+
+  it.effect("#636/AC-2 refuses an unrequested send into a higher permission mode", () =>
+    Effect.gen(function* () {
+      const sender = yield* autoSender("unrequested");
+      const target = yield* createThread("unrequested-target");
+
+      const result = yield* send(sender, target);
+
+      assert.equal(failureCode(result), "runtime_mode_escalation_denied");
+      const message = failureText(result);
+      assert.include(message, "permission-mode rule");
+      assert.include(message, "full-access runtime mode, above the sender's approval-required");
+      assert.include(message, "ask for this send");
+      assert.include(message, "act directly in the target thread");
+      assert.equal(yield* messageCount(target), 0);
+    }),
+  );
+
+  it.effect("#636/AC-3 sends into a higher permission mode when the user asked", () =>
+    Effect.gen(function* () {
+      const sender = yield* autoSender("asked", { asked: true });
+      const target = yield* createThread("asked-target");
+
+      const result = yield* send(sender, target);
+
+      assert.equal(result.isError, false, JSON.stringify(result.content));
+      assert.equal(yield* messageCount(target), 1);
+    }),
+  );
+
+  it.effect("#636/AC-4 refuses a thread that is not the user's, even when asked", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sender = yield* autoSender("not-own", { asked: true });
+      const deleted = yield* createThread("deleted-target");
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("delete:deleted-target"),
+        threadId: deleted,
+      });
+      const linked = yield* createThread("linked-target", {
+        linkOrigin: { sessionId: "laptop", label: "Laptop", access: "auto" },
+      });
+
+      assert.equal(
+        failureCode(yield* send(sender, ThreadId.make("thread:nowhere"))),
+        "thread_not_found",
+      );
+      assert.equal(failureCode(yield* send(sender, deleted)), "thread_not_found");
+      assert.equal(failureCode(yield* send(sender, linked)), "runtime_mode_escalation_denied");
+      assert.equal(yield* messageCount(linked), 0);
+    }),
+  );
+
+  it.effect("#636/AC-6 keeps refusing a higher interaction mode when the user asked", () =>
+    Effect.gen(function* () {
+      const sender = yield* autoSender("planning", { asked: true, interactionMode: "plan" });
+      const target = yield* createThread("planning-target");
+
+      const result = yield* send(sender, target);
+
+      assert.equal(failureCode(result), "interaction_mode_escalation_denied");
+      assert.equal(yield* messageCount(target), 0);
+    }),
+  );
 });
 
 it.layer(makeTestLayer())("work a link starts", (it) => {
