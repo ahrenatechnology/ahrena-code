@@ -780,8 +780,6 @@ const everyAnswer = {
   "1-wireframe/approval": { choice: "Aprovar" },
   "1-oltp/question/1": { choice: "Responder", reason: "ok" },
   "1-oltp/escalation": { choice: "Descartar" },
-  "merge-approval": { choice: "Aprovar" },
-  "2-api/restack/approval": { choice: "Aprovar" },
   "question/1": { choice: "Responder", reason: "ok" },
   escalation: { choice: "Descartar" },
 };
