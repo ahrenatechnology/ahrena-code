@@ -1766,6 +1766,8 @@ export const makeClaudeQueryRunner = (
         ).pipe(Effect.map((marked) => marked.flat()));
       }
       // macOS `ps -E` appends each process's launch environment to its argv with spaces.
+      // TODO(#665): it shows none for Apple platform binaries, so a detached one cannot be
+      // matched by marker.
       return processRunner
         .run({
           command: "ps",
