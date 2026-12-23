@@ -7,7 +7,8 @@ import {
   COMMAND_PREFIXES,
   cdTarget,
   commandWords,
-  splitSimpleCommands,
+  type ShellSegment,
+  splitShellSegments,
 } from "./claudeCdGitGuard.ts";
 
 export interface GhRepository {
@@ -81,7 +82,7 @@ const writes = (command: string, tool: string, how: string, args: GhArguments): 
 const prStatus: GhArguments = { target: "pr" };
 const issueStatus: GhArguments = { target: "issue", needsTarget: true };
 
-/* A command with no row runs: no tool does its job, as with `gh run`, `gh api` and `gh issue edit`. */
+/* A command with no row runs: no tool does its job, as with `gh run` and `gh issue edit`. */
 export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
   reads(
     "pr view",
@@ -262,6 +263,8 @@ function readFlag(state: ParseState, row: GhRow | undefined, word: string): bool
   return readFlag(state, row, `-${attached}`);
 }
 
+const REDIRECT = /^(&|\d*)(>>?\|?|<<<|<)(.*)$/;
+
 /** Skips a redirection; false when it sends the output to a file, which a tool call cannot do. */
 function readRedirect(state: ParseState, redirect: RegExpExecArray): boolean {
   const [, stream, operator, attached] = redirect;
@@ -272,7 +275,7 @@ function readRedirect(state: ParseState, redirect: RegExpExecArray): boolean {
 
 function readWord(state: ParseState, row: GhRow | undefined): boolean {
   const word = state.words[state.index] ?? "";
-  const redirect = /^(&|\d*)(>>?\|?|<<<|<)(.*)$/.exec(word);
+  const redirect = REDIRECT.exec(word);
   if (redirect !== null) return readRedirect(state, redirect);
   if (word.length > 1 && word.startsWith("-")) return readFlag(state, row, word);
   state.positionals.push(word);
@@ -394,17 +397,126 @@ function denial(row: GhRow, repository: GhRepository): GhToolUse {
   };
 }
 
-function toolFor(simple: ReadonlyArray<string>, context: GhCommandContext): GhToolUse | null {
+function withoutRedirects(words: ReadonlyArray<string>): ReadonlyArray<string> {
+  const kept: Array<string> = [];
+  for (let index = 0; index < words.length; index += 1) {
+    const redirect = REDIRECT.exec(words[index] ?? "");
+    if (redirect === null) kept.push(words[index] ?? "");
+    else if (!redirect[3]) index += 1;
+  }
+  return kept;
+}
+
+/** The path of a `gh api` call that only GETs it: any other flag makes this null. */
+function apiReadPath(args: ReadonlyArray<string>): string | null {
+  const paths: Array<string> = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? "";
+    if (arg === "-X" || arg === "--method") {
+      if (args[++index] !== "GET") return null;
+    } else if (!/^(-X=?|--method=)GET$/.test(arg)) {
+      if (arg.startsWith("-")) return null;
+      paths.push(arg);
+    }
+  }
+  return paths.length === 1 ? (paths[0] ?? null) : null;
+}
+
+/* The one `gh api` call a tool replaces: a bare GET of a pull request in this repository. */
+function apiUse(args: ReadonlyArray<string>, repository: GhRepository): GhToolUse | null {
+  const path = apiReadPath(args);
+  const match = /^\/?repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/.exec(path ?? "");
+  if (match === null) return null;
+  const [, owner = "", name = "", number] = match;
+  // gh fills `{owner}` and `{repo}` from the repository the shell is in.
+  const is = (part: string, placeholder: string, actual: string) =>
+    part === placeholder || part.toLowerCase() === actual.toLowerCase();
+  if (!is(owner, "{owner}", repository.owner) || !is(name, "{repo}", repository.name)) return null;
+  return {
+    tool: "pull_request_read",
+    reason: `Denied: Ahrena Code has a tool for this \`gh api\` read. Call \`mcp__ahrena-code__pull_request_read\` with \`number: ${number}\`, adding \`include\` for body, checks, comments or threads.`,
+  };
+}
+
+/* What a command opens and closes, so output moved after a group counts for all of it. */
+const GROUP_OPENERS: ReadonlySet<string> = new Set(["{", "if", "for", "while", "until", "select"]);
+const GROUP_CLOSERS: ReadonlySet<string> = new Set(["}", "fi", "done"]);
+
+interface Group {
+  readonly from: number;
+  readonly substituted: boolean;
+}
+
+const movesOutput = (segment: ShellSegment): boolean =>
+  segment.redirectsStdout || segment.end === "|";
+
+/** Structure this scan does not follow: `case`, a function, or `exec >file`. */
+function isUnclear(segments: ReadonlyArray<ShellSegment>, index: number): boolean {
+  const segment = segments[index];
+  const words = commandWords(segment?.words ?? []);
+  if (words[0] === "case" || words[0] === "function") return true;
+  if (words[0] === "exec" && segment?.redirectsStdout === true) return true;
+  const next = segments[index + 1];
+  return words.length > 0 && segment?.end === "(" && next?.words.length === 0 && next.end === ")";
+}
+
+function openGroups(groups: Array<Group>, segment: ShellSegment, index: number): void {
+  for (const word of commandWords(segment.words)) {
+    if (GROUP_OPENERS.has(word)) groups.push({ from: index, substituted: false });
+    else if (!COMMAND_PREFIXES.has(word)) break;
+  }
+  if (segment.end !== "(") return;
+  // `$(`, `<(` and `>(` hand the output to the command around them.
+  const substituted = /[$<>]$/.test(segment.words.at(-1) ?? "");
+  groups.push({ from: index + 1, substituted });
+}
+
+/**
+ * For each segment, whether its output goes anywhere but straight back to the agent: piped,
+ * redirected or captured, itself or through a group around it. All true when unsure.
+ */
+function capturedSegments(segments: ReadonlyArray<ShellSegment>): ReadonlyArray<boolean> {
+  const captured = segments.map((segment) => segment.backticked || movesOutput(segment));
+  const groups: Array<Group> = [];
+  let unclear = false;
+  const close = (to: number, after: ShellSegment | undefined) => {
+    const group = groups.pop();
+    if (group === undefined) unclear = true;
+    else if (group.substituted || (after !== undefined && movesOutput(after))) {
+      captured.fill(true, group.from, to + 1);
+    }
+  };
+  segments.forEach((segment, index) => {
+    unclear ||= isUnclear(segments, index);
+    if (GROUP_CLOSERS.has(commandWords(segment.words)[0] ?? "")) close(index, segment);
+    openGroups(groups, segment, index);
+    if (segment.end === ")") close(index, segments[index + 1]);
+  });
+  return unclear || groups.length > 0 ? segments.map(() => true) : captured;
+}
+
+/** A read whose output is captured runs: the tool's result could not stand in for it. */
+function toolFor(
+  simple: ReadonlyArray<string>,
+  context: GhCommandContext,
+  captured: boolean,
+): GhToolUse | null {
   const words = programWords(simple);
   if (words[0] !== "gh" && !words[0]?.endsWith("/gh")) return null;
+  const [subcommand, ...args] = withoutRedirects(words.slice(1));
+  if (subcommand === "api") return captured ? null : apiUse(args, context.repository);
   const parsed = parseGh(words);
+  if (parsed !== null && captured && !parsed.row.writes) return null;
   if (parsed === null || !usable(parsed.row, context.canWrite)) return null;
   const here = parsed.repositories.every((spec) => isRepository(spec, context.repository));
   if (!here || !covers(parsed.row, parsed.call, context.repository)) return null;
   return denial(parsed.row, context.repository);
 }
 
-/** The first `gh` call in a Bash command that an Ahrena Code tool replaces. */
+/**
+ * The first `gh` call in a Bash command that an Ahrena Code tool replaces: a write however it is
+ * run, a read only when its output returns to the agent.
+ */
 export function findGhApiUse(command: string, context: GhCommandContext): GhToolUse | null {
   if (command.length > MAX_COMMAND_LENGTH || !command.includes("gh")) return null;
   const root = context.threadCwd;
@@ -412,25 +524,42 @@ export function findGhApiUse(command: string, context: GhCommandContext): GhTool
     inside: root === null || context.shellCwd === null || isInside(context.shellCwd, root),
     elsewhere: false,
   };
-  for (const simple of splitSimpleCommands(dropHeredocs(command))) {
-    trackShell(shell, simple, context);
+  const segments = splitShellSegments(dropHeredocs(command));
+  const captured = capturedSegments(segments);
+  for (const [index, { words }] of segments.entries()) {
+    trackShell(shell, words, context);
     if (!shell.inside || shell.elsewhere) continue;
-    const use = toolFor(simple, context);
+    const use = toolFor(words, context, captured[index] === true);
     if (use !== null) return use;
   }
   return null;
 }
 
-/** The system prompt's account of the same table, so it never names what the hook lets through. */
-export function ghApiGuardRules(canWrite: boolean): string {
-  const commands = new Map<string, Array<string>>();
+/* `pr list` reads as `pull_request_list`, so verbs that name their own tool share one line. */
+function ruleLines(canWrite: boolean): ReadonlyArray<string> {
+  const lines = new Map<string, { group: string; tool: string; verbs: Array<string> }>();
   for (const row of GH_TOOL_ROWS) {
     if (!usable(row, canWrite)) continue;
-    commands.set(row.tool, [...(commands.get(row.tool) ?? []), `\`gh ${row.command}\``]);
+    const [group = "", verb = ""] = row.command.split(" ");
+    const tool = row.tool === `pull_request_${verb}` ? "pull_request_<verb>" : row.tool;
+    const line = lines.get(`${group} ${tool}`) ?? { group, tool, verbs: [] };
+    lines.set(`${group} ${tool}`, line);
+    line.verbs.push(verb);
   }
+  return [...lines.values()].map(({ group, tool, verbs }) => {
+    const api = tool === "pull_request_read" ? ", api repos/{owner}/{repo}/pulls/N" : "";
+    const [verb = ""] = verbs;
+    const named = verbs.length === 1 ? tool.replace("<verb>", verb) : tool;
+    return `${group} ${verbs.join("|")}${api}: ${named}`;
+  });
+}
+
+/** The system prompt's account of the same table, so it never names what the hook lets through. */
+export function ghApiGuardRules(canWrite: boolean): string {
+  const caveat = canWrite ? " (writes run if it would skip an approval)" : "";
   return [
-    "These `gh` commands are denied here; use Ahrena Code's tools:",
-    ...[...commands].map(([tool, replaced]) => `- ${replaced.join(", ")}: \`${tool}\``),
-    "Other commands and options run as usual.",
+    `Denied \`gh\` commands; use the Ahrena Code tool${caveat}:`,
+    ...ruleLines(canWrite),
+    "Other calls, `gh api` writes and piped, redirected or captured reads run.",
   ].join("\n");
 }

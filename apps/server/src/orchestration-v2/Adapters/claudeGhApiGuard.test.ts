@@ -40,8 +40,28 @@ describe("findGhApiUse", () => {
     ["cd apps && gh pr view", "pull_request_read"],
     ["cd /workspace/apps && gh pr view", "pull_request_read"],
     ["git status; gh pr view 2>&1", "pull_request_read"],
-    ["gh pr view 2>/dev/null | jq .title", "pull_request_read"],
-    ["gh pr view >/dev/null", "pull_request_read"],
+    ["gh pr view 12 2>/dev/null", "pull_request_read"],
+    ["gh pr view 12 >&2", "pull_request_read"],
+    ["gh pr view 12 --json comments --jq '.comments[] | .body'", "pull_request_read"],
+    ["gh pr view 12 --json title --jq '.title > \"a\"'", "pull_request_read"],
+    ["cat body.md | gh pr view 12", "pull_request_read"],
+    ["gh pr view 12 && echo x | wc -l", "pull_request_read"],
+    ["gh pr view 12 || true", "pull_request_read"],
+    ["(gh pr view 12)", "pull_request_read"],
+    ["{ gh pr view 12; } 2>/dev/null", "pull_request_read"],
+    ["(true) > out.txt; gh pr view 12", "pull_request_read"],
+    ["for n in 1; do gh pr view 12; done", "pull_request_read"],
+    ["gh issue view 4", "read_issue"],
+    ["gh pr view 12", "pull_request_read"],
+    ["gh api repos/acme/app/pulls/12", "pull_request_read"],
+    ["gh api /repos/Acme/App/pulls/12 2>/dev/null", "pull_request_read"],
+    ["gh api -X GET repos/acme/app/pulls/12", "pull_request_read"],
+    ["gh api repos/acme/app/pulls/12 --method=GET", "pull_request_read"],
+    ["gh api -XGET repos/acme/app/pulls/12", "pull_request_read"],
+    ["gh api 'repos/{owner}/{repo}/pulls/12'", "pull_request_read"],
+    ["gh pr merge 12 | cat", "pull_request_merge"],
+    ["x=$(gh pr create -t t -b b)", "pull_request_create"],
+    ["(gh issue close 4) | cat", "set_issue_state"],
     ["if true; then gh pr view; fi", "pull_request_read"],
     ["/usr/bin/gh pr view", "pull_request_read"],
     ["gh -R acme/app pr view 12", "pull_request_read"],
@@ -88,12 +108,12 @@ describe("findGhApiUse", () => {
     "gh pr view 12 --json files",
     "gh pr view --web",
     "gh pr checks --watch",
-    "gh pr diff > change.patch",
     "gh pr create --fill",
     "gh pr create --fill-first",
     "gh pr create --fill-verbose -t t",
     "gh pr edit 12 --add-reviewer @copilot",
     "gh issue create -t t -b b -a @copilot",
+    "gh pr merge 12 --squash > merge.log",
     "gh pr list --author octocat",
     "gh pr list --head my-branch",
     "gh pr list --limit 500",
@@ -112,9 +132,73 @@ describe("findGhApiUse", () => {
     assert.isNull(toolFor(command));
   });
 
-  it("allows gh api with a write method, which has no replacement tool", () => {
-    assert.isNull(toolFor("gh api -X POST repos/acme/app/issues -f title=t"));
-    assert.isNull(toolFor("gh api repos/acme/app/pulls"));
+  it.each([
+    "gh pr view 12 > pr.txt",
+    "gh pr view 12 >> pr.txt",
+    "gh pr view 12 &> pr.txt",
+    "gh pr view 12 1>pr.txt",
+    "gh pr view 12 >/dev/null",
+    "gh pr view 12 -q .title>pr.txt",
+    "gh pr view 12 >pr.txt 2>&1",
+    "gh pr diff > change.patch",
+    "gh pr view 12 | jq .",
+    "gh pr view 12 2>&1 | head",
+    "gh pr view 12 |& head",
+    "gh pr view 2>/dev/null | jq .title",
+    "x=$(gh pr view 12)",
+    "echo $(true; gh pr view 12)",
+    "x=`true; gh pr view 12`",
+    "diff <(gh pr view 12) saved.txt",
+    "{ gh pr view 12; } > pr.txt",
+    "(gh pr view 12) | jq .",
+    "( (gh pr view 12) ) > pr.txt",
+    "for n in 1; do gh pr view 12; done | wc -l",
+    "while true; do gh pr view 12; done > pr.txt",
+    "if true; then gh pr view 12; fi >> pr.txt",
+    "case x in a) gh pr view 12;; esac",
+    "f() { gh pr view 12; }; f | jq .",
+    "exec > pr.txt; gh pr view 12",
+    "{ gh pr view 12",
+    "gh api repos/acme/app/pulls/12 | python3 -c 'import json' > event.json",
+    "gh pr view 12 --json comments --jq '[.comments[].body]' | python3 marker.py --previous 12 abc",
+    "gh issue view 4 --json body -q .body > body.md",
+    "gh issue list --label round --json number > rounds.json",
+    "gh issue view 4 --json comments > comments.json",
+  ])("allows %j, whose output does not return to the agent as is", (command) => {
+    assert.isNull(toolFor(command));
+  });
+
+  it.each([
+    "gh api -X POST repos/acme/app/statuses/sha",
+    "gh api repos/acme/app/pulls/12 -X PATCH",
+    "gh api repos/acme/app/pulls/12 --method=DELETE",
+    "gh api repos/acme/app/pulls/12 -f title=t",
+    "gh api repos/acme/app/pulls/12 -XPOST",
+    "gh api repos/acme/app/pulls/12 -X=PATCH",
+    "gh api repos/acme/app/pulls/12 --method PUT",
+    "gh api repos/acme/app/pulls/12 -F draft=false",
+    "gh api repos/acme/app/pulls/12 --field=title=t",
+    "gh api repos/acme/app/pulls/12 --raw-field title=t",
+    "gh api repos/acme/app/pulls/12 --input body.json",
+    "gh api repos/acme/app/pulls/12 -q .head.sha",
+    "gh api repos/acme/app/pulls/12 --hostname ghe.example.com",
+    "gh api repos/acme/app/pulls",
+    "gh api repos/acme/app/pulls/12/files",
+    "gh api repos/other/repo/pulls/12",
+    "gh api graphql -f query='mutation{addStar(input:{}){clientMutationId}}'",
+    "gh api repos/acme/app/contents/.github/ISSUE_TEMPLATE/f -q .content | base64 -d",
+    `gh api -X POST repos/acme/app/issues/1/sub_issues -F sub_issue_id="$(gh api repos/acme/app/issues/2 -q .id)"`,
+    `gh api -X POST repos/acme/app/issues/1/dependencies/blocked_by -F issue_id="$(gh api repos/acme/app/issues/2 -q .id)"`,
+    "gh label create x 2>/dev/null",
+    "cd /elsewhere && gh api 'repos/{owner}/{repo}/pulls/12'",
+    "GH_REPO=other/repo gh api 'repos/{owner}/{repo}/pulls/12'",
+  ])("allows %j, a gh api call no tool replaces", (command) => {
+    assert.isNull(toolFor(command));
+  });
+
+  it("names how to close and reopen an issue with state names the tool accepts", () => {
+    assert.include(findGhApiUse("gh issue close 4", context)?.reason, '"Completed"');
+    assert.include(findGhApiUse("gh issue reopen 4", context)?.reason, '"Open"');
   });
 
   it.each([
@@ -133,11 +217,6 @@ describe("findGhApiUse", () => {
     "pushd /elsewhere && gh pr view",
   ])("allows %j, which may target another repository", (command) => {
     assert.isNull(toolFor(command));
-  });
-
-  it("names how to close and reopen an issue with state names the tool accepts", () => {
-    assert.include(findGhApiUse("gh issue close 4", context)?.reason, '"Completed"');
-    assert.include(findGhApiUse("gh issue reopen 4", context)?.reason, '"Open"');
   });
 
   it("allows commands run from a shell outside the thread's directory", () => {
@@ -188,12 +267,24 @@ describe("findGhApiUse", () => {
 });
 
 describe("ghApiGuardRules", () => {
+  const listed = (rules: string, command: string) => {
+    const [group, verb] = command.split(" ");
+    return new RegExp(`^${group} (?:[a-z]+\\|)*${verb}[|:,]`, "m").test(rules);
+  };
+
   it.each([true, false])("names what the hook denies and nothing else (writes: %s)", (canWrite) => {
     const rules = ghApiGuardRules(canWrite);
     for (const row of GH_TOOL_ROWS) {
       const denied = canWrite || !row.writes;
-      assert.equal(rules.includes(`\`gh ${row.command}\``), denied, row.command);
-      if (denied) assert.include(rules, `\`${row.tool}\``);
+      assert.equal(listed(rules, row.command), denied, row.command);
+      const verb = row.command.split(" ")[1];
+      const templated =
+        row.tool === `pull_request_${verb}` && rules.includes("pull_request_<verb>");
+      if (denied) assert.isTrue(templated || rules.includes(row.tool), row.tool);
     }
+    assert.include(rules, "api repos/{owner}/{repo}/pulls/N");
+    assert.include(rules, "piped, redirected or captured reads");
+    assert.include(rules, "`gh api` writes");
+    assert.equal(rules.includes("approval"), canWrite);
   });
 });

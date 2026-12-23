@@ -568,7 +568,7 @@ describe("ClaudeAdapter GitHub tool steering", () => {
       const opened = yield* openGuardedTurn();
       const [reason] = yield* bashReasons(opened, "gh pr view 12");
       assert.include(reason, "mcp__ahrena-code__pull_request_read");
-      assert.include(appendOf(opened), "`gh pr view`");
+      assert.match(appendOf(opened), /^pr view[|:]/m);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -586,7 +586,7 @@ describe("ClaudeAdapter GitHub tool steering", () => {
     Effect.gen(function* () {
       const opened = yield* openGuardedTurn(input);
       assert.deepEqual(yield* bashReasons(opened, "gh pr view 12"), []);
-      assert.notInclude(appendOf(opened), "`gh pr view`");
+      assert.notMatch(appendOf(opened), /^pr view[|:]/m);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -639,8 +639,8 @@ describe("ClaudeAdapter GitHub tool steering", () => {
       const opened = yield* openGuardedTurn(input);
       assert.lengthOf(yield* bashReasons(opened, "gh pr view 12"), 1);
       assert.deepEqual(yield* bashReasons(opened, "gh pr merge 12 --squash"), []);
-      assert.include(appendOf(opened), "`gh pr view`");
-      assert.notInclude(appendOf(opened), "`gh pr merge`");
+      assert.match(appendOf(opened), /^pr view[|:]/m);
+      assert.notInclude(appendOf(opened), "|merge: pull_request_<verb>");
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -654,7 +654,7 @@ describe("ClaudeAdapter GitHub tool steering", () => {
     Effect.gen(function* () {
       const opened = yield* openGuardedTurn({ githubToolGuard: guard, runtimePolicy });
       assert.lengthOf(yield* bashReasons(opened, "gh pr merge 12 --squash"), 1);
-      assert.include(appendOf(opened), "`gh pr merge`");
+      assert.include(appendOf(opened), "|merge: pull_request_<verb>");
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -686,7 +686,7 @@ describe("ClaudeAdapter GitHub tool steering", () => {
         },
       });
       assert.deepEqual(yield* bashReasons(opened, "gh pr view 12"), []);
-      assert.notInclude(appendOf(opened), "`gh pr view`");
+      assert.notMatch(appendOf(opened), /^pr view[|:]/m);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -729,7 +729,7 @@ describe("ClaudeAdapter GitHub tool steering", () => {
       });
       assert.lengthOf(yield* bashReasons(opened, "gh pr view 12"), 1);
       assert.deepEqual(yield* bashReasons(opened, "gh pr merge 12 --squash"), []);
-      assert.notInclude(appendOf(opened), "`gh pr merge`");
+      assert.notInclude(appendOf(opened), "|merge: pull_request_<verb>");
     }),
   );
 
