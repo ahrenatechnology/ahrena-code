@@ -1,4 +1,5 @@
 import "~/index.css";
+import { RegistryProvider } from "@effect/atom-react";
 import {
   EnvironmentId,
   NodeId,
@@ -40,6 +41,10 @@ const projected = vi.hoisted(() => ({
   parent: null as unknown,
   shells: new Map<string, unknown>(),
 }));
+function setup(): void {
+  projected.parent = null;
+  projected.shells.clear();
+}
 vi.mock(import("../../state/threads"), async (importOriginal) => {
   const actual = await importOriginal();
   const { Atom } = await import("effect/reactivity");
@@ -204,6 +209,7 @@ it("offers Details for a task the line already shows only when the line is cut o
 });
 
 it("reads a pending task with no turn item as queued or held, not as its child thread (#642/AC-1 #642/AC-2)", async () => {
+  setup();
   const record = (id: string, fields: object) => ({
     id: NodeId.make(id),
     origin: "app_owned",
@@ -239,27 +245,29 @@ it("reads a pending task with no turn item as queued or held, not as its child t
     ...(childThreadId ? { childThreadId: ThreadId.make(childThreadId) } : {}),
   });
   await using screen = await render(
-    <ThreadNow
-      attention={null}
-      goal={null}
-      work={
-        backgroundWorkNowItems({
-          environmentId: EnvironmentId.make("mac"),
-          threadId: ThreadId.make("parent"),
-          tasks: [
-            task("queued", "queued-child"),
-            task("linked"),
-            task("held", "held-child"),
-            task("working", "working-child"),
-          ],
-          turnItems: [],
-          stopDisabled: false,
-          stopping: false,
-          onStop: async () => undefined,
-          onOpenThread: () => undefined,
-        }).background
-      }
-    />,
+    <RegistryProvider>
+      <ThreadNow
+        attention={null}
+        goal={null}
+        work={
+          backgroundWorkNowItems({
+            environmentId: EnvironmentId.make("mac"),
+            threadId: ThreadId.make("parent"),
+            tasks: [
+              task("queued", "queued-child"),
+              task("linked"),
+              task("held", "held-child"),
+              task("working", "working-child"),
+            ],
+            turnItems: [],
+            stopDisabled: false,
+            stopping: false,
+            onStop: async () => undefined,
+            onOpenThread: () => undefined,
+          }).background
+        }
+      />
+    </RegistryProvider>,
     { locale: "pt-BR" },
   );
   await screen.getByRole("button", { name: "Detalhes", exact: true }).click();

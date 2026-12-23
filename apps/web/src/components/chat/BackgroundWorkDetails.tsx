@@ -172,7 +172,6 @@ function PendingSubagentRow({
     remote ? scopeThreadRef(remote.environmentId, remote.threadId) : null,
   )?.source;
   const queue = agent ? heavyRunQueue(agent, remoteShell) : null;
-  // A delegated task whose run is held is stored as idle.
   const held = agent?.origin === "app_owned" && agent.status === "idle";
   return (
     <ThreadDetailsControl
