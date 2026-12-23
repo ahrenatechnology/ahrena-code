@@ -3523,6 +3523,14 @@ it.effect.each([
     activity: true,
     toolName: "mcp__slack__search",
   },
+  {
+    name: "#606/AC-3 resumed answer turn that records a requested send reaches only the user's threads",
+    accepted: true,
+    interaction: "status",
+    decision: "answer",
+    guarded: true,
+    requestedThreadSend: true,
+  },
   { name: "observed result", accepted: true, interaction: "result" },
   {
     name: "restart of completion wake",
@@ -3633,6 +3641,9 @@ it.effect.each([
                               action:
                                 "decision" in scenario ? scenario.decision : ("consult" as const),
                               context: "Runtime consulted the task state.",
+                              ...("requestedThreadSend" in scenario
+                                ? { requestedThreadSend: true as const }
+                                : {}),
                             },
                           }
                         : {}),
@@ -3786,7 +3797,38 @@ it.effect.each([
         return;
       }
       assert.isTrue(Exit.isSuccess(resumeExit));
-      if ("guarded" in scenario) {
+      if ("requestedThreadSend" in scenario) {
+        const seeded = {
+          sibling: {},
+          "full-access-link": {
+            linkOrigin: { sessionId: "peer", label: "Peer", access: "full-access" as const },
+          },
+          "fenced-link": { linkOrigin: { sessionId: "peer", label: "Peer" } },
+          deleted: { deletedAt: now },
+        };
+        for (const [id, fields] of Object.entries(seeded)) {
+          const other = yield* makeThreadCreatedEvent({
+            idAllocator,
+            threadId: ThreadId.make(id),
+            now,
+          });
+          yield* eventSink.write({
+            events: [{ ...other, payload: { ...other.payload, ...fields } }],
+          });
+        }
+        const guard = (yield* Ref.get(resumed))[0]?.autoAnswerGuard;
+        const reaches = (id: string) =>
+          Effect.promise(() =>
+            guard!("mcp__ahrena-code__ahrena_thread_send", { threadId: id }),
+          ).pipe(Effect.map((verdict) => verdict === null));
+        assert.deepEqual(yield* Effect.forEach([...Object.keys(seeded), "unknown"], reaches), [
+          true,
+          true,
+          false,
+          false,
+          false,
+        ]);
+      } else if ("guarded" in scenario) {
         const guard = (yield* Ref.get(resumed))[0]?.autoAnswerGuard;
         assert.isFunction(guard);
         // The thread is not a child task of itself, so the guard reads the store and refuses.
