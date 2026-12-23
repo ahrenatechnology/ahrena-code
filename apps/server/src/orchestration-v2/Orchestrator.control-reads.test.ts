@@ -5032,7 +5032,9 @@ it.effect.each([
   "answer-approved-send-citation",
   "answer-approved-send-other-thread",
   "answer-approved-send-unknown-draft",
+  "answer-requested-thread-send",
   "planner-approved-send",
+  "planner-requested-thread-send",
 ] as const)("Auto runtime persists $0 decisions before a provider can reply", (scenario) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -5119,11 +5121,13 @@ it.effect.each([
                         scenario === "answer-approved-send-no-reply" ||
                         scenario === "planner-approved-send"
                       ? "Isso, manda a mensagem completa"
-                      : scenario === "delegate-topics"
-                        ? AUTO_TOPICS_MESSAGE
-                        : scenario === "planner-no-go-signal"
-                          ? "Investigate an API failure"
-                          : "Investigate an API failure, pode seguir.",
+                      : scenario.endsWith("requested-thread-send")
+                        ? "Avisa a thread 'Release' que o pipeline ficou pronto"
+                        : scenario === "delegate-topics"
+                          ? AUTO_TOPICS_MESSAGE
+                          : scenario === "planner-no-go-signal"
+                            ? "Investigate an API failure"
+                            : "Investigate an API failure, pode seguir.",
       attachments: scenario === "steer-compact" ? [] : attachments,
       createdBy: "user",
       creationSource: "web",
@@ -5157,6 +5161,7 @@ it.effect.each([
           agentSelection: null,
           handoff: "Explain available roles.",
           approvedSend: true,
+          requestedThreadSend: true,
           ...(scenario === "consult-empty-topics" ? { topics: CONTINUE_TOPICS } : {}),
         },
       });
@@ -5166,6 +5171,10 @@ it.effect.each([
       assert.isUndefined(
         saved.runtimeDecision?.approvedSend,
         "#571/AC-1 a decision that is not an answer never records an approved send",
+      );
+      assert.isUndefined(
+        saved.runtimeDecision?.requestedThreadSend,
+        "#606/AC-1 a decision that is not an answer never records a requested thread send",
       );
       assert.include(saved.runtimeDecision?.context, "run commands that write");
       assert.include(saved.runtimeDecision?.context, "read-only shell lookups");
@@ -5187,6 +5196,7 @@ it.effect.each([
     if (
       scenario === "answer-direct" ||
       scenario === "answer-with-topics" ||
+      scenario === "answer-requested-thread-send" ||
       scenario.startsWith("answer-approved-send")
     ) {
       yield* orchestrator.dispatch({
@@ -5197,6 +5207,7 @@ it.effect.each([
           agentSelection: null,
           handoff: "Explain useMemo.",
           ...(scenario === "answer-with-topics" ? { topics: CONTINUE_TOPICS } : {}),
+          ...(scenario === "answer-requested-thread-send" ? { requestedThreadSend: true } : {}),
           ...(scenario.startsWith("answer-approved-send")
             ? {
                 approvedSend: true,
@@ -5223,11 +5234,19 @@ it.effect.each([
         bound ? APPROVED_SEND_DRAFT : undefined,
         "#601/AC-3 the decision stores the approved draft's id and exact text",
       );
+      const asked = scenario === "answer-requested-thread-send";
+      assert.equal(
+        saved.runtimeDecision?.requestedThreadSend,
+        asked ? true : undefined,
+        "#606/AC-1 the router's answer records the requested thread send",
+      );
       if (bound)
         assert.include(
           saved.runtimeDecision?.context,
           `The user approved draft ${APPROVED_SEND_DRAFT.id}`,
         );
+      else if (asked)
+        assert.include(saved.runtimeDecision?.context, "send it with ahrena_thread_send");
       else
         assert.equal(
           saved.runtimeDecision?.context,
@@ -5259,18 +5278,27 @@ it.effect.each([
               topics: null,
               approvedSend: false,
               approvedDraftId: null,
-              ...(scenario === "planner-approved-send"
+              requestedThreadSend: false,
+              ...(scenario === "planner-requested-thread-send"
                 ? {
                     action: "answer",
                     taskId: null,
                     agentSelection: null,
-                    handoff: "Send the approved Slack message.",
-                    approvedSend: true,
-                    approvedDraftId: APPROVED_SEND_DRAFT.id,
+                    handoff: "Send the message to the thread.",
+                    requestedThreadSend: true,
                   }
-                : scenario === "planner-no-go-signal"
-                  ? { ...initial.proposal, approvedSend: true }
-                  : initial.proposal),
+                : scenario === "planner-approved-send"
+                  ? {
+                      action: "answer",
+                      taskId: null,
+                      agentSelection: null,
+                      handoff: "Send the approved Slack message.",
+                      approvedSend: true,
+                      approvedDraftId: APPROVED_SEND_DRAFT.id,
+                    }
+                  : scenario === "planner-no-go-signal"
+                    ? { ...initial.proposal, approvedSend: true, requestedThreadSend: true }
+                    : initial.proposal),
             }),
           ).pipe(
             Effect.mapError(
@@ -5391,6 +5419,19 @@ it.effect.each([
         assert.include(lastPrompt, `"draftId":"${APPROVED_SEND_DRAFT.id}","inLastReply":true`);
         return;
       }
+      if (scenario === "planner-requested-thread-send") {
+        yield* prepare(first.id);
+        assert.equal(proposals, 1);
+        const decision = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction
+          ?.runtimeDecision;
+        assert.equal(decision?.action, "answer");
+        assert.equal(
+          decision?.requestedThreadSend,
+          true,
+          "#606/AC-1 the router's own answer carries the ask to the recorded decision",
+        );
+        return;
+      }
       if (scenario === "planner-no-go-signal") {
         yield* prepare(first.id);
         assert.equal(proposals, 1);
@@ -5404,6 +5445,10 @@ it.effect.each([
         assert.isUndefined(
           decision?.approvedSend,
           "#571/AC-1 an answer made of a delegation never carries an approved send",
+        );
+        assert.isUndefined(
+          decision?.requestedThreadSend,
+          "#606/AC-1 an answer made of a delegation never carries a requested thread send",
         );
         assert.lengthOf(
           (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
@@ -5482,6 +5527,10 @@ it.effect.each([
         assert.isUndefined(
           routed?.runtimeDecision?.approvedSend,
           "#571/AC-1 the short-reply bypass builds its own proposal and never carries an approved send",
+        );
+        assert.isUndefined(
+          routed?.runtimeDecision?.requestedThreadSend,
+          "#606/AC-1 the short-reply bypass never carries a requested thread send",
         );
         return;
       }
@@ -6556,6 +6605,7 @@ it.effect.each([
         agentSelection: scenario === "answer-names-agent" ? ATHENA_FRAMEWORK_AGENT : null,
         handoff: "Check the status.",
         approvedSend: true,
+        requestedThreadSend: true,
       },
     });
     const saved = (yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction!;
@@ -6568,6 +6618,10 @@ it.effect.each([
     assert.isUndefined(
       saved.runtimeDecision?.approvedSend,
       "#571/AC-1 the unapplied-proposal fallback never carries an approved send",
+    );
+    assert.isUndefined(
+      saved.runtimeDecision?.requestedThreadSend,
+      "#606/AC-1 the unapplied-proposal fallback never carries a requested thread send",
     );
     assert.equal(saved.kind, "status");
     assert.equal(
