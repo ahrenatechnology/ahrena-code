@@ -778,6 +778,48 @@ it.effect(
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
+it.effect(
+  "#658/AC-3 a client starts a run once, with the payload checked and refused while off",
+  () =>
+    Effect.gen(function* () {
+      const { directory, made } = yield* setup({
+        builtIn: [
+          workflow(
+            "shipped",
+            { version: 1, payload: Schema.Struct({ project: Schema.NonEmptyString }) },
+            () => Effect.void,
+          ),
+        ],
+      });
+      yield* Effect.gen(function* () {
+        const { turn, context } = yield* WorkflowRuntime.gate(made, directory);
+        const workflows = Context.get(context, Workflows.Workflows);
+        const start = (payload: Schema.Json) =>
+          Workflows.startRequested(workflows, {
+            workflow: "shipped",
+            payload,
+            idempotencyKey: "key-1",
+          });
+
+        const off = yield* Effect.flip(start({ project: "p1" }));
+        assert.deepStrictEqual([off._tag, off.message], ["WorkflowRequestError", Workflows.OFF]);
+
+        yield* turn(true);
+        const refused = yield* Effect.flip(start({ project: "" }));
+        assert.include(refused.message, "The payload does not fit workflow shipped");
+        assert.deepStrictEqual(yield* workflows.list(), []);
+
+        const first = yield* start({ project: "p1" });
+        const again = yield* start({ project: "p1" });
+        assert.strictEqual(again.runId, first.runId);
+        assert.deepStrictEqual(
+          (yield* workflows.list()).map((run) => run.runId),
+          [first.runId],
+        );
+      }).pipe(Effect.scoped, Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))));
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
 // A file that registers three workflows from two calls: one spelled out, and one inside a `map`
 // whose name and versions the source does not spell out. Only the line each was registered from
 // tells the second and third apart from the call count.

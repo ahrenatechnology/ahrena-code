@@ -25169,6 +25169,12 @@
   "31d67745f32ff01e": "7 dni",
   "034099202926ab1d": "30 dni",
   "c641e18bae73f231": "90 dni",
+  "19f88337bb7eecf2": "Buduje funkcję frontendową warstwami, po jednym pull requeście.",
+  "a8bc9520120fa6db": "Buduje funkcję backendową warstwami, po jednym pull requeście.",
+  "0afd32be8aaab27a": "Buduje produkt danych warstwami, po jednym pull requeście.",
+  "1f1cc9ff7baec412": "Prowadzi zgłoszenie lub prośbę przez plan, budowę, przegląd i scalenie.",
+  "4c75d112012b1cc0": "Przegląda pull request, poprawia znalezione błędy i publikuje werdykt.",
+  "5788f0f68483ef48": "Wbudowany",
   "ce090394867122c2": "Wyjść bez zapisywania? Twoje zmiany w tym pliku zostaną utracone.",
   "b2b0196ed100a298": "Niezapisane zmiany",
   "e2c568e32501dd8e": "Zapisane i uruchomione",
@@ -25180,6 +25186,8 @@
   "aa9de22e6979bf06": "Nie udało się zapisać",
   "eb70fb86f07d8766": [["name"], " nie jest połączony"],
   "afa988b92bfd930b": "Jego workflowy pokażą się ponownie po ponownym połączeniu. Wybierz inne środowisko, aby zobaczyć jego uruchomienia.",
+  "5e97990643886aae": "Nie ma takiego wbudowanego workflow",
+  "3d1e0de95f1ea29c": "Ten serwer nie zawiera workflow o tej nazwie.",
   "a35e203303a6dbf6": "Nie udało się odczytać plików workflowów",
   "d06916c7f844b313": [
     "Usunąć ",
@@ -25210,6 +25218,8 @@
   "5912d817be03247a": "Plik zmienił się na dysku podczas edycji. Zapisanie nadpisze tę zmianę.",
   "0b1e6f5608826387": "Wczytaj plik i porzuć moje zmiany",
   "f47b4c06aeb77c1c": "Wczytywanie plików workflowów…",
+  "21ddbb1754af3089": "Uruchom",
+  "e5dbb61da86e6489": "Ten uruchom przez agenta lub wiersz poleceń: wymaga listy warstw.",
   "c7e4523200298174": [
     "Każdy plik w",
     " ",
@@ -25226,7 +25236,7 @@
   ],
   "0c165251a06f10f1": "Nowy plik",
   "8e97cf734b4463e7": "Utwórz",
-  "2ec0d5108fd6cebe": "Nie ma jeszcze workflowów. Utwórz tu pierwszy plik albo poproś agenta, żeby napisał jeden w tym folderze.",
+  "d46787dcf68e4cd6": "Nie masz jeszcze własnych plików. Utwórz tu pierwszy albo poproś agenta o napisanie go w tym folderze.",
   "5601350626e8cfe9": "Nie wczytuje się",
   "a5f19ece7d52ed89": "Wyzwalacz",
   "32f7c4accf3b315b": "Krok",
@@ -25241,6 +25251,7 @@
   "c72704f818abfbb8": "Zatrzymanie",
   "d297cfb64fe2c3f0": "Pominięcie",
   "41656188b84aeae2": "Koniec",
+  "c95d5700d5649903": "uruchamiany ręcznie",
   "4006e0e3b56de804": "na końcu",
   "26b8918280e1734d": [
     "Uruchamia ",
@@ -25672,6 +25683,19 @@
     " wymaga podania powodu."
   ],
   "5b89593fcd070edf": "możliwe zawieszenie",
+  "75caf74f220a8d5c": "Wybierz projekt",
+  "c881c18cc4d606c4": [
+    "Uruchom ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "154840bf27480506": "Plan z więcej niż jedną warstwą czeka na twoją akceptację. Scalane jest to, co przegląd zatwierdzi i co przejdzie testy.",
+  "931e1875ebca58e9": "Przegląda pull request, poprawia znalezione błędy i publikuje werdykt.",
+  "06fc70348e7c12dc": "URL zgłoszenia lub prośba",
+  "59563a62e2480dde": "Gałąź bazowa (opcjonalnie)",
+  "647f10cb52cda205": "URL pull requesta",
   "16f1a3f1b6ae2035": "Ten wątek już tam nie ma.",
   "4963c6955bddfb92": "Wczytywanie wątku…",
   "11dd359b78813cb2": "Okruszek workflowów",

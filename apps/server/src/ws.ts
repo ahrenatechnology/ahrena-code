@@ -3968,6 +3968,7 @@ export const layerWsRpc = (
             workflows.get(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
           [WS_METHODS.workflowsAbout]: (input) =>
             workflows.about(input).pipe(Effect.mapError(toWorkflowRequestError)),
+          [WS_METHODS.workflowsStart]: (input) => Workflows.startRequested(workflows, input),
           [WS_METHODS.workflowsAnswer]: (input) =>
             serverAuth.listClientSessions(currentSessionId).pipe(
               Effect.map((sessions) =>
