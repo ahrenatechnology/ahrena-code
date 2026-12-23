@@ -675,6 +675,23 @@ it.effect.each([
       output: "octo-login",
     },
   },
+  {
+    form: "a report stored under another call's name",
+    fields: {
+      type: "dynamic_tool",
+      toolName: "ahrena-code.orchestrator_capabilities",
+      input: {},
+      output: [{ providers: [] }, { hourStartedAt: "12:00", balances: [{ login: "octo-login" }] }],
+    },
+  },
+  {
+    form: "the tail of a report under an empty command",
+    fields: {
+      type: "command_execution",
+      input: "",
+      output: '"login":"octo-login"}],"unattributed":{"requests":0,"points":0}}',
+    },
+  },
 ] as const)("gives the guest no logins from $form", ({ fields }) =>
   Effect.gen(function* () {
     const { guestShares, credential } = yield* shareThread;
