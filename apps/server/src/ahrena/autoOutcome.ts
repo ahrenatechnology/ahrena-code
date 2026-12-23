@@ -164,6 +164,8 @@ export interface AutoSpecialistActionOptions extends ReadOnlyShellOptions {
   readonly sends?: { count: number } | undefined;
   /** Set for a direct answer, judged by the refusal list of its guard. */
   readonly answer?: ReturnType<typeof autoInteractionAnswer>;
+  /** This machine's environment id; a direct answer may name it. */
+  readonly localEnvironmentId?: string | undefined;
 }
 
 // Files one answer turn may create. The guard refuses the next create, and a run that records more
@@ -892,9 +894,12 @@ type AnswerCall = "allowed" | "needs-ask" | "message" | "agent" | "environment";
 const isRefusedAnswer = (call: AnswerCall, asked: boolean): boolean =>
   call !== "allowed" && !(call === "needs-ask" && asked);
 
-const namesEnvironment = (value: unknown): boolean =>
+// Another machine's id at any depth; with the local one unknown, any id.
+const namesOtherEnvironment = (value: unknown, localId: string | undefined): boolean =>
   Object.entries(recordOf(value)).some(([key, inner]) =>
-    key === "environmentId" ? inner != null : namesEnvironment(inner),
+    key === "environmentId"
+      ? inner != null && inner !== localId
+      : namesOtherEnvironment(inner, localId),
   );
 
 // Where a delivery verb speaks to someone: the message nouns and the services that carry them.
@@ -938,12 +943,13 @@ function judgeBuiltin(toolName: string, toolInput: unknown, shell: AnswerShellOp
 function judgeAnswerCall(
   toolName: string,
   toolInput: unknown,
-  shell: AnswerShellOptions,
+  shell: AnswerShellOptions & { readonly localEnvironmentId?: string | undefined },
 ): AnswerCall {
   const ahrena = resolveAhrenaMcpToolName(toolName);
   if (ahrena === null && !toolName.startsWith("mcp__"))
     return judgeBuiltin(toolName, toolInput, shell);
-  if (ahrena !== null && namesEnvironment(toolInput)) return "environment";
+  if (ahrena !== null && namesOtherEnvironment(toolInput, shell.localEnvironmentId))
+    return "environment";
   if (ahrena === "tool_call") {
     const target = relayedTool(toolInput);
     // Only a connector's tool or one of Ahrena's can be relayed; any other name is unread.
@@ -1112,6 +1118,7 @@ export function makeAutoAnswerGuard(
       readonly requestedOperationalAction?: boolean;
       readonly memoryRoot?: string | undefined;
       readonly memoryProject?: string | undefined;
+      readonly localEnvironmentId?: string | undefined;
     } = {},
 ): AutoAnswerGuard {
   const {
@@ -1122,9 +1129,10 @@ export function makeAutoAnswerGuard(
     memoryRoot,
     memoryProject,
     requestedOperationalAction = false,
+    localEnvironmentId,
     ...writeRoots
   } = options;
-  const shell = { ...writeRoots, cwd, memoryRoot, memoryProject };
+  const shell = { ...writeRoots, cwd, memoryRoot, memoryProject, localEnvironmentId };
   const checkExport = makeUserFileWriteCheck(cwd, writeRoots, memoryRoot, memoryProject);
   const refusals = {
     "needs-ask": AUTO_ANSWER_REFUSAL,
@@ -1218,6 +1226,7 @@ export function autoAnswerGuardFor(
   isOwnThread?: (threadId: string) => Promise<boolean>,
   memoryRoot?: string,
   memoryProject?: string,
+  localEnvironmentId?: string,
 ): AutoAnswerGuard | undefined {
   if (!autoRunCarriesGuard(interaction, requestId, offer)) return undefined;
   const writeRoots = { attachmentsDir, scratchRoot };
@@ -1232,6 +1241,7 @@ export function autoAnswerGuardFor(
         ...(spent === undefined ? {} : { spent }),
         memoryRoot,
         memoryProject,
+        localEnvironmentId,
       })
     : makeAutoRestrictedWriteGuard(cwd, writeRoots, memoryRoot, memoryProject);
 }

@@ -18,6 +18,7 @@ import {
   PER_PROCESS_INSTRUCTION_DRIVER,
 } from "../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../config.ts";
+import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -573,6 +574,10 @@ export const layerWithOptions = (
         : undefined;
       const scratchRoot = Option.isSome(frameworkConfig)
         ? scratchFolderRootOf(frameworkConfig.value.baseDir)
+        : undefined;
+      const environmentIdentity = yield* Effect.serviceOption(ServerEnvironmentIdentity);
+      const localEnvironmentId = Option.isSome(environmentIdentity)
+        ? yield* environmentIdentity.value.getEnvironmentId
         : undefined;
       // Send approvals already used, by request: a resumed turn builds a new guard for the same one.
       const spentSendApprovals = new Set<string>();
@@ -3273,6 +3278,7 @@ export const layerWithOptions = (
                           isOwnThreadOf(input.threadId),
                           runtime.autoMemoryRoot,
                           runtime.autoMemoryProject,
+                          localEnvironmentId,
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3388,6 +3394,7 @@ export const layerWithOptions = (
                           isOwnThreadOf(input.threadId),
                           runtime.autoMemoryRoot,
                           runtime.autoMemoryProject,
+                          localEnvironmentId,
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3784,6 +3791,7 @@ export const layerWithOptions = (
                           memoryProject: entry.runtime.autoMemoryProject,
                           sendDraft,
                           answer,
+                          localEnvironmentId,
                         })
                       )
                         return false;
@@ -3848,6 +3856,7 @@ export const layerWithOptions = (
                             memoryProject: entry.runtime.autoMemoryProject,
                             sendDraft,
                             answer,
+                            localEnvironmentId,
                           }),
                         ),
                         Effect.orElseSucceed(() => false),

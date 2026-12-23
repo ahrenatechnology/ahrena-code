@@ -562,6 +562,7 @@ it.each(["answer", "consult", "continue", "delegate", "blocked"] as const)(
 
 const CWD = "/w";
 const noChildren = async () => false;
+const LOCAL_ENVIRONMENT = "environment-local";
 
 const bash = (command: string) => ["Bash", { command }] as const;
 const relay = (name: string, args: unknown = {}) =>
@@ -589,6 +590,8 @@ const ALLOWED_CALLS: ReadonlyArray<Call> = [
   ["mcp__claude_ai_Slack__slack_read_thread", {}],
   ["mcp__railway__list_deployments", { environmentId: "prod" }],
   ["mcp__ahrena-code__delegate_task", {}],
+  ["mcp__ahrena-code__delegate_task", { target: { environmentId: LOCAL_ENVIRONMENT } }],
+  relay("delegate_task", { target: { environmentId: LOCAL_ENVIRONMENT } }),
   relay("list_issues"),
   ["Glob", { pattern: "*" }],
   ["Grep", { pattern: "x" }],
@@ -705,7 +708,11 @@ const NEVER_CALLS: ReadonlyArray<readonly [string, Call]> = (
 ).flatMap(([refusal, calls]) => calls.map((call) => [refusal, call] as const));
 
 const answerGuard = (requestedOperationalAction: boolean) =>
-  makeAutoAnswerGuard(CHECKOUT, noChildren, { ...WRITE_ROOTS, requestedOperationalAction });
+  makeAutoAnswerGuard(CHECKOUT, noChildren, {
+    ...WRITE_ROOTS,
+    requestedOperationalAction,
+    localEnvironmentId: LOCAL_ENVIRONMENT,
+  });
 
 // The same call as the turn records it, for a driver whose calls no hook stopped.
 const answerItem = ([name, input]: Call) =>
@@ -722,6 +729,7 @@ const countsAsWork = (call: Call, requestedOperationalAction: boolean) =>
     ...WRITE_ROOTS,
     cwd: CHECKOUT,
     answer: { requestedOperationalAction },
+    localEnvironmentId: LOCAL_ENVIRONMENT,
   });
 
 describe("#662 Auto answer turn guard", () => {
@@ -759,7 +767,7 @@ describe("#662 Auto answer turn guard", () => {
   });
 
   it("#662/AC-3 builds the guard from what the decision for this request records", async () => {
-    const guardFor = (requestedOperationalAction: boolean) =>
+    const guardFor = (requestedOperationalAction: boolean, localEnvironmentId?: string) =>
       autoAnswerGuardFor(
         {
           taskId: NodeId.make("root"),
@@ -774,7 +782,21 @@ describe("#662 Auto answer turn guard", () => {
         "m",
         CHECKOUT,
         noChildren,
+        undefined,
+        undefined,
+        {},
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        localEnvironmentId,
       )!;
+    const delegateHere = (localEnvironmentId?: string) =>
+      guardFor(false, localEnvironmentId)("mcp__ahrena-code__delegate_task", {
+        target: { environmentId: LOCAL_ENVIRONMENT },
+      });
+    expect(await delegateHere(LOCAL_ENVIRONMENT)).toBeNull();
+    expect(await delegateHere()).toBe(AUTO_ANSWER_ENVIRONMENT_REFUSAL);
     expect(await guardFor(false)("Bash", { command: "git push --force" })).toBe(
       AUTO_ANSWER_REFUSAL,
     );
