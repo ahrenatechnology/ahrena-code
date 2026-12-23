@@ -89,6 +89,8 @@ export interface ShellWord {
   // The shell computes it: a variable, a substitution, a glob or a brace expansion.
   readonly dynamic: boolean;
   readonly substituted: boolean;
+  // Expanded outside quotes, so it may become any number of words.
+  readonly splits?: boolean;
 }
 
 export interface ShellCommand {
@@ -96,6 +98,8 @@ export interface ShellCommand {
   // Standard input comes from a pipe, a file or a here-document.
   readonly fed: boolean;
   readonly redirects: ReadonlyArray<string>;
+  // The redirect targets that are written to.
+  readonly writes: ReadonlyArray<string>;
 }
 
 interface Heredoc {
@@ -110,8 +114,9 @@ interface Lenient {
   readonly out: Array<ShellCommand>;
   words: Array<ShellWord>;
   redirects: Array<string>;
-  word: { text: string; dynamic: boolean; substituted: boolean; quoted: boolean } | null;
-  redirecting: boolean;
+  writes: Array<string>;
+  word: { text: string; dynamic: boolean; substituted: boolean; splits: boolean } | null;
+  redirecting: "read" | "write" | null;
   fed: boolean;
   heredocs: Array<Heredoc>;
 }
@@ -119,7 +124,7 @@ interface Lenient {
 const MAX_NESTING = 20;
 
 function grow(state: Lenient, text: string, dynamic = false): void {
-  state.word ??= { text: "", dynamic: false, substituted: false, quoted: false };
+  state.word ??= { text: "", dynamic: false, substituted: false, splits: false };
   state.word.text += text;
   state.word.dynamic ||= dynamic;
 }
@@ -128,18 +133,25 @@ function closeWord(state: Lenient): void {
   const word = state.word;
   if (word === null) return;
   state.word = null;
-  if (state.redirecting) state.redirects.push(word.text);
-  else state.words.push(word);
-  state.redirecting = false;
+  if (state.redirecting === null) state.words.push(word);
+  else state.redirects.push(word.text);
+  if (state.redirecting === "write") state.writes.push(word.text);
+  state.redirecting = null;
 }
 
 function closeCommand(state: Lenient, pipes = false): void {
   closeWord(state);
   if (state.words.length > 0 || state.redirects.length > 0)
-    state.out.push({ words: state.words, fed: state.fed, redirects: state.redirects });
+    state.out.push({
+      words: state.words,
+      fed: state.fed,
+      redirects: state.redirects,
+      writes: state.writes,
+    });
   state.words = [];
   state.redirects = [];
-  state.redirecting = false;
+  state.writes = [];
+  state.redirecting = null;
   state.fed = pipes;
 }
 
@@ -208,7 +220,35 @@ function heredocBodies(state: Lenient, start: number): number | null {
   return index;
 }
 
-const HEREDOC_END = /^<<(-?)[ \t]*(\\?)(?:'([^'\n]*)'|"([^"\n]*)"|([^\s;&|<>()'"`\\]+))/;
+// The end word of a here-document, its quotes removed as the shell removes them. Null when it holds
+// an expansion or does not close, so the line cannot be read.
+function heredocEnd(text: string) {
+  const [opening = "", dash = ""] = /^<<(-?)[ \t]*/.exec(text) ?? [];
+  let index = opening.length;
+  let end = "";
+  let literal = false;
+  while (index < text.length && !/[\s;&|<>()]/.test(text.charAt(index))) {
+    const ch = text.charAt(index);
+    if (ch === "$" || ch === "`") return null;
+    if (ch === "'" || ch === '"') {
+      const close = text.indexOf(ch, index + 1);
+      const body = text.slice(index + 1, close);
+      if (close === -1 || /\n/.test(body) || (ch === '"' && /[\\$`]/.test(body))) return null;
+      end += body;
+      index = close + 1;
+      literal = true;
+    } else if (ch === "\\") {
+      end += text.charAt(index + 1);
+      index += 2;
+      literal = true;
+    } else {
+      end += ch;
+      index += 1;
+    }
+  }
+  if (end === "" && !literal) return null;
+  return { end, literal, stripTabs: dash === "-", length: index };
+}
 
 function redirection(state: Lenient, index: number): number | null {
   const rest = state.text.slice(index);
@@ -217,22 +257,18 @@ function redirection(state: Lenient, index: number): number | null {
   if (state.word !== null && /^\d+$/.test(state.word.text)) state.word = null;
   closeWord(state);
   if (rest.startsWith("<<") && !rest.startsWith("<<<")) {
-    const found = HEREDOC_END.exec(rest);
+    const found = heredocEnd(rest);
     if (found === null) return null;
-    const [all, dash, escape, single, double, bare] = found;
-    state.heredocs.push({
-      end: single ?? double ?? bare ?? "",
-      literal: escape !== "" || bare === undefined,
-      stripTabs: dash === "-",
-    });
+    const { length, ...heredoc } = found;
+    state.heredocs.push(heredoc);
     state.fed = true;
-    return index + all.length;
+    return index + length;
   }
   const [operator] = /^(?:<<<|<>|<&|>>|>&|>\||&>>|&>|<|>)/.exec(rest) ?? [""];
   if (operator.startsWith("<")) state.fed = true;
   const descriptor = operator.endsWith("&") ? /^(?:\d+|-)/.exec(rest.slice(operator.length)) : null;
   if (descriptor !== null) return index + operator.length + descriptor[0].length;
-  state.redirecting = true;
+  state.redirecting = operator.startsWith("<") && operator !== "<>" ? "read" : "write";
   return index + operator.length;
 }
 
@@ -258,7 +294,11 @@ function lenientStep(state: Lenient, index: number): number | null {
     return end + 1;
   }
   if (ch === '"') return doubleQuoted(state, index + 1);
-  if (ch === "$" || ch === "`") return expansion(state, index);
+  if (ch === "$" || ch === "`") {
+    const end = expansion(state, index);
+    if (state.word !== null) state.word.splits = true;
+    return end;
+  }
   if (ch === "<" || ch === ">" || (ch === "&" && next === ">")) return redirection(state, index);
   if (ch === ";" || ch === "&" || ch === "|") {
     const doubled = next === ch;
@@ -284,6 +324,7 @@ function lenientStep(state: Lenient, index: number): number | null {
     (ch === "[" && state.word !== null) ||
     (ch === "{" && !/^[\s}]?$/.test(next));
   grow(state, ch, expands);
+  if (ch === "{" && expands && state.word !== null) state.word.splits = true;
   return index + 1;
 }
 
@@ -301,8 +342,9 @@ function scanCommands(
     out,
     words: [],
     redirects: [],
+    writes: [],
     word: null,
-    redirecting: false,
+    redirecting: null,
     fed: false,
     heredocs: [],
   };

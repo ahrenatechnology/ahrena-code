@@ -20,6 +20,7 @@ import {
 } from "./readOnlyShell.ts";
 import { canAccessMemoryFile, canWriteMemoryFile, isAiMemoryReadTool } from "./autoMemory.ts";
 import { judgeAnswerShell, type AnswerShellOptions } from "./answerShell.ts";
+import { namesProtectedPath } from "./protectedPaths.ts";
 import { judgeExport, makeWritePolicy, pathExists, type WriteRootOptions } from "./writeRoots.ts";
 
 export const specialistTaskActive = (threadId: ThreadId): string =>
@@ -289,8 +290,13 @@ export function isAutoSpecialistAction(
       : isRefusedAnswer(judgeAnswerShell(command, options), answer.requestedOperationalAction);
   }
   // A direct answer writes files and reads the web.
-  if (answer !== undefined && (item.type === "file_change" || item.type === "web_search"))
-    return false;
+  if (answer !== undefined && item.type === "web_search") return false;
+  if (answer !== undefined && item.type === "file_change") {
+    const protectedWrite = (fileEdits(item) ?? []).some((edit) =>
+      namesProtectedPath(edit.path, options),
+    );
+    return protectedWrite && !answer.requestedOperationalAction;
+  }
   if (item.type === "file_change") {
     if (removesOrMovesFile(item)) return true;
     const edits = fileEdits(item);
@@ -666,6 +672,10 @@ const WRITE_VERBS = new Set([
   "fetch",
   "query",
   "upsert",
+  "drop",
+  "destroy",
+  "purge",
+  "kill",
 ]);
 
 const inflections = (verb: string): string[] => {
@@ -694,19 +704,22 @@ const CONJUNCTIONS = new Set(["and", "or", "then"]);
 
 const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
-// The built-ins a direct answer does not simply run; every other one is the session's normal tool.
+// The session's normal tools. A built-in that no list here names needs the ask, so a new one that
+// publishes or schedules does not run unread. A skill's own tool calls pass this guard one by one.
+const PLAIN_BUILTINS = new Set(
+  (
+    "Read Glob Grep LS NotebookRead Edit Write MultiEdit NotebookEdit BashOutput KillShell KillBash " +
+    "TaskStop TaskOutput AgentOutput TaskCreate TaskGet TaskUpdate TaskList TodoWrite WebFetch " +
+    "WebSearch AskUserQuestion EnterPlanMode ExitPlanMode EnterWorktree ExitWorktree ToolSearch " +
+    "ListMcpResourcesTool ListMcpResources ReadMcpResourceTool ReadMcpResource ReadMcpResourceDirTool " +
+    "RefreshMcpTools ReportFindings ReadNotifications CronList LSP Skill SlashCommand StructuredOutput " +
+    "PushNotification SendUserMessage SendUserFile ProposeSkills ProposeGoal ShowOnboardingRolePicker " +
+    "OfferChromeSetup"
+  ).split(" "),
+);
 const SHELL_BUILTINS = new Set(["Bash", "Monitor"]);
 // They start or address another agent; `Agent` and `Task` may start web-fetch.
 const AGENT_BUILTINS = new Set(["Agent", "Task", "Workflow", "SendMessage", "TeamCreate"]);
-// They run or schedule commands this guard does not read.
-const ASKED_BUILTINS = new Set([
-  "PowerShell",
-  "CronCreate",
-  "CronDelete",
-  "ScheduleWakeup",
-  "RemoteTrigger",
-]);
-
 const nameTokens = (name: string): string[] =>
   name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
@@ -871,13 +884,21 @@ const namesEnvironment = (value: unknown): boolean =>
     key === "environmentId" ? inner != null : namesEnvironment(inner),
   );
 
+// Where a delivery verb speaks to someone: the message nouns and the services that carry them.
+const DELIVERY_NOUNS = new Set([
+  ...MESSAGE_NOUNS,
+  ..."draft gmail outlook slack whatsapp twilio telegram discord sms imessage teams channel".split(
+    " ",
+  ),
+]);
+
 // A write that delivers words to someone in the user's name, a draft approval or not.
 function deliversMessage(toolName: string): boolean {
   const tokens = nameTokens(toolName.split("__").at(-1) ?? "");
   if (tokens.includes("forward") || tokens.includes("reply")) return true;
   return (
     tokens.some((token) => DELIVERY_VERBS.has(token)) &&
-    nameTokens(toolName).some((token) => MESSAGE_NOUNS.has(token) || token === "draft")
+    nameTokens(toolName).some((token) => DELIVERY_NOUNS.has(token))
   );
 }
 
@@ -894,8 +915,10 @@ function judgeBuiltin(toolName: string, toolInput: unknown, shell: AnswerShellOp
       ? "allowed"
       : "agent";
   }
-  if (ASKED_BUILTINS.has(toolName)) return "needs-ask";
-  return toolName === "ExitWorktree" && fields.discard_changes === true ? "needs-ask" : "allowed";
+  if (!PLAIN_BUILTINS.has(toolName)) return "needs-ask";
+  if (toolName === "ExitWorktree" && fields.discard_changes === true) return "needs-ask";
+  const written = writtenPaths(toolName, toolInput) ?? [];
+  return written.some((path) => namesProtectedPath(path, shell)) ? "needs-ask" : "allowed";
 }
 
 // `tool_call` relays another tool by name, so the target and its arguments are judged.
@@ -910,13 +933,19 @@ function judgeAnswerCall(
   if (ahrena !== null && namesEnvironment(toolInput)) return "environment";
   if (ahrena === "tool_call") {
     const target = relayedTool(toolInput);
-    return typeof target === "string"
+    // Only a connector's tool or one of Ahrena's can be relayed; any other name is unread.
+    return typeof target === "string" &&
+      (target.startsWith("mcp__") || resolveAhrenaMcpToolName(target) !== null)
       ? judgeAnswerCall(target, recordOf(toolInput).arguments, shell)
       : "needs-ask";
   }
   if (isOutboundMessageTool(toolName)) return "message";
   if (!isRefusedUnderAnswer(toolName, shell.memoryRoot)) return "allowed";
-  return deliversMessage(toolName) ? "message" : "needs-ask";
+  // A dispatcher names what it runs in `operation`.
+  const { operation } = recordOf(toolInput);
+  const delivers =
+    deliversMessage(toolName) || (typeof operation === "string" && deliversMessage(operation));
+  return delivers ? "message" : "needs-ask";
 }
 
 // Only the Claude driver names its MCP tools `mcp__server__tool`; another driver's unknown name is a

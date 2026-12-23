@@ -20721,7 +20721,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             requestedThreadSend = true;
             context = `${context}\nThe user asked for a message to another of their threads: send it with ahrena_thread_send, with no draft and no further ok.`;
           }
-          if (command.proposal.requestedOperationalAction === true && isWrittenByPerson(message)) {
+          // A handoff and an async answer are the person's turns in the model's words, so they ask
+          // for no action.
+          if (
+            command.proposal.requestedOperationalAction === true &&
+            isWrittenByPerson(message) &&
+            !/^(handoff|async-answer):/.test(message.id) &&
+            readAutoRequest(message).ownText !== ""
+          ) {
             requestedOperationalAction = true;
             context = `${context}\nThe user asked for a destructive or outward-facing action: do the one they asked for, with no further ok.`;
           }

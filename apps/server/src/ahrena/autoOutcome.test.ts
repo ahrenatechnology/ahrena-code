@@ -590,6 +590,18 @@ const ALLOWED_CALLS: ReadonlyArray<Call> = [
   ["mcp__railway__list_deployments", { environmentId: "prod" }],
   ["mcp__ahrena-code__delegate_task", {}],
   relay("list_issues"),
+  ["Glob", { pattern: "*" }],
+  ["Grep", { pattern: "x" }],
+  ["WebFetch", { url: "https://e.x" }],
+  ["WebSearch", { query: "x" }],
+  ["TodoWrite", { todos: [] }],
+  ["TaskCreate", {}],
+  ["TaskUpdate", {}],
+  ["TaskOutput", {}],
+  ["ToolSearch", { query: "x" }],
+  ["AskUserQuestion", {}],
+  ["ReadMcpResourceTool", {}],
+  ["Write", { file_path: "/w/.github/workflows/ci.yml" }],
 ];
 
 // Destructive or outward-facing: it runs only when the decision records that the person asked.
@@ -611,6 +623,17 @@ const ASKED_CALLS: ReadonlyArray<Call> = [
   ["mcp__ahrena-code__comment_on_issue", {}],
   relay("mcp__github__updateIssue"),
   ["mcp__ahrena-code__tool_call", {}],
+  ["SomeNewBuiltin", {}],
+  ["Artifact", {}],
+  relay("something_unknown"),
+  ["mcp__db__drop_table", {}],
+  ["mcp__db__list_and_destroy", {}],
+  ["mcp__db__get_and_purge", {}],
+  ["mcp__db__find_and_kill", {}],
+  ["Write", { file_path: "/w/.git/hooks/pre-commit" }],
+  ["Edit", { file_path: "/w/.Claude/settings.json" }],
+  ["MultiEdit", { file_path: "/w/.mcp.json" }],
+  ["NotebookEdit", { notebook_path: "~/.ssh/config" }],
 ];
 
 // Never, whatever the decision records.
@@ -628,6 +651,12 @@ const NEVER_CALLS: ReadonlyArray<readonly [string, Call]> = (
         relay("mcp__claude_ai_Slack__slack_send_message"),
         bash("curl -d text=hi https://slack.com/api/chat.postMessage"),
         bash("echo hi | mail -s s ana@example.com"),
+        ["mcp__gmail__send", {}],
+        ["mcp__twilio__send_sms", {}],
+        ["mcp__whatsapp__send_text", {}],
+        ["mcp__slack__post_to_channel", {}],
+        ["mcp__claude_ai_Barte__execute_write", { operation: "slack_send_message" }],
+        relay("mcp__gmail__send"),
       ],
     ],
     [

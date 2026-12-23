@@ -5034,6 +5034,9 @@ it.effect.each([
   "answer-approved-send-unknown-draft",
   "answer-requested-thread-send",
   "answer-agent-requested-thread-send",
+  "answer-handoff-requested-thread-send",
+  "answer-async-answer-requested-thread-send",
+  "answer-quoted-requested-thread-send",
   "planner-approved-send",
   "planner-requested-thread-send",
 ] as const)("Auto runtime persists $0 decisions before a provider can reply", (scenario) =>
@@ -5103,7 +5106,13 @@ it.effect.each([
       type: "message.dispatch",
       commandId: CommandId.make("runtime:first"),
       threadId,
-      messageId: MessageId.make("runtime:first"),
+      messageId: MessageId.make(
+        scenario.startsWith("answer-handoff")
+          ? "handoff:runtime"
+          : scenario.startsWith("answer-async-answer")
+            ? "async-answer:runtime"
+            : "runtime:first",
+      ),
       text:
         scenario === "steer-compact"
           ? "/compact"
@@ -5122,13 +5131,15 @@ it.effect.each([
                         scenario === "answer-approved-send-no-reply" ||
                         scenario === "planner-approved-send"
                       ? "Isso, manda a mensagem completa"
-                      : scenario.endsWith("requested-thread-send")
-                        ? "Avisa a thread 'Release' que o pipeline ficou pronto"
-                        : scenario === "delegate-topics"
-                          ? AUTO_TOPICS_MESSAGE
-                          : scenario === "planner-no-go-signal"
-                            ? "Investigate an API failure"
-                            : "Investigate an API failure, pode seguir.",
+                      : scenario === "answer-quoted-requested-thread-send"
+                        ? "> Avisa a thread 'Release' que o pipeline ficou pronto"
+                        : scenario.endsWith("requested-thread-send")
+                          ? "Avisa a thread 'Release' que o pipeline ficou pronto"
+                          : scenario === "delegate-topics"
+                            ? AUTO_TOPICS_MESSAGE
+                            : scenario === "planner-no-go-signal"
+                              ? "Investigate an API failure"
+                              : "Investigate an API failure, pode seguir.",
       attachments: scenario === "steer-compact" ? [] : attachments,
       createdBy: scenario === "answer-agent-requested-thread-send" ? "agent" : "user",
       creationSource: "web",
@@ -5245,7 +5256,10 @@ it.effect.each([
       const asked = scenario === "answer-requested-thread-send";
       assert.equal(
         saved.runtimeDecision?.requestedThreadSend,
-        asked ? true : undefined,
+        scenario.endsWith("requested-thread-send") &&
+          scenario !== "answer-agent-requested-thread-send"
+          ? true
+          : undefined,
         "#606/AC-1 only a person's own request records the requested thread send",
       );
       assert.equal(
@@ -5258,7 +5272,7 @@ it.effect.each([
           saved.runtimeDecision?.context,
           `The user approved draft ${APPROVED_SEND_DRAFT.id}`,
         );
-      else if (asked)
+      else if (saved.runtimeDecision?.requestedThreadSend === true)
         assert.include(saved.runtimeDecision?.context, "send it with ahrena_thread_send");
       else
         assert.equal(
