@@ -2,6 +2,7 @@ import {
   type AutoSendDraft,
   ProviderDriverKind,
   type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import type { AutoAnswerVerdict } from "@t3tools/provider-core/server/ProviderAdapter";
@@ -14,6 +15,20 @@ import {
   type ReadOnlyShellOptions,
 } from "./readOnlyShell.ts";
 import { judgeExport, makeWritePolicy, pathExists, type WriteRootOptions } from "./writeRoots.ts";
+
+/** The person's message an Auto run answers, and the handoffs already made for it. */
+export function autoHandoffTally(
+  autoState: OrchestrationV2ThreadProjection["thread"]["autoState"],
+  run: OrchestrationV2Run,
+  message: OrchestrationV2ThreadProjection["messages"][number] | undefined,
+): { readonly sourceMessageId: OrchestrationV2Run["userMessageId"]; readonly handoffs: number } {
+  const sourceMessageId =
+    message?.delegatedCompletion || run.restartContinuationOfRunId
+      ? (autoState?.sourceMessageId ?? run.userMessageId)
+      : run.userMessageId;
+  const handoffs = autoState?.sourceMessageId === sourceMessageId ? autoState.handoffs : 0;
+  return { sourceMessageId, handoffs };
+}
 
 export function autoInteractionAllowsCompletion(
   interaction: OrchestrationV2Run["autoSpecialistInteraction"],

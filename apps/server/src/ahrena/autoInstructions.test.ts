@@ -16,6 +16,16 @@ describe("Auto instructions", () => {
     expect(instructions).toMatch(/Source: \S+/);
   });
 
+  it("#644/AC-8 lets Auto pick the machine and project, never the account or model", () => {
+    const instructions = autoInstructions("/root", "person-facing");
+    expect(instructions).toContain("only target.environmentId and target.projectId");
+    expect(instructions).toContain("never providerInstanceId, driverKind, model or options");
+    expect(instructions).toMatch(
+      /Keep a task on this machine[^.]*browser[^.]*desktop[^.]*local files/,
+    );
+    expect(instructions).not.toContain("omit target.");
+  });
+
   it("keeps the routing-correction rule in Auto's prompt and out of the router prompt", () => {
     const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
     const instructions = autoInstructions("/root", "person-facing");

@@ -984,6 +984,18 @@ const makeLaptop = (
           ),
         ),
       ),
+      // The laptop's own provider, for the tasks that stay on it.
+      Layer.provide(
+        ProviderRegistryMock.layer([
+          {
+            ...boxClaude,
+            instanceId,
+            driver,
+            models: [{ slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: null }],
+          },
+        ]),
+      ),
+      Layer.provide(ProviderAdapterRegistry.layerFromAdapters([adapter])),
       Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(Layer.succeedContext(linking)),
@@ -1006,6 +1018,8 @@ const makeLaptop = (
       threads: Context.get(here, ThreadManagement.ThreadManagementService),
       projections: Context.get(here, ProjectionStore.ProjectionStoreV2),
       sink: Context.get(here, EventSink.EventSinkV2),
+      // The linking context comes first in the layer, so its settings are the ones tools read.
+      settings: Context.get(linking, ServerSettings.ServerSettingsService),
       call: (name: string, args: Record<string, unknown>, scope = parentScope) =>
         server
           .callTool({ name, arguments: args })
@@ -2979,18 +2993,291 @@ it.effect(
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("#282/AC-1 Ahrena Auto still delegates locally, with or without a role", () =>
+const PICK_ONLY = "Ahrena Auto may only pick the machine and project";
+const FALLBACK = "The default execution machine did not answer, so this task runs on this machine.";
+
+/** An Auto parent, optionally with the box as the default execution machine. */
+const autoBox = (options: { readonly defaultMachine?: boolean } = {}) =>
+  Effect.gen(function* () {
+    const { thread, a } = yield* canonicalBox({ parent: auto });
+    if (options.defaultMachine) {
+      yield* a.settings.updateSettings({ defaultExecutionEnvironmentId: box.environmentId });
+    }
+    return { thread, a };
+  });
+
+/** Auto's delegation as it writes it: a specialist and a handoff, and no target unless given. */
+const autoDelegate = (
+  a: Effect.Success<ReturnType<typeof makeLaptop>>,
+  input: Record<string, unknown> = {},
+) =>
+  a.call("delegate_task", {
+    title: "Run the suite",
+    task: "Write the API layer.",
+    agentSelection: builder,
+    handoff: "The domain layer is merged.",
+    mode: "async",
+    clientRequestId: "auto-task",
+    ...input,
+  });
+
+const placedOf = (result: {
+  readonly isError?: boolean | undefined;
+  readonly structuredContent?: unknown;
+}) => {
+  expect(result.isError, JSON.stringify(result)).toBeFalsy();
+  return result.structuredContent as {
+    readonly childThreadId: ThreadId | null;
+    readonly remoteChild?: { readonly environmentId: string };
+    readonly fallback?: string;
+  };
+};
+
+it.effect(
+  "#644/AC-1 Ahrena Auto delegates to a linked machine with its own account and model",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* autoBox();
+
+        const placed = placedOf(
+          yield* autoDelegate(a, { target: { environmentId: box.environmentId } }),
+        );
+
+        expect(placed.remoteChild?.environmentId).toBe(box.environmentId);
+        expect((yield* Ref.get(thread.launchedWith))?.modelSelection).toEqual(modelSelection);
+        expect((yield* Ref.get(thread.roleLaunch))?.agentSelection).toEqual(builder);
+        // It counts as Auto's handoff here, as a child on this machine does.
+        const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
+        expect(parent.thread.autoState).toMatchObject({ activeAgent: builder, handoffs: 1 });
+        expect(parent.runs[0]?.autoSpecialistInteraction).toMatchObject({ kind: "handoff" });
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#644/AC-1 Auto's follow-up to its task there counts as its turn's work", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { thread, a } = yield* canonicalBox({ parent: auto });
+      const { thread, a } = yield* autoBox();
+      yield* a.remote.start();
+      const delegated = yield* autoDelegate(a, { target: { environmentId: box.environmentId } });
+      const { taskId, remoteChild } = delegated.structuredContent as {
+        readonly taskId: NodeId;
+        readonly remoteChild: { readonly threadId: ThreadId };
+      };
+      yield* Ref.set(thread.reply, "All green.");
+      yield* Ref.set(thread.status, "completed");
+      yield* Deferred.succeed(thread.finished, undefined);
+      yield* taskResult(a, taskId);
 
-      for (const input of [{ agentSelection: builder, handoff: "Context." }, {}]) {
-        const refused = yield* delegateRole(a, input);
+      const sent = yield* a.call("ahrena_thread_send", {
+        environmentId: box.environmentId,
+        threadId: remoteChild.threadId,
+        message: "Now run the slow suite too.",
+      });
+
+      const followUp = (sent.structuredContent as { readonly taskId?: NodeId }).taskId;
+      expect(followUp, JSON.stringify(sent.content)).toBeDefined();
+      const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
+      expect(parent.runs[0]?.autoSpecialistInteraction).toMatchObject({
+        kind: "followup",
+        taskId: followUp,
+      });
+      expect(parent.thread.autoState).toMatchObject({ handoffs: 1 });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#644/AC-1 Ahrena Auto launches nothing past its eight handoffs", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* autoBox();
+      const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
+      yield* a.sink.write({
+        commandId: CommandId.make("command:seed:auto-handoffs"),
+        events: [
+          {
+            id: EventId.make("event:seed:auto-handoffs"),
+            type: "thread.metadata-updated",
+            threadId: parentThreadId,
+            occurredAt: yield* DateTime.now,
+            payload: {
+              ...parent.thread,
+              autoState: {
+                activeAgent: builder,
+                sourceMessageId: parent.runs[0]!.userMessageId,
+                handoffs: 8,
+              },
+            },
+          },
+        ],
+      });
+
+      const refused = yield* autoDelegate(a, { target: { environmentId: box.environmentId } });
+
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain("at most eight handoffs");
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each(
+  (
+    [
+      ["providerInstanceId", instanceId],
+      ["driverKind", driver],
+      ["model", "gpt-5.4"],
+      ["options", []],
+    ] as const
+  ).flatMap(([field, value]) => [
+    { field, value, where: "a linked machine", environmentId: box.environmentId },
+    { field, value, where: "this machine", environmentId: undefined },
+  ]),
+)(
+  "#644/AC-2 Ahrena Auto may not pick target.$field for $where",
+  ({ field, value, environmentId }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* autoBox();
+
+        const refused = yield* autoDelegate(a, {
+          target: { [field]: value, ...(environmentId === undefined ? {} : { environmentId }) },
+        });
+
+        expect(refused.isError).toBe(true);
+        expect(JSON.stringify(refused.content)).toContain("invalid_request");
+        expect(JSON.stringify(refused.content)).toContain(PICK_ONLY);
+        expect(yield* Ref.get(thread.launched)).toBeNull();
+        expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(
+          0,
+        );
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each(["implementation", "test", "review"] as const)(
+  "#644/AC-3 Auto's %s task with no target runs on the default machine",
+  (role) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* autoBox({ defaultMachine: true });
+
+        const placed = placedOf(yield* autoDelegate(a, { role }));
+
+        expect(placed.remoteChild?.environmentId).toBe(box.environmentId);
+        expect(placed.fallback).toBeUndefined();
+        expect(yield* Ref.get(thread.taskRole)).toBe(role);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each(["research", "design", "general", undefined] as const)(
+  "#644/AC-3 Auto's %s task with no target stays on this machine",
+  (role) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* autoBox({ defaultMachine: true });
+
+        const placed = placedOf(yield* autoDelegate(a, role === undefined ? {} : { role }));
+
+        expect(placed.childThreadId).not.toBeNull();
+        expect(yield* Ref.get(thread.launched)).toBeNull();
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#644/AC-4 Auto keeps a task here by naming this machine", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* autoBox({ defaultMachine: true });
+
+      const placed = placedOf(
+        yield* autoDelegate(a, {
+          role: "test",
+          target: { environmentId: laptop.environmentId },
+        }),
+      );
+
+      expect(placed.childThreadId).not.toBeNull();
+      expect(placed.fallback).toBeUndefined();
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "#644/AC-5 a default machine that does not answer leaves the task here, and says so",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const thread = yield* makeBoxThread;
+        const b = yield* serveBox(thread);
+        const offers = yield* SubscriptionRef.make<
+          ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+        >([]);
+        const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
+        const a = yield* makeLaptop(database, offers);
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedParent(a, modelSelection, auto);
+        yield* a.settings.updateSettings({ defaultExecutionEnvironmentId: box.environmentId });
+        yield* Ref.set(b.descriptor, descriptorOf("environment-elsewhere", "Elsewhere"));
+
+        const placed = placedOf(yield* autoDelegate(a, { role: "test" }));
+
+        expect(placed.childThreadId).not.toBeNull();
+        expect(placed.fallback).toBe(FALLBACK);
+        expect(yield* Ref.get(thread.launched)).toBeNull();
+
+        // A retry after the machine wakes finds the task it already started here.
+        yield* Ref.set(b.descriptor, box);
+        const retried = placedOf(yield* autoDelegate(a, { role: "test" }));
+        expect(retried.childThreadId).toBe(placed.childThreadId);
+        expect(yield* Ref.get(thread.launched)).toBeNull();
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#644/AC-6 with no default machine Auto's task stays on this machine", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* autoBox();
+
+      const placed = placedOf(yield* autoDelegate(a, { role: "implementation" }));
+      expect(placed.childThreadId).not.toBeNull();
+      expect(placed.fallback).toBeUndefined();
+
+      for (const target of [undefined, { environmentId: box.environmentId }]) {
+        const refused = yield* a.call("delegate_task", {
+          title: "Run the suite",
+          task: "Write the API layer.",
+          ...(target === undefined ? {} : { target }),
+        });
         expect(refused.isError).toBe(true);
         expect(JSON.stringify(refused.content)).toContain(
-          "Ahrena Auto delegates locally with the current account and model. Omit target.",
+          "Ahrena Auto requires agentSelection and handoff.",
         );
       }
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#644/AC-3 the default machine does not move another agent's task", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* canonicalBox();
+      yield* a.settings.updateSettings({ defaultExecutionEnvironmentId: box.environmentId });
+
+      const placed = placedOf(
+        yield* a.call("delegate_task", {
+          title: "Run the suite",
+          task: "Run the suite.",
+          role: "test",
+        }),
+      );
+
+      expect(placed.childThreadId).not.toBeNull();
       expect(yield* Ref.get(thread.launched)).toBeNull();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

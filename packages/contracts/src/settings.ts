@@ -1544,6 +1544,13 @@ export const ServerSettings = Schema.Struct({
   maxHeavyAgentRuns: MaxHeavyAgentRuns.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_MAX_HEAVY_AGENT_RUNS)),
   ),
+  /**
+   * The linked environment that runs the `implementation`, `test` and `review`
+   * tasks Ahrena Auto delegates without naming a machine; null is this machine.
+   */
+  defaultExecutionEnvironmentId: Schema.NullOr(EnvironmentId).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   // Keep existing installations enabled; disabling only gates new actions, never stored work.
   frameworkAgentCatalogEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
@@ -2425,6 +2432,7 @@ const ModelSelectionPatch = Schema.Struct({
 
 export const ServerSettingsPatch = Schema.Struct({
   maxHeavyAgentRuns: Schema.optionalKey(MaxHeavyAgentRuns),
+  defaultExecutionEnvironmentId: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
   frameworkAgentCatalogEnabled: Schema.optionalKey(Schema.Boolean),
   frameworkAutoEnabled: Schema.optionalKey(Schema.Boolean),
   autoPersona: Schema.optionalKey(AutoPersona),

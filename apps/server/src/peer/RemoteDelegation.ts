@@ -1,5 +1,6 @@
 import {
   AHRENA_AUTO_ID,
+  AHRENA_AUTO_MAX_HANDOFFS,
   canonicalJsonDigest,
   CommandId,
   type EnvironmentId,
@@ -45,6 +46,7 @@ import {
   taskPrompt,
   withoutAgentModePicks,
 } from "../mcp/delegatedTaskModes.ts";
+import { autoHandoffTally } from "../ahrena/autoOutcome.ts";
 import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import {
   delegatedTaskText,
@@ -70,6 +72,8 @@ const BEFORE_TASK_ROLE_REFUSAL =
 /** How long one follow of a remote task waits on its thread there before checking again. */
 const FOLLOW_WAIT_MS = 10 * 60 * 1_000;
 const PENDING_WAIT_MS = 15 * 1_000;
+/** How long the default execution machine has to answer before a task stays here. */
+const ANSWER_TIMEOUT = Duration.seconds(20);
 /** A linked environment that stops answering is retried, backing off to this. */
 const FOLLOW_MAX_BACKOFF = Duration.minutes(5);
 /** A follower that hits this many defects in a row fails its task instead of retrying. */
@@ -88,6 +92,12 @@ export const FollowRetrySchedule = Context.Reference<Schedule.Schedule<unknown>>
 );
 
 type ThreadScope = McpInvocationContext.McpThreadInvocationScope;
+
+/** The record here of one `delegate_task` to a linked environment; a retry finds it by this. */
+export const remoteDelegateCommandId = (scope: ThreadScope, key: string): CommandId =>
+  CommandId.make(
+    `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
+  );
 
 /**
  * `delegate_task` to a linked environment. The task's child is an ordinary
@@ -108,6 +118,8 @@ export class RemoteDelegation extends Context.Service<
         };
       },
     ) => Effect.Effect<{ readonly taskId: NodeId }, OrchestratorMcpFailure>;
+    /** Whether the linked environment answers now. */
+    readonly answers: (scope: ThreadScope, environmentId: EnvironmentId) => Effect.Effect<boolean>;
     /**
      * A `ahrena_thread_send` there that started or queued a run on the thread of
      * one of this thread's tasks that has its result: like a follow-up to a
@@ -311,6 +323,36 @@ const make = Effect.gen(function* () {
           message: SAME_ROLE_NEEDS_LANE,
         });
       }
+      // One key for the launch there and the record here, so a retry finds both.
+      // Both are scoped to the provider session, as every key a caller passes is:
+      // the forwarder scopes the launch's, and the record's names it.
+      const key = input.clientRequestId ?? (yield* random.uuidV4());
+      const commandId = remoteDelegateCommandId(scope, key);
+      const auto = parent.thread.agentSelection?.id === AHRENA_AUTO_ID;
+      // The record below enforces the limit too, but only after a thread exists there.
+      if (auto && !(yield* threads.hasReceipt(commandId))) {
+        const { messages } = yield* threads
+          .getThreadRecords(scope.thread.threadId, ["messages"], {
+            messageIds: [parentRun.userMessageId],
+          })
+          .pipe(
+            Effect.mapError(
+              () =>
+                // oxlint-disable-next-line t3code/require-error-cause -- MCP wire failure with no cause field; the caller learns only that the read failed
+                new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: "Unable to record the delegated task.",
+                }),
+            ),
+          );
+        const { handoffs } = autoHandoffTally(parent.thread.autoState, parentRun, messages[0]);
+        if (handoffs >= AHRENA_AUTO_MAX_HANDOFFS) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Ahrena Auto allows at most eight handoffs per user request.",
+          });
+        }
+      }
       const inheritedRole =
         parent.thread.agentSelection?.id === AHRENA_AUTO_ID
           ? undefined
@@ -382,10 +424,6 @@ const make = Effect.gen(function* () {
         parent.thread.projectId,
         target.projectId,
       );
-      // One key for the launch there and the record here, so a retry finds both.
-      // Both are scoped to the provider session, as every key a caller passes is:
-      // the forwarder scopes the launch's, and the record's names it.
-      const key = input.clientRequestId ?? (yield* random.uuidV4());
       const task = delegatedTaskText({
         task: taskPrompt(input),
         parentThreadId: parent.thread.id,
@@ -438,9 +476,6 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-      const commandId = CommandId.make(
-        `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
-      );
       const remoteChild: OrchestrationV2RemoteTaskChild = {
         environmentId: target.environmentId,
         threadId: launched.threadId,
@@ -462,6 +497,7 @@ const make = Effect.gen(function* () {
           modelSelection: launched.modelSelection,
           remoteChild,
           completionWake: input.mode === "wait" ? "settled_only" : "always",
+          ...(input.agentSelection === undefined ? {} : { agentSelection: input.agentSelection }),
         })
         .pipe(
           // The cause goes to the log; the caller learns only that recording failed.
@@ -1314,7 +1350,20 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.ignoreCause({ log: true })),
     );
 
-  return RemoteDelegation.of({ delegate, followUp, cancel, runStatus, start });
+  const answers: RemoteDelegation["Service"]["answers"] = (scope, environmentId) =>
+    forwarding.call(scope, RemoteCapabilitiesTool, environmentId, {}).pipe(
+      Effect.timeout(ANSWER_TIMEOUT),
+      Effect.as(true),
+      Effect.catch((error) =>
+        Effect.logWarning("remote-delegation.default-machine-unanswered", {
+          environmentId,
+          code: error._tag === "TimeoutError" ? "timeout" : error.code,
+          parentThreadId: scope.thread.threadId,
+        }).pipe(Effect.as(false)),
+      ),
+    );
+
+  return RemoteDelegation.of({ delegate, answers, followUp, cancel, runStatus, start });
 });
 
 /** A defect, logged, as a failure, so a retry covers it. */

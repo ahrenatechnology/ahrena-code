@@ -570,3 +570,18 @@ describe("#610/AC-4 #611/AC-2 maxHeavyAgentRuns", () => {
     }
   });
 });
+
+describe("#644/AC-3 #644/AC-6 defaultExecutionEnvironmentId", () => {
+  it("is unset by default, and a patch sets it and clears it", () => {
+    expect(decodeServerSettings({}).defaultExecutionEnvironmentId).toBeNull();
+    for (const machine of ["environment-box", null]) {
+      expect(
+        decodeServerSettings({ defaultExecutionEnvironmentId: machine })
+          .defaultExecutionEnvironmentId,
+      ).toBe(machine);
+      expect(decodeServerSettingsPatch({ defaultExecutionEnvironmentId: machine })).toStrictEqual({
+        defaultExecutionEnvironmentId: machine,
+      });
+    }
+  });
+});

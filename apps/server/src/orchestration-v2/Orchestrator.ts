@@ -17,6 +17,7 @@ import {
   AUTO_COORDINATION_ACTION_TYPES,
   autoOffersUserFiles,
   autoRestrictedInstructions,
+  autoHandoffTally,
   hasAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
 import { approvedAutoDraft, isWrittenByPerson, readAutoRequest } from "../ahrena/autoDraft.ts";
@@ -11932,12 +11933,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             messageIds: [parentRun.userMessageId],
           })
           .pipe(mapDispatchError(command));
-        const message = records.messages[0];
-        const sourceMessageId =
-          message?.delegatedCompletion || parentRun.restartContinuationOfRunId
-            ? (autoState?.sourceMessageId ?? parentRun.userMessageId)
-            : parentRun.userMessageId;
-        const handoffs = autoState?.sourceMessageId === sourceMessageId ? autoState.handoffs : 0;
+        const { sourceMessageId, handoffs } = autoHandoffTally(
+          autoState,
+          parentRun,
+          records.messages[0],
+        );
         if (
           !role ||
           !command.agentSelection ||
@@ -12853,6 +12853,38 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const taskTurnItemId = idAllocator.derive.delegatedTaskTurnItem({
       commandId: command.commandId,
     });
+    const auto = parentProjection.thread.agentSelection?.id === AHRENA_AUTO_ID;
+    let autoState = parentProjection.thread.autoState;
+    if (auto && !followsUp) {
+      const { messages } = yield* projectionStore
+        .getThreadRecords(command.parentThreadId, ["messages"], {
+          messageIds: [parentRun.userMessageId],
+        })
+        .pipe(mapDispatchError(command));
+      const { sourceMessageId, handoffs } = autoHandoffTally(autoState, parentRun, messages[0]);
+      // A linked machine may drop an agent's own mode from the options, so only these two bind.
+      if (
+        command.agentSelection === undefined ||
+        !FRAMEWORK_AGENTS.some((agent) => agent.id === command.agentSelection?.id) ||
+        command.modelSelection.instanceId !== parentRun.modelSelection.instanceId ||
+        command.modelSelection.model !== parentRun.modelSelection.model ||
+        handoffs >= AHRENA_AUTO_MAX_HANDOFFS
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause:
+            "Ahrena Auto requires a canonical role, the same model/account, and at most eight handoffs per user request.",
+        });
+      }
+      autoState = {
+        coordinatorAgent:
+          autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection,
+        activeAgent: command.agentSelection,
+        sourceMessageId,
+        handoffs: handoffs + 1,
+      };
+    }
     const taskTitle = subagentThreadTitle({
       prompt: command.task,
       ...(command.title === undefined ? {} : { title: command.title }),
@@ -12869,6 +12901,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     };
     const status = command.queued === true ? "pending" : "running";
     const emitEvent = emit(events, command);
+    if (auto) {
+      yield* emitEvent({
+        type: "run.auto-interaction-recorded",
+        threadId: command.parentThreadId,
+        runId: parentRun.id,
+        occurredAt: now,
+        payload: {
+          runId: parentRun.id,
+          interaction: { taskId: taskNodeId, kind: followsUp ? "followup" : "handoff" },
+        },
+      });
+      if (!followsUp) {
+        yield* emitEvent({
+          type: "thread.metadata-updated",
+          threadId: command.parentThreadId,
+          occurredAt: now,
+          payload: { ...parentProjection.thread, autoState, updatedAt: now },
+        });
+      }
+    }
     yield* emitEvent({
       ...common,
       type: "node.updated",

@@ -4524,6 +4524,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     modelSelection: ModelSelection,
     remoteChild: OrchestrationV2RemoteTaskChild,
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
+    /** The specialist the thread there runs as; Ahrena Auto counts it as a handoff. */
+    agentSelection: Schema.optional(FrameworkSpecialistSelection),
     /** Its run there is queued: the task is pending until `delegated_task.remote.start`. */
     queued: Schema.optional(Schema.Boolean),
   }),
