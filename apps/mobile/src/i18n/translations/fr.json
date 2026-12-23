@@ -6245,6 +6245,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Terminal lu ", ["count"], " fois"],
+        "other": ["Terminal lu ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de lecture du terminal ", ["count"], " fois"],
+        "other": ["Tentative de lecture du terminal ", ["count"], " fois"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",

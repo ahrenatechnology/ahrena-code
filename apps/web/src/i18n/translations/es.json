@@ -1722,6 +1722,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leyó el terminal ", ["count"], " vez"],
+        "other": ["Leyó el terminal ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó leer el terminal ", ["count"], " vez"],
+        "other": ["Intentó leer el terminal ", ["count"], " veces"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",

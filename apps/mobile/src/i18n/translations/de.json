@@ -6196,6 +6196,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Terminal ", ["count"], "-mal gelesen"],
+        "other": ["Terminal ", ["count"], "-mal gelesen"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, das Terminal ", ["count"], "-mal zu lesen"],
+        "other": ["Versucht, das Terminal ", ["count"], "-mal zu lesen"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",

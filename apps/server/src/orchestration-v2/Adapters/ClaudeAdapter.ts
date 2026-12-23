@@ -3177,6 +3177,7 @@ export const CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__ahrena-code__ahrena_groups_list",
   "mcp__ahrena-code__ahrena_mcp_servers_read",
   "mcp__ahrena-code__ahrena_theme_read",
+  "mcp__ahrena-code__ahrena_terminal_read",
   "mcp__ahrena-code__ahrena_widget_list",
   // Pre-approved: marks a child result read and records the caller's own Auto interaction; with
   // completeCoordination:true also its resolution, refused when specialist work was done.
@@ -3252,6 +3253,7 @@ export const CLAUDE_AHRENA_MCP_TOOL_NAMES: ReadonlyArray<string> = [
   "mcp__ahrena-code__ahrena_project_list",
   "mcp__ahrena-code__ahrena_project_read",
   "mcp__ahrena-code__ahrena_project_update",
+  "mcp__ahrena-code__ahrena_terminal_read",
   "mcp__ahrena-code__ahrena_queue",
   "mcp__ahrena-code__ahrena_submit_output",
   "mcp__ahrena-code__ahrena_theme_read",

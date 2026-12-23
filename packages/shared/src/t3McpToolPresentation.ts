@@ -55,6 +55,7 @@ export type T3McpToolSummaryAction =
   | "environment-link"
   | "environment-unlink"
   | "environment-update"
+  | "terminal-read"
   | "theme-read"
   | "theme-set"
   | "widget-set"
@@ -492,6 +493,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
   ),
+  ahrena_terminal_read: tool(["Read", "Reading", "Read", "the terminal"], "terminal-read"),
   ahrena_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   ahrena_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
   ahrena_widget_set: tool(["Set", "Setting", "Set", "a Home Screen widget"], "widget-set"),
