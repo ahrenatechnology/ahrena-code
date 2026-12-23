@@ -174,6 +174,7 @@ import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts"
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
+import * as WorkflowDrafts from "./workflows/WorkflowDrafts.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
@@ -3421,6 +3422,7 @@ export const layerWsRpc = (
         });
         const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
+        const workflowDrafts = yield* WorkflowDrafts.WorkflowDrafts;
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
         const deviceService = yield* DeviceService.DeviceService;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -3968,17 +3970,13 @@ export const layerWsRpc = (
             workflows.get(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
           [WS_METHODS.workflowsAbout]: (input) =>
             workflows.about(input).pipe(Effect.mapError(toWorkflowRequestError)),
-          [WS_METHODS.workflowsStart]: (input) => Workflows.startRequested(workflows, input),
+          [WS_METHODS.workflowsStart]: (input) =>
+            EnvironmentAuth.currentClientCaller(serverAuth, currentSessionId).pipe(
+              Effect.flatMap((startedBy) => Workflows.startRequested(workflows, input, startedBy)),
+            ),
           [WS_METHODS.workflowsAnswer]: (input) =>
-            serverAuth.listClientSessions(currentSessionId).pipe(
-              Effect.map((sessions) =>
-                EnvironmentAuth.clientSessionLabel(
-                  sessions.find((session) => session.current)?.client,
-                ),
-              ),
-              Effect.orElseSucceed(() => EnvironmentAuth.clientSessionLabel(undefined)),
+            EnvironmentAuth.currentClientCaller(serverAuth, currentSessionId).pipe(
               // The label names it to others; the session tells its own client the answer is its own.
-              Effect.map((label) => ({ label, sessionId: currentSessionId })),
               Effect.flatMap((answeredBy) =>
                 workflows.answer(
                   input.runId,
@@ -4003,6 +4001,7 @@ export const layerWsRpc = (
             workflowDefinitions.graph(input.workflow, input.version),
           [WS_METHODS.workflowsSaveDefinition]: (input) =>
             workflowDefinitions.save(input.name, input.source),
+          [WS_METHODS.workflowsDraftDefinition]: (input) => workflowDrafts.draft(input),
           [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
           [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
             scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
@@ -5284,6 +5283,7 @@ export const layer = Layer.unwrap(
     const issueStartDevelopment = yield* IssueStartDevelopment.IssueStartDevelopment;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
+    const workflowDrafts = yield* WorkflowDrafts.WorkflowDrafts;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
@@ -5338,6 +5338,7 @@ export const layer = Layer.unwrap(
                   reviewGuides,
                 ),
               ),
+              Layer.provide(Layer.succeed(WorkflowDrafts.WorkflowDrafts, workflowDrafts)),
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),

@@ -23687,6 +23687,7 @@
   "44d2da5f43eb82da": "Tillbaka till listan över körningar",
   "653d4c0672c71cf7": "Avbryt körningen",
   "d7d74ac6a9f96f6a": "Stoppa",
+  "c2b74a21eee00178": ["startad av ", ["who"]],
   "3ef72248aecef948": ["tog ", ["duration"]],
   "4de86ef104523c56": [["duration"], " hittills"],
   "21e5f768537773a1": "Vad körningen rörde",

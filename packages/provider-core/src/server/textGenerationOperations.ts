@@ -11,7 +11,7 @@ import {
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import type { DraftingTextGeneration, ProviderTextGeneration } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -31,6 +31,12 @@ export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: 
 // a JSON object makes some models put a JSON string inside the "transcription" field.
 const TRANSCRIPTION_JSON_REPLY_INSTRUCTION =
   'Return only a JSON object with a single "transcription" string containing the cleaned transcript. This response format overrides any output-format instructions above. Do not include Markdown fences or commentary.';
+
+export const WorkflowDraftOutput = Schema.Struct({ source: Schema.String });
+
+// Like the transcription one: only for runners that decode JSON from plain text.
+const WORKFLOW_DRAFT_JSON_REPLY_INSTRUCTION =
+  'Return only a JSON object with a single "source" string containing the whole file. Do not include Markdown fences or commentary outside the object.';
 
 export type Operation = keyof ProviderTextGeneration;
 
@@ -105,6 +111,7 @@ export const decodeJsonReply = <S extends Schema.Top>(
           operation: request.operation,
           detail: `${provider} returned invalid structured output.`,
           cause,
+          invalidReply: true,
         }),
     ),
   );
@@ -131,7 +138,7 @@ export function fromRunner(
     /** The runner makes the model reply in `outputSchema`, so prompts need not ask for JSON. */
     readonly enforcesOutputSchema?: boolean;
   },
-): ProviderTextGeneration {
+): DraftingTextGeneration {
   const run: Runner = options?.timesResponse
     ? runner
     : (request) => runner(request).pipe(timeoutResponse(request));
@@ -249,7 +256,22 @@ export function fromRunner(
     });
   });
 
+  const generateWorkflowDraft: NonNullable<ProviderTextGeneration["generateWorkflowDraft"]> =
+    Effect.fn(`${name}.generateWorkflowDraft`)(function* (input) {
+      return yield* run({
+        operation: "generateWorkflowDraft",
+        cwd: input.cwd,
+        prompt: options?.enforcesOutputSchema
+          ? input.prompt
+          : `${input.prompt}\n\n${WORKFLOW_DRAFT_JSON_REPLY_INSTRUCTION}`,
+        outputSchema: WorkflowDraftOutput,
+        modelSelection: input.modelSelection,
+        responseTimeout: "3 minutes",
+      });
+    });
+
   return {
+    generateWorkflowDraft,
     generateAutoCoordination: (input) =>
       run({
         operation: "generateAutoCoordination",

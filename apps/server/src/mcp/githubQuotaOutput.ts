@@ -2,13 +2,16 @@ import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 
 /**
  * Whether a stored call may be `github_quota`: a provider can name it only in a shell command or a
- * script, so any mention counts.
+ * script, so any mention counts. ACP agents can also store the report under another call's name, so
+ * the report's own fields count too: one on each side of the logins, as a long text keeps one end.
  */
 export function mentionsGitHubQuota(item: OrchestrationV2TurnItem): boolean {
-  return JSON.stringify([
+  const call = JSON.stringify([
     "toolName" in item ? item.toolName : null,
     "input" in item ? item.input : null,
-  ]).includes("github_quota");
+  ]);
+  const output = JSON.stringify("output" in item ? item.output : null);
+  return call.includes("github_quota") || /hourStartedAt|unattributed/.test(output);
 }
 
 /**

@@ -23867,6 +23867,7 @@
   "44d2da5f43eb82da": "Volver a la lista de ejecuciones",
   "653d4c0672c71cf7": "Cancelar ejecución",
   "d7d74ac6a9f96f6a": "Detener",
+  "c2b74a21eee00178": ["iniciada por ", ["who"]],
   "3ef72248aecef948": ["tardó ", ["duration"]],
   "4de86ef104523c56": [["duration"], " hasta ahora"],
   "21e5f768537773a1": "Lo que tocó la ejecución",

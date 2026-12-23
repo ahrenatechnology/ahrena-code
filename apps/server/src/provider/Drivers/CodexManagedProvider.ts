@@ -375,10 +375,13 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
           new TextGenerationError({
             operation,
             detail: "detail" in cause ? cause.detail : "Codex text generation failed.",
+            invalidReply: "invalidReply" in cause ? cause.invalidReply : undefined,
           }),
       ),
     );
   const textGeneration: ProviderInstance["textGeneration"] = {
+    generateWorkflowDraft: (value) =>
+      protect("generateWorkflowDraft", nativeGeneration.generateWorkflowDraft(value)),
     generateCommitMessage: (value) =>
       protect("generateCommitMessage", nativeGeneration.generateCommitMessage(value)),
     generatePrContent: (value) =>
