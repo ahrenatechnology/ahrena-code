@@ -675,6 +675,13 @@ export interface ProviderAdapterContextWindowDetailSink {
   }) => Effect.Effect<void>;
 }
 
+/** A thread on a GitHub repository whose agent should use Ahrena's GitHub tools. */
+export interface ProviderAdapterGitHubToolGuard {
+  readonly repository: { readonly host: string; readonly owner: string; readonly name: string };
+  /** A restricted link started the thread, so the tools that change something refuse it. */
+  readonly linkFenced: boolean;
+}
+
 export interface ProviderAdapterOpenSessionInput {
   readonly threadId: ThreadId;
   readonly providerSessionId: ProviderSessionId;
@@ -686,6 +693,10 @@ export interface ProviderAdapterOpenSessionInput {
   readonly contextWindowDetails?: ProviderAdapterContextWindowDetailSink;
   /** Labs flag, read live: compact a thread's context beside the turn, where the provider can. */
   readonly backgroundCompaction?: Effect.Effect<boolean>;
+  /** Read per query; absent or undefined steers nothing. */
+  readonly githubToolGuard?: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ProviderAdapterGitHubToolGuard | undefined>;
   readonly resumeFromSession?: OrchestrationV2ProviderSession;
   readonly initialNativeThreadId?: string;
   readonly initialProviderItemIdentityVersion?: 2;
