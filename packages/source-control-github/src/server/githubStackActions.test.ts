@@ -102,6 +102,7 @@ const runGitHubStackAction = (
                     source: "gh" as const,
                     fingerprint: "fp",
                   }),
+                hasAccountRule: () => Effect.succeed(false),
                 saved: () => Effect.succeedNone,
                 fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
                 invalidate: () => Effect.void,

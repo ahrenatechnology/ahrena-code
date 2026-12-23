@@ -22,6 +22,7 @@ import {
 import {
   requireSettingsSecretLiteral,
   type ServerSettings,
+  type ServerSettingsFailure,
   type SettingsSecretUnresolvedError,
 } from "@t3tools/contracts";
 
@@ -161,6 +162,14 @@ export class GitHubCredentials extends Context.Service<
       Option.Option<GitHubCredential>,
       GitHubHostDisabledError | GitHubNotSignedInError | SettingsSecretUnresolvedError
     >;
+    /**
+     * Whether Settings have an owner or repository rule for `repository`, whichever token `get`
+     * hands over for it. Fails when Settings cannot be read, so no rule is assumed absent.
+     */
+    readonly hasAccountRule: (
+      host: string,
+      repository: string,
+    ) => Effect.Effect<boolean, ServerSettingsFailure>;
     readonly fingerprint: (host: string, token: string) => Effect.Effect<string>;
     readonly invalidate: (host: string) => Effect.Effect<void>;
   }
@@ -306,6 +315,15 @@ export const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => undefined),
     );
 
+  /** The logins owner and repository rules alone pick, leaving out the host's own account. */
+  const ruleAccounts = (
+    choice: Parameters<typeof hostAccountsFor>[0],
+    repository: string | null | undefined,
+  ) => {
+    const { account: _hostAccount, ...rules } = choice ?? {};
+    return hostAccountsFor({ enabled: true, ...rules }, repository);
+  };
+
   const savedToken = (host: string) =>
     sourceControlHost.settings.getWithSecrets(GitHubClient.definition.kind).pipe(
       Effect.map((settings) => ({
@@ -384,14 +402,18 @@ export const make = Effect.gen(function* () {
         cache,
         cacheKey(host, hostAccountsFor(choice, repository)),
       );
-      const { account: _hostAccount, ...rules } = choice ?? {};
       return credential.source === "gh" &&
         credential.account !== undefined &&
-        hostAccountsFor({ enabled: true, ...rules }, repository).includes(credential.account)
+        ruleAccounts(choice, repository).includes(credential.account)
         ? { ...credential, ruled: true }
         : credential;
     }),
     saved,
+    hasAccountRule: Effect.fn("GitHubCredentials.hasAccountRule")(function* (rawHost, repository) {
+      const settings = yield* sourceControlHost.settings.get;
+      const choice = readSettings(settings).hosts[normalizeHost(rawHost)];
+      return ruleAccounts(choice, repository).length > 0;
+    }),
     fingerprint: fingerprintOf,
     invalidate: Effect.fn("GitHubCredentials.invalidate")(function (rawHost) {
       const host = normalizeHost(rawHost);

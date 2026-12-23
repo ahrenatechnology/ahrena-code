@@ -29,13 +29,13 @@ const hasQueryCost = Schema.is(
   }),
 );
 
+const carriesData = (data: unknown): boolean =>
+  typeof data === "object" && data !== null && Object.values(data).some((value) => value !== null);
+
 /**
  * The credential a refused answer was given to, as the not-found error records it, and whether
  * every miss is under `repository`: GitHub then read the repository with that credential.
  */
-const carriesData = (data: unknown): boolean =>
-  typeof data === "object" && data !== null && Object.values(data).some((value) => value !== null);
-
 export const refusedCredential = (
   error: GraphQLClientError.GraphQLClientError,
 ): {
@@ -181,7 +181,12 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
                         _tag: limit,
                         status,
                         headers: responseHeaders,
-                        applied: request.kind !== "query" && carriesData(answer.data),
+                        // Quota headers alone do not say the write was refused: the point it
+                        // spent may be the last one.
+                        applied:
+                          request.kind !== "query" &&
+                          (carriesData(answer.data) ||
+                            !errors.some(GitHubRequestPolicy.namesRateLimitError)),
                       }
                     : {
                         _tag: "Ok" as const,
@@ -333,6 +338,8 @@ export const batchKey = (context: Context.Context<GitHubGraphQlTarget>) => {
       ?.credentialFingerprint ?? null,
     // A repository whose credential could not be chosen batches alone, never under another's.
     scoped === null ? null : (scoped.held?.fingerprint ?? `unchosen:${scoped.repository}`),
+    // The batch falls back as its first lookup may, so a ruled repository batches apart.
+    scoped?.ruled ?? false,
     Context.getOrElse(context, SourceControlRateLimit.CredentialScope, () => ""),
   ]);
 };

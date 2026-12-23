@@ -36,14 +36,15 @@ export const PinnedGitHubCredential = Context.Reference<{
 });
 
 /**
- * Which repository the requests inside are about, set by `withRepositoryAccount`, and the
- * credential chosen for it there; GraphQL batches split by its fingerprint so one batch never
- * mixes two credentials' lookups.
+ * Which repository the requests inside are about, set by `withRepositoryAccount`, the
+ * credential chosen for it there, and whether a Settings rule keeps it on that one. GraphQL
+ * batches split by both, so one batch never mixes two credentials' or two rules' lookups.
  */
 export const GitHubCredentialRepository = Context.Reference<{
   readonly host: string;
   readonly repository: string;
   readonly held: GitHubHeldCredential | undefined;
+  readonly ruled: boolean;
 } | null>("@t3tools/source-control-github/server/GitHubRequestPolicy/GitHubCredentialRepository", {
   defaultValue: () => null,
 });
@@ -216,6 +217,14 @@ function retryAtFrom(
   return Number.isFinite(reset) && reset > now ? reset : undefined;
 }
 
+/** Whether GitHub's own GraphQL error says the rate limit refused the request. */
+export const namesRateLimitError = (error: {
+  readonly type?: unknown;
+  readonly message?: unknown;
+}): boolean =>
+  error.type === "RATE_LIMITED" ||
+  (typeof error.message === "string" && /rate limit (already )?exceeded/i.test(error.message));
+
 /**
  * HTTP 200 GraphQL rate limits use RATE_LIMITED or untyped errors with quota headers. A 403 is a
  * limit only when its quota, body or GraphQL errors name one (older hosts say "abuse detection
@@ -231,13 +240,7 @@ export function rateLimitTag(input: {
   const limited =
     status === 429 ||
     (errors !== undefined &&
-      (headers["x-ratelimit-remaining"] === "0" ||
-        errors.some(
-          (error) =>
-            error.type === "RATE_LIMITED" ||
-            (typeof error.message === "string" &&
-              /rate limit (already )?exceeded/i.test(error.message)),
-        ))) ||
+      (headers["x-ratelimit-remaining"] === "0" || errors.some(namesRateLimitError))) ||
     (status === 403 &&
       (headers["x-ratelimit-remaining"] === "0" ||
         namesLimit(input.body) ||
@@ -268,7 +271,7 @@ export type GitHubAnswer<A> = {
     }
   | {
       readonly _tag: "RateLimited";
-      /** A write GitHub partly ran before it refused: it must not be sent again. */
+      /** A write GitHub may have run, partly or whole: it must not be sent again. */
       readonly applied?: boolean;
     }
   | { readonly _tag: "SecondaryRateLimited" | "Unauthorized" | "NotFound" }
@@ -527,11 +530,15 @@ export const make = Effect.gen(function* () {
       const held = yield* choose(host, false, input.repository).pipe(
         Effect.orElseSucceed(() => undefined),
       );
+      const ruled = yield* credentials
+        .hasAccountRule(host, input.repository)
+        .pipe(Effect.orElseSucceed(() => true));
       return yield* effect.pipe(
         Effect.provideService(GitHubCredentialRepository, {
           host,
           repository: input.repository,
           held,
+          ruled,
         }),
       );
     });
@@ -687,10 +694,7 @@ export const make = Effect.gen(function* () {
       const selected = yield* GitHubCredentialRepository;
       const repository = selected?.host === host ? selected.repository : null;
       // An owner or repository rule names who acts.
-      if (repository !== null) {
-        const own = yield* Effect.option(credentials.get(host, repository));
-        if (Option.exists(own, (credential) => credential.ruled === true)) return refused;
-      }
+      if (selected?.host === host && selected.ruled) return refused;
       const other = held.fromApp
         ? yield* Effect.option(personalCredential(host, repository))
         : yield* appCredential(host).pipe(

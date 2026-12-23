@@ -57,6 +57,7 @@ const forCheckout = (input: {
           GitHubCredentials.GitHubCredentials.of({
             get: (host) => Effect.succeed({ host, fingerprint: "fp", ...input.credential }),
             saved: () => Effect.succeedNone,
+            hasAccountRule: () => Effect.succeed(false),
             fingerprint: () => Effect.succeed("fp"),
             invalidate: () => Effect.void,
           }),

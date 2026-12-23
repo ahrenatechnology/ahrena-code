@@ -1,12 +1,19 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http";
-import { GraphQLClient, GraphQLResolver } from "effect/graphql";
+import { GraphQLClient, GraphQLGroup, GraphQLResolver } from "effect/graphql";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { DEFAULT_SERVER_SETTINGS, ServerSettingsFailure } from "@t3tools/contracts";
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 
 import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
@@ -14,6 +21,7 @@ import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import { PullRequestBatchesGraphQLGroup } from "./pullRequestBatches.graphql.ts";
+import { AddReaction } from "./pullRequestMutations.graphql.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 
 const appSignedOut = Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
@@ -55,6 +63,7 @@ function harness(
               source: "settings" as const,
               fingerprint: `${host}:${options.saved}`,
             }),
+      hasAccountRule: () => Effect.succeed(options?.ruled === true),
       fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
       invalidate: () =>
         Effect.sync(() => {
@@ -173,6 +182,7 @@ describe("GitHubGraphQlAuth", () => {
                   ...(repository === "acme/web" ? { ruled: true } : {}),
                 }),
               saved: () => Effect.succeedNone,
+              hasAccountRule: (_host, repository) => Effect.succeed(repository === "acme/web"),
               fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
               invalidate: () => Effect.void,
             }),
@@ -633,27 +643,206 @@ describe("GitHub quota fallback", () => {
     );
   });
 
-  it.effect.each([
-    { name: "a repository rule", ruled: true },
-    { name: "a rule over a saved token", ruled: true, saved: "saved-token" },
-  ])("never falls back under $name", ({ ruled, saved }) => {
-    const test = quotaHarness({
-      appToken: "app-token",
-      ruled,
-      ...(saved === undefined ? {} : { saved }),
-      limited: [saved ?? "secret"],
+  /** The real credential service over Settings with a rule for `acme/web`, and the app signed in. */
+  function settingsHarness(
+    options: {
+      readonly saved?: string;
+      readonly environment?: Readonly<Record<string, string>>;
+      readonly unreadable?: boolean;
+    },
+    respond: (request: HttpClientRequest.HttpClientRequest) => Response,
+  ) {
+    const requests: Array<HttpClientRequest.HttpClientRequest> = [];
+    const settings = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      sourceControlHosts: {
+        github: {
+          hosts: { "github.com": { enabled: true, repositories: { "acme/web": "work" } } },
+          tokens: options.saved === undefined ? {} : { "github.com": options.saved },
+        },
+      },
     });
-    return run(
-      test,
-      Effect.gen(function* () {
-        const policy = yield* GitHubRequestPolicy.GitHubRequestPolicy;
-        const error = yield* Effect.flip(
-          policy.withRepositoryAccount({ host: "github.com", repository: "acme/web" }, test.send()),
-        );
-        expect(error.message).not.toContain("every credential");
-        expect(test.sent).toEqual([saved ?? "secret"]);
+    const host = Layer.effect(
+      SourceControlHost.SourceControlHost,
+      Effect.map(SourceControlHost.SourceControlHost, (base) => ({
+        ...base,
+        settings: {
+          ...base.settings,
+          get:
+            options.unreadable === true
+              ? Effect.fail(
+                  new ServerSettingsFailure({
+                    settingsPath: "settings.json",
+                    operation: "read-file",
+                  }),
+                )
+              : base.settings.get,
+        },
+      })),
+    ).pipe(
+      Layer.provide(
+        TestSourceControlHost.layer({
+          settings,
+          process: {
+            run: (input) =>
+              Effect.succeed(
+                TestSourceControlHost.processOutput(
+                  input.args[0] === "config" ? "personal" : `token-for-${input.args.at(-1)}`,
+                ),
+              ),
+          },
+        }),
+      ),
+    );
+    const services = Layer.mergeAll(
+      GitHubCredentials.layer.pipe(
+        Layer.provide(Layer.mergeAll(host, NodeCrypto.layer, FileSystem.layerNoop({}))),
+      ),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => {
+          requests.push(request);
+          return Effect.succeed(HttpClientResponse.fromWeb(request, respond(request)));
+        }),
+      ),
+      GitHubQuota.layer,
+      SourceControlRateLimit.layer,
+      Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
+        enabled: true,
+        token: () => Effect.succeedSome("app-token"),
+        invalidate: () => Effect.void,
       }),
     );
+    const layer = GitHubRest.layer.pipe(
+      Layer.provideMerge(services),
+      Layer.provide(Layer.succeed(HostProcess.Environment, options.environment ?? {})),
+    );
+    return {
+      layer,
+      sent: () => requests.map((r) => tokenOf(r.headers["authorization"])),
+      requests,
+    };
+  }
+
+  const limitedResponse = () =>
+    json(
+      { errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] },
+      {
+        headers: spent,
+      },
+    );
+
+  const readRepository = (repository: string) =>
+    Effect.gen(function* () {
+      const policy = yield* GitHubRequestPolicy.GitHubRequestPolicy;
+      return yield* policy.withRepositoryAccount(
+        { host: "github.com", repository },
+        readStats("github.com"),
+      );
+    });
+
+  it.effect.each([
+    { name: "a gh login", options: {}, sends: ["token-for-work"] },
+    { name: "a saved token", options: { saved: "saved-token" }, sends: ["saved-token"] },
+    { name: "GH_TOKEN", options: { environment: { GH_TOKEN: "env-token" } }, sends: ["app-token"] },
+    {
+      name: "settings that cannot be read",
+      options: { saved: "saved-token", unreadable: true },
+      sends: ["saved-token"],
+    },
+  ])("never falls back under a repository rule, with $name", ({ options, sends }) => {
+    const test = settingsHarness(options, limitedResponse);
+    return TestClock.setTime(NOW).pipe(
+      Effect.andThen(Effect.flip(readRepository("acme/web"))),
+      Effect.map((error) => {
+        expect(error.message).not.toContain("every credential");
+        expect(test.sent()).toEqual(sends);
+      }),
+      Effect.provide(test.layer),
+    );
+  });
+
+  it.effect("falls back from a saved token for a repository no rule names", () => {
+    const test = settingsHarness({ saved: "saved-token" }, limitedResponse);
+    return TestClock.setTime(NOW).pipe(
+      Effect.andThen(Effect.flip(readRepository("other/web"))),
+      Effect.map(() => expect(test.sent()).toEqual(["saved-token", "app-token"])),
+      Effect.provide(test.layer),
+    );
+  });
+
+  it.effect("keeps a ruled repository out of the batch another repository falls back with", () => {
+    const test = settingsHarness({ saved: "saved-token" }, limitedResponse);
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const policy = yield* GitHubRequestPolicy.GitHubRequestPolicy;
+      const client = yield* GraphQLClient.make(
+        PullRequestBatchesGraphQLGroup.middleware(GitHubGraphQlClient.GitHubGraphQlAuth),
+      ).pipe(Effect.provide(GitHubGraphQlClient.layer));
+      const resolver = GraphQLResolver.aliased(client.PullRequestStats, {
+        batchKey: GitHubGraphQlClient.batchKey,
+      });
+      const lookup = (owner: string) =>
+        policy.withRepositoryAccount(
+          { host: "github.com", repository: `${owner}/web` },
+          GraphQLResolver.request({ owner, name: "web", number: 7 }, resolver).pipe(
+            Effect.provideService(GitHubGraphQlClient.GitHubGraphQlTarget, {
+              host: "github.com",
+              operation: "stats",
+            }),
+          ),
+        );
+      yield* Effect.all([Effect.result(lookup("other")), Effect.result(lookup("acme"))], {
+        concurrency: "unbounded",
+      });
+      const appBodies = test.requests
+        .filter((request) => tokenOf(request.headers["authorization"]) === "app-token")
+        .map((request) =>
+          request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "",
+        );
+      expect(appBodies.join()).not.toContain('"acme"');
+    }).pipe(Effect.provide(test.layer));
+  });
+
+  const unrelated = [{ message: "Something went wrong while executing your query." }];
+
+  it.effect.each([
+    { name: "an unrelated error", errors: unrelated, resent: false },
+    {
+      name: "the rate limit's type",
+      errors: [{ type: "RATE_LIMITED", message: "Slow down." }],
+      resent: true,
+    },
+    {
+      name: "the rate limit's message",
+      errors: [{ message: "API rate limit already exceeded for user ID 1." }],
+      resent: true,
+    },
+  ])("after a spent quota, resends a mutation on $name: $resent", ({ errors, resent }) => {
+    const { layer, requests } = harness(
+      (request) => {
+        if (request.url.endsWith("/user")) return json({ login: "octo" });
+        return request.headers["authorization"] === "Bearer app-token"
+          ? json({ data: { addReaction: null }, errors }, { headers: spent })
+          : json({ data: { addReaction: { reaction: { content: "THUMBS_UP" } } } });
+      },
+      { appToken: "app-token" },
+    );
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const client = yield* GraphQLClient.make(
+        GraphQLGroup.make(AddReaction).middleware(GitHubGraphQlClient.GitHubGraphQlAuth),
+      ).pipe(Effect.provide(GitHubGraphQlClient.layer));
+      yield* Effect.result(
+        client
+          .AddReaction({ subjectId: "I_1", content: "THUMBS_UP" })
+          .pipe(GitHubGraphQlClient.call({ host: "github.com", operation: "react" })),
+      );
+      expect(
+        requests
+          .filter((request) => request.url.endsWith("/graphql"))
+          .map((request) => request.headers["authorization"]),
+      ).toEqual(resent ? ["Bearer app-token", "Bearer secret"] : ["Bearer app-token"]);
+    }).pipe(Effect.provide(layer));
   });
 
   it.effect("never falls back from a pinned credential", () => {
