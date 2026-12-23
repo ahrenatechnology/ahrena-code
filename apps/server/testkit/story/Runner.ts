@@ -141,6 +141,8 @@ const run = Effect.fn("Story.run")(function* (
   const sql = Context.get(runtime, SqlClient.SqlClient);
   const serverSettings = Context.get(runtime, ServerSettings.ServerSettingsService);
   const previewActivity = Context.get(runtime, PreviewAgentActivity.PreviewAgentActivity);
+  // As a server does once it starts, without which heavy runs wait.
+  yield* orchestrator.recoverDelegatedTasks;
 
   const recorded: Array<OrchestrationV2StoredEvent> = [];
   let recordedSignal = Deferred.makeUnsafe<void>();

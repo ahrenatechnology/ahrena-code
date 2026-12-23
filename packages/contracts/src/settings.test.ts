@@ -554,7 +554,7 @@ it.each(["chatgpt", "openai"])(
   },
 );
 
-describe("maxHeavyAgentRuns", () => {
+describe("#610/AC-4 #611/AC-2 maxHeavyAgentRuns", () => {
   it("defaults to 4", () => {
     expect(decodeServerSettings({}).maxHeavyAgentRuns).toBe(4);
   });

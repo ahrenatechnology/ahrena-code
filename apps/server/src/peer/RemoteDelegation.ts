@@ -63,6 +63,10 @@ import * as PeerForwarding from "./PeerForwarding.ts";
 import { remoteQuestionNotice } from "./remoteQuestion.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
+// Older peers reject taskRole during parameter validation.
+const BEFORE_TASK_ROLE_REFUSAL =
+  /^Invalid parameters for tool 'ahrena_thread_launch': Unknown arguments? (?:"[^"]+", )*"taskRole"(?:, "[^"]+")*\. Accepted arguments: /;
+
 /** How long one follow of a remote task waits on its thread there before checking again. */
 const FOLLOW_WAIT_MS = 10 * 60 * 1_000;
 const PENDING_WAIT_MS = 15 * 1_000;
@@ -391,8 +395,8 @@ const make = Effect.gen(function* () {
         parentInOtherEnvironment: true,
       });
       const title = input.title;
-      const launched = yield* forwarding
-        .call(scope, ProjectToolkit.tools.ahrena_thread_launch, target.environmentId, {
+      const launch = (role: typeof input.role) =>
+        forwarding.call(scope, ProjectToolkit.tools.ahrena_thread_launch, target.environmentId, {
           projectId,
           title,
           modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
@@ -405,7 +409,7 @@ const make = Effect.gen(function* () {
             : {}),
           message: task,
           // The machine that runs it holds it against its own heavy run limit.
-          ...(input.role === undefined ? {} : { taskRole: input.role }),
+          ...(role === undefined ? {} : { taskRole: role }),
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.
           delegatedFrom: {
@@ -413,21 +417,27 @@ const make = Effect.gen(function* () {
             threadId: parent.thread.id,
             title: parent.thread.title,
           },
-        })
-        .pipe(
-          Effect.catchIf(
-            (error) =>
-              input.isolation === "worktree" &&
-              error.code === "invalid_request" &&
-              error.message.includes("baseRef"),
-            () =>
-              new OrchestratorMcpFailure({
-                code: "invalid_request",
-                message:
-                  'This linked environment does not yet support isolation "worktree" on delegate_task. Update the peer, omit isolation, or use ahrena_thread_launch with environmentId and an explicit workspaceStrategy.baseRef.',
-              }),
-          ),
-        );
+        });
+      const launched = yield* launch(input.role).pipe(
+        // A machine that predates the limit refuses the role: it has no slot to hold it against.
+        Effect.catchIf(
+          (error) =>
+            error.code === "invalid_request" && BEFORE_TASK_ROLE_REFUSAL.test(error.message),
+          () => launch(undefined),
+        ),
+        Effect.catchIf(
+          (error) =>
+            input.isolation === "worktree" &&
+            error.code === "invalid_request" &&
+            error.message.includes("baseRef"),
+          () =>
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                'This linked environment does not yet support isolation "worktree" on delegate_task. Update the peer, omit isolation, or use ahrena_thread_launch with environmentId and an explicit workspaceStrategy.baseRef.',
+            }),
+        ),
+      );
       const commandId = CommandId.make(
         `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
       );

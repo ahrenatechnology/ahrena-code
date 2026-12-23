@@ -27,6 +27,8 @@ export interface HeavyRunRow {
   readonly runId: RunId;
   readonly status: "queued" | "preparing" | "starting" | "running" | "waiting";
   readonly held: boolean;
+  /** Its turn is blocked on tasks it delegated, so it gives its slot to them. */
+  readonly blockedOnChildren: boolean;
   readonly requestedAt: string;
   readonly createdBy: string | null;
   readonly senderThreadId: string | null;
@@ -41,8 +43,9 @@ export const isDelegatedWork = (message: {
   readonly senderThreadId?: string | null | undefined;
 }): boolean => message.createdBy !== "user" || (message.senderThreadId ?? null) !== null;
 
-const occupiesSlot = ({ status }: HeavyRunRow) =>
-  status === "starting" || status === "running" || status === "waiting";
+// Resuming after a child ends continues the run, so it never queues again.
+const occupiesSlot = ({ status, blockedOnChildren }: HeavyRunRow) =>
+  !blockedOnChildren && (status === "starting" || status === "running" || status === "waiting");
 
 export const planHeavyRuns = (
   rows: ReadonlyArray<HeavyRunRow>,
@@ -98,6 +101,8 @@ export interface HeavyRunGateOptions<E, EStart, EPublish> {
 export interface HeavyRunGate<E> {
   /** Starts what the free slots now allow. Signals arriving before a sweep begins share it. */
   readonly signal: Effect.Effect<void>;
+  /** Lets signals start runs; until then recovery may still be rewriting them. */
+  readonly open: Effect.Effect<void>;
   /**
    * Keeps other runs from counting the slots until the returned effect, or the
    * end of the scope, releases.
@@ -116,6 +121,7 @@ export const makeHeavyRunGate = Effect.fn("HeavyRunGate.make")(function* <E, ESt
   const marked = new Map<NodeId, SlotQueuedTask>();
   let recordedTasksRead = false;
   let sweepPending = false;
+  let opened = false;
 
   const startWaiting = (threadId: ThreadId) =>
     options.withThreadLock(
@@ -167,7 +173,7 @@ export const makeHeavyRunGate = Effect.fn("HeavyRunGate.make")(function* <E, ESt
   }).pipe(Effect.catchCause(reportFailure("sweep")));
 
   const signal = Effect.suspend(() => {
-    if (sweepPending) return Effect.void;
+    if (!opened || sweepPending) return Effect.void;
     sweepPending = true;
     return sweeps.run(
       "sweep",
@@ -194,5 +200,10 @@ export const makeHeavyRunGate = Effect.fn("HeavyRunGate.make")(function* <E, ESt
     return !admitsHeavyRun(yield* options.rows, yield* options.limit);
   });
 
-  return { signal, holdSlots, mustWait };
+  const open = Effect.suspend(() => {
+    opened = true;
+    return signal;
+  });
+
+  return { signal, open, holdSlots, mustWait };
 });

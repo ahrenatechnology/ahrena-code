@@ -3229,7 +3229,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
-    it.effect("#611/AC-2 delegate_task hands the role to the orchestrator", () =>
+    it.effect("#610/AC-2 #611/AC-2 delegate_task hands the role to the orchestrator", () =>
       Effect.gen(function* () {
         const { commands } = yield* delegate({ title: "Run the suite", role: "test" });
         assert.deepInclude(commands[0], { type: "delegated_task.request", role: "test" });

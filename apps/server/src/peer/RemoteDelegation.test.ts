@@ -1241,16 +1241,50 @@ const setupDelegation = (options?: {
     return { thread, b, offers, database, a };
   });
 
-it.effect("#611/AC-3 a task delegated to the box names its role, for the box to limit", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { thread, a } = yield* setupDelegation();
+it.effect(
+  "#610/AC-3 #611/AC-2 a task delegated to the box names its role, for the box to limit",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* setupDelegation();
 
-      yield* delegateToBox(a, { role: "test" });
+        yield* delegateToBox(a, { role: "test" });
 
-      expect(yield* Ref.get(thread.taskRole)).toBe("test");
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+        expect(yield* Ref.get(thread.taskRole)).toBe("test");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+/** A box from before the limit: its own strict check refuses the argument it does not know. */
+const boxWithoutTaskRole =
+  (nativeFetch: typeof globalThis.fetch): typeof globalThis.fetch =>
+  async (input, init) => {
+    const body = init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : null;
+    if (body === null || !body.includes('"taskRole":')) return nativeFetch(input, init);
+    const response = await nativeFetch(input, {
+      ...init,
+      body: new TextEncoder().encode(body.replace('"taskRole":', '"taskRole_":')),
+    });
+    return new Response((await response.text()).replaceAll("taskRole_", "taskRole"), response);
+  };
+
+it.effect("#610/AC-3 #611/AC-2 a box that predates the limit still takes a task with a role", () =>
+  Effect.gen(function* () {
+    const fetch = boxWithoutTaskRole(yield* FetchHttpClient.Fetch);
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* setupDelegation();
+
+        yield* delegateToBox(a, { role: "test" });
+
+        expect(yield* Ref.get(thread.launched)).not.toBeNull();
+        expect(yield* Ref.get(thread.taskRole)).toBeNull();
+      }),
+    ).pipe(
+      Effect.provide(NodeHttpServer.layerTest),
+      Effect.provideService(FetchHttpClient.Fetch, fetch),
+    );
+  }),
 );
 
 it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>

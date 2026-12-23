@@ -2493,7 +2493,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     position: number | undefined,
   ) {
     const { subagents } = yield* projectionStore
-      .getThreadRecords(parentThreadId, ["subagents"])
+      .getThreadRecords(parentThreadId, ["subagents"], { subagentIds: [taskId] })
       .pipe(
         Effect.catchTags({
           ProjectionStoreThreadNotFoundError: () => Effect.succeed({ subagents: [] }),
@@ -3226,8 +3226,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
         return wakes.length > 0;
       }
-      // Only the gate starts a heavy delegated run; a person starting one by name overrides it.
-      if (options?.fromSlotGate !== true && options?.queuedRunId === undefined) {
+      // Only the gate starts a heavy delegated run, also one a person asks for by name.
+      if (
+        options?.fromSlotGate !== true &&
+        (options?.queuedRunId === undefined || options.userStarted === true)
+      ) {
         const waiting = projection.messages.find(
           (candidate) => candidate.id === queuedRun.userMessageId,
         );
@@ -4971,7 +4974,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.linkOrigin === undefined || command.delegatedFrom === undefined
         ? {}
         : { delegatedFrom: command.delegatedFrom }),
-      ...(command.taskRole === undefined ? {} : { taskRole: command.taskRole }),
+      ...(command.linkOrigin === undefined || command.taskRole === undefined
+        ? {}
+        : { taskRole: command.taskRole }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
       lineage: {
         parentThreadId: null,
@@ -21060,7 +21065,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     // Counting the free slots and committing the run that takes one must not interleave.
-    const releaseSlots = mayTakeHeavySlot(command) ? yield* heavyRunGate.holdSlots : Effect.void;
+    const takesSlot =
+      mayTakeHeavySlot(command) &&
+      (command.type === "delegated_task.request" ||
+        isHeavyTaskRole((yield* findThread(commandThreadId(command)))?.taskRole));
+    const releaseSlots = takesSlot ? yield* heavyRunGate.holdSlots : Effect.void;
 
     const plan = yield* dispatchOnce(command, cascadeIds, pendingRestartStop).pipe(
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
@@ -21996,6 +22005,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   // Projections already contain historical terminals; replaying them delays startup queue promotion with database size.
   const terminalEventsAfterSequence = yield* eventSink.latestSequence().pipe(Effect.orDie);
   // A run ending or joining a queue, or a new limit, can change who holds a heavy run slot.
+  // So can a wait on a linked machine's child, which adds no run here.
+  yield* eventSink
+    .stream({ afterSequence: terminalEventsAfterSequence, eventType: "subagent.updated" })
+    .pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "subagent.updated" &&
+          stored.event.payload.remoteChild !== undefined &&
+          stored.event.payload.completionWake === "settled_only",
+      ),
+      Stream.runForEach(() => heavyRunGate.signal),
+      withoutParentSpan,
+      Effect.forkScoped,
+    );
   yield* Stream.merge(
     eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.updated" }),
     eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.created" }),
@@ -22153,7 +22176,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
 
   const recoverDelegatedTasks = Effect.gen(function* () {
-    yield* heavyRunGate.signal;
+    // Startup recovery has rewritten the runs it found; a start before that would be cancelled.
+    yield* heavyRunGate.open;
     // Settle unread steers first. Stop can discard one without another run update to notify the parent.
     yield* projectionStore.getRecoveryThreadIds("unread-steers").pipe(
       Effect.flatMap((threadIds) =>

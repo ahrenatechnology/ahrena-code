@@ -12573,6 +12573,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       readonly run_id: string;
       readonly status: HeavyRunRow["status"];
       readonly queue_held: number | null;
+      readonly blocked_on_children: number;
       readonly requested_at: string;
       readonly created_by: string | null;
       readonly sender_thread_id: string | null;
@@ -12581,6 +12582,28 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     }>`
       SELECT run.thread_id, run.run_id, run.status,
         json_extract(run.payload_json, '$.queueHeld') AS queue_held,
+        EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_subagents AS child
+          WHERE child.thread_id = run.thread_id
+            AND child.run_id = run.run_id
+            AND child.status IN ('pending', 'running', 'waiting')
+            AND child.origin = 'app_owned'
+            AND json_extract(child.payload_json, '$.completionWake') = 'settled_only'
+            -- A child that has ended is about to be answered: the run holds its slot again.
+            AND (
+              json_type(child.payload_json, '$.remoteChild') IS NOT NULL
+              OR EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_runs AS child_run
+                WHERE child_run.thread_id = child.child_thread_id
+                  AND child_run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+              )
+              OR EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_subagents AS grandchild
+                WHERE grandchild.thread_id = child.child_thread_id
+                  AND grandchild.status IN ('pending', 'running', 'waiting')
+              )
+            )
+        ) AS blocked_on_children,
         json_extract(run.payload_json, '$.requestedAt') AS requested_at,
         json_extract(message.payload_json, '$.createdBy') AS created_by,
         json_extract(message.payload_json, '$.senderThreadId') AS sender_thread_id,
@@ -12605,6 +12628,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           runId: RunId.make(row.run_id),
           status: row.status,
           held: row.queue_held === 1,
+          blockedOnChildren: row.blocked_on_children === 1,
           requestedAt: row.requested_at,
           createdBy: row.created_by,
           senderThreadId: row.sender_thread_id,
