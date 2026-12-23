@@ -45,18 +45,23 @@ function terminalText(
 const history = Effect.fn("terminalRead.history")(function* (terminal: TerminalSummary) {
   const terminals = yield* TerminalManager.TerminalManager;
   let text = "";
-  const stop = yield* terminals.observeStream(
-    {
-      threadId: terminal.threadId,
-      terminalId: terminal.terminalId,
-      maxHistoryBytes: MAX_HISTORY_BYTES,
-    },
-    (event) =>
-      Effect.sync(() => {
-        if (event.type === "snapshot") text = event.snapshot.history;
-      }),
-  );
-  stop();
+  let stop: () => void = () => {};
+  yield* terminals
+    .observeStream(
+      {
+        threadId: terminal.threadId,
+        terminalId: terminal.terminalId,
+        maxHistoryBytes: MAX_HISTORY_BYTES,
+      },
+      (event) =>
+        Effect.sync(() => {
+          if (event.type === "snapshot") text = event.snapshot.history;
+        }),
+      (cleanup) => {
+        stop = cleanup;
+      },
+    )
+    .pipe(Effect.ensuring(Effect.sync(() => stop())));
   return text;
 });
 
