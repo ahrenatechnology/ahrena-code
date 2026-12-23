@@ -53,6 +53,7 @@ import {
   MessageId,
   type OrchestrationMessageContext,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2TurnItem,
   type ReviewCommentContextRecord,
   type RunId,
   type ScopedThreadRef,
@@ -104,7 +105,7 @@ import {
 import { ForkButton } from "./ForkButton.tsx";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle.tsx";
 import { MessageMarkdown, useThreadLinkPress } from "./MessageMarkdown.tsx";
-import { useLinkedThreadReach } from "./ThreadAgentsScreen.tsx";
+import { useLinkedThreadReach, useRemoteChildShell } from "./ThreadAgentsScreen.tsx";
 import { useThreadInspectorPreviewOpener } from "./threadInspectorContext.ts";
 import { userMessageMarkdown } from "./userMessageText.ts";
 import { HomeWidgetCard } from "./HomeWidgetCard.tsx";
@@ -1811,6 +1812,46 @@ function AgentMark(props: {
   );
 }
 
+function SubagentGroupRow(props: {
+  readonly agent: Extract<OrchestrationV2TurnItem, { type: "subagent" }> & {
+    readonly slotQueuePosition?: number | undefined;
+  };
+  readonly target: SubagentThreadTarget | null;
+  readonly onOpen: (target: SubagentThreadTarget, title: string) => void;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { agent, target } = props;
+  const childShell = useRemoteChildShell(agent.remoteChild);
+  const presentation = resolveSubagentRowPresentation(agent, target !== null, m, childShell);
+  return (
+    <Pressable
+      onPress={() => {
+        if (target) props.onOpen(target, presentation.title);
+      }}
+      layout={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 }}
+    >
+      <View layout={ICON_SLOT}>
+        <AgentMark item={agent} />
+      </View>
+      <Text
+        fontSize={14}
+        fontWeight="medium"
+        color={theme.foreground}
+        numberOfLines={1}
+        iosRenderer="label"
+        layout={{ flex: 1 }}
+      >
+        {presentation.title}
+      </Text>
+      <Text fontSize={12} color={theme.muted} numberOfLines={1} iosRenderer="label">
+        {presentation.statusLabel}
+      </Text>
+      <SubagentStatusDot tone={presentation.tone} />
+    </Pressable>
+  );
+}
+
 function Subagents({
   entry,
 }: {
@@ -1835,42 +1876,19 @@ function Subagents({
   const reach = useLinkedThreadReach(threadRef.environmentId, agents);
   return (
     <View layout={ACTIVITY_GROUP_END}>
-      {agents.map((agent) => {
-        const target = subagentThreadTarget(
-          agent,
-          threadRef.environmentId,
-          reach.ownConnection,
-          reach.isLinked,
-        );
-        const presentation = resolveSubagentRowPresentation(agent, target !== null, m);
-        return (
-          <Pressable
-            key={agent.id}
-            onPress={() => {
-              if (target) openAgentThread(target, presentation.title);
-            }}
-            layout={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 }}
-          >
-            <View layout={ICON_SLOT}>
-              <AgentMark item={agent} />
-            </View>
-            <Text
-              fontSize={14}
-              fontWeight="medium"
-              color={theme.foreground}
-              numberOfLines={1}
-              iosRenderer="label"
-              layout={{ flex: 1 }}
-            >
-              {presentation.title}
-            </Text>
-            <Text fontSize={12} color={theme.muted} numberOfLines={1} iosRenderer="label">
-              {presentation.statusLabel}
-            </Text>
-            <SubagentStatusDot tone={presentation.tone} />
-          </Pressable>
-        );
-      })}
+      {agents.map((agent) => (
+        <SubagentGroupRow
+          key={agent.id}
+          agent={agent}
+          target={subagentThreadTarget(
+            agent,
+            threadRef.environmentId,
+            reach.ownConnection,
+            reach.isLinked,
+          )}
+          onOpen={openAgentThread}
+        />
+      ))}
       {toggle ? (
         <Pressable
           onPress={() => toggleGroup(toggle.groupId)}

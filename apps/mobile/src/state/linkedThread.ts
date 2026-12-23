@@ -3,13 +3,19 @@ import {
   connectLinkedEnvironment,
   type LinkedThreadTarget,
 } from "@t3tools/client-runtime/linked-thread";
-import type { EnvironmentId, OrchestrationV2Subagent } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type {
+  EnvironmentId,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useState } from "react";
 
 import { connectPairingUrl, reachesEnvironment } from "../connection/onboarding";
 import { linkedEnvironmentPrefillAtom } from "../features/connection/linkedEnvironmentPrefill";
 import { buildPairingUrl } from "../features/connection/pairing";
+import { useQuietThreadShell } from "./entities";
 import { environmentPresentations } from "./presentation";
 import { peerLinkEnvironment, useLinkedEnvironments } from "./peerLinks";
 import { useEnvironmentQuery } from "./query";
@@ -50,6 +56,14 @@ export function useLinkedThreadReach(
     : [];
   const links = useLinkedEnvironments(remote.length > 0 ? environmentId : null, remote);
   return { ownConnection, isLinked: (id: EnvironmentId) => links.has(id) };
+}
+
+/** The thread carrying a delegated task on a linked machine; null unless this app reads it. */
+export function useRemoteChildShell(
+  remoteChild: OrchestrationV2Subagent["remoteChild"],
+): OrchestrationV2ThreadShell | null {
+  const ref = remoteChild ? scopeThreadRef(remoteChild.environmentId, remoteChild.threadId) : null;
+  return useQuietThreadShell(ref)?.source ?? null;
 }
 
 export type LinkedEnvironmentConnectState =
