@@ -90,7 +90,6 @@ import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
-import { resolveAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -101,7 +100,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -151,6 +149,7 @@ import {
   threadLinkFor,
   seesCredentialLogins,
 } from "./McpInvocationContext.ts";
+import { withoutGitHubQuotaOutput } from "./githubQuotaOutput.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
@@ -1308,20 +1307,8 @@ function withoutWebhookSigningSecret(toolInput: unknown): unknown {
 
 const COMMAND_PREFIX = "$ ";
 
-/** A stored `github_quota` result names logins, however the provider recorded the call. */
-function namesCredentialLogins(
-  item: Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
-): boolean {
-  const { input, toolName } = item;
-  // ACP harnesses reach deferred tools through `tool_call`, which names the tool in its input.
-  const deferred =
-    Predicate.hasProperty(input, "name") && typeof input.name === "string" ? input.name : undefined;
-  return [toolName, deferred].some(
-    (name) => name != null && resolveAhrenaMcpToolName(name) === "github_quota",
-  );
-}
-
-function turnItemText(item: OrchestrationV2TurnItem, seesLogins: boolean): string | null {
+function turnItemText(stored: OrchestrationV2TurnItem, seesLogins: boolean): string | null {
+  const item = seesLogins ? stored : withoutGitHubQuotaOutput(stored);
   switch (item.type) {
     case "notification":
       return [item.summary, item.detail].filter((part) => part !== undefined).join("\n");
@@ -1421,7 +1408,7 @@ function turnItemText(item: OrchestrationV2TurnItem, seesLogins: boolean): strin
       return jsonText({
         toolName: item.toolName,
         input: withoutWebhookSigningSecret(item.input),
-        output: !seesLogins && namesCredentialLogins(item) ? undefined : item.output,
+        output: item.output,
       });
   }
 }

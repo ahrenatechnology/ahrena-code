@@ -486,6 +486,15 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
           input: { name: "github_quota" },
           output: report,
         },
+        // A Kiro subagent's `tool_call`, stored as Kiro sends it.
+        {
+          toolName: "ahrena-code.tool_call",
+          input: {
+            tool_id: "ahrena-code::tool_call",
+            arguments: { name: "github_quota", arguments: {} },
+          },
+          output: report,
+        },
       ];
       for (const [index, item] of calls.entries()) {
         yield* projections.apply({

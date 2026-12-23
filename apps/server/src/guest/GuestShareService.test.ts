@@ -627,6 +627,24 @@ it.effect("gives the guest a command's detail and output, but no file diffs", ()
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("gives the guest a GitHub quota item without its logins", () =>
+  Effect.gen(function* () {
+    const { guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const quota = yield* writeItem("item:quota", {
+      type: "dynamic_tool",
+      status: "completed",
+      toolName: "ahrena-code.github_quota",
+      input: {},
+      output: { balances: [{ source: "gh", login: "octo-login" }] },
+    });
+
+    const detail = (yield* guestShares.item(session, quota)).item;
+    assert.deepInclude(detail, { type: "dynamic_tool", toolName: "ahrena-code.github_quota" });
+    assert.notInclude(JSON.stringify(detail), "octo-login");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("gives the guest a failed edit without the text it tried to write", () =>
   Effect.gen(function* () {
     const { orchestrator, guestShares, credential } = yield* shareThread;
