@@ -27,8 +27,8 @@ export interface HeavyRunRow {
   readonly runId: RunId;
   readonly status: "queued" | "preparing" | "starting" | "running" | "waiting";
   readonly held: boolean;
-  /** Its turn waits on a heavy run on this machine, so it gives its slot to it. */
-  readonly blockedOnChildren: boolean;
+  /** The unfinished heavy runs on this machine that its turn waits on. */
+  readonly waitsOn: ReadonlyArray<RunId>;
   readonly requestedAt: string;
   readonly createdBy: string | null;
   readonly senderThreadId: string | null;
@@ -43,24 +43,43 @@ export const isDelegatedWork = (message: {
   readonly senderThreadId?: string | null | undefined;
 }): boolean => message.createdBy !== "user" || (message.senderThreadId ?? null) !== null;
 
-// Resuming after a child ends continues the run, so it never queues again.
-const occupiesSlot = ({ status, blockedOnChildren }: HeavyRunRow) =>
-  !blockedOnChildren && (status === "starting" || status === "running" || status === "waiting");
+const isActive = ({ status }: HeavyRunRow) =>
+  status === "starting" || status === "running" || status === "waiting";
 
+/**
+ * A run keeps its slot while the runs it waits on are only queued, and they start in it
+ * ahead of arrival order. It never queues again, so a slot given away sooner could not be
+ * taken back if the queued run were cancelled.
+ */
 export const planHeavyRuns = (
   rows: ReadonlyArray<HeavyRunRow>,
   limit: number,
-): { readonly freeSlots: number; readonly waiting: ReadonlyArray<HeavyRunRow> } => {
+): {
+  readonly freeSlots: number;
+  /** Queued runs that start in the slot kept for them, with no free one. */
+  readonly reserved: ReadonlySet<RunId>;
+  /** In the order they start. */
+  readonly waiting: ReadonlyArray<HeavyRunRow>;
+} => {
   const delegated = rows.filter(isDelegatedWork);
+  const active = delegated.filter(isActive);
+  const activeRunIds = new Set(active.map(({ runId }) => runId));
+  const occupying = active.filter(({ waitsOn }) => !waitsOn.some((id) => activeRunIds.has(id)));
+  const reserved = new Set(occupying.flatMap(({ waitsOn }) => waitsOn));
   // A run queued behind its own thread's run waits for that one, not for a slot.
   const busyThreads = new Set(
     rows.filter(({ status }) => status !== "queued").map(({ threadId }) => threadId),
   );
   return {
-    freeSlots: Math.max(0, limit - delegated.filter(occupiesSlot).length),
+    freeSlots: Math.max(0, limit - occupying.length),
+    reserved,
     waiting: delegated
       .filter((row) => row.status === "queued" && !row.held && !busyThreads.has(row.threadId))
-      .toSorted((left, right) => left.requestedAt.localeCompare(right.requestedAt)),
+      .toSorted(
+        (left, right) =>
+          Number(reserved.has(right.runId)) - Number(reserved.has(left.runId)) ||
+          left.requestedAt.localeCompare(right.requestedAt),
+      ),
   };
 };
 
@@ -129,8 +148,11 @@ export const makeHeavyRunGate = Effect.fn("HeavyRunGate.make")(function* <E, ESt
       slots.withPermits(1)(
         Effect.gen(function* () {
           const plan = planHeavyRuns(yield* options.rows, yield* options.limit);
-          if (plan.freeSlots === 0) return;
-          if (plan.waiting.some((row) => row.threadId === threadId)) yield* options.start(threadId);
+          const mayStart = plan.waiting.some(
+            (row) =>
+              row.threadId === threadId && (plan.freeSlots > 0 || plan.reserved.has(row.runId)),
+          );
+          if (mayStart) yield* options.start(threadId);
         }),
       ),
     );

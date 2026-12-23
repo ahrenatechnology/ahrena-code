@@ -11,7 +11,11 @@ import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
 } from "@t3tools/client-runtime/state/subagentRuntime";
-import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import {
+  formatSubagentDisplayTitle,
+  heavyRunQueue,
+  heavyRunQueueLabel,
+} from "@t3tools/client-runtime/state/subagent-display";
 import { deriveProviderSubagentStatus } from "@t3tools/client-runtime/state/thread-execution";
 import {
   deriveThreadRelationshipGraph,
@@ -340,6 +344,10 @@ function RemoteSubagentRow(props: {
   const { remoteChild } = props.agent;
   const childRef = scopeThreadRef(remoteChild.environmentId, remoteChild.threadId);
   const childTitle = useQuietThreadShellSelector(childRef, selectShellTitle);
+  const queuedThere = useQuietThreadShellSelector(
+    childRef,
+    (shell) => heavyRunQueue(props.agent, shell?.source) !== null,
+  );
   const connected = useEnvironment(remoteChild.environmentId)?.connection.phase === "connected";
   const titles = useEnvironmentQuery(
     connected && childTitle === null
@@ -356,7 +364,8 @@ function RemoteSubagentRow(props: {
     startedAt: props.agent.startedAt ? DateTime.formatIso(props.agent.startedAt) : null,
     completedAt: props.agent.completedAt ? DateTime.formatIso(props.agent.completedAt) : null,
   };
-  const showElapsed = !failed && deriveSubagentElapsedMs(timing, 0) !== null;
+  const queueLabel = queuedThere ? heavyRunQueueLabel({ position: null }, m) : null;
+  const showElapsed = !failed && queueLabel === null && deriveSubagentElapsedMs(timing, 0) !== null;
   const title = relationshipThreadTitle({
     title: childTitle ?? titles.data?.[childRef.threadId] ?? props.agent.title ?? gt`Subagent`,
     isSubagent: true,
@@ -401,12 +410,12 @@ function RemoteSubagentRow(props: {
                 on <Var>{remoteChild.label}</Var>
               </T>
             </span>
-            <span className="shrink-0 tabular-nums">
+            <span className={queueLabel === null ? "shrink-0 tabular-nums" : "min-w-0 truncate"}>
               ·{" "}
               {showElapsed ? (
                 <AgentElapsed agent={timing} compact />
               ) : (
-                threadRelationshipStatusLabel(status, m)
+                <span>{queueLabel ?? threadRelationshipStatusLabel(status, m)}</span>
               )}
             </span>
           </span>
@@ -636,6 +645,7 @@ export function ThreadRelationshipsPanel(props: {
           nativeTaskRef: subagent.nativeTaskRef,
           nativeStatus: subagent.status,
           parked: subagent.status === "idle" && subagent.parked === true,
+          slotQueuePosition: subagent.slotQueuePosition,
           driver: subagent.driver,
           providerInstanceId: subagent.providerInstanceId,
           origin: subagent.origin,
@@ -952,6 +962,11 @@ export function ThreadRelationshipsPanel(props: {
     const failed = rowStatus === "failed" || rowStatus === "error";
     // A parked agent is idle but alive; it reads as waiting instead of its finished time.
     const parked = projectedAgent?.parked === true;
+    const queue = heavyRunQueue({
+      status: rowStatus ?? "",
+      slotQueuePosition: agent?.slotQueuePosition,
+    });
+    const queueLabel = queue ? heavyRunQueueLabel(queue, m) : null;
     const canStop =
       agent &&
       (agent.origin === "app_owned" ||
@@ -1005,6 +1020,7 @@ export function ThreadRelationshipsPanel(props: {
         driver={providerDriver}
         elapsed={<AgentElapsed agent={agent} />}
         status={parked ? "waiting" : agent.status}
+        statusLabel={queueLabel}
         result={agent.result}
         progress={agent.progress}
         parentThread={currentThread ?? undefined}
@@ -1038,6 +1054,7 @@ export function ThreadRelationshipsPanel(props: {
         {agent &&
         !failed &&
         !parked &&
+        queueLabel === null &&
         (deriveSubagentElapsedMs(agent, 0) !== null || canStopWorkflow) ? (
           <span
             className={`shrink-0 text-2xs font-normal tabular-nums text-muted-foreground ${canStopWorkflow ? "min-w-6 text-end" : ""} ${trailingVisibilityClass}`}
@@ -1049,10 +1066,10 @@ export function ThreadRelationshipsPanel(props: {
             className={
               workflowGroup
                 ? "sr-only"
-                : `shrink-0 text-2xs ${failed ? "text-destructive" : "text-muted-foreground"} ${trailingVisibilityClass}`
+                : `${queueLabel === null ? "shrink-0" : "max-w-3/5 min-w-0 truncate"} text-2xs ${failed ? "text-destructive" : "text-muted-foreground"} ${trailingVisibilityClass}`
             }
           >
-            {threadRelationshipStatusLabel(parked ? "waiting" : rowStatus, m)}
+            {queueLabel ?? threadRelationshipStatusLabel(parked ? "waiting" : rowStatus, m)}
           </span>
         ) : null}
       </>
@@ -1107,7 +1124,7 @@ export function ThreadRelationshipsPanel(props: {
                     size="sm"
                     variant="ghost"
                     part="primary"
-                    aria-label={`${threadTitle} ${threadRelationshipStatusLabel(rowStatus, m)}`}
+                    aria-label={`${threadTitle} ${queueLabel ?? threadRelationshipStatusLabel(rowStatus, m)}`}
                     {...openProps}
                   />
                 }
@@ -1148,7 +1165,7 @@ export function ThreadRelationshipsPanel(props: {
               side="left"
             />
             <span className="shrink-0 border border-transparent ps-1 pe-2.5 text-2xs font-medium text-muted-foreground">
-              {threadRelationshipStatusLabel(rowStatus, m)}
+              {queueLabel ?? threadRelationshipStatusLabel(rowStatus, m)}
             </span>
           </div>
         ) : (

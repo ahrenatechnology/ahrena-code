@@ -586,6 +586,37 @@ describe("Spec: Heavy Run Limit", () => {
     );
   });
 
+  it.effect("#622/AC-1 keeps a waiting run's slot until it cancels its queued child", () => {
+    const story = limited("heavy-cancel-waited", 1);
+    const { parent, a, b, c, d, delegate } = setup("heavy-cancel-waited");
+    const blocking = (child: typeof a) =>
+      Story.when(
+        Thread.delegate(a, child, { as: child, role: "test", completionWake: "settled_only" }),
+      );
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(c),
+      Story.runs(c, ["queued"]),
+      // The child `a` waits on takes its slot, ahead of the run that arrived first.
+      blocking(b),
+      Story.turnStarts(b),
+      Story.runs(c, ["queued"]),
+      blocking(d),
+      Story.when(Thread.stop(d)),
+      Story.runs(d, ["queued:held"]),
+      Story.emit(Provider.turnCompleted(b)),
+      Story.runs(c, ["queued"]),
+      Story.when(Thread.cancelQueued(d)),
+      Story.runs(d, ["cancelled:held"]),
+      Story.runs(a, ["running"]),
+      Story.runs(c, ["queued"]),
+      Story.emit(Provider.turnCompleted(a)),
+      Story.turnStarts(c),
+    );
+  });
+
   it.effect("#610/AC-1 starts the grandchild of a waiting run after the child's turn ends", () => {
     const story = limited("heavy-grandchild", 1);
     const { parent, a, b, c, delegate } = setup("heavy-grandchild");

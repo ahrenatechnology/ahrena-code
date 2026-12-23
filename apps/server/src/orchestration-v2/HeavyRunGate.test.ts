@@ -17,7 +17,7 @@ const row = (name: string, status: HeavyRunRow["status"], extra: Partial<HeavyRu
     runId: RunId.make(`run:${name}`),
     status,
     held: false,
-    blockedOnChildren: false,
+    waitsOn: [],
     requestedAt: "2026-01-01T00:00:00.000Z",
     createdBy: "agent",
     senderThreadId: null,
@@ -73,6 +73,52 @@ describe("HeavyRunGate", () => {
     ];
 
     assert.strictEqual(planHeavyRuns(rows, 2).freeSlots, 1);
+  });
+
+  it("#622/AC-1 keeps a waiting run's slot for its queued child, ahead of arrival order", () => {
+    const rows = [
+      row("parent", "running", { waitsOn: [RunId.make("run:child")] }),
+      row("other", "queued", { requestedAt: "2026-01-01T00:00:01.000Z" }),
+      row("child", "queued", { requestedAt: "2026-01-01T00:00:02.000Z" }),
+    ];
+    const plan = planHeavyRuns(rows, 1);
+
+    assert.strictEqual(plan.freeSlots, 0);
+    assert.deepEqual(waitingNames(rows, 1), ["child", "other"]);
+    assert.deepEqual([...plan.reserved], [RunId.make("run:child")]);
+  });
+
+  it("#622/AC-1 hands the slot over once a waited run is active", () => {
+    const rows = [
+      row("parent", "running", {
+        waitsOn: [RunId.make("run:first"), RunId.make("run:second")],
+      }),
+      row("first", "starting"),
+      row("second", "queued"),
+    ];
+    const plan = planHeavyRuns(rows, 1);
+
+    assert.strictEqual(plan.freeSlots, 0);
+    assert.deepEqual([...plan.reserved], []);
+  });
+
+  it("#622/AC-1 keeps the slot of a run whose waited child is still preparing", () => {
+    const rows = [
+      row("parent", "running", { waitsOn: [RunId.make("run:child")] }),
+      row("child", "preparing"),
+    ];
+
+    assert.strictEqual(planHeavyRuns(rows, 1).freeSlots, 0);
+  });
+
+  it("#622/AC-1 keeps no slot for the child of a run that takes none", () => {
+    const rows = [
+      row("typed", "running", { createdBy: "user", waitsOn: [RunId.make("run:child")] }),
+      row("other", "running"),
+      row("child", "queued"),
+    ];
+
+    assert.deepEqual([...planHeavyRuns(rows, 1).reserved], []);
   });
 
   it("#610/AC-1 makes a new run wait at the limit, or behind one already waiting", () => {
