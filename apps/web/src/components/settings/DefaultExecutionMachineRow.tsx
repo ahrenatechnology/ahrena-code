@@ -40,7 +40,7 @@ export function DefaultExecutionMachineRow(): ReactElement {
       {...searchableSetting("default-execution-machine")}
       description={
         <>
-          {gt`Implementation, test and review tasks that Ahrena Auto delegates without choosing a machine run here.`}
+          {gt`Implementation, test and review tasks that agents delegate without choosing a machine run here.`}
           {linked.size === 0 ? (
             <span className="block">
               {gt`Link an environment in Connections settings to choose another machine.`}

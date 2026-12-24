@@ -64,7 +64,7 @@ vi.mock(import("./settingsLayout"), () => ({
 
 const LABEL = "Máquina padrão de execução";
 const DESCRIPTION =
-  "Tarefas de implementação, teste e revisão que o Ahrena Auto delega sem escolher máquina rodam aqui.";
+  "Tarefas de implementação, teste e revisão que os agentes delegam sem escolher máquina rodam aqui.";
 const UNLINKED_HINT =
   "Vincule um ambiente nas configurações de Conexões para escolher outra máquina.";
 const RESET = "Redefinir a máquina padrão de execução para esta máquina";

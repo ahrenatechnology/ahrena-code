@@ -16921,7 +16921,7 @@
   ],
   "c56b618d212bf018": "Restart and reclaim",
   "63555a876773e6e6": "Unlinked machine",
-  "9df1421bb6db9ab8": "Implementation, test and review tasks that Ahrena Auto delegates without choosing a machine run here.",
+  "9d2091f73b39436d": "Implementation, test and review tasks that agents delegate without choosing a machine run here.",
   "91b87f07d3e58730": "Link an environment in Connections settings to choose another machine.",
   "3b1556472b770b53": "Reset the default execution machine to this machine",
   "fab3aeb9ee4a4c62": "Default execution machine",
