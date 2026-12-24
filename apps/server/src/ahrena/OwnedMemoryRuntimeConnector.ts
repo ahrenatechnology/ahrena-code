@@ -161,7 +161,7 @@ export function singleSocket(
   };
 }
 
-export function pin(
+function pin(
   socket: NodeNet.Socket,
   port: number,
   lifetime: AbortSignal,

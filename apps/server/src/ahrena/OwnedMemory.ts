@@ -305,12 +305,3 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(OwnedMemory, make);
-export const layerUnavailable = Layer.succeed(Runtime, {
-  start: () => {
-    const ready = Deferred.makeUnsafe<Instance, StartFailure>();
-    const exited = Deferred.makeUnsafe<void>();
-    Deferred.doneUnsafe(ready, Effect.fail("runtime_unavailable"));
-    Deferred.doneUnsafe(exited, Effect.void);
-    return { ready, exited, requestStop: () => {} };
-  },
-});

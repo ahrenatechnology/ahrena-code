@@ -797,7 +797,6 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
   } satisfies DesktopBackendManager.DesktopBackendStartConfig;
 });
 
-/** @public */
 export const resolveDesktopMemory = Effect.fn("desktop.backendConfiguration.resolveDesktopMemory")(
   function* (root: string, platform: string, manifest: unknown) {
     return yield* verifiedDesktopMemoryBinary(root, platform, manifest).pipe(
@@ -812,6 +811,7 @@ export const resolveDesktopMemory = Effect.fn("desktop.backendConfiguration.reso
   },
 );
 
+/** @public */
 export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const shellEnvironment = yield* DesktopShellEnvironment.DesktopShellEnvironment;
