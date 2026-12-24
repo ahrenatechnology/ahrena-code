@@ -40,6 +40,8 @@ describe("web memory", () => {
       "cd; cat .claude/*/x/memory/a.md",
       "cd && grep -r wire .",
       "grep -r wire ~",
+      "grep -r wire .claude",
+      "grep -r wire ./.claude/ | head",
       "cat ../../.claude/history.jsonl",
       'cat "$ACCOUNT/.claude/history.jsonl"',
       "cat ~/.cl*/projects/*/memory/a.md",

@@ -66,6 +66,8 @@ const INDIRECT_MEMORY_REACH: ReadonlyArray<RegExp> = [
   // The account's `.claude` by a relative path, a glob or a variable. A project's own is not it.
   /\.claude\/(?:projects(?![\w.-])|[^\s/]*[*?[{])/,
   /(?:\.\.|\$\{?\w+\}?)\/\.claude(?![\w.-]|\/worktrees)/,
+  // The whole folder by its bare name, which is the account's when the shell is at home.
+  /(?<![^\s=])(?:\.\/)?\.claude\/?(?![^\s;|&)])/,
   // A project's memory folder from inside the store. `**/memory` is any tree's, and is left out.
   /(?<![\w.*-])(?:-[\w-]+|\*)\/memory(?![\w.*-])/,
   /(?:(?<![\w./-])(?:\.\/)?|\$\{?\w+\}?\/)memory\/[^\s;|&]*\.md(?![\w.-])/,
