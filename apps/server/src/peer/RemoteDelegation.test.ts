@@ -891,8 +891,12 @@ const makeLaptop = (
   hasRepository = true,
 ) =>
   Effect.gen(function* () {
-    const linking = kept ?? (yield* layerLinkingEnvironment(laptop).pipe(Layer.build));
     const layerDatabase = Layer.succeedContext(database);
+    const linking =
+      kept ??
+      (yield* layerLinkingEnvironment(laptop, ServerSecretStore.layer, layerDatabase).pipe(
+        Layer.build,
+      ));
     // One settings service, as a server has: the orchestrator reads what the tools read.
     const layerSettings = Layer.succeed(
       ServerSettings.ServerSettingsService,
@@ -3630,6 +3634,59 @@ it.effect.each([
       expect(yield* briefHere(a, placed.childThreadId!)).toContain(
         "Runtime placement (set by Ahrena for this task; not part of the handoff):\nnot on the default execution machine.",
       );
+      // The link's own name for that machine, not its id.
+      expect(yield* briefHere(a, placed.childThreadId!)).toContain(
+        `Box (environmentId ${box.environmentId})`,
+      );
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#747/AC-3 a child sent elsewhere is told the default machine's link name", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* canonicalBox();
+      const spare = descriptorOf("environment-spare", "Spare");
+      // A second peer needs an HTTP server of its own.
+      const spareServer = yield* Layer.build(Layer.fresh(NodeHttpServer.layerTest));
+      const sparePeer = yield* servePeer(spare, boxToolkitLayer(yield* makeBoxThread)).pipe(
+        Effect.provide(spareServer),
+      );
+      yield* linkTo(a.links, sparePeer, "full-access");
+      yield* a.settings.updateSettings({ defaultExecutionEnvironmentId: spare.environmentId });
+
+      placedOf(yield* heavyDelegate(a, { target: { environmentId: box.environmentId } }));
+
+      expect(yield* Ref.get(thread.message)).toContain(
+        `Spare (environmentId ${spare.environmentId})`,
+      );
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#747/AC-1 a default machine that never answers the launch is given up on", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* canonicalBox();
+      yield* a.settings.updateSettings({ defaultExecutionEnvironmentId: box.environmentId });
+      const arrived = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<void>();
+      yield* Ref.set(
+        thread.afterLaunch,
+        Deferred.succeed(arrived, undefined).pipe(Effect.andThen(Deferred.await(answer))),
+      );
+      const hung = yield* heavyDelegate(a).pipe(Effect.forkChild);
+      yield* Deferred.await(arrived);
+
+      yield* TestClock.adjust(Duration.millis(MAX_WAIT_TIMEOUT_MS));
+
+      const refused = yield* Fiber.join(hung);
+      expect(refused.isError, JSON.stringify(refused)).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain("orchestration_error");
+      expect(JSON.stringify(refused.content)).toContain(
+        "The linked environment did not answer in time, and the task may already be running there.",
+      );
+      yield* Deferred.succeed(answer, undefined);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
