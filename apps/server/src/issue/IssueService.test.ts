@@ -131,6 +131,7 @@ function issue(key: string, updatedAt = "2026-07-02T00:00:00Z"): TrackerIssueDet
     closedAt: null,
     assignees: [],
     labels: [],
+    issueType: null,
     commentCount: 0,
     body: "",
     viewer: "julius",
@@ -157,6 +158,7 @@ function fakeTracker(overrides: Partial<IssueTrackerApi> = {}): IssueTrackerApi 
       linkedPullRequests: true,
       events: true,
       search: true,
+      issueTypes: false,
     },
     getViewer: () => Effect.succeed("julius"),
     listIssues: () => Effect.succeed({ items: [], nextCursor: null }),
@@ -596,6 +598,176 @@ describe("IssueService", () => {
       });
       expect(listed).toEqual(["acme/web"]);
       expect(through.entries.map((entry) => entry.key)).toEqual(["4"]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("IssueService labels and types", () => {
+  const ref = { projectId: "web" as ProjectId, tracker: GITHUB, scope: "acme/web", key: "42" };
+  const label = (name: string) => ({ name, color: null });
+
+  function labelled(initial: ReadonlyArray<string>, overrides: Partial<IssueTrackerApi> = {}) {
+    const stored = { names: initial };
+    const writes: Array<ReadonlyArray<string>> = [];
+    const api = fakeTracker({
+      getIssue: (input) =>
+        Effect.sync(() => ({ ...issue(input.key), labels: stored.names.map(label) })),
+      listCandidates: () =>
+        Effect.succeed({
+          labels: ["bug", "Docs", "urgent"].map((name) => ({ ...label(name), description: null })),
+          assignees: [],
+          truncated: false,
+        }),
+      update: (input) =>
+        Effect.sync(() => {
+          stored.names = input.labels ?? stored.names;
+          writes.push(stored.names);
+        }),
+      ...overrides,
+    });
+    return { api, stored, writes };
+  }
+
+  const serve = (api: IssueTrackerApi) =>
+    makeService({ projects: [project({ id: "web", repository: "acme/web" })], trackers: [api] });
+
+  it.effect("adds and removes labels over a fresh read, keeping the others (#755/AC-3)", () =>
+    Effect.gen(function* () {
+      const tracker = labelled(["bug"]);
+      const service = yield* serve(tracker.api);
+      yield* service.detail(ref);
+      // Someone else labels the issue after the detail was cached.
+      tracker.stored.names = ["bug", "triaged"];
+
+      const result = yield* service.updateLabels({ ...ref, add: ["docs"], remove: ["BUG"] });
+
+      expect(tracker.writes).toEqual([["triaged", "Docs"]]);
+      expect(result.labels.map((entry) => entry.name)).toEqual(["triaged", "Docs"]);
+      expect((yield* service.detail(ref)).labels.map((entry) => entry.name)).toEqual([
+        "triaged",
+        "Docs",
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps both of two label changes made at once (#755/AC-3)", () =>
+    Effect.gen(function* () {
+      const tracker = labelled(["bug"]);
+      const service = yield* serve(tracker.api);
+
+      yield* Effect.all(
+        [
+          service.updateLabels({ ...ref, add: ["Docs"], remove: [] }),
+          service.updateLabels({ ...ref, add: ["urgent"], remove: [] }),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      expect([...tracker.stored.names].sort()).toEqual(["Docs", "bug", "urgent"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("writes nothing when the labels are already as asked", () =>
+    Effect.gen(function* () {
+      const tracker = labelled(["bug"]);
+      const service = yield* serve(tracker.api);
+
+      const result = yield* service.updateLabels({ ...ref, add: ["Bug"], remove: ["docs"] });
+
+      expect(result.labels.map((entry) => entry.name)).toEqual(["bug"]);
+      expect(tracker.writes).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses an unknown, ambiguous or empty label change before any write", () =>
+    Effect.gen(function* () {
+      const tracker = labelled(["bug"]);
+      const service = yield* serve(tracker.api);
+      const refusal = (add: string[], remove: string[]) =>
+        service.updateLabels({ ...ref, add, remove }).pipe(
+          Effect.flip,
+          Effect.map((error) => error.message),
+        );
+
+      expect(yield* refusal(["urgent", "nope"], [])).toContain('no label named "nope"');
+      expect(yield* refusal(["Docs"], ["docs"])).toContain('"Docs"');
+      expect(yield* refusal([], [])).toContain("Nothing to change.");
+      expect(tracker.writes).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("asks the tracker's own lookup, or trusts its refusal, over the candidate list", () =>
+    Effect.gen(function* () {
+      const looked = labelled([], {
+        findLabels: (input) =>
+          Effect.succeed(
+            input.names.map((name) => (name === "beyond" ? label("Beyond the first page") : null)),
+          ),
+      });
+      const found = yield* (yield* serve(looked.api)).updateLabels({
+        ...ref,
+        add: ["beyond"],
+        remove: [],
+      });
+      expect(found.labels.map((entry) => entry.name)).toEqual(["Beyond the first page"]);
+
+      const refusing = labelled([], {
+        refusesUnknownLabels: true,
+        update: () =>
+          Effect.fail(
+            new IssueTrackerError({
+              tracker: GITHUB,
+              operation: "update",
+              reason: "failed",
+              detail: "This team has no label nope.",
+            }),
+          ),
+      });
+      const refused = yield* (yield* serve(refusing.api))
+        .updateLabels({ ...ref, add: ["nope"], remove: [] })
+        .pipe(Effect.flip);
+      expect(refused.message).toContain("This team has no label nope.");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lists by issue type and refuses a tracker without types (#755/AC-2)", () =>
+    Effect.gen(function* () {
+      const asked: Array<ReadonlyArray<string> | undefined> = [];
+      const typed = fakeTracker();
+      const service = yield* makeService({
+        projects: [
+          project({ id: "web", repository: "acme/web" }),
+          project({ id: "forge", repository: "acme/web", provider: "forgejo", host: "code.test" }),
+        ],
+        trackers: [
+          fakeTracker({
+            capabilities: { ...typed.capabilities, issueTypes: true },
+            listIssues: (input) =>
+              Effect.sync(() => {
+                asked.push(input.issueTypes);
+                return { items: [{ ...issue("1"), issueType: "Bug" }], nextCursor: null };
+              }),
+          }),
+          fakeTracker({
+            kind: IssueTrackerKind.make("forgejo"),
+            listIssues: () => Effect.die("A tracker without types must not be listed by type."),
+          }),
+        ],
+      });
+
+      const result = yield* service.list({ state: "open", issueTypes: ["Bug", "Epic"] });
+
+      expect(asked).toEqual([["Bug", "Epic"]]);
+      expect(result.entries.map((entry) => [entry.projectId, entry.issueType])).toEqual([
+        ["web", "Bug"],
+      ]);
+      expect(result.errors).toEqual([
+        {
+          projectId: "forge",
+          projectTitle: "forge",
+          message: "This tracker has no issue types here, so it cannot filter by type.",
+        },
+      ]);
     }).pipe(Effect.scoped),
   );
 });

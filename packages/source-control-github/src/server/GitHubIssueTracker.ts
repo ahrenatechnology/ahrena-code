@@ -23,6 +23,7 @@ import { readIssueTemplates } from "./gitHubIssueTemplates.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
 import { IssuesGraphQLGroup } from "./issues.graphql.ts";
+import type * as Issues from "./issues.graphql.ts";
 import { AddReaction, RemoveReaction } from "./pullRequestMutations.graphql.ts";
 import { gitHubReactionContent } from "./gitHubPullRequestJson.ts";
 import {
@@ -50,10 +51,20 @@ const CAPABILITIES: IssueCapabilities = {
   linkedPullRequests: true,
   events: true,
   search: true,
+  issueTypes: true,
 };
 
 /** Issue statuses are a github.com preview; Enterprise Server rejects a query that names them. */
 const asksStatuses = (host: string) => host.toLowerCase() === "github.com";
+
+/** Enterprise Server is asked for no issue types, as it is asked for no statuses. */
+const capabilitiesOn = (host: string): IssueCapabilities => ({
+  ...CAPABILITIES,
+  issueTypes: asksStatuses(host),
+});
+
+/** `type:issue` and `type:pr` are search's older kind qualifier and match every issue. */
+const KIND_QUALIFIERS: ReadonlySet<string> = new Set(["issue", "pr"]);
 
 const isResponseError = Schema.is(GitHubRequestPolicy.GitHubApiResponseError);
 
@@ -91,6 +102,7 @@ function searchQuery(
     readonly query?: string | undefined;
     readonly labels?: ReadonlyArray<string> | undefined;
     readonly assignee?: string | undefined;
+    readonly issueTypes?: ReadonlyArray<string> | undefined;
     readonly sort: IssueListSort;
   },
 ): string {
@@ -103,6 +115,8 @@ function searchQuery(
       : [`${INVOLVEMENT_QUALIFIER[input.involvement]}:${input.viewer}`]),
     ...(input.labels ?? []).map((label) => `label:${quotedTerm(label)}`),
     ...(input.assignee === undefined ? [] : [`assignee:${quotedTerm(input.assignee)}`]),
+    // Repeated `type:` qualifiers and one comma list both mean any of them.
+    ...(input.issueTypes?.length ? [`type:${input.issueTypes.map(quotedTerm).join(",")}`] : []),
     `sort:${input.sort}-desc`,
     ...searchTerms(input.query ?? ""),
   ].join(" ");
@@ -239,6 +253,36 @@ export const make = Effect.gen(function* () {
   const tracker = {
     kind: KIND,
     capabilities: CAPABILITIES,
+    capabilitiesOn,
+
+    findLabels: Effect.fn("GitHubIssueTracker.findLabels")(function* (input) {
+      const { owner, name } = yield* repository(input.scope, "findLabels");
+      // `repository.label(name:)` matches case exactly and label search is fuzzy, so read them all.
+      const found = new Map<string, IssueLabel>();
+      let cursor: string | null = null;
+      const seen = new Set<string>();
+      for (;;) {
+        const page: Issues.IssueLabelNames.Result = yield* client
+          .IssueLabelNames({ owner, name, cursor })
+          .pipe(graphql(input.host, "findLabels"));
+        const labels = page.repository?.labels;
+        if (labels == null) {
+          return yield* invalid("findLabels", "GitHub did not return the repository's labels.");
+        }
+        for (const node of labels.nodes ?? []) {
+          if (node !== null) {
+            found.set(node.name.toLowerCase(), { name: node.name, color: node.color });
+          }
+        }
+        if (!labels.pageInfo.hasNextPage) break;
+        cursor = labels.pageInfo.endCursor;
+        if (cursor === null || seen.has(cursor)) {
+          return yield* invalid("findLabels", "GitHub did not return complete repository labels.");
+        }
+        seen.add(cursor);
+      }
+      return input.names.map((wanted) => found.get(wanted.toLowerCase()) ?? null);
+    }),
 
     getViewer: (input) =>
       client.IssueViewer({}).pipe(
@@ -251,6 +295,19 @@ export const make = Effect.gen(function* () {
     listIssues: (input) =>
       repository(input.scope, "listIssues").pipe(
         Effect.flatMap(() => {
+          const types = input.issueTypes ?? [];
+          if (types.length > 0 && !asksStatuses(input.host)) {
+            return Effect.fail(invalid("listIssues", "Issue types are read from github.com only."));
+          }
+          const kind = types.find((type) => KIND_QUALIFIERS.has(type.trim().toLowerCase()));
+          if (kind !== undefined) {
+            return Effect.fail(
+              invalid(
+                "listIssues",
+                `GitHub search cannot filter by an issue type named "${kind}".`,
+              ),
+            );
+          }
           const variables = {
             q: searchQuery(input),
             cursor: input.cursor,
@@ -263,7 +320,11 @@ export const make = Effect.gen(function* () {
             ? client.IssueSearchWithStatus(variables).pipe(
                 graphql(input.host, "listIssues"),
                 Effect.map(toIssueSearch),
-                Effect.catchIf(statusesRefused, () => legacy),
+                Effect.catchIf(statusesRefused, () =>
+                  client
+                    .IssueSearchTyped(variables)
+                    .pipe(graphql(input.host, "listIssues"), Effect.map(toIssueSearch)),
+                ),
               )
             : legacy;
         }),
@@ -279,7 +340,12 @@ export const make = Effect.gen(function* () {
         ? client.IssueDetailWithStatus({ owner, name, number }).pipe(
             graphql(input.host, "getIssue"),
             Effect.map((result) => ({ result, statusRead: result.repository })),
-            Effect.catchIf(statusesRefused, () => legacy),
+            Effect.catchIf(statusesRefused, () =>
+              client.IssueDetailTyped({ owner, name, number }).pipe(
+                graphql(input.host, "getIssue"),
+                Effect.map((result) => ({ result, statusRead: null })),
+              ),
+            ),
           )
         : legacy;
       const repository = result.repository;
@@ -626,5 +692,6 @@ export const make = Effect.gen(function* () {
     setReaction: inRepository(tracker.setReaction),
     listTemplates: inRepository(tracker.listTemplates),
     listCandidates: inRepository(tracker.listCandidates),
+    findLabels: inRepository(tracker.findLabels),
   } satisfies IssueTrackerApi;
 });

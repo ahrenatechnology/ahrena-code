@@ -60,6 +60,7 @@ test(
                 author: null,
                 assignees: [],
                 labels: [],
+                issueType: null,
                 commentCount: 0,
               },
             ],

@@ -53,6 +53,7 @@ const CAPABILITIES: IssueCapabilities = {
   linkedPullRequests: true,
   events: true,
   search: true,
+  issueTypes: false,
 };
 
 /**

@@ -59,6 +59,7 @@ describe("IssueTrackerConnections", () => {
         linkedPullRequests: true,
         events: true,
         search: true,
+        issueTypes: false,
       },
       standalone: {
         tracker: LINEAR,

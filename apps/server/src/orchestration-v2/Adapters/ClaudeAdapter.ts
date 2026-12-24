@@ -3461,6 +3461,7 @@ export const CLAUDE_AHRENA_MCP_TOOL_NAMES: ReadonlyArray<string> = [
   "mcp__ahrena-code__unlink_pull_request",
   "mcp__ahrena-code__unlink_pull_requests",
   "mcp__ahrena-code__unwatch_pull_request",
+  "mcp__ahrena-code__update_issue_labels",
   "mcp__ahrena-code__watch_pull_request",
   "mcp__ahrena-code__write_pull_request_guides",
 ];

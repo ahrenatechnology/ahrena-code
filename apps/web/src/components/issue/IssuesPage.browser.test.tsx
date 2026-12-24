@@ -166,6 +166,7 @@ function issuePage(key: string, title: string, next: string): IssueListResult {
         author: null,
         assignees: [],
         labels: [],
+        issueType: null,
         commentCount: 0,
       },
     ],

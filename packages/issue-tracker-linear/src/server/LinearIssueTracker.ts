@@ -57,6 +57,7 @@ const CAPABILITIES: IssueCapabilities = {
   linkedPullRequests: true,
   events: true,
   search: true,
+  issueTypes: false,
 };
 
 /** Everything granted: Linear's API reports no per-issue permissions and refuses with a message. */
@@ -176,6 +177,7 @@ function toSummary(issue: LinearApi.LinearIssue, commentCount = 0): TrackerIssue
     closedAt: issue.completedAt ?? issue.canceledAt ?? null,
     assignees: issue.assignee === null ? [] : [toActor(issue.assignee)],
     labels: issue.labels.nodes.map((label) => ({ name: label.name, color: label.color })),
+    issueType: null,
     commentCount,
   };
 }
@@ -415,6 +417,7 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
     const api: StandaloneIssueTrackerApi = {
       kind: LinearApi.KIND,
       capabilities: CAPABILITIES,
+      refusesUnknownLabels: true,
       standalone: DESCRIPTOR,
       parseIssueUrl: parseLinearIssueUrl,
 
