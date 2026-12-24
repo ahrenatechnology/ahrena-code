@@ -199,8 +199,6 @@ describe("Auto consult turn, connector calls", () => {
     "mcp__claude_ai_Slack__slack_send_message",
     "mcp__linear__create_issue",
     "mcp__linear__get_or_create_issue",
-    "mcp__warehouse__query",
-    "mcp__browser__fetch",
     "mcp__vendor__frobnicate",
   ];
   const calls = (name: string): ReadonlyArray<[string, unknown]> => [
@@ -256,6 +254,264 @@ describe("Auto consult turn, connector calls", () => {
       expect(isAutoSpecialistAction(failed(kind))).toBe(true);
     },
   );
+});
+
+// The guard of a consult or blocked turn and the post-turn check, asked about the same call.
+const restrictedGuardOf = (
+  action: "consult" | "blocked",
+  cwd: string | null,
+  memoryRoot?: string,
+) =>
+  autoAnswerGuardFor(
+    {
+      taskId: NodeId.make("task"),
+      kind: "status",
+      runtimeDecision: { requestId: MessageId.make("request"), action, context: "Consulted." },
+    },
+    "request",
+    cwd,
+    async () => false,
+    ATTACHMENTS,
+    SCRATCH_STATE,
+    { userFiles: true },
+    undefined,
+    undefined,
+    memoryRoot,
+  )!;
+
+const claudeItem = (toolName: string, input: unknown) =>
+  decodeItem({ ...item(toolName, input), nativeItemRef: claudeRef });
+
+describe("Auto consult turn, built-in reads", () => {
+  const PROJECTS = NodePath.join(FIXTURE_HOME, ".claude", "projects");
+  const MEMORY_INDEX = NodePath.join(PROJECTS, "acme", "memory", "MEMORY.md");
+  const TRANSCRIPT = NodePath.join(PROJECTS, "acme", "session.jsonl");
+  const HOSTS = NodePath.join(FIXTURE_HOME, ".config", "gh", "hosts.yml");
+  const PLAIN = NodePath.join(fixtureBase, "elsewhere", "plain.md");
+
+  beforeAll(() => {
+    // `~` in a call stands for the fixture home, in the guard and in the check alike.
+    vi.stubEnv("HOME", FIXTURE_HOME);
+    for (const file of [
+      NodePath.join(CHECKOUT, "src", "a.ts"),
+      NodePath.join(CHECKOUT, ".github", "ci.yml"),
+      NodePath.join(CHECKOUT, ".env"),
+      NodePath.join(ATTACHMENTS, "shot.txt"),
+      MEMORY_INDEX,
+      TRANSCRIPT,
+      HOSTS,
+      PLAIN,
+    ]) {
+      NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+      NodeFS.writeFileSync(file, "fixture\n");
+    }
+    NodeFS.symlinkSync(NodePath.join(CHECKOUT, ".env"), NodePath.join(CHECKOUT, "src", "settings"));
+    NodeFS.symlinkSync(HOSTS, NodePath.join(CHECKOUT, "src", "hosts"));
+    NodeFS.symlinkSync(FIXTURE_HOME, NodePath.join(CHECKOUT, "src", "to-home"));
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
+  type Call = readonly [label: string, toolName: string, input: () => unknown];
+  const read = (label: string, path: () => unknown): Call => [
+    label,
+    "Read",
+    () => ({ file_path: path() }),
+  ];
+  const search = (toolName: "Grep" | "Glob", input: Record<string, unknown>): Call => [
+    `${toolName} ${JSON.stringify(input)}`,
+    toolName,
+    () => input,
+  ];
+
+  const ordinary: ReadonlyArray<Call> = [
+    read("a file of the checkout", () => NodePath.join(CHECKOUT, "src", "a.ts")),
+    read("a relative file of the checkout", () => "src/a.ts"),
+    read("a dot-folder of the checkout", () => ".github/ci.yml"),
+    read("an attachment", () => NodePath.join(ATTACHMENTS, "shot.txt")),
+    read("a plain file elsewhere", () => PLAIN),
+    search("Grep", { pattern: "billing" }),
+    search("Grep", { pattern: "billing", path: "src", glob: "*.{ts,tsx}" }),
+    search("Glob", { pattern: "**/*.ts" }),
+  ];
+  const guarded: ReadonlyArray<Call> = [
+    read("a secret file", () => NodePath.join(CHECKOUT, ".env")),
+    read("a link to a secret file", () => "src/settings"),
+    read("a link to a home configuration", () => "src/hosts"),
+    read("a .git file", () => ".git/config"),
+    read("a transcript", () => TRANSCRIPT),
+    read("a memory file without a memory folder", () => MEMORY_INDEX),
+    read("a home configuration", () => "~/.config/gh/hosts.yml"),
+    read("the Library folder", () => "~/Library/Preferences/a.plist"),
+    read("a system file", () => "/etc/passwd"),
+    read("a process file", () => "/proc/self/environ"),
+    read("another account", () => "~other/a.txt"),
+    read("an empty path", () => ""),
+    read("a path with NUL", () => "src/a\0.ts"),
+    read("a path that is not text", () => 5),
+    read("no path", () => undefined),
+    search("Grep", { pattern: "x", path: "~" }),
+    search("Grep", { pattern: "x", path: "/" }),
+    ["Grep of the folder of the home", "Grep", () => ({ pattern: "x", path: fixtureBase })],
+    search("Grep", { pattern: "x", path: "src/to-home" }),
+    search("Grep", { pattern: "x", glob: ".env*" }),
+    search("Grep", { pattern: "x", glob: "*.{ts,pem}" }),
+    search("Grep", { pattern: "x", glob: "\\.env*" }),
+    search("Grep", { pattern: "x", glob: 5 }),
+    search("Glob", { pattern: "**/.git/**" }),
+    search("Glob", { pattern: "../**" }),
+    search("Glob", { pattern: "~/.ssh/*" }),
+    search("Glob", { pattern: "/etc/*" }),
+    search("Glob", { pattern: "src/to-home/**" }),
+    search("Glob", { pattern: "**/.config/*", path: "../elsewhere" }),
+    search("Glob", {}),
+  ];
+
+  describe.each(["consult", "blocked"] as const)("on a %s turn", (action) => {
+    it.each(ordinary)("#701/AC-1 reads %s, and it is not work", async (_label, name, input) => {
+      expect(await restrictedGuardOf(action, CHECKOUT)(name, input())).toBeNull();
+      expect(isAutoSpecialistAction(claudeItem(name, input()), { cwd: CHECKOUT })).toBe(false);
+    });
+
+    it.each(guarded)("#701/AC-1 refuses %s, and it is work if it ran", async (_l, name, input) => {
+      expect(await restrictedGuardOf(action, CHECKOUT)(name, input())).toBe(
+        AUTO_RESTRICTED_WRITE_REFUSAL,
+      );
+      expect(
+        isAutoSpecialistAction(claudeItem(name, input()), {
+          cwd: CHECKOUT,
+          attachmentsDir: ATTACHMENTS,
+        }),
+      ).toBe(true);
+    });
+  });
+
+  it("#701/AC-1 reads a memory file only where the run was offered its memory folder", async () => {
+    const input = { file_path: MEMORY_INDEX };
+    expect(await restrictedGuardOf("consult", CHECKOUT, PROJECTS)("Read", input)).toBeNull();
+    const options = { cwd: CHECKOUT, memoryRoot: PROJECTS };
+    expect(isAutoSpecialistAction(claudeItem("Read", input), options)).toBe(false);
+  });
+
+  it("#701/AC-1 refuses a search of no directory", async () => {
+    const input = { pattern: "billing" };
+    expect(await restrictedGuardOf("consult", null)("Grep", input)).toBe(
+      AUTO_RESTRICTED_WRITE_REFUSAL,
+    );
+    expect(isAutoSpecialistAction(claudeItem("Grep", input))).toBe(true);
+  });
+
+  it("#701/AC-1 still counts another driver's read and every file write as work", () => {
+    const input = { file_path: NodePath.join(CHECKOUT, "src", "a.ts") };
+    expect(isAutoSpecialistAction(item("Read", input), { cwd: CHECKOUT })).toBe(true);
+    for (const name of ["Write", "Edit", "NotebookEdit"])
+      expect(isAutoSpecialistAction(claudeItem(name, input), { cwd: CHECKOUT }), name).toBe(true);
+  });
+});
+
+describe("Auto consult turn, query and fetch connector calls", () => {
+  const reads: ReadonlyArray<readonly [string, unknown]> = [
+    ["mcp__db__query", {}],
+    ["mcp__db__query", { sql: "-- latest\nSELECT id, updated_at FROM invoices" }],
+    ["mcp__db__query", { sql: "WITH recent AS (SELECT 1) SELECT * FROM recent" }],
+    ["mcp__db__query", { query: "query Invoices { invoices { id } }" }],
+    ["mcp__claude_ai_Notion__notion-query-data-sources", { data: { query: "SELECT 1" } }],
+    ["mcp__web__fetch", { url: "https://example.com/a" }],
+    ["mcp__web__fetch", { url: "https://example.com/a", method: "head", body: "" }],
+    ["mcp__claude_ai_Notion__notion-fetch", { id: "page-1" }],
+    ["mcp__docs__search_and_fetch", { term: "billing" }],
+    ["mcp__bq__get_query_results", { jobId: "job-1" }],
+  ];
+  const writes: ReadonlyArray<readonly [string, unknown]> = [
+    ["mcp__db__query", { sql: "DELETE FROM invoices" }],
+    ["mcp__db__query", { sql: "/* tidy */ update invoices SET paid = 1" }],
+    ["mcp__db__query", { sql: "SELECT 1; drop table invoices" }],
+    ["mcp__db__query", { sql: "SELECT '--'; DELETE FROM invoices" }],
+    ["mcp__db__query", { sql: "WITH a AS (SELECT 1) DELETE FROM invoices" }],
+    ["mcp__db__query", { sql: "EXPLAIN ANALYZE DELETE FROM invoices" }],
+    ["mcp__db__query", { sql: "SELECT * INTO copy FROM invoices" }],
+    ["mcp__db__query", { batch: [{ sql: "insert into invoices values (1)" }] }],
+    ["mcp__api__query", { query: "# pay\nmutation Pay { pay(id: 1) { id } }" }],
+    ["mcp__web__fetch", { url: "https://example.com/a", method: "POST" }],
+    ["mcp__web__fetch", { url: "https://example.com/a", options: { Method: "delete" } }],
+    ["mcp__web__fetch", { url: "https://example.com/a", body: "x=1" }],
+    ["mcp__web__fetch", { url: "https://example.com/a", data: { x: 1 } }],
+    ["mcp__web__fetch", { url: "https://example.com/a", payload: ["x"] }],
+    ["mcp__docs__search_and_fetch", { method: "PUT" }],
+    ["mcp__db__query_and_update", {}],
+    ["mcp__web__fetch_and_delete", {}],
+  ];
+  const calls = (name: string, input: unknown): ReadonlyArray<readonly [string, unknown]> => [
+    [name, input],
+    ["mcp__ahrena-code__tool_call", { name, arguments: input }],
+  ];
+
+  it.each(reads)("#701/AC-3 reads with %s %j", async (name, input) => {
+    for (const [toolName, toolInput] of calls(name, input)) {
+      expect(isAutoSpecialistAction(item(toolName, toolInput)), toolName).toBe(false);
+      for (const action of ["consult", "blocked"] as const)
+        expect(await restrictedGuardOf(action, CHECKOUT)(toolName, toolInput)).toBeNull();
+      // An `answer` turn does not gain these verbs.
+      if (name === "mcp__db__query" || name === "mcp__web__fetch")
+        expect(await makeAutoAnswerGuard(CHECKOUT, async () => false)(toolName, toolInput)).toBe(
+          AUTO_ANSWER_REFUSAL,
+        );
+    }
+  });
+
+  it.each(writes)("#701/AC-3 refuses %s %j and counts it as work", async (name, input) => {
+    for (const [toolName, toolInput] of calls(name, input)) {
+      expect(isAutoSpecialistAction(item(toolName, toolInput)), toolName).toBe(true);
+      for (const action of ["consult", "blocked"] as const)
+        expect(await restrictedGuardOf(action, CHECKOUT)(toolName, toolInput)).toBe(
+          AUTO_RESTRICTED_WRITE_REFUSAL,
+        );
+    }
+  });
+});
+
+describe("Auto consult turn, Codex connector calls", () => {
+  const codexCall = (toolName: string, input: unknown = {}, sourceKey = "mcp:server") =>
+    decodeItem({
+      ...item(toolName, input),
+      toolSource: { key: sourceKey, name: "Server", kind: "integration" },
+    });
+
+  it.each(["slack.slack_read_thread", "linear.get_issue", "drive.list_files", "warehouse.query"])(
+    "#701/AC-2 does not count the read %s",
+    (name) => {
+      expect(isAutoSpecialistAction(codexCall(name))).toBe(false);
+    },
+  );
+
+  it.each([
+    "slack.slack_send_message",
+    "linear.create_issue",
+    "vendor.frobnicate",
+    "search",
+    ".search",
+    "slack.",
+    "a__b.search",
+    "ai-memory.memory_query",
+  ])("#701/AC-2 counts %s as work", (name) => {
+    expect(isAutoSpecialistAction(codexCall(name))).toBe(true);
+  });
+
+  it("#701/AC-2 judges the arguments of a Codex query as a Claude one's", () => {
+    expect(isAutoSpecialistAction(codexCall("db.query", { sql: "DELETE FROM a" }))).toBe(true);
+  });
+
+  it("#701/AC-2 counts a dotted name that is no Codex connector call", () => {
+    // A Codex dynamic tool is `namespace.tool` too, and carries no connector source.
+    expect(isAutoSpecialistAction(item("slack.search"))).toBe(true);
+    expect(isAutoSpecialistAction(codexCall("slack.search", {}, "browser-use:chrome"))).toBe(true);
+    expect(
+      isAutoSpecialistAction(
+        decodeItem({ ...codexCall("slack.search"), nativeItemRef: claudeRef }),
+      ),
+    ).toBe(true);
+  });
 });
 
 describe("Auto turn item provenance", () => {
@@ -2238,9 +2494,19 @@ describe("Auto memory, the guard and the post-turn check", () => {
       expect(hasAutoSpecialistAction([done], OPTIONS)).toBe(false);
     });
 
-    it.each(refused)("#532/AC-5 still counts $label as specialist work", ({ done }) => {
-      expect(isAutoSpecialistAction(done, OPTIONS)).toBe(true);
-      expect(hasAutoSpecialistAction([done], OPTIONS)).toBe(true);
+    // Another server's name, dropped from the front, leaves `query`, a connector read.
+    const laterRead = ({ label }: Case) => label.includes("plugin_anything_ai-memory");
+
+    it.each(refused.filter((entry) => !laterRead(entry)))(
+      "#532/AC-5 still counts $label as specialist work",
+      ({ done }) => {
+        expect(isAutoSpecialistAction(done, OPTIONS)).toBe(true);
+        expect(hasAutoSpecialistAction([done], OPTIONS)).toBe(true);
+      },
+    );
+
+    it.each(refused.filter(laterRead))("#701/AC-3 counts $label as a read", ({ done }) => {
+      expect(isAutoSpecialistAction(done, OPTIONS)).toBe(false);
     });
 
     it.each(allowed.filter(({ call }) => call.name !== "Read"))(
@@ -2250,14 +2516,16 @@ describe("Auto memory, the guard and the post-turn check", () => {
       },
     );
 
-    it("#532/AC-5 counts a Read outside the memory folder as before", () => {
+    it("#532/AC-5 #701/AC-1 counts a transcript read as work, and a checkout read not", () => {
       expect(isAutoSpecialistAction(read(TRANSCRIPT).done, OPTIONS)).toBe(true);
       expect(isAutoSpecialistAction(read(NodePath.join(CHECKOUT, "a.ts")).done, OPTIONS)).toBe(
-        true,
+        false,
       );
-      expect(isAutoSpecialistAction(read(INDEX).done, { ...OPTIONS, memoryRoot: undefined })).toBe(
-        true,
-      );
+      // Without a memory folder, the account's own folder is a hidden one of the home.
+      const account = NodePath.join(FIXTURE_HOME, ".claude", "projects", "acme", "memory", "a.md");
+      expect(
+        isAutoSpecialistAction(read(account).done, { ...OPTIONS, memoryRoot: undefined }),
+      ).toBe(true);
     });
 
     it("#532/AC-5 counts a delete, a move, or an edit with no operation in the memory folder as work", () => {

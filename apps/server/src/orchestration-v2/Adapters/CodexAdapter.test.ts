@@ -5,6 +5,7 @@ import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudge
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { recordCodexSteers } from "./CodexSteerReceipts.ts";
+import { isAutoSpecialistAction } from "../../ahrena/autoOutcome.ts";
 import {
   makeProviderTextDeltaCoalescer,
   type ProviderTextDeltaUpdate,
@@ -6683,6 +6684,51 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
       assert.include(stored, "connect-src https://api.weather.test");
       assert.isBelow(stored.indexOf("Content-Security-Policy"), stored.indexOf("<script>"));
       assert.isFalse(yield* hasPendingBackgroundWork);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#701/AC-2 records a connector call the Auto check can tell read from write", () =>
+    Effect.gen(function* () {
+      const { harness, thread } = yield* openCodexHarness({
+        scenario: "codex-auto-connector-calls",
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              for (const tool of ["slack_read_thread", "slack_send_message"])
+                yield* controller.emitItem({
+                  phase: "completed",
+                  threadId,
+                  turnId,
+                  item: {
+                    type: "mcpToolCall",
+                    id: tool,
+                    server: "slack",
+                    tool,
+                    status: "completed",
+                    arguments: {},
+                    result: { content: [{ type: "text", text: "ok" }] },
+                  },
+                });
+              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+            }),
+        },
+      });
+      yield* thread.turn("Read the thread.");
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.nativeItemRef?.nativeId === "slack_send_message",
+      );
+      const judged = harness
+        .eventsOf("turn_item.updated")
+        .flatMap(({ turnItem }) =>
+          turnItem.type === "dynamic_tool"
+            ? [[turnItem.toolName, isAutoSpecialistAction(turnItem)]]
+            : [],
+        );
+      assert.deepEqual(judged, [
+        ["slack.slack_read_thread", false],
+        ["slack.slack_send_message", true],
+      ]);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

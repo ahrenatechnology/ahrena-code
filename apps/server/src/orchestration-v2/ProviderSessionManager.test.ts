@@ -3637,6 +3637,65 @@ it.effect.each([
     failedOutput: AUTO_RESTRICTED_WRITE_REFUSAL,
   },
   {
+    name: "#701/AC-1 consult turn that read a file of its checkout is accepted",
+    accepted: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    itemDriver: "claudeAgent",
+    toolName: "Read",
+    toolInput: { file_path: "src/ahrena/autoOutcome.ts" },
+  },
+  {
+    name: "#701/AC-1 consult turn that read a secret file is rejected as specialist work",
+    accepted: false,
+    workMessage: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    itemDriver: "claudeAgent",
+    toolName: "Read",
+    toolInput: { file_path: ".env" },
+  },
+  {
+    name: "#701/AC-2 Codex consult turn that read a connector is accepted",
+    accepted: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    toolName: "slack.slack_read_thread",
+    connector: "slack",
+  },
+  {
+    name: "#701/AC-2 Codex consult turn that sent through a connector is rejected as specialist work",
+    accepted: false,
+    workMessage: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    toolName: "slack.slack_send_message",
+    connector: "slack",
+  },
+  {
+    name: "#701/AC-3 consult turn that ran a plain query is accepted",
+    accepted: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    toolName: "mcp__warehouse__query",
+    toolInput: { sql: "SELECT 1" },
+  },
+  {
+    name: "#701/AC-3 consult turn whose query deleted rows is rejected as specialist work",
+    accepted: false,
+    workMessage: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    toolName: "mcp__warehouse__query",
+    toolInput: { sql: "DELETE FROM invoices" },
+  },
+  {
     name: "#606/AC-3 resumed answer turn that records a requested send reaches only the user's threads",
     accepted: true,
     interaction: "status",
@@ -3823,7 +3882,10 @@ it.effect.each([
                 nativeItemRef:
                   "activity" in scenario || "forged" in scenario
                     ? {
-                        driver: CODEX_DRIVER,
+                        driver:
+                          "itemDriver" in scenario
+                            ? ProviderDriverKind.make(scenario.itemDriver)
+                            : CODEX_DRIVER,
                         nativeId: "native-action",
                         strength: "strong" as const,
                       }
@@ -3844,7 +3906,20 @@ it.effect.each([
                       exitCode: 0,
                     }
                   : "toolName" in scenario
-                    ? { type: "dynamic_tool" as const, toolName: scenario.toolName, input: {} }
+                    ? {
+                        type: "dynamic_tool" as const,
+                        toolName: scenario.toolName,
+                        input: "toolInput" in scenario ? scenario.toolInput : {},
+                        ...("connector" in scenario
+                          ? {
+                              toolSource: {
+                                key: `mcp:${scenario.connector}`,
+                                name: scenario.connector,
+                                kind: "integration" as const,
+                              },
+                            }
+                          : {}),
+                      }
                     : "command" in scenario
                       ? {
                           type: "command_execution" as const,
