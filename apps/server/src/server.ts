@@ -77,6 +77,7 @@ import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderR
 import * as PullRequestReview from "./pullRequest/PullRequestReview.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueLinkedSessions from "./issue/IssueLinkedSessions.ts";
+import * as AgentActionLog from "./agentActions/AgentActionLog.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as IssueStartDevelopment from "./issue/IssueStartDevelopment.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
@@ -1088,7 +1089,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(PullRequestReview.layer.pipe(Layer.provideMerge(layerPullRequestService))),
   Layer.provide(layerIssueStartDevelopment),
   Layer.provide(layerThreadIssueService),
-  Layer.provide(layerIssueService),
+  // One instance, so every subscriber sees every row.
+  Layer.provide(AgentActionLog.layer.pipe(Layer.provideMerge(layerIssueService))),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
     ServerBrowser.layer.pipe(

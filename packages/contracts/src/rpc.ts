@@ -534,6 +534,14 @@ import {
   HomeWidgetListResult,
 } from "./homeWidget.ts";
 import {
+  AgentAction,
+  AgentActionError,
+  AgentActionFailure,
+  AgentActionListInput,
+  AgentActionListResult,
+  AgentActionTargetInput,
+} from "./agentAction.ts";
+import {
   SecretRequestAnswerInput,
   SecretRequestError,
   SecretStorePastedInput,
@@ -752,6 +760,12 @@ export const WS_METHODS = {
   workflowsGraph: "workflows.graph",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
+  agentActionsList: "agentActions.list",
+  agentActionsApply: "agentActions.apply",
+  agentActionsDismiss: "agentActions.dismiss",
+  agentActionsRestore: "agentActions.restore",
+  agentActionsUndo: "agentActions.undo",
+  agentActionsSubscribe: "agentActions.subscribe",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
@@ -2831,6 +2845,43 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
+const WsAgentActionsListRpc = Rpc.make(WS_METHODS.agentActionsList, {
+  payload: AgentActionListInput,
+  success: AgentActionListResult,
+  error: Schema.Union([AgentActionError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentActionsApplyRpc = Rpc.make(WS_METHODS.agentActionsApply, {
+  payload: AgentActionTargetInput,
+  success: AgentAction,
+  error: Schema.Union([AgentActionFailure, EnvironmentAuthorizationError]),
+});
+
+const WsAgentActionsDismissRpc = Rpc.make(WS_METHODS.agentActionsDismiss, {
+  payload: AgentActionTargetInput,
+  success: AgentAction,
+  error: Schema.Union([AgentActionFailure, EnvironmentAuthorizationError]),
+});
+
+const WsAgentActionsRestoreRpc = Rpc.make(WS_METHODS.agentActionsRestore, {
+  payload: AgentActionTargetInput,
+  success: AgentAction,
+  error: Schema.Union([AgentActionFailure, EnvironmentAuthorizationError]),
+});
+
+const WsAgentActionsUndoRpc = Rpc.make(WS_METHODS.agentActionsUndo, {
+  payload: AgentActionTargetInput,
+  success: AgentAction,
+  error: Schema.Union([AgentActionFailure, EnvironmentAuthorizationError]),
+});
+
+const WsAgentActionsSubscribeRpc = Rpc.make(WS_METHODS.agentActionsSubscribe, {
+  payload: Schema.Struct({}),
+  success: AgentAction,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsHomeWidgetsSubscribeRpc = Rpc.make(WS_METHODS.homeWidgetsSubscribe, {
   payload: HomeWidgetListInput,
   success: HomeWidgetListResult,
@@ -3017,6 +3068,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsDeleteDefinitionRpc,
   WsWorkflowsGraphRpc,
   WsScheduledTasksSubscribeRpc,
+  WsAgentActionsListRpc,
+  WsAgentActionsApplyRpc,
+  WsAgentActionsDismissRpc,
+  WsAgentActionsRestoreRpc,
+  WsAgentActionsUndoRpc,
+  WsAgentActionsSubscribeRpc,
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,

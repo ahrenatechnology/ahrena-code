@@ -1357,6 +1357,56 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Wyświetlono działania agentów",
+  "b12472695e39c81f": "Próbowano wyświetlić działania agentów",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zastosowano ", ["count"], " działanie agenta"],
+        "few": ["Zastosowano ", ["count"], " działania agentów"],
+        "many": ["Zastosowano ", ["count"], " działań agentów"],
+        "other": ["Zastosowano ", ["count"], " działania agenta"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano zastosować ", ["count"], " działanie agenta"],
+        "few": ["Próbowano zastosować ", ["count"], " działania agentów"],
+        "many": ["Próbowano zastosować ", ["count"], " działań agentów"],
+        "other": ["Próbowano zastosować ", ["count"], " działania agenta"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cofnięto ", ["count"], " działanie agenta"],
+        "few": ["Cofnięto ", ["count"], " działania agentów"],
+        "many": ["Cofnięto ", ["count"], " działań agentów"],
+        "other": ["Cofnięto ", ["count"], " działania agenta"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano cofnąć ", ["count"], " działanie agenta"],
+        "few": ["Próbowano cofnąć ", ["count"], " działania agentów"],
+        "many": ["Próbowano cofnąć ", ["count"], " działań agentów"],
+        "other": ["Próbowano cofnąć ", ["count"], " działania agenta"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",

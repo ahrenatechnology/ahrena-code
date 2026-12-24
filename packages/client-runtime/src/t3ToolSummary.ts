@@ -969,6 +969,56 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "list-agent-actions": {
+      label = resolve(done ? msg("Listed agent actions") : msg("Tried to list agent actions"));
+      break;
+    }
+    case "apply-agent-action": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Applied ${{ count }} agent action`,
+                other: part`Applied ${{ count }} agent actions`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to apply ${{ count }} agent action`,
+                other: part`Tried to apply ${{ count }} agent actions`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "undo-agent-action": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Undid ${{ count }} agent action`,
+                other: part`Undid ${{ count }} agent actions`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to undo ${{ count }} agent action`,
+                other: part`Tried to undo ${{ count }} agent actions`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "comment-issue": {
       const count = selected.length;
       label = done

@@ -3334,6 +3334,7 @@ const CLAUDE_READ_ONLY_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string
 export const CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   ...CLAUDE_READ_ONLY_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS,
   "mcp__ahrena-code__list_issues",
+  "mcp__ahrena-code__agent_actions_list",
   "mcp__ahrena-code__read_issue",
   "mcp__ahrena-code__list_thread_issues",
   "mcp__ahrena-code__list_thread_pull_requests",
@@ -3353,6 +3354,9 @@ export const CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> =
 // it against the toolkit folders, so a new tool fails there until it is listed. An approval-required thread
 // puts a permission rule on each one it does not pre-approve.
 export const CLAUDE_AHRENA_MCP_TOOL_NAMES: ReadonlyArray<string> = [
+  "mcp__ahrena-code__agent_action_apply",
+  "mcp__ahrena-code__agent_action_undo",
+  "mcp__ahrena-code__agent_actions_list",
   "mcp__ahrena-code__ahrena_attachment_discard",
   "mcp__ahrena-code__ahrena_attachment_prepare_upload",
   "mcp__ahrena-code__ahrena_background_wait",

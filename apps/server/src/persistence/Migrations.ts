@@ -478,6 +478,7 @@ const migrationEntries = [
   [163, "ThreadMessageCjkSearch", () => import("./Migrations/163_ThreadMessageCjkSearch.ts")],
   [164, "WorkflowRunBuiltIn", () => import("./Migrations/164_WorkflowRunBuiltIn.ts")],
   [165, "WorkflowRunStartedBy", () => import("./Migrations/165_WorkflowRunStartedBy.ts")],
+  [166, "AgentActions", () => import("./Migrations/166_AgentActions.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
