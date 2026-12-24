@@ -571,6 +571,49 @@ describe("Auto consult turn, built-in reads", () => {
       expect(claudeConfigDirs).toBeNull();
     });
 
+    it.each([
+      ["Bash", "Team Files", "Public Files"],
+      ["Monitor", "Team Files", "Public Files"],
+      ["Bash", "Team's Files", "Teams Files"],
+      ["Monitor", "Team's Files", "Teams Files"],
+      ["Bash", "Team's", "Teams"],
+      ["Monitor", "Team's", "Teams"],
+      ["Bash", "Team&Files", "TeamFiles"],
+      ["Monitor", "Team&Files", "TeamFiles"],
+      ["Bash", "./-name", "./-names"],
+      ["Monitor", "./-name", "./-names"],
+    ] as const)(
+      "#698/AC-2 protects quoted search roots before and after %s for %s",
+      async (tool, folder, publicFolder) => {
+        const options = {
+          cwd: checkout,
+          home,
+          claudeConfigDirs: [NodePath.join(checkout, folder, "Account")],
+          requestedOperationalAction: true,
+        };
+        const guard = makeAutoAnswerGuard(checkout, noChildren, options);
+        const barrier = makeAutoWebBarrier({
+          ...options,
+          personTexts: async () => [],
+          correlationId: "fixture",
+          report: () => {},
+        });
+        const input = { command: `rg billing "${folder}"` };
+        const publicInput = { command: `rg billing '${publicFolder}'` };
+        expect(await guard(tool, input)).toBeTypeOf("string");
+        expect(await guard(tool, publicInput)).toBeNull();
+        const actionOptions = { ...options, answer: options };
+        expect(isAutoSpecialistAction(claudeItem(tool, input), actionOptions)).toBe(true);
+        expect(isAutoSpecialistAction(claudeItem(tool, publicInput), actionOptions)).toBe(false);
+        const query = "orchid tiger ninety one";
+        barrier.observer.toolResult(tool, input, { stdout: query });
+        expect(await barrier.guard()("WebSearch", { query })).toContain("check: memory");
+        const publicQuery = "purple tulip sixty three";
+        barrier.observer.toolResult(tool, publicInput, { stdout: publicQuery });
+        expect(await barrier.guard()("WebSearch", { query: publicQuery })).toBeNull();
+      },
+    );
+
     async function checkImplicitSearch(
       command: string,
       publicCommand: string,

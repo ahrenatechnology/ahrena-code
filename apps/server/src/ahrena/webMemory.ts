@@ -32,10 +32,8 @@ const HOME_WORD = String.raw`(?<=^|[\s(<>:;&|]|[\w-]=)(?:~(?=$|[/\s;&|)<>])|~[a-
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Quotes and doubled separators change nothing a shell or a path reads.
-const plainPath = (text: string, paths: NodePath.PlatformPath): string =>
+const normalizeSeparators = (text: string, paths: NodePath.PlatformPath): string =>
   text
-    .replace(/["']/g, "")
     .replace(/\\/g, "/")
     .replace(/\/(?:\.?\/)+/g, (slashes, offset: number, line: string) =>
       paths.sep === "\\" &&
@@ -44,6 +42,9 @@ const plainPath = (text: string, paths: NodePath.PlatformPath): string =>
         ? "//"
         : "/",
     );
+
+const plainPath = (text: string, paths: NodePath.PlatformPath): string =>
+  normalizeSeparators(text.replace(/["']/g, ""), paths);
 
 // A command, path or glob with the home folder written out, and whether it reaches the store.
 function reachOfMemory(root: string, text: string, homePath: string, paths: NodePath.PlatformPath) {
@@ -172,13 +173,28 @@ export function classifyMemoryResult(
     const line = String(command).replace(/\\\n/g, " ");
     if (reachesStore(cwd, true) && searchesWorkingDirectory(line, shellPaths)) return true;
     const words = new Set<string>();
+    const addPath = (word: string) => {
+      if (word === "" || word.startsWith("-")) return;
+      words.add(word.replace(/(?:\/[^/]*[*?[{][^/]*|\/)+$/, "") || "/");
+    };
+    // Parsed operands retain literal shell delimiters that the fallback splits below.
+    const addOperand = (text: string) => {
+      const word = normalizeSeparators(text, paths);
+      words.add(word);
+      addPath(word);
+    };
+    const lines =
+      paths.sep === "\\" && line.includes("\\") ? [line, line.replaceAll("\\", "/")] : [line];
+    for (const source of lines) {
+      for (const command of parseShellCommands(source) ?? []) {
+        for (const { text } of command.words) addOperand(text);
+        for (const target of command.redirects) addOperand(target);
+      }
+    }
     for (const root of roots) {
       const { spelled, reaches } = reachOfMemory(root, line, home, paths);
       if (reaches) return true;
-      for (const word of spelled.split(/[\s;&|()<>=]+/)) {
-        if (word === "" || word.startsWith("-")) continue;
-        words.add(word.replace(/(?:\/[^/]*[*?[{][^/]*|\/)+$/, "") || "/");
-      }
+      for (const word of spelled.split(/[\s;&|()<>=]+/)) addPath(word);
     }
     return [...words].some((word) => reachesStore(word, true));
   }

@@ -82,6 +82,55 @@ describe("web memory", () => {
     }
   });
 
+  it("#698/AC-2 keeps spaces in shell operands when checking private ancestors", () => {
+    const options = {
+      cwd: "C:/work",
+      home: "C:/home",
+      paths: NodePath.win32,
+      roots: [NodePath.win32.resolve("//Host/Share/Team Files/Account/projects")],
+      real: () => null,
+    };
+    for (const tool of ["Bash", "Monitor"]) {
+      for (const command of [
+        'rg billing "//HOST/share/Team Files"',
+        String.raw`C:\bin\RG.EXE billing '\\HOST\share\TEAM Files'`,
+        String.raw`grep.exe -R billing "\\HOST\share\team files"`,
+        String.raw`/bin/rg billing //HOST/share/Team\ Files`,
+      ]) {
+        assert.isTrue(classifyMemoryResult(tool, { command }, options), command);
+        const publicCommand = command.replace(/team/i, "Public");
+        assert.isFalse(
+          classifyMemoryResult(tool, { command: publicCommand }, options),
+          publicCommand,
+        );
+      }
+    }
+  });
+
+  it.each(["Team's Files", "Team's", "Team&Files", "Team(Ops)", "Team=Files"])(
+    "#698/AC-2 preserves literal punctuation in UNC ancestors named %s",
+    (folder) => {
+      const options = {
+        cwd: "C:/work",
+        home: "C:/home",
+        paths: NodePath.win32,
+        roots: [NodePath.win32.resolve(`//Host/Share/${folder}/Account/projects`)],
+        real: () => null,
+      };
+      for (const tool of ["Bash", "Monitor"]) {
+        for (const prefix of ["rg billing", "cat <"]) {
+          const command = `${prefix} "//HOST/share/${folder}"`;
+          assert.isTrue(classifyMemoryResult(tool, { command }, options), command);
+          const publicCommand = command.replace(/['&()=]/g, "");
+          assert.isFalse(
+            classifyMemoryResult(tool, { command: publicCommand }, options),
+            publicCommand,
+          );
+        }
+      }
+    },
+  );
+
   it("#690/AC-4 takes a Monitor's command as a shell command", () => {
     const command = `cat ${projects}/-w-repo/memory/note.md`;
     assert.isTrue(resultMayHoldMemory("Monitor", { command }, { cwd: null, home }));
