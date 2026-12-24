@@ -61,6 +61,95 @@ class AuditTests(unittest.TestCase):
         with patch.object(audit, "at_least", autospec=True, return_value=True), self.assertRaises(audit.Blocked):
             self.evaluate(FIXED.replace(b"is fixed", b"might be affected and may need fixing."))
 
+    def test_unsupported_package_criteria_cannot_hide_behind_a_fixed_rule(self) -> None:
+        leaf = b'<criterion test_ref="t1"/>'
+        for extra in (
+            b'<criterion negate="true" test_ref="t1"/>',
+            b'<criteria negate="1"><criteria>' + leaf + b'</criteria></criteria>',
+            b'<criteria operator="OR">' + leaf + b'</criteria>',
+            b'<criteria operator="XOR">' + leaf + b'</criteria>',
+            b'<criteria operator="ONE">' + leaf + b'</criteria>',
+            b'<extend_definition definition_ref="oval:com.ubuntu.noble:def:2"/>',
+            b'<unknown>' + leaf + b'</unknown>',
+        ):
+            data = FIXED.replace(b'</criteria>', extra + b'</criteria>').replace(
+                b'</definitions>',
+                b'<definition id="oval:com.ubuntu.noble:def:2" class="inventory"/></definitions>',
+            )
+            with self.subTest(extra=extra), patch.object(audit, "at_least", autospec=True, return_value=True):
+                with self.assertRaises(audit.Blocked):
+                    self.evaluate(data)
+
+    def test_indirect_package_rule_in_mixed_definition_blocks(self) -> None:
+        data = FIXED.replace(b'</tests>', b'<l:other_test id="t2"/></tests>')
+        other = b"""<definition id="oval:com.ubuntu.noble:def:2" class="vulnerability">
+          <criteria><criterion test_ref="t2"/>
+          <extend_definition definition_ref="oval:com.ubuntu.noble:def:3"/></criteria>
+          </definition><definition id="oval:com.ubuntu.noble:def:3" class="inventory">
+          <criteria><criterion test_ref="t1"/></criteria></definition>"""
+        with patch.object(audit, "at_least", autospec=True, return_value=True):
+            with self.assertRaises(audit.Blocked):
+                self.evaluate(data.replace(b"</definitions>", other + b"</definitions>"))
+            unrelated = other.replace(b'test_ref="t1"', b'test_ref="t2" negate="true"')
+            self.evaluate(data.replace(b"</definitions>", unrelated + b"</definitions>"))
+
+    def test_similar_package_through_two_extensions_is_unrelated(self) -> None:
+        other = b"""<definition id="oval:com.ubuntu.noble:def:2" class="vulnerability">
+          <criteria><criterion test_ref="t3"/>
+          <extend_definition definition_ref="oval:com.ubuntu.noble:def:3"/></criteria></definition>
+          <definition id="oval:com.ubuntu.noble:def:3" class="inventory">
+          <criteria><extend_definition definition_ref="oval:com.ubuntu.noble:def:4"/></criteria></definition>
+          <definition id="oval:com.ubuntu.noble:def:4" class="inventory">
+          <criteria><criterion test_ref="t2" comment="squashfs-tools-ng source package"/></criteria>
+          </definition>"""
+        data = FIXED.replace(b"</definitions>", other + b"</definitions>").replace(
+            b"</tests>", b'<l:other_test id="t3"/><l:dpkginfo_test id="t2"><l:object object_ref="o2"/></l:dpkginfo_test></tests>'
+        ).replace(
+            b"</objects>", b'<l:dpkginfo_object id="o2"><l:name>squashfs-tools-ng</l:name></l:dpkginfo_object></objects>'
+        )
+        with patch.object(audit, "at_least", autospec=True, return_value=True):
+            self.evaluate(data)
+            with self.assertRaisesRegex(audit.Blocked, "INDIRECT_PACKAGE_RULE"):
+                self.evaluate(data.replace(b">squashfs-tools-ng<", b">squashfs-tools<"))
+            with self.assertRaisesRegex(audit.Blocked, "INDIRECT_PACKAGE_RULE"):
+                self.evaluate(data.replace(b"squashfs-tools-ng source", b"squashfs-tools source"))
+
+    def test_non_dpkg_comment_matches_only_the_full_debian_package_name(self) -> None:
+        other = b"""<definition id="oval:com.ubuntu.noble:def:2" class="vulnerability">
+          <criteria><criterion test_ref="t2" comment="check 'NAME:amd64'"/></criteria></definition>"""
+        data = FIXED.replace(b"</definitions>", other + b"</definitions>").replace(
+            b"</tests>", b'<l:other_test id="t2"/></tests>'
+        )
+        with patch.object(audit, "at_least", autospec=True, return_value=True):
+            for name in (b"squashfs-tools-ng", b"squashfs-tools+dbg", b"lib.squashfs-tools", b"squashfs-tools2"):
+                with self.subTest(name=name):
+                    self.evaluate(data.replace(b"NAME", name))
+            with self.assertRaisesRegex(audit.Blocked, "UNSUPPORTED_TEST"):
+                self.evaluate(data.replace(b"NAME", b"squashfs-tools"))
+
+    def test_referencing_a_checked_package_definition_is_not_a_direct_check(self) -> None:
+        data = FIXED.replace(b'</tests>', b'<l:other_test id="t2"/></tests>')
+        other = b"""<definition id="oval:com.ubuntu.noble:def:2" class="vulnerability">
+          <criteria><criterion test_ref="t2"/>
+          <extend_definition definition_ref="oval:com.ubuntu.noble:def:1"/></criteria>
+          </definition>"""
+        with patch.object(audit, "at_least", autospec=True, return_value=True), self.assertRaises(audit.Blocked):
+            self.evaluate(data.replace(b"</definitions>", other + b"</definitions>"))
+
+    def test_native_applicability_and_positive_nested_conjunction(self) -> None:
+        applicability = (b'<extend_definition applicability_check="true" '
+                         b'definition_ref="oval:com.ubuntu.noble:def:100"/>')
+        data = FIXED.replace(b'<criteria>', b'<criteria>' + applicability + b'<criteria operator="AND" negate="false">')
+        data = data.replace(b'</criteria>', b'</criteria></criteria>')
+        with patch.object(audit, "at_least", autospec=True, return_value=True), self.assertRaises(audit.Blocked):
+            self.evaluate(data)
+        data = data.replace(
+            b'</definitions>',
+            b'<definition id="oval:com.ubuntu.noble:def:100" class="inventory"/></definitions>',
+        )
+        with patch.object(audit, "at_least", autospec=True, return_value=True):
+            self.evaluate(data)
+
     def test_size_limit_applies_before_parsing(self) -> None:
         with patch.object(audit, "MAX_OVAL_BYTES", len(FIXED)):
             with patch.object(audit, "at_least", autospec=True, return_value=True):

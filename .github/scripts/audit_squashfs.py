@@ -14,6 +14,7 @@ from uuid import uuid4
 
 BINARY = "/usr/bin/unsquashfs"
 PACKAGE = "squashfs-tools"
+PACKAGE_NAME = re.compile(rf"(?<![a-z0-9+.-]){re.escape(PACKAGE)}(?![a-z0-9+.-])")
 OVAL = "{http://oval.mitre.org/XMLSchema/oval-definitions-5}"
 LINUX = "{http://oval.mitre.org/XMLSchema/oval-definitions-5#linux}"
 COMMON = "{http://oval.mitre.org/XMLSchema/oval-common-5}"
@@ -108,16 +109,55 @@ def check_definitions(root: ET.Element, installed: str) -> None:
     ids = {item.attrib["id"] for item in definitions}
     if len(definitions) < MIN_DEFINITIONS or len(ids) != len(definitions):
         raise Blocked("INCOMPLETE_DEFINITIONS")
+    # Every indirect path into a package rule ends in a reference to its definition.
+    referenced: set[str] = set()
+    for definition in definitions:
+        links = definition.iter(OVAL + "extend_definition")
+        referenced.update(link.attrib["definition_ref"] for link in links)
+    if not referenced.issubset(ids):
+        raise Blocked("MISSING_DEFINITION")
     matched = False
     for definition in definitions:
         if not definition.attrib["id"].startswith("oval:com.ubuntu.noble:def:"):
             raise Blocked("WRONG_RELEASE")
+        if definition.attrib["id"] in referenced:
+            reject_package_reference(definition, nodes)
         if definition.get("class") != "vulnerability":
             continue
         if check_vulnerability(definition, nodes, installed):
             matched = True
     if not matched:
         raise Blocked("NO_PACKAGE_RULE")
+
+
+def reject_package_reference(definition: ET.Element, nodes: dict[str, ET.Element]) -> None:
+    for criterion in definition.iter(OVAL + "criterion"):
+        test = nodes[criterion.attrib["test_ref"]]
+        if PACKAGE_NAME.search(criterion.get("comment", "")) or (
+            test.tag == LINUX + "dpkginfo_test" and matches_package(test, nodes)
+        ):
+            raise Blocked("INDIRECT_PACKAGE_RULE")
+
+
+def validate_package_criteria(criteria: ET.Element) -> None:
+    for node in criteria.iter():
+        if node.get("negate", "false") not in ("false", "0"):
+            raise Blocked("NEGATED_PACKAGE_RULE")
+        if node.get("operator", "AND") != "AND":
+            raise Blocked("UNSUPPORTED_OPERATOR")
+        if node.tag == OVAL + "criteria" and len(node):
+            continue
+        if node.tag == OVAL + "criterion" and not len(node):
+            continue
+        # The runner's Ubuntu release is verified independently in main.
+        if (
+            node.tag == OVAL + "extend_definition"
+            and node.get("applicability_check") == "true"
+            and node.get("definition_ref") == "oval:com.ubuntu.noble:def:100"
+            and not len(node)
+        ):
+            continue
+        raise Blocked("UNSUPPORTED_PACKAGE_CRITERIA")
 
 
 def check_vulnerability(
@@ -133,14 +173,16 @@ def check_vulnerability(
         if not test.tag.endswith("_test"):
             raise Blocked("INVALID_TEST_REFERENCE")
         if test.tag != LINUX + "dpkginfo_test":
-            if PACKAGE in criterion.get("comment", ""):
+            if PACKAGE_NAME.search(criterion.get("comment", "")):
                 raise Blocked("UNSUPPORTED_TEST")
             continue
         if not matches_package(test, nodes):
-            if criterion.get("comment", "").startswith(PACKAGE + " "):
+            if PACKAGE_NAME.search(criterion.get("comment", "")):
                 raise Blocked("PACKAGE_MISMATCH")
             continue
-        matched = True
+        if not matched:
+            validate_package_criteria(criteria)
+            matched = True
         if definition.findtext(f"{OVAL}metadata/{OVAL}affected/{OVAL}platform") != "Ubuntu 24.04 LTS":
             raise Blocked("WRONG_PLATFORM")
         cve = definition.find(f"{OVAL}metadata/{OVAL}reference[@source='CVE']")
