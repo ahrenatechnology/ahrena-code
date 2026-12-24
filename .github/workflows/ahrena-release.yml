@@ -673,7 +673,7 @@ jobs:
           set -euo pipefail
           if ! command -v unsquashfs >/dev/null; then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends squashfs-tools
+            sudo apt-get install -y --no-install-recommends squashfs-tools=1:4.6.1-1build1
           fi
           command -v unsquashfs >/dev/null
       - name: Verify final installer resources against the prepared native build

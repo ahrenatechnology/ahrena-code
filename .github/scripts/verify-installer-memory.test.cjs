@@ -198,7 +198,7 @@ test("#696 Linux installs squashfs-tools only when missing and requires unsquash
   assert.equal(installed.status, 0);
   assert.equal(
     installed.stdout,
-    "apt-get update\napt-get install -y --no-install-recommends squashfs-tools\n",
+    "apt-get update\napt-get install -y --no-install-recommends squashfs-tools=1:4.6.1-1build1\n",
   );
   assert.equal(run("missing").status, 1);
 });
