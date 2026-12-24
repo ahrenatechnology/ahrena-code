@@ -921,7 +921,7 @@ export class ClaudeHookFailureBlockUnsupportedError extends Schema.TaggedError<C
   },
 ) {
   override get message(): string {
-    return "This version of Claude Code cannot enforce a check this thread needs before a tool runs. Update Claude Code, then send the message again.";
+    return "This thread checks some tool calls before they run, such as creating or merging a pull request, and this version of Claude Code cannot enforce that. Update Claude Code, then send the message again.";
   }
 }
 
