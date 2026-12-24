@@ -15,6 +15,10 @@ const IPHLPAPI = "t3-tcp-iphlpapi";
 const AF_INET = 2;
 const AF_INET6 = 23;
 const TCP_TABLE_OWNER_PID_LISTENER = 3;
+const TCP_TABLE_OWNER_PID_ALL = 5;
+const LISTEN = 2;
+const ESTABLISHED = 5;
+const LOOPBACK = 0x7f000001;
 const ERROR_INSUFFICIENT_BUFFER = 122;
 const MIB_TCPROW_OWNER_PID_BYTES = 24;
 const MIB_TCP6ROW_OWNER_PID_BYTES = 56;
@@ -34,7 +38,21 @@ export const NativeBinding = Context.Reference<typeof import("ffi-rs") | null>(
     defaultValue: () => {
       try {
         const loaded = requireForFfi("ffi-rs") as typeof import("ffi-rs");
-        loaded.open({ library: IPHLPAPI, path: "iphlpapi.dll" });
+        // kernel32 is already loaded by Windows. Resolve the system DLL without PATH or cwd.
+        const kernel = "t3-tcp-kernel32";
+        loaded.open({ library: kernel, path: "kernel32.dll" });
+        const directory = Buffer.alloc(65536);
+        const length = loaded.load({
+          library: kernel,
+          funcName: "GetSystemDirectoryW",
+          retType: loaded.DataType.U32,
+          paramsType: [loaded.DataType.U8Array, loaded.DataType.U32],
+          paramsValue: [directory, directory.length / 2],
+        }) as number;
+        if (!Number.isInteger(length) || length <= 0 || length >= directory.length / 2) return null;
+        const root = directory.toString("utf16le", 0, length * 2);
+        if (!/^[A-Za-z]:\\/.test(root) || root.includes("\0")) return null;
+        loaded.open({ library: IPHLPAPI, path: root + "\\iphlpapi.dll" });
         return loaded;
       } catch {
         return null;
@@ -59,39 +77,105 @@ const isLocalIpv6 = (buf: Buffer, offset: number): boolean => {
   return last === 0 || last === 1;
 };
 
+export type TcpQuery = (buffer: Buffer, size: Buffer, family: number, kind: number) => number;
+export function nativeQuery(loaded: typeof import("ffi-rs")): TcpQuery {
+  const { DataType, load } = loaded;
+  return (buf, sizeBuf, addressFamily, kind) =>
+    load({
+      library: IPHLPAPI,
+      funcName: "GetExtendedTcpTable",
+      retType: DataType.U32,
+      paramsType: [
+        DataType.U8Array,
+        DataType.U8Array,
+        DataType.I32,
+        DataType.U32,
+        DataType.U32,
+        DataType.U32,
+      ],
+      paramsValue: [buf, sizeBuf, 0, addressFamily, kind, 0],
+    }) as number;
+}
+
+function readTable(query: TcpQuery, addressFamily: number, kind: number): Buffer | null {
+  const sizeBuf = Buffer.alloc(4);
+
+  let buf = Buffer.alloc(4096);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    sizeBuf.writeUInt32LE(buf.length, 0);
+    const status = query(buf, sizeBuf, addressFamily, kind);
+    if (status === 0) {
+      const length = sizeBuf.readUInt32LE(0);
+      return length <= buf.length ? buf.subarray(0, length) : null;
+    }
+    if (status !== ERROR_INSUFFICIENT_BUFFER) return null;
+    const needed = sizeBuf.readUInt32LE(0);
+    if (needed <= 0 || needed > NETSTAT_MAX_OUTPUT_BYTES) return null;
+    buf = Buffer.alloc(needed);
+  }
+  return null;
+}
+
+export function readWindowsChildSockets(
+  query: TcpQuery,
+  pid: number,
+): Array<{ port: number; peer: number }> | null {
+  if (!Number.isInteger(pid) || pid <= 0 || pid > 0xffffffff) return null;
+  try {
+    const table = readTable(query, AF_INET, TCP_TABLE_OWNER_PID_ALL);
+    if (!table || table.length < 4) return null;
+    const count = table.readUInt32LE(0);
+    if (4 + count * MIB_TCPROW_OWNER_PID_BYTES > table.length) return null;
+    let port = 0;
+    for (
+      let offset = 4;
+      offset < 4 + count * MIB_TCPROW_OWNER_PID_BYTES;
+      offset += MIB_TCPROW_OWNER_PID_BYTES
+    ) {
+      if (table.readUInt32LE(offset) !== LISTEN || table.readUInt32LE(offset + 20) !== pid)
+        continue;
+      if (port || table.readUInt32BE(offset + 4) !== LOOPBACK) return null;
+      port = table.readUInt16BE(offset + 8);
+      if (!port) return null;
+    }
+    if (!port) return [];
+    const peers = new Map<number, number>();
+    for (
+      let offset = 4;
+      offset < 4 + count * MIB_TCPROW_OWNER_PID_BYTES;
+      offset += MIB_TCPROW_OWNER_PID_BYTES
+    ) {
+      if (table.readUInt16BE(offset + 8) !== port) continue;
+      const state = table.readUInt32LE(offset);
+      const owner = table.readUInt32LE(offset + 20);
+      const local = table.readUInt32BE(offset + 4);
+      if (state === LISTEN && owner !== pid && (local === LOOPBACK || local === 0)) return null;
+      if (
+        state !== ESTABLISHED ||
+        local !== LOOPBACK ||
+        table.readUInt32BE(offset + 12) !== LOOPBACK
+      )
+        continue;
+      const peer = table.readUInt16BE(offset + 16);
+      if (!peer) continue;
+      if (peers.has(peer)) return null;
+      peers.set(peer, owner);
+    }
+    const rows = [{ port, peer: 0 }];
+    for (const [peer, owner] of peers) if (owner === pid) rows.push({ port, peer });
+    return rows;
+  } catch {
+    // A failed native query supplies no evidence of ownership.
+    return null;
+  }
+}
+
 const readNativeWindowsTcpListeners = (
   loaded: typeof import("ffi-rs"),
 ): ReadonlyArray<WindowsTcpListener> | null => {
   try {
-    const { DataType, load } = loaded;
-    const sizeBuf = Buffer.alloc(4);
-    const queryTable = (addressFamily: number): Buffer | null => {
-      let buf = Buffer.allocUnsafe(4096);
-      for (let attempt = 0; attempt < 4; attempt += 1) {
-        sizeBuf.writeUInt32LE(buf.length, 0);
-        const status = load({
-          library: IPHLPAPI,
-          funcName: "GetExtendedTcpTable",
-          retType: DataType.U32,
-          paramsType: [
-            DataType.U8Array,
-            DataType.U8Array,
-            DataType.I32,
-            DataType.U32,
-            DataType.U32,
-            DataType.U32,
-          ],
-          paramsValue: [buf, sizeBuf, 0, addressFamily, TCP_TABLE_OWNER_PID_LISTENER, 0],
-        }) as number;
-        if (status === 0) return buf;
-        if (status !== ERROR_INSUFFICIENT_BUFFER) return null;
-        const needed = sizeBuf.readUInt32LE(0);
-        if (needed <= 0 || needed > NETSTAT_MAX_OUTPUT_BYTES) return null;
-        buf = Buffer.allocUnsafe(needed);
-      }
-      return null;
-    };
-
+    const queryTable = (family: number) =>
+      readTable(nativeQuery(loaded), family, TCP_TABLE_OWNER_PID_LISTENER);
     const listeners: Array<WindowsTcpListener> = [];
     const v4 = queryTable(AF_INET);
     if (v4 === null || v4.length < 4) return null;

@@ -31,6 +31,15 @@ import {
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
+import {
+  stageBinary,
+  type Manifest,
+  readBuildMemory,
+  verifyStagedMemory,
+  verifyMemoryLicense,
+  memoryLicense,
+  verifyExecutableManifest,
+} from "@t3tools/shared/ownedMemoryBinary";
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
@@ -98,6 +107,25 @@ export function cliArchivePlatformKey(platform: BuildPlatform, arch: BuildArch):
   const nodePlatform = platform === "mac" ? "darwin" : platform === "win" ? "win32" : "linux";
   return `${nodePlatform}-${arch}`;
 }
+
+export const stageCliOwnedMemory = Effect.fn("stageCliOwnedMemory")(function* (
+  input: {
+    readonly serverDir: string;
+    readonly contentDir: string;
+    readonly platform: BuildPlatform;
+    readonly arch: BuildArch;
+  },
+  manifest: Manifest,
+) {
+  yield* stageBinary(
+    {
+      serverDir: input.serverDir,
+      contentDir: input.contentDir,
+      key: cliArchivePlatformKey(input.platform, input.arch),
+    },
+    manifest,
+  );
+});
 
 export function cliArchiveStem(version: string, platform: BuildPlatform, arch: BuildArch): string {
   return `t3-${version}-${cliArchivePlatformKey(platform, arch)}`;
@@ -657,6 +685,23 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* Effect.log(`[cli-archive] Staging ${stem}...`);
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
+  const memory = yield* readBuildMemory(serverDir);
+  const memoryKey = cliArchivePlatformKey(input.platform, input.arch);
+  yield* verifyExecutableManifest(
+    builtExecutable,
+    path.join(contentDir, executableName),
+    memoryKey,
+    memory.manifest,
+  );
+  yield* stageCliOwnedMemory(
+    { serverDir: memory.serverDir, contentDir, platform: input.platform, arch: input.arch },
+    memory.manifest,
+  );
+  if (memory.manifest.sha256[memoryKey])
+    yield* fs.copyFile(
+      path.join(serverDir, "resources/ai-memory-LICENSE.txt"),
+      path.join(contentDir, memoryLicense),
+    );
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
   yield* stageRuntimeExternals({
     repoRoot,
@@ -691,6 +736,10 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     yield* fs.chmod(executablePath, 0o755);
   }
 
+  if (Object.hasOwn(memory.manifest.sha256, memoryKey)) {
+    yield* verifyStagedMemory(contentDir, memoryKey, memory.manifest);
+    yield* verifyMemoryLicense(contentDir);
+  }
   yield* fs.makeDirectory(input.outputDir, { recursive: true });
   const archivePath = path.join(
     input.outputDir,

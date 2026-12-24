@@ -117,6 +117,8 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
   if (
     SETTINGS_DEVICE_ONLY_PATHS.has(pathname) ||
     pathname === "/settings/projects" ||
+    pathname === "/settings/services" ||
+    pathname === "/settings/memory" ||
     pathname === "/settings/scheduled-tasks"
   ) {
     return children;
@@ -148,11 +150,13 @@ function SettingsContentLayout() {
   const pathname = useRenderedSettingsPathname();
   const { search, environment } = useSettingsScope();
   const contentScopeKey =
-    pathname === "/settings/diagnostics" ||
-    pathname === "/settings/providers" ||
-    pathname === "/settings/tools"
-      ? environment?.environmentId
-      : JSON.stringify(search);
+    pathname === "/settings/services" || pathname === "/settings/memory"
+      ? search.machine
+      : pathname === "/settings/diagnostics" ||
+          pathname === "/settings/providers" ||
+          pathname === "/settings/tools"
+        ? environment?.environmentId
+        : JSON.stringify(search);
   const [restoreSignal, setRestoreSignal] = useState(0);
 
   return (
@@ -193,6 +197,8 @@ function SettingsRouteLayout() {
       singleEnvironment={
         pathname === "/settings/providers" ||
         pathname === "/settings/secrets" ||
+        pathname === "/settings/services" ||
+        pathname === "/settings/memory" ||
         pathname === "/settings/tools"
       }
       deviceOnly={SETTINGS_DEVICE_ONLY_PATHS.has(pathname)}

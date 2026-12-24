@@ -707,6 +707,9 @@ export const WS_METHODS = {
   peerLinksThreadItem: "peerLinks.threadItem",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
+  serverGetOwnedMemoryStatus: "server.getOwnedMemoryStatus",
+  serverSetOwnedMemoryEnabled: "server.setOwnedMemoryEnabled",
+  serverRestartOwnedMemory: "server.restartOwnedMemory",
   serverGetSettings: "server.getSettings",
   chatGroupsSync: "chatGroups.sync",
   serverUpdateSettings: "server.updateSettings",
@@ -1238,6 +1241,51 @@ const WsPeerLinksPairLinkRpc = Rpc.make(WS_METHODS.peerLinksPairLink, {
 const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, {
   payload: PeerLinkRequestAnswerInput,
   error: Schema.Union([PeerLinkRequestError, EnvironmentAuthorizationError]),
+});
+
+export const OwnedMemoryMode = Schema.Literals(["protected", "shared", "disabled"]);
+export type OwnedMemoryMode = typeof OwnedMemoryMode.Type;
+
+const ownedMemorySettings = Schema.Struct({
+  enabled: Schema.Boolean,
+  mode: Schema.optionalKey(OwnedMemoryMode),
+});
+const consistentMemoryMode = Schema.makeFilter<typeof ownedMemorySettings.Type>(
+  ({ enabled, mode }) =>
+    mode === undefined || enabled === (mode !== "disabled") || "Memory mode conflicts with enabled",
+);
+
+export const OwnedMemoryStatus = Schema.Struct({
+  ...ownedMemorySettings.fields,
+  state: Schema.Literals(["disabled", "starting", "ready", "restarting", "unavailable"]),
+  restartCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  reason: Schema.NullOr(
+    Schema.Literals([
+      "runtime_unavailable",
+      "start_failed",
+      "restart_limit",
+      "storage_unavailable",
+    ]),
+  ),
+}).check(consistentMemoryMode);
+export type OwnedMemoryStatus = typeof OwnedMemoryStatus.Type;
+
+const WsServerGetOwnedMemoryStatusRpc = Rpc.make(WS_METHODS.serverGetOwnedMemoryStatus, {
+  payload: Schema.Struct({}),
+  success: OwnedMemoryStatus,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerSetOwnedMemoryEnabledRpc = Rpc.make(WS_METHODS.serverSetOwnedMemoryEnabled, {
+  payload: ownedMemorySettings.check(consistentMemoryMode),
+  success: OwnedMemoryStatus,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerRestartOwnedMemoryRpc = Rpc.make(WS_METHODS.serverRestartOwnedMemory, {
+  payload: Schema.Struct({}),
+  success: OwnedMemoryStatus,
+  error: EnvironmentAuthorizationError,
 });
 
 // No in-tree caller; installed Swift TestFlight builds still request it.
@@ -2958,6 +3006,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRunStorageCleanupRpc,
   WsServerGetStorageCleanupReportRpc,
   WsServerGetDatabaseStorageRpc,
+  WsServerGetOwnedMemoryStatusRpc,
+  WsServerSetOwnedMemoryEnabledRpc,
+  WsServerRestartOwnedMemoryRpc,
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsChatGroupsSyncRpc,

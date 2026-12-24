@@ -110,10 +110,11 @@ import {
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
 import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
   AuthEnvironmentScope,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   AuthSessionId,
@@ -193,7 +194,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { Headers, HttpRouter, HttpServer } from "effect/http";
+import { Headers, HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
 import * as Context from "effect/Context";
 import * as Path from "effect/Path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -231,6 +232,7 @@ import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
+import * as OwnedMemory from "./ahrena/OwnedMemory.ts";
 import * as ServerSettings from "./serverSettings.ts";
 
 import { CodexProviderCapabilities } from "./orchestration-v2/Adapters/CodexAdapterSupport.ts";
@@ -538,6 +540,7 @@ const makeLayerConfigSources = () => {
     Layer.provideMerge(makeMcpTestBaseLayer({ prefix: "t3-ws-config-" })),
   );
   const platform = Layer.mergeAll(
+    Layer.mock(OwnedMemory.OwnedMemory)({}),
     FeatureFlags.layer,
     McpProviderSessions.layer,
     EventLoopMonitor.layer,
@@ -6288,4 +6291,170 @@ it.effect.each([
     });
     assert.notInclude(JSON.stringify(error), "canary");
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const makeOwnedMemoryClient = Effect.fn("test.makeOwnedMemoryClient")(function* (
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+) {
+  let status: OwnedMemory.OwnedMemoryStatus = {
+    enabled: true,
+    mode: "protected",
+    state: "unavailable",
+    restartCount: 1,
+    reason: "start_failed",
+  };
+  const services = Layer.mergeAll(
+    layerServerConfigRpcServices("owned-memory"),
+    Layer.mock(OwnedMemory.OwnedMemory)({
+      getStatus: Effect.sync(() => status),
+      restart: Effect.sync(() => {
+        status = {
+          ...status,
+          state: "restarting",
+          restartCount: status.restartCount + 1,
+          reason: null,
+        };
+        return status;
+      }),
+      setEnabled: (enabled, mode) =>
+        Effect.sync(() => {
+          assert.isDefined(mode);
+          status = {
+            enabled,
+            mode,
+            state: enabled ? "starting" : "disabled",
+            restartCount: 0,
+            reason: null,
+          };
+          return status;
+        }),
+    }),
+  );
+  return yield* RpcTest.makeClient(Ws.ServerConfigWsRpcGroup).pipe(
+    Effect.provide(
+      makeServerConfigRpcLayer("owned-memory", scopes).pipe(
+        Layer.provide(services),
+        Layer.merge(RpcAuthorization.layer(scopes)),
+        Layer.merge(
+          RpcInstrumentation.makeRpcInstrumentationLayer({
+            userAgent: undefined,
+            surface: undefined,
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+it.effect("#430/AC-3 given an unavailable runtime, restarting reports the new attempt", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOwnedMemoryClient([AuthSettingsWriteScope]);
+    expect(yield* client[WS_METHODS.serverRestartOwnedMemory]({})).toEqual({
+      enabled: true,
+      mode: "protected",
+      state: "restarting",
+      restartCount: 2,
+      reason: null,
+    });
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.effect(
+  "#430/AC-4 given failed startup, reading status returns only a public reason and counters",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* makeOwnedMemoryClient([AuthOrchestrationReadScope]);
+      expect(yield* client[WS_METHODS.serverGetOwnedMemoryStatus]({})).toEqual({
+        enabled: true,
+        mode: "protected",
+        state: "unavailable",
+        restartCount: 1,
+        reason: "start_failed",
+      });
+    }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.effect(
+  "#430/AC-5 given settings access, disabling and re-enabling memory reports each transition",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* makeOwnedMemoryClient([AuthSettingsWriteScope]);
+      for (const enabled of [false, true]) {
+        expect(yield* client[WS_METHODS.serverSetOwnedMemoryEnabled]({ enabled })).toEqual({
+          enabled,
+          mode: enabled ? "protected" : "disabled",
+          state: enabled ? "starting" : "disabled",
+          restartCount: 0,
+          reason: null,
+        });
+      }
+    }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.effect(
+  "#696 only an explicit settings choice can share memory and legacy enable restores protection",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* makeOwnedMemoryClient([
+        AuthSettingsWriteScope,
+        AuthOrchestrationReadScope,
+      ]);
+      const set = client[WS_METHODS.serverSetOwnedMemoryEnabled];
+      for (const mode of ["protected", "disabled", "shared"] as const) {
+        const enabled = mode !== "disabled";
+        expect(yield* set({ enabled, mode })).toMatchObject({ enabled, mode });
+        expect((yield* client[WS_METHODS.serverGetOwnedMemoryStatus]({})).mode).toBe(mode);
+      }
+      expect((yield* set({ enabled: true })).mode).toBe("protected");
+    }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.effect(
+  "#430/AC-6 given insufficient scopes, reads and mutations are denied before execution",
+  () =>
+    Effect.gen(function* () {
+      const reader = yield* makeOwnedMemoryClient([AuthOrchestrationReadScope]);
+      const denied = { _tag: "EnvironmentAuthorizationError" };
+      const guest = yield* makeOwnedMemoryClient([]);
+      const operator = yield* makeOwnedMemoryClient([AuthOrchestrationOperateScope]);
+      for (const client of [reader, guest, operator]) {
+        expect(
+          yield* Effect.flip(
+            client[WS_METHODS.serverSetOwnedMemoryEnabled]({ enabled: true, mode: "shared" }),
+          ),
+        ).toMatchObject(denied);
+        expect(yield* Effect.flip(client[WS_METHODS.serverRestartOwnedMemory]({}))).toMatchObject(
+          denied,
+        );
+        expect(
+          yield* Effect.flip(client[WS_METHODS.serverSetOwnedMemoryEnabled]({ enabled: false })),
+        ).toMatchObject(denied);
+      }
+      expect((yield* reader[WS_METHODS.serverGetOwnedMemoryStatus]({})).state).toBe("unavailable");
+      const writer = yield* makeOwnedMemoryClient([AuthSettingsWriteScope]);
+      for (const client of [guest, writer]) {
+        expect(yield* Effect.flip(client[WS_METHODS.serverGetOwnedMemoryStatus]({}))).toMatchObject(
+          denied,
+        );
+      }
+    }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.effect("#696 full-access MCP automation cannot enter the memory settings RPC session", () =>
+  Effect.gen(function* () {
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const session = yield* auth.issueMcpClientSession({
+      access: "full-access",
+      peerLink: false,
+      label: "fixture",
+      client: { deviceType: "desktop" },
+    });
+    const request = HttpServerRequest.fromWeb(
+      new Request("http://localhost/ws", {
+        headers: { authorization: `Bearer ${session.token}` },
+      }),
+    );
+    const rejected = yield* Effect.flip(auth.authenticateWebSocketUpgrade(request, "rpc"));
+    expect(rejected._tag).toBe("ServerAuthInvalidCredentialError");
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
 );

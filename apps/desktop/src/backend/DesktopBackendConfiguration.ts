@@ -17,11 +17,15 @@ import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
+import { verifiedDesktopMemoryBinary } from "@t3tools/shared/desktopOwnedMemory";
+import { ManifestSchema } from "@t3tools/shared/ownedMemoryBinary";
+import shippedMemoryManifest from "../../../server/resources/owned-memory-manifest.json" with { type: "json" };
 import serverPackageJson from "../../../server/package.json" with { type: "json" };
 
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
@@ -33,6 +37,12 @@ import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
+
+declare const __AHRENA_MEMORY_MANIFEST__: string;
+const ownedMemoryManifest =
+  typeof __AHRENA_MEMORY_MANIFEST__ === "string"
+    ? Schema.decodeSync(Schema.fromJsonString(ManifestSchema))(atob(__AHRENA_MEMORY_MANIFEST__))
+    : shippedMemoryManifest;
 
 export class DesktopBackendObservabilitySettingsReadError extends Schema.TaggedError<DesktopBackendObservabilitySettingsReadError>()(
   "DesktopBackendObservabilitySettingsReadError",
@@ -78,6 +88,7 @@ const emptyBackendObservabilitySettings: BackendObservabilitySettings = {
 };
 
 const DESKTOP_BACKEND_ENV_NAMES = [
+  "AHRENA_OWNED_MEMORY_BINARY",
   "T3CODE_PORT",
   "T3CODE_MODE",
   "T3CODE_NO_BROWSER",
@@ -521,6 +532,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
     input: SharedBootstrapInput & {
       readonly resourceMonitorPath: Option.Option<string>;
       readonly cliPath: Option.Option<string>;
+      readonly memoryBinary: string | undefined;
       readonly shellEnvironmentPrepared: boolean;
       readonly desktopAppUpdate: boolean;
     },
@@ -570,6 +582,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       cwd: environment.backendCwd,
       env: {
         ...backendChildEnvPatch(),
+        AHRENA_OWNED_MEMORY_BINARY: input.memoryBinary,
         ELECTRON_RUN_AS_NODE: "1",
         T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
         T3CODE_CLI_PATH: Option.getOrUndefined(input.cliPath),
@@ -784,6 +797,20 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
   } satisfies DesktopBackendManager.DesktopBackendStartConfig;
 });
 
+export const resolveDesktopMemory = Effect.fn("desktop.backendConfiguration.resolveDesktopMemory")(
+  function* (root: string, platform: string, manifest: unknown) {
+    return yield* verifiedDesktopMemoryBinary(root, platform, manifest).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Desktop memory binary unavailable.", {
+          operation: "verifyDesktopMemory",
+          platform,
+          category: error._tag === "InvalidDesktopMemoryBinary" ? "integrity" : "read",
+        }).pipe(Effect.as(undefined)),
+      ),
+    );
+  },
+);
+
 /** @public */
 export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -886,10 +913,21 @@ export const make = Effect.gen(function* () {
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
     );
+    const memory = environment.isPackaged
+      ? yield* resolveDesktopMemory(
+          environment.resourcesPath,
+          `${environment.platform}-${environment.processArch}`,
+          ownedMemoryManifest,
+        ).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, environment.path),
+        )
+      : undefined;
     const shellEnvironmentPrepared = yield* shellEnvironment.installIntoProcess;
     return yield* resolvePrimaryStartConfig({
       ...shared,
       resourceMonitorPath,
+      memoryBinary: memory?.from,
       cliPath,
       shellEnvironmentPrepared,
       desktopAppUpdate: yield* Ref.get(desktopState.canInstallUpdates),

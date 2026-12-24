@@ -430,6 +430,8 @@ jobs:
           cat "native/vpn-helper/dist/${{ matrix.arch }}/helper-cdhash.env"
           # The packager checks the signed client against this pin.
           grep '^AHRENA_VPN_CLIENT_CDHASH=' "native/vpn-helper/dist/${{ matrix.arch }}/helper-cdhash.env" >> "$GITHUB_ENV"
+      - name: Verify and sign memory before bundling
+        run: node .github/scripts/prepare-release-memory.cjs
       - name: Build signed candidate with upstream packager
         env:
           AHRENA_REQUIRE_VPN_ENGINE: "true"
@@ -443,6 +445,7 @@ jobs:
       - name: Verify signature and notarization
         run: |
           ditto -x -k release-candidate/*.zip "$RUNNER_TEMP/ahrena-verify"
+          node .github/scripts/prepare-release-memory.cjs verify-mac
           codesign --verify --deep --strict "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
           spctl --assess --type execute --verbose "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
           xcrun stapler validate "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
@@ -489,6 +492,11 @@ jobs:
             xcrun stapler validate "$image"
             rm -f "$image.blockmap"
           done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ahrena-memory-mac-${{ matrix.arch }}
+          path: ${{ runner.temp }}/memory-build
+          if-no-files-found: error
       - name: Record artifact checksums
         run: |
           node .github/scripts/ahrena-release.cjs release-candidate mac "${{ matrix.arch }}"
@@ -510,9 +518,31 @@ jobs:
           path: native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env
           if-no-files-found: error
 
-  desktop:
+  memory-arm:
     needs: preflight
     if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    runs-on: windows-11-arm
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build pinned ai-memory source for native Windows ARM64
+        id: build
+        run: node .github/scripts/prepare-release-memory.cjs build-arm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ahrena-memory-arm-source-build
+          path: ${{ runner.temp }}/memory-arm-build
+          if-no-files-found: error
+
+  desktop:
+    needs: [preflight, memory-arm]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main' }}
     strategy:
       fail-fast: false
       matrix:
@@ -560,6 +590,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libsecret-1-dev pkg-config patchelf libatomic1 imagemagick
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: matrix.platform == 'win' && matrix.arch == 'arm64'
+        with:
+          name: ahrena-memory-arm-source-build
+          path: ${{ runner.temp }}/memory-arm
+      - name: Verify native memory before bundling
+        env:
+          MEMORY_ARM_DIGEST: ${{ needs.memory-arm.outputs.digest }}
+        run: node .github/scripts/prepare-release-memory.cjs
       - name: Build desktop candidate
         run: node scripts/build-desktop-artifact.ts --platform "${{ matrix.platform }}" --target "${{ matrix.target }}" --arch "${{ matrix.arch }}" --build-version "$RELEASE_VERSION" --output-dir release-candidate
       - name: Build Linux remote server archive
@@ -571,6 +610,11 @@ jobs:
           cp native/resource-monitor/target/release/t3-resource-monitor "apps/server/dist/resource-monitor/linux-${{ matrix.arch }}/"
           node scripts/build-cli-archive.ts --platform linux --arch "${{ matrix.arch }}" --version "$RELEASE_VERSION" --output-dir release-cli
           node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$RELEASE_VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ahrena-memory-${{ matrix.platform }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/memory-build
+          if-no-files-found: error
       - name: Record candidate checksums
         run: |
           node .github/scripts/ahrena-release.cjs release-candidate "${{ matrix.platform }}" "${{ matrix.arch }}"
@@ -592,9 +636,75 @@ jobs:
             release-cli/SHA256SUMS
           if-no-files-found: error
 
+  memory-smoke:
+    needs: [macos, desktop, memory-arm]
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: mac-arm64, candidate: macos-arm64, runner: macos-15 }
+          - { target: mac-x64, candidate: macos-x64, runner: macos-15-intel }
+          - { target: linux-arm64, candidate: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: linux-x64, candidate: linux-x64, runner: ubuntu-24.04 }
+          - { target: win-arm64, candidate: win-arm64, runner: windows-11-arm }
+          - { target: win-x64, candidate: win-x64, runner: windows-2025 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ahrena-memory-${{ matrix.target }}
+          path: ${{ runner.temp }}/memory-smoke
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ahrena-code-${{ matrix.candidate }}-candidate
+          path: ${{ runner.temp }}/installer
+      - name: Require 7-Zip for NSIS and its nested architecture archive
+        if: runner.os == 'Windows'
+        run: Get-Command 7z.exe -ErrorAction Stop | Out-Null
+      - name: Require unsquashfs to inspect AppImage without launching it
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          if ! command -v unsquashfs >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends squashfs-tools=1:4.6.1-1build1
+          fi
+          command -v unsquashfs >/dev/null
+      - name: Audit the native extractor against Ubuntu Noble CVEs
+        if: runner.os == 'Linux'
+        env:
+          MEMORY_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          curl -q --proto '=https' --fail --silent --show-error --max-time 180 \
+            https://security-metadata.canonical.com/oval/com.ubuntu.noble.cve.oval.xml.bz2 |
+            bzip2 -dc | /usr/bin/python3 -I .github/scripts/audit_squashfs.py
+      - name: Verify final installer resources against the prepared native build
+        env:
+          MEMORY_TARGET: ${{ matrix.target }}
+          MEMORY_ARM_DIGEST: ${{ needs.memory-arm.outputs.digest }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: node .github/scripts/verify-installer-memory.cjs
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          use-cache: "false"
+      - name: Recheck the Windows ARM64 digest and machine type
+        if: matrix.target == 'win-arm64'
+        env:
+          MEMORY_ARM_DIGEST: ${{ needs.memory-arm.outputs.digest }}
+        run: node .github/scripts/prepare-release-memory.cjs verify-arm
+      - name: Authenticate and call memory_status on the native helper
+        run: node apps/server/scripts/smoke-owned-memory.ts --resources "${{ runner.temp }}/installer-memory"
+
   publish:
     if: inputs.publish
-    needs: [preflight, vpn-engine, macos, desktop]
+    needs: [preflight, vpn-engine, macos, desktop, memory-smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release

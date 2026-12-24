@@ -18,6 +18,11 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
+import * as Deferred from "effect/Deferred";
+import * as TestClock from "effect/testing/TestClock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -25,6 +30,8 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 
+import * as Memory from "../ahrena/OwnedMemory.ts";
+import { ownedMemoryScope, learningPath } from "../ahrena/ownedMemoryScope.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -236,6 +243,9 @@ const registry = Layer.succeed(
     resolve: (token) => Effect.succeed(sessions.get(token)),
     touch: () => Effect.void,
     revokeProviderSession: () => Effect.void,
+    bindMemorySource: () => Effect.void,
+    resolveMemorySource: () => Effect.undefined,
+    isActive: () => Effect.succeed(false),
     revokeThread: () => Effect.void,
     revokeAll: Effect.void,
   }),
@@ -465,6 +475,16 @@ it.live("points every agent at the gateway while Labs is on", () =>
     const { route, upstream, gateway } = yield* setup;
     {
       const tools = yield* route();
+      const scope = scopeOf(threadA, "credential-a");
+      assert.isUndefined(
+        yield* gateway.upstream(
+          {
+            ...scope,
+            thread: { ...scope.thread, providerInstanceId: ProviderInstanceId.make("other") },
+          },
+          "logs",
+        ),
+      );
       const routed = tools.servers.find((server) => server.name === "logs");
       assert.deepStrictEqual(routed?.transport, {
         type: "http",
@@ -806,4 +826,378 @@ it.live("asks for a sign-in when a routed grant is lost, and recovers without a 
     assert.strictEqual(recovered.status, 200);
     assert.isFalse(yield* gateway.signInRequired(threadA, "logs"));
   }).pipe(Effect.scoped),
+);
+
+const buildMemory = (start: () => Memory.Instance) =>
+  Layer.build(
+    Memory.layer.pipe(
+      Layer.provide(
+        Layer.succeed(Memory.Storage, {
+          directory: "/fixture",
+          load: Effect.succeed("shared" as const),
+          save: () => Effect.void,
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(Memory.Runtime, {
+          start: () => {
+            const ready = Deferred.makeUnsafe<Memory.Instance, Memory.StartFailure>();
+            const exited = Deferred.makeUnsafe<void>();
+            Deferred.doneUnsafe(ready, Effect.succeed(start()));
+            return { ready, exited, requestStop: () => Deferred.doneUnsafe(exited, Effect.void) };
+          },
+        }),
+      ),
+      Layer.provide(NodeCrypto.layer),
+    ),
+  );
+
+const seedMemoryLearning = Effect.gen(function* () {
+  yield* seedThreads;
+  const projectId = ProjectId.make("project:gateway-test");
+  const caller = scopeOf(threadA, "memory-session");
+  const scope = { ...caller, thread: { ...caller.thread, projectId } };
+  const provider = yield* ProviderSessions.McpProviderSessions;
+  yield* provider.set({
+    ...scope.thread,
+    environmentId: scope.environmentId,
+    endpoint: "http://127.0.0.1/mcp",
+    authorizationHeader: "Bearer fixture",
+    browserToolsAvailable: false,
+    mcpProject: { id: projectId, servers: new Set<string>() },
+  });
+  const messageId = MessageId.make("memory-learning");
+  const text = "Decision: Use local fixtures";
+  const now = yield* DateTime.now;
+  yield* (yield* EventSink.EventSinkV2).write({
+    events: [
+      {
+        id: EventId.make("event:learning"),
+        type: "message.updated",
+        threadId: threadA,
+        occurredAt: now,
+        payload: {
+          id: messageId,
+          threadId: threadA,
+          runId: null,
+          nodeId: null,
+          role: "user",
+          text,
+          attachments: [],
+          streaming: false,
+          createdBy: "user",
+          creationSource: "web",
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    ],
+  });
+  return { scope, messageId, text };
+});
+
+it.effect(
+  "#697/AC-9 discards an auto write suspended in credential resolution across restart",
+  () =>
+    Effect.gen(function* () {
+      const { scope, messageId, text } = yield* seedMemoryLearning;
+      const entered = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const writes: string[] = [];
+      const memory = yield* buildMemory(() => ({
+        instanceId: "owned",
+        callTool: (name, args) =>
+          Effect.sync(() => {
+            writes.push(name);
+            return {
+              content: [
+                { type: "text", text: JSON.stringify({ path: args.path, page_id: "new" }) },
+              ],
+            };
+          }),
+      }));
+      yield* TestClock.adjust(0);
+      const owned = Context.get(memory, Memory.OwnedMemory);
+      const base = yield* McpSessionRegistry.McpSessionRegistry;
+      const write = McpGateway.recordAutoMemory(
+        threadA,
+        scope.thread.providerSessionId,
+        messageId,
+        text,
+      ).pipe(
+        Effect.provide(memory),
+        Effect.provideService(McpSessionRegistry.McpSessionRegistry, {
+          ...base,
+          resolve: () =>
+            Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Deferred.await(resume)),
+              Effect.as(scope),
+            ),
+          isActive: () => Effect.succeed(true),
+        }),
+        Effect.provideService(McpGateway.ImportedMemory, {
+          forSession: () => Effect.map(owned.getInstance, Option.getOrUndefined),
+        }),
+      );
+      const pending = yield* Effect.forkChild(write);
+      yield* Deferred.await(entered);
+      yield* owned.restart;
+      yield* TestClock.adjust(0);
+      yield* Deferred.succeed(resume, undefined);
+      const stale = yield* Fiber.join(pending);
+      assert.deepEqual(writes, []);
+      assert.deepEqual(stale, { status: "deny" });
+      assert.deepEqual(yield* write, { status: "written" });
+      assert.deepEqual(writes, ["memory_write_page"]);
+    }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
+);
+
+it.effect("#698/AC-1 treats a missing query scope as empty only while authorized", () =>
+  Effect.gen(function* () {
+    const { scope, messageId, text } = yield* seedMemoryLearning;
+    const projectId = scope.thread.projectId;
+    let active = true;
+    let revoke = false;
+    let written = false;
+    let reads = 0;
+    const stale = "imports/claude/stale.md";
+    let failure: "query_scope_not_found" | "unavailable" | "unknown" | undefined;
+    const path = learningPath(text);
+    const logs: unknown[] = [];
+    const instance: Memory.Instance = {
+      instanceId: "owned",
+      callTool: Effect.fnUntraced(function* (name, args) {
+        if (name === "memory_query") {
+          assert.deepEqual(args, {
+            scopes: [ownedMemoryScope(projectId)],
+            global: false,
+            path_prefix: "learnings/",
+            query: "local",
+          });
+        }
+        if (name === "memory_read_page") reads++;
+        if (revoke) active = false;
+        if (failure === "unknown")
+          return { isError: true, content: [{ type: "text", text: "private diagnostic" }] };
+        if (failure) return yield* Effect.fail(failure);
+        if (name === "memory_write_page") written = true;
+        if (!written) return yield* Effect.fail("query_scope_not_found" as const);
+        const result =
+          name === "memory_write_page"
+            ? { path: args.path, page_id: "new" }
+            : {
+                hits: [
+                  { path, snippet: text },
+                  { path: stale, snippet: "private" },
+                ],
+              };
+        return { content: [{ type: "text", text: JSON.stringify(result) }] };
+      }),
+    };
+    const memory = yield* buildMemory(() => instance);
+    yield* TestClock.adjust(0);
+    const owned = Context.get(memory, Memory.OwnedMemory);
+    const base = yield* McpSessionRegistry.McpSessionRegistry;
+    const dispatch = (command: Parameters<typeof McpGateway.dispatchMemory>[1], target = scope) =>
+      McpGateway.dispatchMemory(target, command).pipe(
+        Effect.provideService(McpSessionRegistry.McpSessionRegistry, {
+          ...base,
+          isActive: () => Effect.succeed(active),
+        }),
+        Effect.provide(memory),
+        Effect.provideService(McpGateway.ImportedMemory, {
+          forSession: () => Effect.map(owned.getInstance, Option.getOrUndefined),
+        }),
+        Effect.provide(Logger.layer([Logger.make(({ message }) => void logs.push(message))])),
+      );
+    const query = () => dispatch({ operation: "query", query: "local" });
+    const write = () => dispatch({ operation: "write", messageId, text });
+    yield* owned.setEnabled(false);
+    assert.deepEqual(yield* query(), { status: "skip" });
+    assert.deepEqual(yield* write(), { status: "skip" });
+    assert.isFalse(written);
+    yield* owned.setEnabled(true, "protected");
+    yield* TestClock.adjust(0);
+    assert.deepEqual(yield* query(), { status: "skip" });
+    assert.deepEqual(yield* dispatch({ operation: "read", path }), { status: "skip" });
+    assert.equal(reads, 0);
+    yield* owned.setEnabled(true, "shared");
+    yield* TestClock.adjust(0);
+    assert.deepEqual(yield* query(), { status: "context-only", pages: [] });
+    assert.deepEqual(logs, []);
+    assert.deepEqual(
+      yield* dispatch(
+        { operation: "query", query: "local" },
+        { ...scope, thread: { ...scope.thread, projectId: ProjectId.make("other") } },
+      ),
+      { status: "deny" },
+    );
+    failure = "query_scope_not_found";
+    assert.deepEqual(yield* dispatch({ operation: "read", path }), { status: "skip" });
+    assert.deepEqual(yield* write(), { status: "skip" });
+    failure = "unknown";
+    assert.deepEqual(yield* query(), { status: "skip" });
+    assert.deepEqual(logs, [
+      ["memory.dispatch-failed", { operation: "read", category: "query_scope_not_found" }],
+      ["memory.dispatch-failed", { operation: "write", category: "query_scope_not_found" }],
+    ]);
+    failure = "unavailable";
+    assert.deepEqual(yield* query(), { status: "skip" });
+    assert.deepEqual(logs.at(-1), [
+      "memory.dispatch-failed",
+      { operation: "query", category: "transport" },
+    ]);
+    failure = undefined;
+    assert.deepEqual(yield* write(), { status: "written" });
+    assert.deepEqual(yield* query(), { status: "context-only", pages: [{ path, text }] });
+    const before = reads;
+    assert.deepEqual(yield* dispatch({ operation: "read", path: stale }), { status: "deny" });
+    assert.equal(reads, before);
+    failure = "query_scope_not_found";
+    revoke = true;
+    assert.deepEqual(yield* query(), { status: "skip" });
+    assert.isFalse(active);
+  }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
+);
+
+it.effect("#697/AC-9 reauthorizes only fresh auto reads on the replacement runtime", () =>
+  Effect.gen(function* () {
+    yield* seedThreads;
+    const projectId = ProjectId.make("project:gateway-test");
+    const caller = scopeOf(threadA, "memory-session");
+    const scope = { ...caller, thread: { ...caller.thread, projectId } };
+    const provider = yield* ProviderSessions.McpProviderSessions;
+    yield* provider.set({
+      ...scope.thread,
+      environmentId: scope.environmentId,
+      endpoint: "http://127.0.0.1/mcp",
+      authorizationHeader: "Bearer fixture",
+      browserToolsAvailable: false,
+      mcpProject: { id: projectId, servers: new Set<string>() },
+    });
+    const entered = yield* Deferred.make<void>();
+    const resume = yield* Deferred.make<void>();
+    const path = "learnings/local.md";
+    let empty = true;
+    let fail = false;
+    let pause = false;
+    let switchAfterQuery = false;
+    let queried = false;
+    let reads = 0;
+    const runtime = (body: string): Memory.Instance => ({
+      instanceId: "owned",
+      callTool: Effect.fnUntraced(function* (name) {
+        if (fail) return yield* Effect.fail("unavailable" as const);
+        queried = name === "memory_query";
+        if (!queried) {
+          reads++;
+          if (pause) {
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(resume);
+          }
+        }
+        const data =
+          name === "memory_query"
+            ? { hits: empty ? [] : [{ path, snippet: body }] }
+            : { path, body };
+        return { content: [{ type: "text", text: JSON.stringify(data) }] };
+      }),
+    });
+    let body = "first";
+    const memory = yield* buildMemory(() => runtime(body));
+    yield* TestClock.adjust(0);
+    const owned = Context.get(memory, Memory.OwnedMemory);
+    const preparing = yield* Deferred.make<void>();
+    const finish = yield* Deferred.make<void>();
+    let prepared: Memory.Instance | undefined;
+    let attempts = 0;
+    const base = yield* McpSessionRegistry.McpSessionRegistry;
+    const prepareLookup = McpGateway.lookupAutoMemory(
+      threadA,
+      scope.thread.providerSessionId,
+      "local",
+    ).pipe(
+      Effect.provideService(McpSessionRegistry.McpSessionRegistry, {
+        ...base,
+        resolve: () => Effect.succeed(scope),
+        isActive: () =>
+          Effect.gen(function* () {
+            if (switchAfterQuery && queried) {
+              switchAfterQuery = false;
+              body = "third";
+              yield* owned.restart;
+              yield* TestClock.adjust(0);
+            }
+            return true;
+          }),
+      }),
+      Effect.provide(memory),
+      Effect.provideService(McpGateway.ImportedMemory, {
+        forSession: () =>
+          Effect.map(owned.getInstance, (current) =>
+            prepared === Option.getOrUndefined(current) ? prepared : undefined,
+          ),
+        prepare: () =>
+          Effect.gen(function* () {
+            attempts++;
+            if (body === "pending") {
+              yield* Deferred.succeed(preparing, undefined);
+              yield* Deferred.await(finish);
+              return;
+            }
+            prepared = Option.getOrUndefined(yield* owned.getInstance);
+          }),
+      }),
+    );
+    const lookup = Effect.gen(function* () {
+      const deliver = yield* prepareLookup;
+      if (deliver) return yield* deliver;
+    });
+    assert.deepEqual(yield* lookup, []);
+    fail = true;
+    assert.isUndefined(yield* lookup);
+    fail = false;
+    empty = false;
+    pause = true;
+    const pending = yield* Effect.forkChild(lookup);
+    yield* Deferred.await(entered);
+    yield* owned.setEnabled(true, "protected");
+    yield* TestClock.adjust(0);
+    assert.isUndefined(yield* lookup);
+    body = "second";
+    yield* owned.setEnabled(true, "shared");
+    yield* TestClock.adjust(0);
+    pause = false;
+    assert.deepEqual(yield* lookup, [{ path, text: "second" }]);
+    assert.equal(attempts, 2);
+    yield* Deferred.succeed(resume, undefined);
+    assert.isUndefined(yield* Fiber.join(pending));
+    switchAfterQuery = true;
+    assert.isUndefined(yield* lookup);
+    assert.equal(reads, 2);
+    assert.deepEqual(yield* lookup, [{ path, text: "third" }]);
+    assert.equal(attempts, 3);
+    body = "pending";
+    yield* owned.restart;
+    yield* TestClock.adjust(0);
+    const stale = yield* Effect.forkChild(lookup);
+    yield* Deferred.await(preparing);
+    body = "fresh";
+    yield* owned.restart;
+    yield* TestClock.adjust(0);
+    assert.deepEqual(yield* lookup, [{ path, text: "fresh" }]);
+    yield* Deferred.succeed(finish, undefined);
+    assert.isUndefined(yield* Fiber.join(stale));
+    assert.deepEqual(yield* lookup, [{ path, text: "fresh" }]);
+    assert.equal(attempts, 5);
+    const deliver = yield* prepareLookup;
+    assert.isDefined(deliver);
+    yield* owned.setEnabled(true, "protected");
+    yield* TestClock.adjust(0);
+    body = "replacement";
+    yield* owned.setEnabled(true, "shared");
+    yield* TestClock.adjust(0);
+    assert.isUndefined(yield* deliver);
+    assert.deepEqual(yield* lookup, [{ path, text: "replacement" }]);
+  }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
 );

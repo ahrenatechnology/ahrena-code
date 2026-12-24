@@ -32,6 +32,13 @@ const connectConfig: DesktopBridge["connectConfig"] =
     ? { clerkPublishableKey, clerkJwtTemplate, relayUrl }
     : null;
 const publicConfigDefine = {
+  ...(process.env.AHRENA_OWNED_MEMORY_BUNDLE_MANIFEST
+    ? {
+        __AHRENA_MEMORY_MANIFEST__: JSON.stringify(
+          btoa(process.env.AHRENA_OWNED_MEMORY_BUNDLE_MANIFEST),
+        ),
+      }
+    : {}),
   __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkPublishableKey ?? ""),
   __T3CODE_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
 };

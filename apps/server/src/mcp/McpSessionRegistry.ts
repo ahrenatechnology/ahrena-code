@@ -1,4 +1,5 @@
-import { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import type { ClaudeMemorySource } from "../ahrena/claudeMemorySessions.ts";
+import { type ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -17,6 +18,7 @@ import { routineSpan } from "@t3tools/shared/observability";
 export interface McpCredentialRequest {
   readonly threadId: ThreadId;
   readonly providerInstanceId: ProviderInstanceId;
+  readonly projectId?: ProjectId | undefined;
   /** False omits the preview capability wherever the token is honored. Defaults to full access. */
   readonly browserToolsAvailable?: boolean;
   readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
@@ -27,11 +29,25 @@ export interface McpIssuedCredential {
   readonly config: McpProviderSession.McpProviderSessionConfig;
 }
 
+type ImportSource =
+  | { readonly kind: "claude"; readonly directory: string }
+  | { readonly kind: "absent"; readonly directory?: never };
+
 export interface McpSessionRegistryShape {
+  readonly bindMemorySource: (
+    credentialId: string,
+    source: ImportSource | undefined,
+  ) => Effect.Effect<void>;
+  readonly resolveMemorySource: (
+    scope: McpInvocationContext.McpThreadInvocationScope,
+  ) => Effect.Effect<ClaudeMemorySource | undefined>;
   readonly issue: (request: McpCredentialRequest) => Effect.Effect<McpIssuedCredential>;
   readonly resolve: (
     rawToken: string,
   ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
+  readonly isActive: (
+    scope: McpInvocationContext.McpThreadInvocationScope,
+  ) => Effect.Effect<boolean>;
   readonly touch: (threadId: ThreadId) => Effect.Effect<void>;
   readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
   readonly revokeThread: (threadId: ThreadId) => Effect.Effect<void>;
@@ -49,6 +65,8 @@ interface AliveMark {
 }
 
 interface CredentialRecord {
+  // A conflict permanently invalidates this credential for import, even on subsequent reuse.
+  readonly source?: ClaudeMemorySource | null;
   readonly tokenHash: string;
   readonly scope: McpInvocationContext.McpThreadInvocationScope;
   readonly lastAlive: AliveMark;
@@ -132,6 +150,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         thread: {
           threadId: ThreadId.make(request.threadId),
           providerSessionId,
+          projectId: request.projectId,
           providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
           subagent: request.subagent === true,
         },
@@ -208,6 +227,63 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   return McpSessionRegistry.of({
     issue,
     resolve,
+    bindMemorySource: Effect.fn("McpSessionRegistry.bindMemorySource")(function* (id, source) {
+      const alive = yield* currentAliveMark;
+      yield* SynchronizedRef.update(state, (current) => {
+        for (const [key, record] of current.records) {
+          const { projectId, providerSessionId } = record.scope.thread;
+          if (
+            providerSessionId !== id ||
+            !projectId ||
+            record.expired ||
+            idleMs(record.lastAlive, alive) > livenessWindowMs
+          )
+            continue;
+          const prior = record.source;
+          if (prior === null) return current;
+          const conflict =
+            prior && (prior.kind !== source?.kind || prior.directory !== source.directory);
+          const next: ClaudeMemorySource | null =
+            !source || conflict
+              ? null
+              : source.kind === "absent"
+                ? { kind: "absent", projectId }
+                : source.directory
+                  ? { kind: "claude", directory: source.directory, projectId }
+                  : null;
+          const records = new Map(current.records);
+          records.set(key, { ...record, source: next && Object.freeze(next) });
+          return { records };
+        }
+        return current;
+      });
+    }),
+    resolveMemorySource: Effect.fn("McpSessionRegistry.resolveMemorySource")(function* (scope) {
+      const alive = yield* currentAliveMark;
+      const { records } = yield* SynchronizedRef.get(state);
+      for (const record of records.values()) {
+        if (
+          record.scope.thread === scope.thread &&
+          !scope.client &&
+          record.scope.environmentId === scope.environmentId &&
+          !record.expired &&
+          idleMs(record.lastAlive, alive) <= livenessWindowMs &&
+          record.source?.projectId === scope.thread.projectId
+        )
+          return record.source ?? undefined;
+      }
+      return undefined;
+    }),
+    isActive: Effect.fn("McpSessionRegistry.isActive")(function* (scope) {
+      const alive = yield* currentAliveMark;
+      const { records } = yield* SynchronizedRef.get(state);
+      for (const record of records.values()) {
+        if (record.scope.thread === scope.thread) {
+          return !record.expired && idleMs(record.lastAlive, alive) <= livenessWindowMs;
+        }
+      }
+      return false;
+    }),
     touch,
     revokeProviderSession: Effect.fn("McpSessionRegistry.revokeProviderSession")(
       function* (providerSessionId) {

@@ -12,6 +12,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -228,6 +229,46 @@ const withPackagedWslHarness = <A, E, R>(
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 describe("DesktopBackendConfiguration", () => {
+  it.effect("warns only for failed pinned desktop memory and omits private details (#696)", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const platform = "linux-x64";
+      const file = path.join(root, "ai-memory/3.7.3/linux-x64/ai-memory");
+      const logs: unknown[] = [];
+      const resolve = (sha256: Record<string, string>) =>
+        DesktopBackendConfiguration.resolveDesktopMemory(root, platform, {
+          version: "3.7.3",
+          sha256,
+        }).pipe(
+          Effect.provide(
+            Logger.layer(
+              [Logger.make(({ message, logLevel }) => logs.push({ message, logLevel }))],
+              { mergeWithExisting: false },
+            ),
+          ),
+        );
+      assert.isUndefined(yield* resolve({}));
+      assert.isEmpty(logs);
+      const pin = { [platform]: "0".repeat(64) };
+      assert.isUndefined(yield* resolve(pin));
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+      yield* fs.writeFileString(file, "private fixture");
+      assert.isUndefined(yield* resolve(pin));
+      assert.deepEqual(
+        logs,
+        ["read", "integrity"].map((category) => ({
+          logLevel: "Warn",
+          message: [
+            "Desktop memory binary unavailable.",
+            { operation: "verifyDesktopMemory", platform, category },
+          ],
+        })),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("resolvePrimary produces a stable scoped bootstrap token", () =>
     withHarness(
       Effect.gen(function* () {
@@ -247,6 +288,8 @@ describe("DesktopBackendConfiguration", () => {
         assert.equal(first.cwd, environment.backendCwd);
         assert.equal(first.captureOutput, true);
         assert.equal(first.env.ELECTRON_RUN_AS_NODE, "1");
+        assert.property(first.env, "AHRENA_OWNED_MEMORY_BINARY");
+        assert.isUndefined(first.env.AHRENA_OWNED_MEMORY_BINARY);
         assert.equal(first.env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING, "1");
         assert.isUndefined(first.env.T3CODE_PORT);
         assert.isUndefined(first.env.T3CODE_MODE);
@@ -636,6 +679,7 @@ describe("DesktopBackendConfiguration", () => {
           assert.notProperty(config.bootstrap, "desktopTelemetryFd");
           assert.notProperty(config.bootstrap, "resourceMonitorPath");
           assert.equal(config.httpBaseUrl.href, "http://172.27.0.99:5050/");
+          assert.isUndefined(config.env.AHRENA_OWNED_MEMORY_BINARY);
           assert.equal(config.env.OPENAI_API_KEY, "openai-key");
           assert.equal(config.env.ANTHROPIC_API_KEY, "anthropic-key");
           assert.equal(config.env.T3CODE_OTLP_PROTOCOL, "http/protobuf");
@@ -661,6 +705,7 @@ describe("DesktopBackendConfiguration", () => {
             ),
           ),
           Effect.provideService(HostProcess.Environment, {
+            AHRENA_OWNED_MEMORY_BINARY: "/untrusted/binary",
             WSLENV: "GOPATH/p:OPENAI_API_KEY/u:EMPTY::AZURE_DEVOPS_EXT_PAT/u",
             OPENAI_API_KEY: "openai-key",
             ANTHROPIC_API_KEY: "anthropic-key",

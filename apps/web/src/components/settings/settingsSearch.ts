@@ -35,6 +35,8 @@ export type SettingsPath =
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
   | "/settings/worktrees"
+  | "/settings/memory"
+  | "/settings/services"
   | "/settings/connections"
   | "/settings/access"
   | "/settings/secrets"
@@ -118,6 +120,8 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
+  "/settings/memory": msg("Memory"),
+  "/settings/services": msg("Integrations"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Sharing & access"),
   "/settings/secrets": msg("Secrets"),
@@ -173,7 +177,13 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
+    paths: [
+      "/settings/connections",
+      "/settings/services",
+      "/settings/memory",
+      "/settings/access",
+      "/settings/secrets",
+    ],
   },
   {
     heading: msg("More"),
@@ -1765,6 +1775,22 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("link peer another machine vps agents work there handoff pairing code")],
   },
   {
+    id: "memory-access",
+    targetId: "ahrena-memory",
+    title: msg("Memory access"),
+    to: "/settings/memory",
+    searchTerms: [
+      msg({ context: "Ahrena memory" })`Protected`,
+      msg({ context: "Ahrena memory" })`Shared`,
+    ],
+  },
+  {
+    id: "ahrena-memory",
+    title: msg("Ahrena memory"),
+    to: "/settings/services",
+    searchTerms: [msg("Restarts"), msg("Restart")],
+  },
+  {
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
@@ -1831,6 +1857,8 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/devices": null,
   "/settings/source-control": "environment-defaults",
   "/settings/worktrees": "project-defaults",
+  "/settings/memory": null,
+  "/settings/services": null,
   "/settings/connections": "connections",
   "/settings/access": "connections",
   "/settings/secrets": null,

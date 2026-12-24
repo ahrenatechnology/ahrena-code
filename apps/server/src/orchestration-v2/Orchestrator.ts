@@ -21052,29 +21052,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const scratchRoot = Option.isSome(serverConfig)
             ? scratchFolderRootOf(serverConfig.value.baseDir)
             : undefined;
-          const { providerThreads } = yield* projectionStore
-            .getThreadRecords(command.threadId, ["providerThreads"])
-            .pipe(mapDispatchError(command));
-          const providerThread = providerThreads.find(
-            (candidate) => candidate.id === run.providerThreadId,
-          );
-          const memoryRuntime =
-            providerThread?.providerSessionId == null
-              ? undefined
-              : Option.getOrUndefined(
-                  yield* providerSessions
-                    .get(providerThread.providerSessionId)
-                    .pipe(mapDispatchError(command)),
-                );
-          const memoryRoot = memoryRuntime?.autoMemoryRoot;
-          const memoryProject = memoryRuntime?.autoMemoryProject;
           if (
             hasAutoSpecialistAction(actions.turnItems, {
               cwd,
               attachmentsDir,
               scratchRoot,
-              memoryRoot,
-              memoryProject,
               sendDraft: autoInteractionApprovedDraft(
                 run.autoSpecialistInteraction,
                 run.userMessageId,

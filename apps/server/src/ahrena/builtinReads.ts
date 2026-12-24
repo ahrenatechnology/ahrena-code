@@ -2,13 +2,14 @@
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { canAccessMemoryFile } from "./autoMemory.ts";
 import {
   belowRoot,
   checkoutRoot,
   contains,
   hasSecretSegment,
   logicalPath,
+  privateReadRoots,
+  type ReadRootOptions,
   realRoot,
   resolveReal,
   segmentsOf,
@@ -21,13 +22,8 @@ import { cleanRoot, scratchRoot } from "./writeRoots.ts";
 // attachments only secret and `.git` names protect it; anywhere else a hidden name, `~/Library` and
 // the system folders do too. A recursive search can still match a protected file below its root.
 
-export interface BuiltinReadOptions {
-  readonly cwd?: string | null | undefined;
-  readonly home?: string | undefined;
-  readonly attachmentsDir?: string | undefined;
+export interface BuiltinReadOptions extends ReadRootOptions {
   readonly scratchRoot?: string | undefined;
-  // The Claude account's `projects` folder, when the run was offered its memory.
-  readonly memoryRoot?: string | undefined;
 }
 
 const SYSTEM_FOLDERS = ["/etc", "/private/etc", "/proc", "/dev", "/sys"];
@@ -53,24 +49,27 @@ function braceAlternatives(pattern: string): ReadonlyArray<string> | null {
 }
 
 function makeJudge(options: BuiltinReadOptions) {
+  if (options.claudeConfigDirs === null)
+    return { cwd: null, canRead: () => false, canSearch: () => false, canMatch: () => false };
   const home = options.home ?? NodeOS.homedir();
   const homes = [home, realRoot(home)?.real ?? home];
   const cwd =
     typeof options.cwd === "string" && NodePath.isAbsolute(options.cwd) ? options.cwd : null;
-  const { attachmentsDir, memoryRoot } = options;
+  const { attachmentsDir } = options;
+  const checkout = checkoutRoot(cwd, home);
   const roots = [
-    checkoutRoot(cwd, home),
+    checkout,
     scratchRoot(cwd, home, options.scratchRoot),
     attachmentsDir === undefined ? null : cleanRoot(realRoot(attachmentsDir), home),
   ].filter((root): root is Root => root !== null);
-  const memoryRoots =
-    memoryRoot === undefined ? [] : [memoryRoot, realRoot(memoryRoot)?.real ?? memoryRoot];
+  const privateRoots = privateReadRoots(options, home, checkout);
 
   // The folder of `roots` a path lies in, as that folder is spelled in it.
   const rootOf = (path: string): string | undefined =>
     roots.flatMap((root) => [root.logical, root.real]).find((root) => contains(root, path));
 
   const namesProtected = (path: string): boolean => {
+    for (const root of privateRoots) if (contains(root, path)) return true;
     const root = rootOf(path);
     if (root !== undefined) return hasSecretSegment(belowRoot(path, root));
     const segments = segmentsOf(path);
@@ -88,20 +87,17 @@ function makeJudge(options: BuiltinReadOptions) {
     return logical === null || real === null ? null : [NodePath.normalize(logical), real];
   };
 
-  const canRead = (word: string): boolean => {
-    const paths = spellings(word);
-    if (paths === null) return false;
-    if (paths.some((path) => memoryRoots.some((root) => contains(root, path))))
-      return canAccessMemoryFile(memoryRoot, paths[1] ?? "");
-    return !paths.some(namesProtected);
-  };
+  const canRead = (word: string): boolean => spellings(word)?.some(namesProtected) === false;
 
   // A search reads everything below its root, so the root must not hold the home or the memory.
-  const canSearch = (word: string): boolean =>
-    canRead(word) &&
-    !(spellings(word) ?? []).some(
-      (path) => path === "/" || [...homes, ...memoryRoots].some((held) => contains(path, held)),
+  const held = [...homes, ...privateRoots];
+  const canSearch = (word: string): boolean => {
+    const paths = spellings(word);
+    return (
+      paths !== null &&
+      !paths.some((path) => namesProtected(path) || held.some((root) => contains(path, root)))
     );
+  };
 
   // A file pattern below `base`: its literal folders are judged as a search root, the rest by name.
   const canMatch = (pattern: string, base: string): boolean => {
