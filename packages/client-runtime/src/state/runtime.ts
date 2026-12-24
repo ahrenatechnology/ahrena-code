@@ -1135,92 +1135,97 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
   });
 }
 
-export function createEnvironmentRpcCommand<
-  R,
-  ER,
-  TTag extends EnvironmentUnaryRpcTag,
-  Input extends EnvironmentRpcInput<TTag> = EnvironmentRpcInput<TTag>,
-  Started = undefined,
-  ExecuteError extends Cause.TimeoutError = never,
->(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  options: {
-    readonly label: string;
-    readonly tag: TTag;
-    /** Runs once authorized, as the request starts; what it returns reaches `onSuccess`. */
-    readonly onStart?: (
-      target: {
+// Fix the error before contextual typing can infer TimeoutError for untimed commands.
+export const createEnvironmentRpcCommand = rpcCommandFactory<never>();
+export const createTimedEnvironmentRpcCommand = rpcCommandFactory<Cause.TimeoutError>();
+
+function rpcCommandFactory<ExecuteError extends Cause.TimeoutError>() {
+  return function createCommand<
+    R,
+    ER,
+    TTag extends EnvironmentUnaryRpcTag,
+    Input extends EnvironmentRpcInput<TTag> = EnvironmentRpcInput<TTag>,
+    Started = undefined,
+  >(
+    runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+    options: {
+      readonly label: string;
+      readonly tag: TTag;
+      /** Runs once authorized, as the request starts; what it returns reaches `onSuccess`. */
+      readonly onStart?: (
+        target: {
+          readonly environmentId: EnvironmentIdType;
+          readonly input: NoInfer<Input>;
+        },
+        registry: AtomRegistry.AtomRegistry,
+      ) => Started;
+      readonly execute?: (
+        input: Input,
+        registry: AtomRegistry.AtomRegistry,
+        environmentId: EnvironmentIdType,
+      ) => Effect.Effect<
+        EnvironmentRpcSuccess<TTag>,
+        EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError | ExecuteError,
+        EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry
+      >;
+      readonly scheduler?: AtomCommandScheduler;
+      readonly concurrency?: AtomCommandConcurrency<{
         readonly environmentId: EnvironmentIdType;
         readonly input: NoInfer<Input>;
-      },
-      registry: AtomRegistry.AtomRegistry,
-    ) => Started;
-    readonly execute?: (
-      input: Input,
-      registry: AtomRegistry.AtomRegistry,
-      environmentId: EnvironmentIdType,
-    ) => Effect.Effect<
-      EnvironmentRpcSuccess<TTag>,
-      EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError | ExecuteError,
-      EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry
-    >;
-    readonly scheduler?: AtomCommandScheduler;
-    readonly concurrency?: AtomCommandConcurrency<{
-      readonly environmentId: EnvironmentIdType;
-      readonly input: NoInfer<Input>;
-    }>;
-    readonly onSuccess?: (
-      target: {
-        readonly environmentId: EnvironmentIdType;
-        readonly input: NoInfer<Input>;
-      },
-      registry: AtomRegistry.AtomRegistry,
-      result: EnvironmentRpcSuccess<TTag>,
-      started: Started | undefined,
-    ) => Effect.Effect<void, never, R>;
-    readonly onSettled?: (
-      target: {
-        readonly environmentId: EnvironmentIdType;
-        readonly input: NoInfer<Input>;
-      },
-      registry: AtomRegistry.AtomRegistry,
-      exit: Exit.Exit<EnvironmentRpcSuccess<TTag>, unknown>,
-    ) => Effect.Effect<void, never, R>;
-  },
-) {
-  const permissions = createCommandPermissions(runtime, options.tag);
-  const command = createEnvironmentCommand(runtime, {
-    label: options.label,
-    ...(options.scheduler === undefined ? {} : { scheduler: options.scheduler }),
-    ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
-    execute: (input: Input, registry, environmentId) => {
-      const target = {
-        environmentId,
-        input,
-      };
-      let started: Started | undefined;
-      // Routing requires consent on the origin as well as the actual destination.
-      // The transport check below deliberately checks the destination again.
-      return Effect.gen(function* () {
-        yield* permissions.authorize(registry, environmentId, input);
-        started = options.onStart?.(target, registry);
-        if (options.execute) return yield* options.execute(input, registry, environmentId);
-        return yield* requestGuarded(options.tag, input);
-      }).pipe(
-        Effect.provideService(RpcPermissionGuard, {
-          authorize: (id, method, payload) =>
-            createCommandPermissions(runtime, method).authorize(registry, id, payload),
-        }),
-        Effect.tap(
-          (result) => options.onSuccess?.(target, registry, result, started) ?? Effect.void,
-        ),
-        Effect.onExit((exit) => options.onSettled?.(target, registry, exit) ?? Effect.void),
-      );
+      }>;
+      readonly onSuccess?: (
+        target: {
+          readonly environmentId: EnvironmentIdType;
+          readonly input: NoInfer<Input>;
+        },
+        registry: AtomRegistry.AtomRegistry,
+        result: EnvironmentRpcSuccess<TTag>,
+        started: Started | undefined,
+      ) => Effect.Effect<void, never, R>;
+      readonly onSettled?: (
+        target: {
+          readonly environmentId: EnvironmentIdType;
+          readonly input: NoInfer<Input>;
+        },
+        registry: AtomRegistry.AtomRegistry,
+        exit: Exit.Exit<EnvironmentRpcSuccess<TTag>, unknown>,
+      ) => Effect.Effect<void, never, R>;
     },
-  });
-  return {
-    ...command,
-    requiredScopes: permissions.requiredScopes,
-    permissionAtom: permissions.permissionAtom,
+  ) {
+    const permissions = createCommandPermissions(runtime, options.tag);
+    const command = createEnvironmentCommand(runtime, {
+      label: options.label,
+      ...(options.scheduler === undefined ? {} : { scheduler: options.scheduler }),
+      ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
+      execute: (input: Input, registry, environmentId) => {
+        const target = {
+          environmentId,
+          input,
+        };
+        let started: Started | undefined;
+        // Routing requires consent on the origin as well as the actual destination.
+        // The transport check below deliberately checks the destination again.
+        return Effect.gen(function* () {
+          yield* permissions.authorize(registry, environmentId, input);
+          started = options.onStart?.(target, registry);
+          if (options.execute) return yield* options.execute(input, registry, environmentId);
+          return yield* requestGuarded(options.tag, input);
+        }).pipe(
+          Effect.provideService(RpcPermissionGuard, {
+            authorize: (id, method, payload) =>
+              createCommandPermissions(runtime, method).authorize(registry, id, payload),
+          }),
+          Effect.tap(
+            (result) => options.onSuccess?.(target, registry, result, started) ?? Effect.void,
+          ),
+          Effect.onExit((exit) => options.onSettled?.(target, registry, exit) ?? Effect.void),
+        );
+      },
+    });
+    return {
+      ...command,
+      requiredScopes: permissions.requiredScopes,
+      permissionAtom: permissions.permissionAtom,
+    };
   };
 }

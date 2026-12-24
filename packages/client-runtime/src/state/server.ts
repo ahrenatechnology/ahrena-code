@@ -48,6 +48,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
+  createTimedEnvironmentRpcCommand,
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
@@ -2014,14 +2015,14 @@ export function createServerEnvironmentAtoms<R, E>(
       execute: (input) => requestGuarded(WS_METHODS.chatGroupsSync, input),
     }),
     ownedMemoryStatus,
-    restartOwnedMemory: createEnvironmentRpcCommand(runtime, {
+    restartOwnedMemory: createTimedEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:restart-owned-memory",
       tag: WS_METHODS.serverRestartOwnedMemory,
       execute: (input) =>
         requestGuarded(WS_METHODS.serverRestartOwnedMemory, input).pipe(ownedMemoryWriteTimeout),
       onSettled: refreshOwnedMemory,
     }),
-    setOwnedMemoryEnabled: createEnvironmentRpcCommand(runtime, {
+    setOwnedMemoryEnabled: createTimedEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:set-owned-memory-enabled",
       tag: WS_METHODS.serverSetOwnedMemoryEnabled,
       execute: (input) =>
