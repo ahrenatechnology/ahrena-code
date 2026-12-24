@@ -432,6 +432,10 @@ describe("Auto consult turn, built-in reads", () => {
   });
 });
 
+// An address whose path holds words of a statement.
+const STATEMENT_WORDS_ADDRESS =
+  "https://learn.microsoft.com/en-us/sql/t-sql/queries/select-into-clause-transact-sql";
+
 describe("Auto consult turn, query and fetch connector calls", () => {
   const reads: ReadonlyArray<readonly [string, unknown]> = [
     ["mcp__db__query", {}],
@@ -458,6 +462,8 @@ describe("Auto consult turn, query and fetch connector calls", () => {
     ["mcp__query__query", { sql: "SELECT 1" }],
     ["mcp__fetch__fetch_html", { url: "https://example.com/a" }],
     ["mcp__query__query_database", { sql: "SELECT 1" }],
+    ["mcp__db__query", { query: "call center" }],
+    ["mcp__web__fetch", { url: STATEMENT_WORDS_ADDRESS }],
   ];
   const writes: ReadonlyArray<readonly [string, unknown]> = [
     ["mcp__db__query", { sql: "DELETE FROM invoices" }],
@@ -528,6 +534,17 @@ describe("Auto consult turn, query and fetch connector calls", () => {
     ["mcp__db__query", { sql: "SELECT ''delete'' FROM a" }],
     ["mcp__db__query", { sql: "SELECT 'a'DELETE'b' FROM a" }],
     ["mcp__db__query", { sql: "SELECT 'x y'delete'z w' FROM a" }],
+    ["mcp__db__query", { sql: "CALL purge_invoices;" }],
+    ["mcp__db__query", { sql: "CALL `billing`.`purge`()" }],
+    ["mcp__db__query", { sql: "BULK INSERT dbo.invoices FROM 'f.csv'" }],
+    ["mcp__db__query", { sql: "ANALYZE DELETE FROM invoices" }],
+    // A quote left over may pair with a blanked word's, so nothing is blanked.
+    ["mcp__db__query", { query: "MATCH (n) WITH n AS ` x `DELETE` x `" }],
+    ["mcp__db__query", { sql: 'SELECT 1 AS "x "DELETE" y"' }],
+    // The accepted cost of that.
+    ["mcp__db__query", { sql: "SELECT id FROM a WHERE name = 'John Smith' AND action = 'delete'" }],
+    // An address excuses only itself.
+    ["mcp__web__fetch", { url: STATEMENT_WORDS_ADDRESS, query: "DELETE FROM invoices" }],
   ];
   const calls = (name: string, input: unknown): ReadonlyArray<readonly [string, unknown]> => [
     [name, input],
@@ -605,6 +622,11 @@ describe("Auto consult turn, Codex connector calls", () => {
     "ai-memory.memory_query",
   ])("#701/AC-2 counts %s as work", (name) => {
     expect(isAutoSpecialistAction(codexCall(name))).toBe(true);
+  });
+
+  it("#701/AC-2 reads a Codex fetch of an address that holds statement words", () => {
+    const input = { url: STATEMENT_WORDS_ADDRESS };
+    expect(isAutoSpecialistAction(codexCall("fetch.fetch", input))).toBe(false);
   });
 
   it("#701/AC-2 judges the arguments of a Codex query as a Claude one's", () => {

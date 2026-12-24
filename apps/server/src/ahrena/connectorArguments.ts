@@ -1,13 +1,14 @@
 // The arguments of a connector `query` or `fetch`, which can also write: a read only when they ask
 // for no change. Judged by shape, failing closed. Comments and longer literals are judged as text,
-// so a plain read with a write word in one is refused. A function with side effects is not seen.
+// so a plain read with a write word in one is refused. A string that is wholly one web address is
+// not query text. A function with side effects is not seen.
 
 // Where a statement can start: the text's start, a separator, a new line or a closed comment.
 const STATEMENT_START = String.raw`(?:^|[;(\n\r]|\*\/)[^\S\n\r]*`;
 
 const MUTATING_STATEMENT = new RegExp(
   STATEMENT_START +
-    String.raw`(?:(?:insert|update|delete|merge|upsert|create|drop|alter|truncate|rename|grant|revoke|exec|execute|vacuum|reindex|cluster|refresh|lock|set|reset|attach|detach|pragma)\b|replace\b(?!\s*\()|call\s+[\w."]+\s*\(|copy\s+[\w."]+\s*(?:\(|from\b|to\b)|comment\s+on\b|load\s+(?:data|xml|extension)\b|do\s*(?:\$|'|language\b))`,
+    String.raw`(?:(?:insert|update|delete|merge|upsert|create|drop|alter|truncate|rename|grant|revoke|exec|execute|vacuum|reindex|cluster|refresh|lock|set|reset|attach|detach|pragma)\b|replace\b(?!\s*\()|call\s+(?:[\w."\`]+\s*[(;]|(?=\S*[_."\`])[\w."\`]+\s*$)|bulk\s+insert\b|copy\s+[\w."]+\s*(?:\(|from\b|to\b)|comment\s+on\b|load\s+(?:data|xml|extension)\b|do\s*(?:\$|'|language\b))`,
   "i",
 );
 // A statement that can go on to write without a separator (`SELECT 1 DELETE FROM a`), and the words
@@ -16,7 +17,7 @@ const MUTATING_STATEMENT = new RegExp(
 const OPENS_STATEMENT = new RegExp(
   String.raw`\b(?:select|explain|declare|unwind|foreach|waitfor|cypher)\b|\/\*M?!|` +
     STATEMENT_START +
-    String.raw`(?:with|from|use|if|match|start|load|call|return|table|values|while|print|optional|profile|begin)\b`,
+    String.raw`(?:analyze|with|from|use|if|match|start|load|call|return|table|values|while|print|optional|profile|begin)\b`,
   "i",
 );
 const WRITE_WORD =
@@ -27,10 +28,24 @@ const GRAPHQL_MUTATION = /(?:^|[;(){},\n\r]|\*\/)[^\S\n\r]*mutation\b\s*(?:\w+\s
 // quote or word is left, as in `''delete''`, where the word is bare.
 const QUOTED_WORD = /(?<![\w'"`[])(?:(['"`])\w+\1|\[\w+\])(?![\w'"`\]])/g;
 
+// A quote of a blanked kind left over may be the real partner of a blanked one, which would hide the
+// word between them, so then nothing is blanked.
+const withoutQuotedWords = (text: string): string => {
+  const quotes = new Set<string>();
+  const blanked = text.replace(QUOTED_WORD, (quoted) => {
+    quotes.add(quoted.charAt(0)).add(quoted.charAt(quoted.length - 1));
+    return " ";
+  });
+  return [...quotes].some((quote) => blanked.includes(quote)) ? text : blanked;
+};
+
 const isWritingStatement = (text: string): boolean =>
   MUTATING_STATEMENT.test(text) ||
   GRAPHQL_MUTATION.test(text) ||
-  (OPENS_STATEMENT.test(text) && WRITE_WORD.test(text.replace(QUOTED_WORD, " ")));
+  (OPENS_STATEMENT.test(text) && WRITE_WORD.test(withoutQuotedWords(text)));
+
+// Its path can hold words of a statement. Decided by the value, so no argument name excuses one.
+const WEB_ADDRESS = /^https?:\/\/\S+$/i;
 
 const METHOD_KEYS = new Set(["method", "httpmethod", "requestmethod"]);
 const BODY_KEYS = new Set(["body", "data", "payload"]);
@@ -69,7 +84,7 @@ export function argumentsAskForWrite(
   return someEntry(
     toolArguments,
     (key, value) =>
-      (typeof value === "string" && isWritingStatement(value)) ||
+      (typeof value === "string" && !WEB_ADDRESS.test(value) && isWritingStatement(value)) ||
       isWritingField(key, value, fetches),
   );
 }
