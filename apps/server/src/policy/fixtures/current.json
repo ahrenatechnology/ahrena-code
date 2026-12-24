@@ -130,6 +130,7 @@
         "worktreeOnMerge": false,
         "worktreeOnDelete": false,
         "worktreeUnchanged": false,
+        "worktreeForceRemoveDirty": false,
         "browserArtifactsAfterDays": 14,
         "logsAfterDays": 30
       },

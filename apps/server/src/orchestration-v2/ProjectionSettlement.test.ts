@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -524,6 +525,22 @@ it.effect("sql: a subagent thread becomes a candidate once its parent is done", 
       },
     });
     assert.deepEqual(new Set(yield* ids()), new Set([child, orphan]));
+  }).pipe(Effect.provide(layerSql)),
+);
+
+it.effect("sql: a finished task delegated from a linked environment can settle (#745/AC-7)", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const child = yield* createThread("delegated-from-linked", {
+      delegatedFrom: {
+        environmentId: EnvironmentId.make("linked-environment"),
+        threadId: ThreadId.make("remote-parent"),
+        title: "Parent",
+      },
+    });
+    const [candidate] = yield* store.getSettlementCandidates();
+    assert.equal(candidate?.id, child);
+    assert.isDefined((yield* store.getThread(child)).delegatedFrom);
   }).pipe(Effect.provide(layerSql)),
 );
 

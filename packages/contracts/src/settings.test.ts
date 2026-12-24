@@ -100,18 +100,30 @@ describe("Auto persona setting", () => {
 });
 
 describe("storage cleanup settings", () => {
-  it("keeps cleanup disabled for existing installations", () => {
+  it("cleans idle and closed worktrees by default (#745/AC-1, #745/AC-2)", () => {
     expect(decodeServerSettings({}).worktreeCleanup).toBeNull();
     expect(decodeServerSettings({}).storageCleanup).toEqual({
-      worktreeAfterDays: null,
-      worktreeSettledAfterDays: null,
+      worktreeAfterDays: 7,
+      worktreeSettledAfterDays: 0,
       worktreeOnMerge: false,
       worktreeOnDelete: false,
       worktreeUnchanged: false,
       worktreeKeepWhen: "uncommitted-changes",
+      worktreeForceRemoveDirty: false,
       browserArtifactsAfterDays: null,
       logsAfterDays: null,
     });
+  });
+
+  it("keeps an explicit off and lets a user remove uncommitted changes (#745/AC-4)", () => {
+    expect(
+      decodeServerSettings({
+        storageCleanup: { worktreeAfterDays: null, worktreeSettledAfterDays: null },
+      }).storageCleanup,
+    ).toMatchObject({ worktreeAfterDays: null, worktreeSettledAfterDays: null });
+    expect(
+      decodeServerSettingsPatch({ storageCleanup: { worktreeForceRemoveDirty: true } }),
+    ).toEqual({ storageCleanup: { worktreeForceRemoveDirty: true } });
   });
 
   it("decodes older custom rules with the default local-file policy", () => {
