@@ -99,7 +99,9 @@ describe("Routing row 6 as a closed rule", () => {
   it("#662/AC-7 phrases every delegation trigger as the need for knowledge or skill", () => {
     const row5 = (AUTO_ROUTING_CRITERIA.split("\n5. ")[1] ?? "").split("\n6. ")[0] ?? "";
     expect(row5).toContain("The task needs a specialist's knowledge or skill");
-    expect(row5).toContain("to the agent whose card holds that domain");
+    expect(row5).toContain(
+      "delegate (a new task), always naming one agent by the full id on its card: the one whose card holds that domain, or the development tech lead while the domain is not yet known.",
+    );
     expect(row5).toContain("The delegation triggers are each the need for one");
     expect(row5).toContain("architecture and technical design; product management; data");
     expect(row5).toContain("a programming language; a cloud");
