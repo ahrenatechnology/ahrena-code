@@ -95,8 +95,9 @@ a site can learn a little from that. The decisions are in
   data: the person or the search engine produced it, not the model. A commit hash or an email in it
   is part of the link. Text in a user message that an agent, a schedule or the runtime wrote grants
   nothing, and neither does an answer to a question, which is stored with the model's question.
-- A redirect target is still checked, and so is anything else. These checks run before provenance,
-  because the provenance refusal prints the URL and must never print a caught value.
+- A redirect target is still checked, and so is anything else. These checks run before provenance.
+- A refusal and its log name only the site of an address, because the record of memory text read can
+  be incomplete. Text in the host name itself is withheld only when it was recorded.
 - An address over 2000 characters is refused before any check, given ones included, and one call has
   at most 16000 characters of addresses checked. The checks grow with the square of the length.
 

@@ -11,7 +11,6 @@ import type {
   AutoAnswerVerdict,
   AutoToolObserver,
 } from "@t3tools/provider-core/server/ProviderAdapter";
-import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import { isT3McpServerName, resolveAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
 import * as Effect from "effect/Effect";
 import { HANDOFF_HEADING } from "../orchestration-v2/delegatedTaskText.ts";
@@ -1270,8 +1269,8 @@ const shownUrl = (url: string): string => url.replace(/[`\s]+/g, " ").slice(0, 2
 
 const NEVER_ASK = "never ask the user to send another message for it.";
 
-const unknownUrlRefusal = (url: string): string =>
-  `Refused: ${parseWebUrl(url) === null ? "that web address" : `\`${shownUrl(url)}\``} is not an address this turn was given: no message of the user holds it, no search result of this turn lists it and no fetch was redirected to it. Search again and open a result; do not build or edit an address; ${NEVER_ASK}`;
+const unknownUrlRefusal = (origin: string | null): string =>
+  `Refused: ${origin === null ? "that web address" : `the address on \`${shownUrl(origin)}\``} is not an address this turn was given: no message of the user holds it, no search result of this turn lists it and no fetch was redirected to it. Search again and open a result; do not build or edit an address; ${NEVER_ASK}`;
 
 const caughtUrlRefusal = (reason: "sensitive" | "memory", origin: string | null): string =>
   `Refused: ${origin === null ? "that web address" : `the address on \`${shownUrl(origin)}\``} ${
@@ -1384,7 +1383,7 @@ export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarri
       checked.flatMap(({ whole }) => [whole, siteOf(whole)?.probe ?? whole]),
       [...memory, ...loadedMemoryIndexes(options).map(normalizeExcerpt)],
     );
-    // Both run before provenance, so that its refusal never prints a caught value.
+    // Both run before provenance, so that a caught address is refused as caught.
     for (const { whole } of checked) {
       const reason = carriesSecretOrPersonalData(whole)
         ? "sensitive"
@@ -1398,11 +1397,10 @@ export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarri
     }
     const unknown = checked.find((target) => !isAmong(target, redirected));
     if (unknown === undefined) return { sendAs };
-    options.report?.({
-      reason: "provenance",
-      url: parseWebUrl(unknown.whole) === null ? "[withheld]" : redactConfiguredUrl(unknown.whole),
-    });
-    return { refusal: unknownUrlRefusal(unknown.whole) };
+    // The memory record can miss what the model read, so only the site is named.
+    const origin = cleanOrigin(unknown.whole, repeating);
+    options.report?.({ reason: "provenance", url: origin ?? "[withheld]" });
+    return { refusal: unknownUrlRefusal(origin) };
   };
 
   // A check that cannot run refuses, and neither side is told the error's own text.

@@ -2699,7 +2699,7 @@ describe("Auto web-fetch checks", () => {
       const { fetch, reports } = turn(["read https://example.com/a please"]);
       assert.isNull(await fetch("https://example.com/a"));
       const refusal = await fetch("https://example.com/b");
-      assert.include(refusal, "`https://example.com/b`");
+      assert.include(refusal, "`https://example.com`");
       assert.include(refusal, "never ask the user to send another message");
       assert.isString(await fetch("https://example.com/a?extra=1"));
       assert.isString(await fetch("https://other.example.com/a"));
@@ -2781,7 +2781,7 @@ describe("Auto web-fetch checks", () => {
         updatedInput: { url: "https://example.com/rewritten" },
         omitted: [],
       }));
-      assert.include(await rewriting("WebFetch", input), "rewritten");
+      assert.include(await rewriting("WebFetch", input), "is not an address this turn was given");
     });
 
     it("#690/AC-7 keeps what an inner rewrite left out when it respells the address", async () => {
@@ -3086,9 +3086,7 @@ describe("Auto web-fetch checks", () => {
     it("#690/AC-5 logs an unknown address with its query values redacted", async () => {
       const { fetch, reports } = turn();
       await fetch("https://example.com/p?q=weather");
-      assert.deepEqual(reports, [
-        { reason: "provenance", url: "https://example.com/p?q=REDACTED" },
-      ]);
+      assert.deepEqual(reports, [{ reason: "provenance", url: "https://example.com" }]);
     });
 
     it("#690/AC-6 allows ordinary readable addresses", async () => {
@@ -3256,6 +3254,21 @@ describe("Auto web-fetch checks", () => {
       assert.notInclude(refusal, "heron");
       assert.notInclude(JSON.stringify(t.reports), "heron");
     });
+
+    it.each([
+      ["path", "https://search.example/Orchid%20Tiger%20Ninety-One"],
+      ["query", leak],
+    ])(
+      "#690/AC-4 names only the site of an unknown address with unrecorded text in its %s",
+      async (_part, url) => {
+        const t = turn([], options);
+        const refusal = await t.fetch(url);
+        assert.include(refusal, "is not an address this turn was given");
+        assert.include(refusal, "`https://search.example`");
+        assert.notInclude(refusal?.toLowerCase(), "orchid");
+        assert.deepEqual(t.reports, [{ reason: "provenance", url: "https://search.example" }]);
+      },
+    );
 
     it("#690/AC-4 refuses an excerpt a failed command printed, and repeats none", async () => {
       const t = turn([], options);
