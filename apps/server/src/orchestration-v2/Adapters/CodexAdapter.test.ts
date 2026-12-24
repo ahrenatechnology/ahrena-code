@@ -6687,14 +6687,18 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("#701/AC-2 records a connector call the Auto check can tell read from write", () =>
+  // Runs one turn that makes these connector calls and judges each recorded item.
+  const judgeConnectorCalls = (
+    scenario: string,
+    calls: ReadonlyArray<readonly [server: string, tool: string, args: Record<string, string>]>,
+  ) =>
     Effect.gen(function* () {
       const { harness, thread } = yield* openCodexHarness({
-        scenario: "codex-auto-connector-calls",
+        scenario,
         client: {
           onTurnStart: ({ threadId, turnId, controller }) =>
             Effect.gen(function* () {
-              for (const tool of ["slack_read_thread", "slack_send_message"])
+              for (const [server, tool, args] of calls)
                 yield* controller.emitItem({
                   phase: "completed",
                   threadId,
@@ -6702,10 +6706,10 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
                   item: {
                     type: "mcpToolCall",
                     id: tool,
-                    server: "slack",
+                    server,
                     tool,
                     status: "completed",
-                    arguments: {},
+                    arguments: args,
                     result: { content: [{ type: "text", text: "ok" }] },
                   },
                 });
@@ -6713,21 +6717,42 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
             }),
         },
       });
-      yield* thread.turn("Read the thread.");
+      yield* thread.turn("Use the connectors.");
       yield* harness.awaitEventOf(
         "turn_item.updated",
-        (e) => e.turnItem.nativeItemRef?.nativeId === "slack_send_message",
+        (e) => e.turnItem.nativeItemRef?.nativeId === calls.at(-1)?.[1],
       );
-      const judged = harness
+      return harness
         .eventsOf("turn_item.updated")
         .flatMap(({ turnItem }) =>
           turnItem.type === "dynamic_tool"
             ? [[turnItem.toolName, isAutoSpecialistAction(turnItem)]]
             : [],
         );
+    });
+
+  it.effect("#701/AC-2 records a connector call the Auto check can tell read from write", () =>
+    Effect.gen(function* () {
+      const judged = yield* judgeConnectorCalls("codex-auto-connector-calls", [
+        ["slack", "slack_read_thread", {}],
+        ["slack", "slack_send_message", {}],
+      ]);
       assert.deepEqual(judged, [
         ["slack.slack_read_thread", false],
         ["slack.slack_send_message", true],
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#701/AC-2 counts a connector query or fetch as work", () =>
+    Effect.gen(function* () {
+      const judged = yield* judgeConnectorCalls("codex-auto-query-fetch", [
+        ["db", "query", { sql: "SELECT 1" }],
+        ["web", "fetch", { url: "https://example.com/a" }],
+      ]);
+      assert.deepEqual(judged, [
+        ["db.query", true],
+        ["web.fetch", true],
       ]);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );

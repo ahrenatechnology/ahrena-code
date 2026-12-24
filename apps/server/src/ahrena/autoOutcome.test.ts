@@ -199,6 +199,8 @@ describe("Auto consult turn, connector calls", () => {
     "mcp__claude_ai_Slack__slack_send_message",
     "mcp__linear__create_issue",
     "mcp__linear__get_or_create_issue",
+    "mcp__warehouse__query",
+    "mcp__browser__fetch",
     "mcp__vendor__frobnicate",
   ];
   const calls = (name: string): ReadonlyArray<[string, unknown]> => [
@@ -432,166 +434,6 @@ describe("Auto consult turn, built-in reads", () => {
   });
 });
 
-// An address whose path holds words of a statement.
-const STATEMENT_WORDS_ADDRESS =
-  "https://learn.microsoft.com/en-us/sql/t-sql/queries/select-into-clause-transact-sql";
-
-describe("Auto consult turn, query and fetch connector calls", () => {
-  const reads: ReadonlyArray<readonly [string, unknown]> = [
-    ["mcp__db__query", {}],
-    ["mcp__db__query", { sql: "-- latest\nSELECT id, updated_at FROM invoices" }],
-    ["mcp__db__query", { sql: "WITH recent AS (SELECT 1) SELECT * FROM recent" }],
-    ["mcp__db__query", { query: "query Invoices { invoices { id } }" }],
-    ["mcp__claude_ai_Notion__notion-query-data-sources", { data: { query: "SELECT 1" } }],
-    ["mcp__web__fetch", { url: "https://example.com/a" }],
-    ["mcp__web__fetch", { url: "https://example.com/a", method: "head", body: "" }],
-    ["mcp__claude_ai_Notion__notion-fetch", { id: "page-1" }],
-    ["mcp__docs__search_and_fetch", { term: "billing" }],
-    ["mcp__bq__get_query_results", { jobId: "job-1" }],
-    ["mcp__db__query", { sql: "SELECT * FROM t WHERE action = 'delete'" }],
-    ["mcp__db__query", { sql: "SELECT update_time FROM t" }],
-    ["mcp__db__query", { sql: 'SELECT "set", `drop`, [delete] FROM t' }],
-    ["mcp__db__query", { sql: "SELECT replace(name, 'a', 'b') FROM t -- tidy later" }],
-    ["mcp__db__query", { sql: "WITH a AS (SELECT 'it''s; a list') SELECT * /* all */ FROM a" }],
-    ["mcp__db__query", { query: "invoices to delete this month" }],
-    ["mcp__db__query", { query: "how to create a customer with an invoice" }],
-    ["mcp__db__query", { query: "records from May to delete" }],
-    ["mcp__db__query", { query: "what to update if a card expires" }],
-    ["mcp__api__query", { method: "GET", body: "x" }],
-    ["mcp__fetch__fetch", { url: "https://example.com/a" }],
-    ["mcp__query__query", { sql: "SELECT 1" }],
-    ["mcp__fetch__fetch_html", { url: "https://example.com/a" }],
-    ["mcp__query__query_database", { sql: "SELECT 1" }],
-    ["mcp__db__query", { query: "call center" }],
-    ["mcp__web__fetch", { url: STATEMENT_WORDS_ADDRESS }],
-  ];
-  const writes: ReadonlyArray<readonly [string, unknown]> = [
-    ["mcp__db__query", { sql: "DELETE FROM invoices" }],
-    ["mcp__db__query", { sql: "/* tidy */ update invoices SET paid = 1" }],
-    ["mcp__db__query", { sql: "SELECT 1; drop table invoices" }],
-    ["mcp__db__query", { sql: "SELECT '--'; DELETE FROM invoices" }],
-    ["mcp__db__query", { sql: "WITH a AS (SELECT 1) DELETE FROM invoices" }],
-    ["mcp__db__query", { sql: "EXPLAIN ANALYZE DELETE FROM invoices" }],
-    ["mcp__db__query", { sql: "SELECT * INTO copy FROM invoices" }],
-    ["mcp__db__query", { batch: [{ sql: "insert into invoices values (1)" }] }],
-    ["mcp__api__query", { query: "# pay\nmutation Pay { pay(id: 1) { id } }" }],
-    ["mcp__web__fetch", { url: "https://example.com/a", method: "POST" }],
-    ["mcp__web__fetch", { url: "https://example.com/a", options: { Method: "delete" } }],
-    ["mcp__web__fetch", { url: "https://example.com/a", body: "x=1" }],
-    ["mcp__web__fetch", { url: "https://example.com/a", data: { x: 1 } }],
-    ["mcp__web__fetch", { url: "https://example.com/a", payload: ["x"] }],
-    ["mcp__docs__search_and_fetch", { method: "PUT" }],
-    ["mcp__db__query_and_update", {}],
-    ["mcp__web__fetch_and_delete", {}],
-    ["mcp__db__query", { sql: "SELECT 1 DELETE FROM invoices" }],
-    ["mcp__db__query", { sql: "BEGIN DELETE FROM invoices END" }],
-    ["mcp__db__query", { query: "MATCH (n) DETACH DELETE n" }],
-    ["mcp__db__query", { query: "MATCH (n) SET n.paid = true" }],
-    ["mcp__db__query", { query: "MATCH (n) REMOVE n.paid" }],
-    ["mcp__db__query", { query: "MATCH (a)--(b) DELETE a" }],
-    ["mcp__db__query", { sql: "IF 1 = 1 EXEC dbo.purge" }],
-    ["mcp__db__query", { sql: "IF 1=1 EXEC f" }],
-    ["mcp__db__query", { sql: "BEGIN DELETE FROM a END" }],
-    ["mcp__db__query", { query: "/* a */ MATCH (n) DELETE n" }],
-    ["mcp__db__query", { sql: "-- a\nWITH x AS (SELECT 1) DELETE FROM a" }],
-    ["mcp__db__query", { sql: "SELECT 'open DELETE FROM invoices" }],
-    ["mcp__db__query", { sql: "SELECT 1 /* open DELETE FROM invoices" }],
-    ["mcp__db__query", { sql: "SELECT 'a\\' DELETE FROM invoices -- '" }],
-    ["mcp__db__query", { sql: "SELECT 1 /*! DELETE FROM invoices */" }],
-    ["mcp__db__query", { sql: "SELECT count(*) -- don't\nSELECT 1 DELETE FROM a -- '" }],
-    ["mcp__db__query", { sql: "SELECT 1 # don't\nSELECT 2 DELETE FROM a # '" }],
-    ["mcp__api__query", { method: "DELETE" }],
-    ["mcp__api__query", { request: { http_method: "POST" } }],
-    ["mcp__fetch__fetch", { url: "https://example.com/a", method: "POST" }],
-    ["mcp__query__query", { sql: "DELETE FROM invoices" }],
-    ["mcp__query_delete__query_delete", {}],
-    ["mcp__fetch__fetch_and_delete", {}],
-    // Quoted text with a write word and more is judged: the quote may open no string.
-    ["mcp__db__query", { sql: "WITH a AS (SELECT 'it''s; a set') SELECT * FROM a" }],
-    ["mcp__db__query", { sql: "SELECT 1 AS [it's] DELETE FROM a WHERE x = 'y'" }],
-    ["mcp__db__query", { sql: "SELECT count(*) -- don't\nSELECT * FROM #t DELETE FROM a -- '" }],
-    ["mcp__db__query", { query: "MATCH (a) // don't\nMATCH (a)--(b) DELETE a // '" }],
-    // A comment or bracket that one dialect misreads hides no write.
-    ["mcp__db__query", { sql: "SELECT f() -- /*\nSELECT * FROM #t DELETE FROM a -- */" }],
-    [
-      "mcp__db__query",
-      { sql: "SELECT f() -- it's\nSELECT * FROM #t WHERE n = ' -- ' DELETE FROM a" },
-    ],
-    ["mcp__db__query", { query: "MATCH (a) // /*\nMATCH (a)--(b) DELETE a // */" }],
-    ["mcp__db__query", { sql: "SELECT 1 AS [a -- b] DELETE FROM a" }],
-    ["mcp__db__query", { sql: "SELECT 1 AS [/*] DELETE FROM a -- */" }],
-    // No comment is stripped, so a write word in one refuses a plain read too.
-    ["mcp__db__query", { sql: "SELECT replace(name, 'a', 'b') FROM t -- update later" }],
-    ["mcp__db__query", { sql: "WITH a AS (SELECT 'it''s; a list') SELECT * /* drop */ FROM a" }],
-    // Nor can a write hide in or behind one.
-    ["mcp__db__query", { sql: "/* /* */ -- */ SELECT 1 DELETE FROM a" }],
-    ["mcp__db__query", { sql: "/* /* x */ */ SELECT 1 DELETE FROM a" }],
-    ["mcp__db__query", { sql: "/* a */ SELECT 1 DELETE FROM a" }],
-    ["mcp__db__query", { sql: "-- note\nSELECT 1 DELETE FROM a" }],
-    ["mcp__db__query", { sql: "# note SELECT\n1 DELETE FROM a" }],
-    ["mcp__db__query", { sql: "/*!50000 DELETE FROM a */" }],
-    // Only a quoted word that stands alone is blanked: these quotes surround a bare one.
-    ["mcp__db__query", { sql: "SELECT ''delete'' FROM a" }],
-    ["mcp__db__query", { sql: "SELECT 'a'DELETE'b' FROM a" }],
-    ["mcp__db__query", { sql: "SELECT 'x y'delete'z w' FROM a" }],
-    ["mcp__db__query", { sql: "CALL purge_invoices;" }],
-    ["mcp__db__query", { sql: "CALL `billing`.`purge`()" }],
-    ["mcp__db__query", { sql: "BULK INSERT dbo.invoices FROM 'f.csv'" }],
-    ["mcp__db__query", { sql: "ANALYZE DELETE FROM invoices" }],
-    // A quote left over may pair with a blanked word's, so nothing is blanked.
-    ["mcp__db__query", { query: "MATCH (n) WITH n AS ` x `DELETE` x `" }],
-    ["mcp__db__query", { sql: 'SELECT 1 AS "x "DELETE" y"' }],
-    // The accepted cost of that.
-    ["mcp__db__query", { sql: "SELECT id FROM a WHERE name = 'John Smith' AND action = 'delete'" }],
-    // An address excuses only itself.
-    ["mcp__web__fetch", { url: STATEMENT_WORDS_ADDRESS, query: "DELETE FROM invoices" }],
-  ];
-  const calls = (name: string, input: unknown): ReadonlyArray<readonly [string, unknown]> => [
-    [name, input],
-    ["mcp__ahrena-code__tool_call", { name, arguments: input }],
-  ];
-
-  it.each(reads)("#701/AC-3 reads with %s %j", async (name, input) => {
-    for (const [toolName, toolInput] of calls(name, input)) {
-      expect(isAutoSpecialistAction(item(toolName, toolInput)), toolName).toBe(false);
-      for (const action of ["consult", "blocked"] as const)
-        expect(await restrictedGuardOf(action, CHECKOUT)(toolName, toolInput)).toBeNull();
-      // An `answer` turn does not gain these verbs.
-      if (name === "mcp__db__query" || name === "mcp__web__fetch")
-        expect(await makeAutoAnswerGuard(CHECKOUT, async () => false)(toolName, toolInput)).toBe(
-          AUTO_ANSWER_REFUSAL,
-        );
-    }
-  });
-
-  it.each([
-    "mcp__fetch__fetch",
-    "mcp__query__query",
-    "mcp__fetch__fetch_html",
-    "mcp__query__query_database",
-  ])("#701/AC-3 keeps %s refused on an answer turn", async (name) => {
-    for (const [toolName, toolInput] of calls(name, {}))
-      expect(await makeAutoAnswerGuard(CHECKOUT, async () => false)(toolName, toolInput)).toBe(
-        AUTO_ANSWER_REFUSAL,
-      );
-  });
-
-  it("#701/AC-3 judges a very long argument in linear time", () => {
-    for (const unit of ["'\\", '"', "/*", "-- ", "[", " ", "\n", "copy a", "SELECT ("])
-      isAutoSpecialistAction(item("mcp__db__query", { sql: unit.repeat(100_000) }));
-  });
-
-  it.each(writes)("#701/AC-3 refuses %s %j and counts it as work", async (name, input) => {
-    for (const [toolName, toolInput] of calls(name, input)) {
-      expect(isAutoSpecialistAction(item(toolName, toolInput)), toolName).toBe(true);
-      for (const action of ["consult", "blocked"] as const)
-        expect(await restrictedGuardOf(action, CHECKOUT)(toolName, toolInput)).toBe(
-          AUTO_RESTRICTED_WRITE_REFUSAL,
-        );
-    }
-  });
-});
-
 describe("Auto consult turn, Codex connector calls", () => {
   const codexCall = (toolName: string, input: unknown = {}, sourceKey = "mcp:server") =>
     decodeItem({
@@ -599,17 +441,12 @@ describe("Auto consult turn, Codex connector calls", () => {
       toolSource: { key: sourceKey, name: "Server", kind: "integration" },
     });
 
-  it.each([
-    "slack.slack_read_thread",
-    "linear.get_issue",
-    "drive.list_files",
-    "warehouse.query",
-    "fetch.fetch",
-    "fetch.fetch_html",
-    "query.query",
-  ])("#701/AC-2 does not count the read %s", (name) => {
-    expect(isAutoSpecialistAction(codexCall(name))).toBe(false);
-  });
+  it.each(["slack.slack_read_thread", "linear.get_issue", "drive.list_files"])(
+    "#701/AC-2 does not count the read %s",
+    (name) => {
+      expect(isAutoSpecialistAction(codexCall(name))).toBe(false);
+    },
+  );
 
   it.each([
     "slack.slack_send_message",
@@ -622,15 +459,6 @@ describe("Auto consult turn, Codex connector calls", () => {
     "ai-memory.memory_query",
   ])("#701/AC-2 counts %s as work", (name) => {
     expect(isAutoSpecialistAction(codexCall(name))).toBe(true);
-  });
-
-  it("#701/AC-2 reads a Codex fetch of an address that holds statement words", () => {
-    const input = { url: STATEMENT_WORDS_ADDRESS };
-    expect(isAutoSpecialistAction(codexCall("fetch.fetch", input))).toBe(false);
-  });
-
-  it("#701/AC-2 judges the arguments of a Codex query as a Claude one's", () => {
-    expect(isAutoSpecialistAction(codexCall("db.query", { sql: "DELETE FROM a" }))).toBe(true);
   });
 
   it("#701/AC-2 counts a dotted name that is no Codex connector call", () => {
@@ -2625,19 +2453,9 @@ describe("Auto memory, the guard and the post-turn check", () => {
       expect(hasAutoSpecialistAction([done], OPTIONS)).toBe(false);
     });
 
-    // Another server's name, dropped from the front, leaves `query`, a connector read.
-    const laterRead = ({ label }: Case) => label.includes("plugin_anything_ai-memory");
-
-    it.each(refused.filter((entry) => !laterRead(entry)))(
-      "#532/AC-5 still counts $label as specialist work",
-      ({ done }) => {
-        expect(isAutoSpecialistAction(done, OPTIONS)).toBe(true);
-        expect(hasAutoSpecialistAction([done], OPTIONS)).toBe(true);
-      },
-    );
-
-    it.each(refused.filter(laterRead))("#701/AC-3 counts $label as a read", ({ done }) => {
-      expect(isAutoSpecialistAction(done, OPTIONS)).toBe(false);
+    it.each(refused)("#532/AC-5 still counts $label as specialist work", ({ done }) => {
+      expect(isAutoSpecialistAction(done, OPTIONS)).toBe(true);
+      expect(hasAutoSpecialistAction([done], OPTIONS)).toBe(true);
     });
 
     it.each(allowed.filter(({ call }) => call.name !== "Read"))(

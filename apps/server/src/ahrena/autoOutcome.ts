@@ -21,7 +21,6 @@ import {
 import { canAccessMemoryFile, canWriteMemoryFile, isAiMemoryReadTool } from "./autoMemory.ts";
 import { judgeExport, makeWritePolicy, pathExists, type WriteRootOptions } from "./writeRoots.ts";
 import { isProtectedBuiltinRead } from "./builtinReads.ts";
-import { argumentsAskForWrite } from "./connectorArguments.ts";
 
 export const specialistTaskActive = (threadId: ThreadId): string =>
   `This specialist task is already active in ${threadId}. Continue it or reuse its original clientRequestId.`;
@@ -349,17 +348,13 @@ function refusedConnectorCall(
   toolInput: unknown,
   memoryRoot: string | undefined,
 ): boolean | null {
-  const relayed = resolveAhrenaMcpToolName(toolName) === "tool_call";
-  const target = relayed ? relayedTool(toolInput) : toolName;
+  const target =
+    resolveAhrenaMcpToolName(toolName) === "tool_call" ? relayedTool(toolInput) : toolName;
   if (typeof target !== "string" || !target.startsWith("mcp__")) return null;
   const ownTool = resolveAhrenaMcpToolName(target) !== null;
   if (ownTool || isT3McpServerName(target.split("__")[1] ?? "")) return null;
   if (isAiMemoryReadTool(target)) return memoryRoot === undefined;
-  if (isRefusedUnderAnswer(target, undefined, CONNECTOR_ONLY_READ_VERBS)) return true;
-  return argumentsAskForWrite(
-    nameTokens(target.split("__").slice(2).join("__")),
-    relayed ? recordOf(toolInput).arguments : toolInput,
-  );
+  return isRefusedUnderAnswer(target);
 }
 
 // True when any item of one run is specialist work. The items are judged in order, the way the run made
@@ -608,7 +603,6 @@ const ANSWER_ALLOWED_AHRENA_TOOLS = new Set([
 
 // First word of a tool name that only reads; every other first word is refused, known or not.
 // `query` and `fetch` are not here: a SQL tool runs UPDATE and a URL fetcher can send data out.
-// Only `refusedConnectorCall` adds them, and it judges the arguments too; an `answer` turn does not.
 const READ_VERBS = new Set([
   "get",
   "list",
@@ -622,9 +616,6 @@ const READ_VERBS = new Set([
   "download",
   "whoami",
 ]);
-
-const CONNECTOR_ONLY_READ_VERBS: ReadonlySet<string> = new Set(["query", "fetch"]);
-const NO_VERBS: ReadonlySet<string> = new Set();
 
 // A write verb anywhere after the first word makes the tool a write (`find_and_replace`,
 // `get_or_create_page`), in any inflection (`sends`, `creating`, `submitted`). A trailing plural
@@ -740,14 +731,10 @@ function hasWriteVerb(tokens: ReadonlyArray<string>): boolean {
   );
 }
 
-// Refused unless the verb, the first word after the server's own (`claude_ai_Slack`), is a read and
-// no later word, server words included, is a write. `moreReads` are verbs the caller also takes as
-// reads, first or later; a tool that opens with one has it as its verb even if it is a server word.
-function isRefusedUnderAnswer(
-  toolName: string,
-  memoryRoot?: string,
-  moreReads: ReadonlySet<string> = NO_VERBS,
-): boolean {
+// A tool is refused unless its verb, the first word left once the server's own words
+// (`claude_ai_Slack` -> claude, ai, slack) are dropped from the front, is a read and no later
+// word is a write. A server word later in the name is judged like any other word.
+function isRefusedUnderAnswer(toolName: string, memoryRoot?: string): boolean {
   if (memoryRoot !== undefined && isAiMemoryReadTool(toolName)) return false;
   const ahrena = resolveAhrenaMcpToolName(toolName);
   if (ahrena !== null && ANSWER_ALLOWED_AHRENA_TOOLS.has(ahrena)) return false;
@@ -757,10 +744,8 @@ function isRefusedUnderAnswer(
   const serverTokens = new Set(nameTokens(server));
   const toolTokens = nameTokens(tool.join("__"));
   const firstOwn = toolTokens.findIndex((token) => !serverTokens.has(token));
-  const verbAt = moreReads.has(toolTokens[0] ?? "") ? 0 : firstOwn;
-  const [verb, ...rest] = verbAt === -1 ? [] : toolTokens.slice(verbAt);
-  if (verb === undefined || !(READ_VERBS.has(verb) || moreReads.has(verb))) return true;
-  return hasWriteVerb(rest.filter((word) => !moreReads.has(word)));
+  const [verb, ...rest] = firstOwn === -1 ? [] : toolTokens.slice(firstOwn);
+  return verb === undefined || !READ_VERBS.has(verb) || hasWriteVerb(rest);
 }
 
 const OUTBOUND_VERBS = new Set(["send", "reply", "post", "comment"]);
