@@ -7,6 +7,10 @@ import {
   type SourceControlDefinition,
   UNKNOWN_SOURCE_CONTROL_CLIENT,
 } from "@t3tools/client-runtime/source-control-clients";
+import {
+  environmentAllowsPullRequestReview,
+  offersPullRequestReview,
+} from "@t3tools/client-runtime/state/pull-request-review";
 
 import { type M, mSource, msg } from "gt-react";
 
@@ -75,10 +79,13 @@ export async function showPullRequestLinkContextMenu(
   const m = await app.messages();
   const api = app.localApi();
   if (!api) return;
-  const canReview =
-    review.state === "open" &&
-    app.readServerConfig(review.environmentId)?.settings.frameworkAgentCatalogEnabled !== false &&
-    !app.scopeDenied(review.environmentId, AuthOrchestrationOperateScope);
+  const canReview = offersPullRequestReview(
+    review.state,
+    environmentAllowsPullRequestReview(
+      !app.scopeDenied(review.environmentId, AuthOrchestrationOperateScope),
+      app.readServerConfig(review.environmentId)?.settings,
+    ),
+  );
   let action: PullRequestLinkContextMenuAction | null = null;
   try {
     action = await api.contextMenu.show(

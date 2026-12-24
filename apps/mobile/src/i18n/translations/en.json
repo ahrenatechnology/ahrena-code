@@ -1645,6 +1645,7 @@
   "1ce483a90af73eba": "Loading activity…",
   "d7035804eab40896": "No activity matches these filters.",
   "cbe632ee7db74b5b": "More activity is available on the provider.",
+  "4aa549a5d5d1abf0": "Start review",
   "9cafaac53d033b63": "Allow edits from maintainers",
   "30eb15110eddb5cc": ["Open on ", ["provider"]],
   "8a1f9bbe21d7c3c8": "Previous",
@@ -1857,6 +1858,7 @@
     ]
   ],
   "293787b26fcef422": "Pending review · Tap to edit",
+  "2b28f45376f05f99": "Could not start the review",
   "98addeb0484faed6": [
     "Open ",
     [

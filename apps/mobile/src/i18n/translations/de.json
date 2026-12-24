@@ -1659,6 +1659,7 @@
   "1ce483a90af73eba": "Aktivität wird geladen…",
   "d7035804eab40896": "Keine Aktivität entspricht diesen Filtern.",
   "cbe632ee7db74b5b": "Weitere Aktivität ist beim Anbieter verfügbar.",
+  "4aa549a5d5d1abf0": "Review starten",
   "9cafaac53d033b63": "Änderungen durch Maintainer erlauben",
   "30eb15110eddb5cc": ["Auf ", ["provider"], " öffnen"],
   "8a1f9bbe21d7c3c8": "Zurück",
@@ -1858,6 +1859,7 @@
     ]
   ],
   "293787b26fcef422": "Ausstehendes Review · Zum Bearbeiten tippen",
+  "2b28f45376f05f99": "Review konnte nicht gestartet werden",
   "98addeb0484faed6": [
     [
       "term",
