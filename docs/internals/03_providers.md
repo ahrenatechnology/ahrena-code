@@ -62,6 +62,41 @@ and permission claims match what the protocol can enforce.
 - **Reject conversation rollback before touching files** when the provider cannot roll back its
   conversation (see [checkpoints](./01_architecture.md#turn-completion-and-checkpoints)).
 
+## Capability parity across providers
+
+Ahrena Code is a harness for any coding agent, not a Claude Code front end with extras. An agent
+capability that works on one provider and silently not on another makes the product depend on
+which model the user picked, so a change is held to these conditions:
+
+1. **Every agent capability reaches every provider.** A capability an agent uses or a user triggers
+   (a tool, a guard, a prompt section, memory, steering, quota accounting) works the same on each
+   provider adapter. The provider-neutral part (the table, the policy, the setting) lives outside
+   the adapters, and each adapter only wires it in.
+2. **A different mechanism is not a reason to skip a provider.** When a provider offers the
+   capability through another mechanism, implement it there. For example, `gh` steering runs as a
+   PreToolUse hook on Claude (`Adapters/claudeGhApiGuard.ts`) over the neutral table in
+   `githubToolGuard.ts`; on Codex the same table belongs in its command-approval path
+   ([#724](https://github.com/ahrenatechnology/ahrena-code/issues/724)).
+3. **The only exception is a provider that cannot support it.** That is a provider whose protocol or
+   CLI offers no mechanism for the capability at all, shown by its documentation or protocol, not
+   one whose mechanism is merely different or unfamiliar.
+4. **A gap is declared in the pull request, with its follow-up issue.** A pull request that leaves
+   a provider out says in its `## Providers` section which provider, why it cannot be covered, and
+   links the follow-up issue that tracks it. Where the gap is user-visible, the user doc for the
+   feature says so too.
+5. **An undeclared provider-only capability is a defect.** "Claude only" in a commit, a pull
+   request or the code, without the declaration of condition 4, requests changes in review,
+   however small the change.
+
+The `Provider parity` workflow ([provider-parity.cjs](../../.github/scripts/provider-parity.cjs))
+decides the mechanical part: a pull request that changes a provider-named file, or says a
+capability is for one provider only, fails until its `## Providers` section is filled in and every
+gap it names links an issue. Whether a claimed gap is genuine (condition 3) and whether another
+mechanism exists (condition 2) is the reviewer's judgment, made from the provider's documentation.
+
+The rule covers capabilities Ahrena gives agents. It does not ask Ahrena to wrap every feature of a
+provider's own product, nor to show identical options where providers expose different native ones.
+
 ## Process, setup, and security boundaries
 
 - **Health checks must stay passive.** Background status and model probes must never open a session

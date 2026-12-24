@@ -21,6 +21,13 @@ explain why those changes are needed for the same fix. Split independent fixes. 
 Ahrena Code maintainer. State which category applies. Link the bug issue or
 explain why a small, obvious fix needs no issue. Maintainers verify scope during review. -->
 
+## Providers
+
+<!-- Required when the change touches a provider-named file or behaves differently per provider.
+Say which providers the change covers. For each provider it leaves out, say why that provider
+cannot support it and link the follow-up issue, e.g. "Codex: not supported, no hook API (#123)".
+See docs/internals/03_providers.md#capability-parity-across-providers. -->
+
 ## Verification
 
 <!-- Describe the focused tests or manual checks you ran and the observed results
