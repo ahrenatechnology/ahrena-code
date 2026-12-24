@@ -725,6 +725,15 @@ export type AutoAnswerVerdict =
       readonly omitted: ReadonlyArray<string>;
     };
 
+/** What Auto's web-fetch checks are told of a turn's tool results. Neither call throws. */
+export interface AutoToolObserver {
+  readonly toolResult: (toolName: string, toolInput: unknown, toolResponse: unknown) => void;
+  /** Memory files the provider put in context without a tool call. */
+  readonly memoryRecall: (
+    memories: ReadonlyArray<{ readonly path: string; readonly content?: string | undefined }>,
+  ) => void;
+}
+
 export interface ProviderAdapterTurnInput {
   /** Internal recovery gate. Never serialized into a prompt or accepted from client RPC. */
   readonly recoveryEligibility?: {
@@ -734,10 +743,12 @@ export interface ProviderAdapterTurnInput {
     readonly revalidate: () => Effect.Effect<boolean>;
   };
   /**
-   * Internal. Set for an Auto turn the runtime recorded as `answer`: returns why a tool call must be
-   * refused before it runs, or null. Adapters with a pre-execution hook that names the tool call it.
+   * Internal. Set for an Auto turn: returns why a tool call must be refused before it runs, or null.
+   * Adapters with a pre-execution hook that names the tool call it.
    */
   readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<AutoAnswerVerdict>;
+  /** Internal. Set beside the guard: adapters with a post-execution hook report each result to it. */
+  readonly autoToolObserver?: AutoToolObserver;
   readonly agentFeedback?: AgentFeedbackMode;
   readonly appThread: OrchestrationV2AppThread;
   /** Canonical application-owned role, resolved by the shared session manager. */

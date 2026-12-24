@@ -1,14 +1,18 @@
+import {
+  CREDENTIAL_URL,
+  EMAIL,
+  JWT,
+  looksRandom,
+  RANDOM_RUN_LENGTH,
+  TOKEN_PREFIX,
+} from "../sensitiveText.ts";
+
 const FEEDBACK_TEXT_MAX_CHARS = 300;
 
 const REDACTED = "[redacted]";
 
 const escapeRegExp = (value: string) => value.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
-const TOKEN_PREFIX =
-  /\b(?:sk-|sk_live_|pk_live_|rk_live_|gh[pousr]_|github_pat_|glpat-|xox[abprs]-|xapp-|npm_|hf_|AIza|AKIA|ASIA)[A-Za-z0-9_-]{8,}/gu;
-const JWT = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/gu;
-const CREDENTIAL_URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@]+@\S+/giu;
-const EMAIL = /[A-Za-z0-9.!#$%&'*+=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/gu;
 // Where an absolute path starts: `/a/`, `~/` or `~\`, `file://`, a drive, UNC, or a redacted known
 // prefix.
 const pathStart = (outside: string) =>
@@ -35,21 +39,6 @@ const PATH_START = [
 const PATH = new RegExp(String.raw`(?:${PATH_START})[^\n]*`, "gu");
 // Runs last: a long run that already holds a redaction goes whole, whatever is left of it.
 const LONG_RUN = /(?:[A-Za-z0-9_+=-]|\[redacted\])+/gu;
-
-const entropy = (value: string) => {
-  const counts = new Map<string, number>();
-  for (const char of value) counts.set(char, (counts.get(char) ?? 0) + 1);
-  let bits = 0;
-  for (const count of counts.values()) {
-    const probability = count / value.length;
-    bits -= probability * Math.log2(probability);
-  }
-  return bits;
-};
-
-// Long identifiers such as tool names have few digits; keys, hashes and ids have many.
-const looksRandom = (value: string) =>
-  (value.match(/\d/gu)?.length ?? 0) >= 2 && /[A-Za-z]/u.test(value) && entropy(value) >= 3.5;
 
 /** Replaces the union of what the patterns and values match, so overlaps redact whole. */
 const redactAll = (text: string, patterns: ReadonlyArray<RegExp>) => {
@@ -115,7 +104,9 @@ export function scrubFeedbackText(
     .replaceAll(QUOTED_PATH, (quoted) => `${quoted[0]}${REDACTED}${quoted[0]}`)
     .replaceAll(PATH, REDACTED)
     .replaceAll(LONG_RUN, (run) =>
-      run.length >= 32 && (run.includes(REDACTED) || looksRandom(run)) ? REDACTED : run,
+      run.length >= RANDOM_RUN_LENGTH && (run.includes(REDACTED) || looksRandom(run))
+        ? REDACTED
+        : run,
     );
   const chars = Array.from(scrubbed);
   return {

@@ -790,6 +790,36 @@ describe("ClaudeAdapter GitHub tool steering", () => {
       }),
   );
 
+  it.effect("#690/AC-3 reports each tool result of an Auto session to the web record", () =>
+    Effect.gen(function* () {
+      const seen: unknown[] = [];
+      const opened = queryOptions({
+        ...supervised,
+        autoToolObserver: {
+          toolResult: (...call) => seen.push(call),
+          memoryRecall: () => {},
+        },
+      });
+      const hook = opened.hooks?.PostToolUse?.[0]?.hooks[0];
+      assert.isDefined(hook);
+      const verdict = yield* Effect.promise(() =>
+        hook!(
+          {
+            hook_event_name: "PostToolUse",
+            tool_name: "WebFetch",
+            tool_input: { url: "https://example.com/" },
+            tool_response: { code: 200 },
+          } as never,
+          undefined,
+          { signal: new AbortController().signal },
+        ),
+      );
+      assert.deepEqual(verdict, {});
+      assert.deepEqual(seen, [["WebFetch", { url: "https://example.com/" }, { code: 200 }]]);
+      assert.isUndefined(queryOptions(supervised).hooks?.PostToolUse);
+    }),
+  );
+
   it.effect("steers only reads where an Auto turn's guard passes Ahrena's tools", () =>
     Effect.gen(function* () {
       const opened = queryOptions({ ...supervised, autoAnswerGuard: async () => null });

@@ -2820,6 +2820,15 @@ const denyCdBeforeGit: HookCallback = (hookInput) => {
   );
 };
 
+// Records what a finished call handed out for Auto's web-fetch checks; it decides nothing.
+const reportToolResult =
+  (observer: ProviderAdapter.AutoToolObserver): HookCallback =>
+  async (hookInput) => {
+    if (hookInput.hook_event_name === "PostToolUse")
+      observer.toolResult(hookInput.tool_name, hookInput.tool_input, hookInput.tool_response);
+    return {};
+  };
+
 // Tool calls of a turn the runtime recorded as an Auto `answer`, refused before they run. The
 // session's query outlives turns, so the guard is read per call. It applies to every
 // PreToolUse in the session, including a subagent started in an earlier turn: it fails closed, and
@@ -2939,6 +2948,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
   readonly autoAnswerGuard?: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
+  readonly autoToolObserver?: ProviderAdapter.AutoToolObserver;
   readonly pullRequestGate?: ClaudePullRequestGate;
   readonly githubToolGuard?: ProviderAdapter.ProviderAdapterGitHubToolGuard;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
@@ -3150,6 +3160,9 @@ export function makeClaudeQueryOptions(input: {
       ].join("\n\n"),
     },
     hooks: {
+      ...(input.autoToolObserver === undefined
+        ? {}
+        : { PostToolUse: [{ hooks: [reportToolResult(input.autoToolObserver)] }] }),
       PreToolUse: [
         { matcher: "Bash", hooks: [denyCdBeforeGit] },
         ...(ghGuard === undefined ? [] : [{ matcher: "Bash", hooks: [denyGhApiUse(ghGuard)] }]),
@@ -7451,6 +7464,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         // consult or blocked turn has the narrower one (a file write the user-files check refuses, a
         // shell command that is not read-only). Any other turn has none.
         let autoAnswerGuard: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
+        let autoToolObserver: ProviderAdapter.AutoToolObserver | undefined;
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.
         const resultLedgerUsage = new WeakMap<SDKMessage, ClaudeLedgerUsage>();
         const resultsReportingNewContextWindow = new WeakSet<SDKMessage>();
@@ -15034,6 +15048,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const message = input.message;
           const context = yield* Ref.get(activeTurn);
           const liveQuery = yield* Ref.get(queryContext);
+          if (message.type === "system" && message.subtype === "memory_recall")
+            autoToolObserver?.memoryRecall(message.memories);
           // The API answering again is recovery; a long text or tool input block emits nothing
           // else. Judged here, in arrival order: held and buffered frames are handled later.
           if (
@@ -16285,6 +16301,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? {
                   autoAnswerGuard: async (toolName: string, toolInput: unknown) =>
                     (await autoAnswerGuard?.(toolName, toolInput)) ?? null,
+                  autoToolObserver: {
+                    toolResult: (toolName: string, toolInput: unknown, toolResponse: unknown) =>
+                      autoToolObserver?.toolResult(toolName, toolInput, toolResponse),
+                    memoryRecall: (memories) => autoToolObserver?.memoryRecall(memories),
+                  },
                 }
               : {}),
             supportedDialogKinds: ["resume_return"],
@@ -16607,6 +16628,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               });
             }
             autoAnswerGuard = turnInput.autoAnswerGuard;
+            autoToolObserver = turnInput.autoToolObserver;
             yield* Ref.update(lastTurnRouteByNativeThread, (current) => {
               const updated = new Map(current);
               updated.set(nativeThreadId, {
