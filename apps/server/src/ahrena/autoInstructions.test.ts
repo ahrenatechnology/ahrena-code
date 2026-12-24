@@ -35,6 +35,12 @@ describe("Auto instructions", () => {
     );
   });
 
+  it("#636/AC-5 tells Auto to report a refused send in one line with its reason", () => {
+    expect(autoInstructions("/root", "person-facing")).toMatch(
+      /ahrena_thread_send is refused[^\n]*in one line with the reason/i,
+    );
+  });
+
   it("keeps the routing-correction rule in Auto's prompt and out of the router prompt", () => {
     const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
     const instructions = autoInstructions("/root", "person-facing");
@@ -261,15 +267,11 @@ describe("Auto instruction text never sends the user back to repeat a request", 
     expect(autoInstructions("/root", "person-facing")).toContain("ask the user to continue");
   });
 
-  it("#494/AC-7 carries the never-ask-to-resend instruction in the persona and in the refusal", () => {
-    for (const text of [
-      AutoOutcome.AUTO_ANSWER_REFUSAL,
-      autoInstructions("/root", "person-facing"),
-    ]) {
-      expect(text).toContain(AutoOutcome.AUTO_NO_RESEND_INSTRUCTION);
-      expect(text).toContain("Never ask the user to resend, rephrase or repeat a request");
-      expect(text).toContain("say what was blocked and why in one line");
-    }
+  it("#494/AC-7 carries the never-ask-to-resend instruction in the persona", () => {
+    const text = autoInstructions("/root", "person-facing");
+    expect(text).toContain(AutoOutcome.AUTO_NO_RESEND_INSTRUCTION);
+    expect(text).toContain("Never ask the user to resend, rephrase or repeat a request");
+    expect(text).toContain("say what was blocked and why in one line");
   });
 
   it("#494/AC-7 states the never-ask-to-resend instruction once per Auto turn, in the persona", () => {
@@ -298,7 +300,6 @@ describe("Auto instruction text never sends the user back to repeat a request", 
   });
 
   const RESTRICTED_TEXTS = [
-    AutoOutcome.AUTO_ANSWER_REFUSAL,
     AutoOutcome.AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
     AutoOutcome.AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
     AutoOutcome.AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
@@ -367,13 +368,6 @@ describe("Auto instruction text never sends the user back to repeat a request", 
       expect(forbid, text).toBeGreaterThanOrEqual(0);
       expect(forbid, text).toBeLessThan(text.indexOf(AutoOutcome.AUTO_USER_FILES_INSTRUCTION));
     }
-    // The allowance spliced into the refusal names html_export, so the ban on Ahrena's tools excepts it.
-    expect(AutoOutcome.AUTO_ANSWER_REFUSAL).toContain(
-      "through a connector, the shell or Ahrena's tools (except html_export for the files below), or change a file other than the files for the user allowed below",
-    );
-    expect(AutoOutcome.AUTO_ANSWER_REFUSAL).not.toContain(
-      "the shell or Ahrena's tools, or change a file",
-    );
   });
 });
 
@@ -382,7 +376,6 @@ describe("Auto restricted texts by provider driver", () => {
   const withheld = AutoOutcome.autoRestrictedInstructions({ userFiles: false });
 
   const WITHHELD_TEXTS = [
-    withheld.answerRefusal,
     withheld.coordinationNoAction,
     withheld.coordinationHeldNoAction,
     withheld.coordinationTopicsNoAction,
@@ -417,9 +410,7 @@ describe("Auto restricted texts by provider driver", () => {
     expect(withheld.administrative).toContain(
       "but you must not change files, run commands that write, or send messages or comments yourself.",
     );
-    expect(withheld.answerRefusal).toContain("may write one file");
-    for (const text of WITHHELD_TEXTS.filter((item) => item !== withheld.answerRefusal))
-      expect(text).toContain("send messages or comments yourself");
+    for (const text of WITHHELD_TEXTS) expect(text).toContain("send messages or comments yourself");
   });
 
   it("#494/AC-7 keeps main's gone-thread wording for a turn on another provider", () => {
@@ -434,29 +425,17 @@ describe("Auto restricted texts by provider driver", () => {
   });
 
   it("#494/AC-7 #650/AC-3 keeps the reads in the text for another provider", () => {
-    for (const text of [
-      withheld.answerRefusal,
-      withheld.coordinationNoAction,
-      withheld.administrative,
-    ]) {
+    for (const text of [withheld.coordinationNoAction, withheld.administrative]) {
       expect(text).toContain("read-only shell lookups");
       expect(text).toContain("aws describe-* and list-* operations");
     }
-    const webAgent = "WebFetch, WebSearch or the web-fetch agent with run_in_background: false";
-    for (const text of [offered.answerRefusal, withheld.answerRefusal])
-      expect(text).toContain(`public web pages with ${webAgent}`);
-    expect(autoInstructions("/root", "person-facing")).toContain(
-      `A direct answer may also read public web content with ${webAgent}.`,
-    );
     // A web read counts as specialist work after these turns, so their texts must not offer it.
     for (const texts of [offered, withheld])
-      for (const [key, text] of Object.entries(texts))
-        if (key !== "answerRefusal") expect(text).not.toContain("WebFetch");
+      for (const text of Object.values(texts)) expect(text).not.toContain("WebFetch");
   });
 
   it("#494/AC-7 offers user files in every restricted text for the Claude driver", () => {
     const claudeTexts = [
-      offered.answerRefusal,
       offered.coordinationNoAction,
       offered.coordinationHeldNoAction,
       offered.coordinationTopicsNoAction,
@@ -470,18 +449,18 @@ describe("Auto restricted texts by provider driver", () => {
       expect(text).toContain(AutoOutcome.AUTO_USER_FILES_INSTRUCTION);
       expect(text).toContain("other than the files for the user allowed below");
     }
-    expect(offered.answerRefusal).toBe(AutoOutcome.AUTO_ANSWER_REFUSAL);
     expect(offered.administrative).toBe(AutoOutcome.AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT);
   });
 
-  it("#494/AC-7 carries the never-ask-to-resend instruction in the refusal on every provider", () => {
-    for (const text of [offered.answerRefusal, withheld.answerRefusal])
-      expect(text).toContain(AutoOutcome.AUTO_NO_RESEND_INSTRUCTION);
+  it("#662/AC-5 says in the instructions and in the refusal that a direct answer does the task and asks first", () => {
+    const rule =
+      "do the task with your tools; ask before something irreversible or outward-facing the person did not ask for";
+    expect(autoInstructions("/root", "person-facing")).toContain(`On a direct answer ${rule}.`);
     expect(autoInstructions("/root", "person-facing")).toContain(
-      AutoOutcome.AUTO_NO_RESEND_INSTRUCTION,
+      "the web-fetch agent with run_in_background: false.",
     );
-    for (const text of WITHHELD_TEXTS.filter((item) => item !== withheld.answerRefusal))
-      expect(text).not.toContain("Never ask the user to resend, rephrase or repeat a request");
+    expect(AutoOutcome.AUTO_ANSWER_REFUSAL).toContain(`On a direct answer, ${rule}.`);
+    expect(AutoOutcome.AUTO_ANSWER_REFUSAL).toContain("never ask them to resend or rephrase");
   });
 });
 

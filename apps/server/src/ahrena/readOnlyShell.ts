@@ -1,7 +1,7 @@
-// True only when every simple command of a Bash line is read-only: a tokenizer and a closed allow
-// list, not a shell parser. Allowed: `gh` reads, `git log show status diff`, listed `aws` operations,
-// `pwd`, `echo`, and `ls cat head tail wc` on paths inside the checkout (secret names and `.git`
-// refused, links resolved). `grep`, `find`, a standalone `jq` and any other command are refused.
+// Bash lines in two readings: `isReadOnlyShellCommand`, a closed allow list, and
+// `parseShellCommands`, the commands of any line, for `answerShell.ts`. The first allows `gh` reads,
+// `git log show status diff`, listed `aws` calls, `pwd`, `echo`, `ls cat head tail wc` inside the
+// checkout (no secret names or `.git`); `grep`, `find`, a standalone `jq` and the rest are refused.
 
 import { FILE_COMMANDS } from "./readOnlyFileCommands.ts";
 import { makeReadPolicy, namesSecret, type ReadPolicy, type ReadRootOptions } from "./readRoots.ts";
@@ -84,6 +84,292 @@ function splitSegments(command: string): ReadonlyArray<Words> | null {
   return index !== null && endSegment(scan) ? scan.segments : null;
 }
 
+export interface ShellWord {
+  readonly text: string;
+  // The shell computes it: a variable, a substitution, a glob or a brace expansion.
+  readonly dynamic: boolean;
+  readonly substituted: boolean;
+  // Expanded outside quotes, so it may become any number of words.
+  readonly splits?: boolean;
+}
+
+export interface ShellCommand {
+  readonly words: ReadonlyArray<ShellWord>;
+  // Standard input comes from a pipe, a file or a here-document.
+  readonly fed: boolean;
+  readonly redirects: ReadonlyArray<string>;
+  // The redirect targets that are written to.
+  readonly writes: ReadonlyArray<string>;
+}
+
+interface Heredoc {
+  readonly end: string;
+  readonly literal: boolean;
+  readonly stripTabs: boolean;
+}
+
+interface Lenient {
+  readonly text: string;
+  readonly depth: number;
+  readonly out: Array<ShellCommand>;
+  words: Array<ShellWord>;
+  redirects: Array<string>;
+  writes: Array<string>;
+  word: { text: string; dynamic: boolean; substituted: boolean; splits: boolean } | null;
+  redirecting: "read" | "write" | null;
+  fed: boolean;
+  heredocs: Array<Heredoc>;
+}
+
+const MAX_NESTING = 20;
+
+function grow(state: Lenient, text: string, dynamic = false): void {
+  state.word ??= { text: "", dynamic: false, substituted: false, splits: false };
+  state.word.text += text;
+  state.word.dynamic ||= dynamic;
+}
+
+function closeWord(state: Lenient): void {
+  const word = state.word;
+  if (word === null) return;
+  state.word = null;
+  if (state.redirecting === null) state.words.push(word);
+  else state.redirects.push(word.text);
+  if (state.redirecting === "write") state.writes.push(word.text);
+  state.redirecting = null;
+}
+
+function closeCommand(state: Lenient, pipes = false): void {
+  closeWord(state);
+  if (state.words.length > 0 || state.redirects.length > 0)
+    state.out.push({
+      words: state.words,
+      fed: state.fed,
+      redirects: state.redirects,
+      writes: state.writes,
+    });
+  state.words = [];
+  state.redirects = [];
+  state.writes = [];
+  state.redirecting = null;
+  state.fed = pipes;
+}
+
+// A substitution, a subshell or a process substitution: its commands are judged like any other.
+function nested(state: Lenient, start: number, closer: ")" | "`"): number | null {
+  return scanCommands(state.text, start, closer, state.out, state.depth + 1);
+}
+
+function substitution(state: Lenient, start: number, closer: ")" | "`"): number | null {
+  const end = nested(state, start, closer);
+  if (end === null) return null;
+  grow(state, "$()", true);
+  if (state.word !== null) state.word.substituted = true;
+  return end;
+}
+
+// A `$` or a backtick, quoted or not: what it expands to is not known here.
+function expansion(state: Lenient, index: number): number | null {
+  if (state.text.charAt(index) === "`") return substitution(state, index + 1, "`");
+  if (state.text.charAt(index + 1) === "(") return substitution(state, index + 2, ")");
+  grow(state, "$", true);
+  return index + 1;
+}
+
+function doubleQuoted(state: Lenient, start: number): number | null {
+  grow(state, "");
+  let index: number | null = start;
+  while (index !== null && index < state.text.length) {
+    const ch: string = state.text.charAt(index);
+    const next: string = state.text.charAt(index + 1);
+    if (ch === '"') return index + 1;
+    if (ch === "\\" && next !== "" && '$`"\\\n'.includes(next)) {
+      if (next !== "\n") grow(state, next);
+      index += 2;
+    } else if (ch === "$" || ch === "`") {
+      index = expansion(state, index);
+    } else {
+      grow(state, ch);
+      index += 1;
+    }
+  }
+  return null;
+}
+
+// The bodies that follow this line. Only an unquoted end word lets a body run a substitution.
+function heredocBodies(state: Lenient, start: number): number | null {
+  let index = start;
+  for (const heredoc of state.heredocs.splice(0)) {
+    const body: Array<string> = [];
+    while (index < state.text.length) {
+      const found = state.text.indexOf("\n", index);
+      const stop = found === -1 ? state.text.length : found;
+      const line = state.text.slice(index, stop);
+      index = stop + 1;
+      if ((heredoc.stripTabs ? line.replace(/^\t+/, "") : line) === heredoc.end) break;
+      body.push(line);
+    }
+    if (heredoc.literal) continue;
+    const text = body.join("\n");
+    for (const match of text.matchAll(/\$\(|`/g)) {
+      const closer = match[0] === "`" ? "`" : ")";
+      const at = match.index + match[0].length;
+      if (scanCommands(text, at, closer, state.out, state.depth + 1) === null) return null;
+    }
+  }
+  return index;
+}
+
+// The end word of a here-document, its quotes removed as the shell removes them. Null when it holds
+// an expansion or does not close, so the line cannot be read.
+function heredocEnd(text: string) {
+  const [opening = "", dash = ""] = /^<<(-?)[ \t]*/.exec(text) ?? [];
+  let index = opening.length;
+  let end = "";
+  let literal = false;
+  while (index < text.length && !/[\s;&|<>()]/.test(text.charAt(index))) {
+    const ch = text.charAt(index);
+    if (ch === "$" || ch === "`") return null;
+    if (ch === "'" || ch === '"') {
+      const close = text.indexOf(ch, index + 1);
+      const body = text.slice(index + 1, close);
+      if (close === -1 || /\n/.test(body) || (ch === '"' && /[\\$`]/.test(body))) return null;
+      end += body;
+      index = close + 1;
+      literal = true;
+    } else if (ch === "\\") {
+      end += text.charAt(index + 1);
+      index += 2;
+      literal = true;
+    } else {
+      end += ch;
+      index += 1;
+    }
+  }
+  if (end === "" && !literal) return null;
+  return { end, literal, stripTabs: dash === "-", length: index };
+}
+
+function redirection(state: Lenient, index: number): number | null {
+  const rest = state.text.slice(index);
+  if (/^[<>]\(/.test(rest)) return substitution(state, index + 2, ")");
+  // A number joined to the operator is a file descriptor, not an argument.
+  if (state.word !== null && /^\d+$/.test(state.word.text)) state.word = null;
+  closeWord(state);
+  if (rest.startsWith("<<") && !rest.startsWith("<<<")) {
+    const found = heredocEnd(rest);
+    if (found === null) return null;
+    const { length, ...heredoc } = found;
+    state.heredocs.push(heredoc);
+    state.fed = true;
+    return index + length;
+  }
+  const [operator] = /^(?:<<<|<>|<&|>>|>&|>\||&>>|&>|<|>)/.exec(rest) ?? [""];
+  if (operator.startsWith("<")) state.fed = true;
+  const descriptor = operator.endsWith("&") ? /^(?:\d+|-)/.exec(rest.slice(operator.length)) : null;
+  if (descriptor !== null) return index + operator.length + descriptor[0].length;
+  state.redirecting = operator.startsWith("<") && operator !== "<>" ? "read" : "write";
+  return index + operator.length;
+}
+
+function lenientStep(state: Lenient, index: number): number | null {
+  const ch = state.text.charAt(index);
+  const next = state.text.charAt(index + 1);
+  if (ch === " " || ch === "\t" || ch === "\r") {
+    closeWord(state);
+    return index + 1;
+  }
+  if (ch === "\n") {
+    closeCommand(state);
+    return heredocBodies(state, index + 1);
+  }
+  if (ch === "\\") {
+    if (next !== "\n") grow(state, next);
+    return index + 2;
+  }
+  if (ch === "'") {
+    const end = state.text.indexOf("'", index + 1);
+    if (end === -1) return null;
+    grow(state, state.text.slice(index + 1, end));
+    return end + 1;
+  }
+  if (ch === '"') return doubleQuoted(state, index + 1);
+  if (ch === "$" || ch === "`") {
+    const end = expansion(state, index);
+    if (state.word !== null) state.word.splits = true;
+    return end;
+  }
+  if (ch === "<" || ch === ">" || (ch === "&" && next === ">")) return redirection(state, index);
+  if (ch === ";" || ch === "&" || ch === "|") {
+    const doubled = next === ch;
+    closeCommand(state, ch === "|" && !doubled);
+    return index + (doubled || (ch === "|" && next === "&") ? 2 : 1);
+  }
+  if (ch === "(") {
+    closeCommand(state, state.fed);
+    return nested(state, index + 1, ")");
+  }
+  // A `)` nobody opened ends a `case` pattern.
+  if (ch === ")") {
+    closeCommand(state);
+    return index + 1;
+  }
+  if (ch === "#" && state.word === null) {
+    const end = state.text.indexOf("\n", index);
+    return end === -1 ? state.text.length : end;
+  }
+  const expands =
+    ch === "*" ||
+    ch === "?" ||
+    (ch === "[" && state.word !== null) ||
+    (ch === "{" && !/^[\s}]?$/.test(next));
+  grow(state, ch, expands);
+  if (ch === "{" && expands && state.word !== null) state.word.splits = true;
+  return index + 1;
+}
+
+function scanCommands(
+  text: string,
+  start: number,
+  closer: ")" | "`" | null,
+  out: Array<ShellCommand>,
+  depth: number,
+): number | null {
+  if (depth > MAX_NESTING) return null;
+  const state: Lenient = {
+    text,
+    depth,
+    out,
+    words: [],
+    redirects: [],
+    writes: [],
+    word: null,
+    redirecting: null,
+    fed: false,
+    heredocs: [],
+  };
+  let index: number | null = start;
+  while (index !== null && index < text.length) {
+    if (text.charAt(index) === closer) {
+      closeCommand(state);
+      return index + 1;
+    }
+    index = lenientStep(state, index);
+  }
+  if (index === null || closer !== null) return null;
+  closeCommand(state);
+  return index;
+}
+
+/**
+ * Every simple command a shell line would run, those inside substitutions and subshells included,
+ * for a judgement that accepts what it cannot prove harmless. Null when the line cannot be read.
+ */
+export function parseShellCommands(line: string): ReadonlyArray<ShellCommand> | null {
+  const out: Array<ShellCommand> = [];
+  return scanCommands(line, 0, null, out, 0) === null ? null : out;
+}
+
 const optionName = (arg: string): string => {
   const equals = arg.indexOf("=");
   return arg.startsWith("--") && equals !== -1 ? arg.slice(0, equals) : arg;
@@ -95,7 +381,7 @@ const isLongOption = (arg: string, names: ReadonlySet<string>): boolean =>
 // True when `arg` is `--name`, with or without `=value`, and `name` is the whole of one of `names`
 // or a prefix of it. getopt_long, argparse and git's parser accept any unambiguous prefix of a long
 // option, so a refusal by exact name is not enough for those tools.
-function abbreviatesLongOption(arg: string, names: ReadonlyArray<string>): boolean {
+export function abbreviatesLongOption(arg: string, names: ReadonlyArray<string>): boolean {
   if (!arg.startsWith("--")) return false;
   const name = optionName(arg).slice(2);
   return name !== "" && names.some((full) => full.slice(2).startsWith(name));
@@ -148,7 +434,7 @@ function repoValueAt(args: Words, index: number): string | undefined {
   return optionName(arg) === "--repo" ? arg.slice(arg.indexOf("=") + 1) : undefined;
 }
 
-function ghTargetsOtherHost(args: Words): boolean {
+export function ghTargetsOtherHost(args: Words): boolean {
   return args.some((arg, index) => {
     if (arg.startsWith("--host") || arg.includes("://")) return true;
     const repo = repoValueAt(args, index);
@@ -177,7 +463,7 @@ function ghApiMethods(args: Words): ReadonlyArray<string> {
 
 // `gh api` is a GET unless a method, a field or an input body says otherwise. GraphQL goes over
 // POST and may carry a mutation, so it is not a read here.
-function isReadOnlyGhApi(args: Words): boolean {
+export function isReadOnlyGhApi(args: Words): boolean {
   if (args.some((arg) => arg === "graphql")) return false;
   if (!ghFlagsAreSafe(args)) return false;
   const body = args.some(

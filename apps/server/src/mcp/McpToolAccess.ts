@@ -7,6 +7,7 @@ import {
   type RunId,
   type RuntimeMode,
   type ThreadId,
+  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as SourceControlUsage from "@t3tools/source-control-core/server/SourceControlUsage";
 import * as Context from "effect/Context";
@@ -41,6 +42,7 @@ import {
   assertLiveCaller,
   assertTargetWithinLimits,
   type Caller,
+  type CallerLimits,
   loadCaller,
   readCaller,
   unavailable,
@@ -257,28 +259,39 @@ export const writesWithCapability = <P, A, E, R>(handle: (params: P) => Effect.E
     () => writingCaller,
   );
 
+const heldToCallerModes = (caller: Caller, target: OrchestrationV2ThreadShell) =>
+  assertTargetWithinLimits(caller.limits, target, caller.scope.client).pipe(
+    Effect.as(caller.limits),
+  );
+
 export const writesThreads = <P, A, E, R>(
   threads: (params: P) => ReadonlyArray<ThreadId | undefined>,
   handle: (params: P) => Effect.Effect<A, E, R>,
+  /** Refuses a target above what the call may write, and returns the modes it was held to. */
+  holdTarget: (
+    caller: Caller,
+    target: OrchestrationV2ThreadShell,
+  ) => Effect.Effect<CallerLimits, OrchestratorMcpFailure> = heldToCallerModes,
 ) =>
   declare(
     (params: P) =>
       Effect.gen(function* () {
         const caller = yield* writingCaller;
+        let limits = caller.limits;
         for (const threadId of threads(params)) {
           if (threadId === undefined || threadId === caller.scope.thread?.threadId) continue;
           const target = yield* caller.threads
             .getThreadShell(threadId)
             .pipe(Effect.mapError(unavailable));
           if (target !== null && target.deletedAt === null) {
-            yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
+            limits = yield* holdTarget(caller, target);
             yield* assertSameLink(caller, target);
           }
         }
         // Modes can rise after this check; the orchestrator rechecks under lock and records refusal before handlers wrap errors.
         const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
         return yield* handle(params).pipe(
-          Effect.provideService(DispatchModeLimit, { ...caller.limits, refused }),
+          Effect.provideService(DispatchModeLimit, { ...limits, refused }),
           Effect.catch((error) =>
             Effect.flatMap(Ref.get(refused), (refusal) =>
               Effect.fail<E | OrchestratorMcpFailure>(

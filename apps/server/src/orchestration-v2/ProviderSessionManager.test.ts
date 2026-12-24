@@ -779,6 +779,7 @@ function layerTest(input: {
   readonly contextWindowDetailCacheLayer?: typeof ContextWindowDetailCache.layer;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
+  readonly environmentIdentityLayer?: Layer.Layer<ServerEnvironment.ServerEnvironmentIdentity>;
   readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
   readonly toolCallSweepGate?: ToolCallSweepGate;
   /** Every provider event the manager ingests fails to publish. */
@@ -979,6 +980,7 @@ function layerTest(input: {
             : [input.contextWindowDetailCacheLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
+          ...(input.environmentIdentityLayer === undefined ? [] : [input.environmentIdentityLayer]),
           ...(input.toolCallSweepGate === undefined
             ? []
             : [layerGatedToolCallSweepProjectionStore(input.toolCallSweepGate)]),
@@ -1000,6 +1002,8 @@ const fakeEnvironment = ServerEnvironment.ServerEnvironment.of({
   getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-provider-session-manager")),
   getDescriptor: Effect.die("unused"),
 });
+
+const LOCAL_TARGET = { target: { environmentId: "environment-provider-session-manager" } };
 
 const layerTestMcpRegistry = Layer.effect(
   McpSessionRegistry.McpSessionRegistry,
@@ -3698,6 +3702,16 @@ it.effect.each([
     guarded: true,
     requestedThreadSend: true,
   },
+  {
+    name: "#662 resumed answer turn may delegate on this machine by its environment id",
+    accepted: true,
+    interaction: "status",
+    decision: "answer",
+    guarded: true,
+    activity: true,
+    toolName: "mcp__ahrena-code__delegate_task",
+    localTarget: true,
+  },
   { name: "observed result", accepted: true, interaction: "result" },
   {
     name: "restart of completion wake",
@@ -3904,7 +3918,12 @@ it.effect.each([
                     ? {
                         type: "dynamic_tool" as const,
                         toolName: scenario.toolName,
-                        input: "toolInput" in scenario ? scenario.toolInput : {},
+                        input:
+                          "localTarget" in scenario
+                            ? LOCAL_TARGET
+                            : "toolInput" in scenario
+                              ? scenario.toolInput
+                              : {},
                         ...("connector" in scenario
                           ? {
                               toolSource: {
@@ -4106,6 +4125,11 @@ it.effect.each([
           )) ?? "",
           "delegate_task",
         );
+        if ("localTarget" in scenario) {
+          assert.isNull(
+            yield* Effect.promise(() => guard!("mcp__ahrena-code__delegate_task", LOCAL_TARGET)),
+          );
+        }
         if ("memory" in scenario) {
           // The runtime's memory folder reaches the guard: a write to the session's own project memory
           // passes; a transcript write and a write to another project's memory do not.
@@ -4168,6 +4192,14 @@ it.effect.each([
           state,
           autoEvidenceReadFailure,
           resumed,
+          ...("localTarget" in scenario
+            ? {
+                environmentIdentityLayer: Layer.succeed(
+                  ServerEnvironment.ServerEnvironmentIdentity,
+                  fakeEnvironment,
+                ),
+              }
+            : {}),
           ...("unenforced" in scenario ? { enforcesAutoAnswerGuard: false } : {}),
           ...("memory" in scenario
             ? {
