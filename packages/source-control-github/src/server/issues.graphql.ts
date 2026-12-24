@@ -221,7 +221,7 @@ export const NodesRepositoryRepository = Schema.Struct({
 export interface NodesRepositoryRepository extends Schema.Struct.Type<typeof NodesRepositoryRepository.fields> {}
 
 /** A repository pull request. */
-export const NodesPullRequest = Schema.Struct({
+export const IssueDetailFieldsClosedByPullRequestsReferencesNodesPullRequest = Schema.Struct({
   /** Identifies the pull request number. */
   number: Shared.Int,
   /** Identifies the pull request title. */
@@ -235,16 +235,16 @@ export const NodesPullRequest = Schema.Struct({
   /** The repository associated with this node. */
   repository: NodesRepositoryRepository
 })
-export interface NodesPullRequest extends Schema.Struct.Type<typeof NodesPullRequest.fields> {}
+export interface IssueDetailFieldsClosedByPullRequestsReferencesNodesPullRequest extends Schema.Struct.Type<typeof IssueDetailFieldsClosedByPullRequestsReferencesNodesPullRequest.fields> {}
 
 /** The connection type for PullRequest. */
-export const PullRequestConnection = Schema.Struct({
+export const IssueDetailFieldsClosedByPullRequestsReferencesPullRequestConnection = Schema.Struct({
   /** Information to aid in pagination. */
   pageInfo: SearchPageInfoPageInfo,
   /** A list of nodes. */
-  nodes: Schema.NullOr(Schema.Array(Schema.NullOr(NodesPullRequest)))
+  nodes: Schema.NullOr(Schema.Array(Schema.NullOr(IssueDetailFieldsClosedByPullRequestsReferencesNodesPullRequest)))
 })
-export interface PullRequestConnection extends Schema.Struct.Type<typeof PullRequestConnection.fields> {}
+export interface IssueDetailFieldsClosedByPullRequestsReferencesPullRequestConnection extends Schema.Struct.Type<typeof IssueDetailFieldsClosedByPullRequestsReferencesPullRequestConnection.fields> {}
 
 /** Represents a 'closed' event on any `Closable`. */
 export const ClosedEvent = Schema.Struct({
@@ -472,7 +472,7 @@ export const IssueDetailFields = Schema.Struct({
   /** A list of comments associated with the Issue. */
   comments: IssueDetailFieldsCommentsIssueCommentConnection,
   /** List of open pull requests referenced from this issue */
-  closedByPullRequestsReferences: Schema.NullOr(PullRequestConnection),
+  closedByPullRequestsReferences: Schema.NullOr(IssueDetailFieldsClosedByPullRequestsReferencesPullRequestConnection),
   /** A list of events, comments, commits, etc. associated with the issue. */
   timelineItems: IssueTimelineItemsConnection
 })
@@ -1072,7 +1072,7 @@ export const IssueCollectionsRepositoryIssueIssue = Schema.Struct({
   /** A list of Users assigned to this object. */
   assignees: Schema.optionalKey(IssueDetailFieldsAssigneesUserConnection),
   /** List of open pull requests referenced from this issue */
-  closedByPullRequestsReferences: Schema.optionalKey(Schema.NullOr(PullRequestConnection))
+  closedByPullRequestsReferences: Schema.optionalKey(Schema.NullOr(IssueDetailFieldsClosedByPullRequestsReferencesPullRequestConnection))
 })
 export interface IssueCollectionsRepositoryIssueIssue extends Schema.Struct.Type<typeof IssueCollectionsRepositoryIssueIssue.fields> {}
 
@@ -1361,5 +1361,118 @@ export declare namespace SetIssueStatus {
   export type Result = typeof SetIssueStatus.result.Type
 }
 
+/** The connection type for ReviewRequest. */
+export const ReviewRequestConnection = Schema.Struct({
+  /** Identifies the total count of items in the connection. */
+  totalCount: Shared.Int
+})
+export interface ReviewRequestConnection extends Schema.Struct.Type<typeof ReviewRequestConnection.fields> {}
+
+/** Represents the rollup for both the check runs and status for a commit. */
+export const StatusCheckRollup = Schema.Struct({
+  /** The combined status for the commit. */
+  state: GraphQL.enumLiterals(Shared.StatusState.literals)
+})
+export interface StatusCheckRollup extends Schema.Struct.Type<typeof StatusCheckRollup.fields> {}
+
+/** Represents a Git commit. */
+export const Commit = Schema.Struct({
+  /** Check and Status rollup information for this commit. */
+  statusCheckRollup: Schema.NullOr(StatusCheckRollup)
+})
+export interface Commit extends Schema.Struct.Type<typeof Commit.fields> {}
+
+/** Represents a Git commit part of a pull request. */
+export const PullRequestCommit = Schema.Struct({
+  /** The Git commit object */
+  commit: Commit
+})
+export interface PullRequestCommit extends Schema.Struct.Type<typeof PullRequestCommit.fields> {}
+
+/** The connection type for PullRequestCommit. */
+export const PullRequestCommitConnection = Schema.Struct({
+  /** A list of nodes. */
+  nodes: Schema.NullOr(Schema.Array(Schema.NullOr(PullRequestCommit)))
+})
+export interface PullRequestCommitConnection extends Schema.Struct.Type<typeof PullRequestCommitConnection.fields> {}
+
+/** A repository pull request. */
+export const IssueClosedByPullRequestsReferencesNodesPullRequest = Schema.Struct({
+  /** Identifies the pull request number. */
+  number: Shared.Int,
+  /** The HTTP URL for this pull request. */
+  url: Shared.URI,
+  /** Identifies the state of the pull request. */
+  state: GraphQL.enumLiterals(Shared.PullRequestState.literals),
+  /** Identifies if the pull request is a draft. */
+  isDraft: Schema.Boolean,
+  /** Identifies the date and time when the object was last updated. */
+  updatedAt: Shared.DateTime,
+  /** Whether or not the pull request can be merged based on the existence of merge conflicts. */
+  mergeable: GraphQL.enumLiterals(Shared.MergeableState.literals),
+  /** Detailed information about the current pull request merge state status. */
+  mergeStateStatus: GraphQL.enumLiterals(Shared.MergeStateStatus.literals),
+  /** The current status of this pull request with respect to code review. */
+  reviewDecision: Schema.NullOr(GraphQL.enumLiterals(Shared.PullRequestReviewDecision.literals)),
+  /** The repository associated with this node. */
+  repository: NodesRepositoryRepository,
+  /** A list of review requests associated with the pull request. */
+  reviewRequests: Schema.NullOr(ReviewRequestConnection),
+  /** A list of commits present in this pull request's head branch not present in the base branch. */
+  commits: PullRequestCommitConnection
+})
+export interface IssueClosedByPullRequestsReferencesNodesPullRequest extends Schema.Struct.Type<typeof IssueClosedByPullRequestsReferencesNodesPullRequest.fields> {}
+
+/** The connection type for PullRequest. */
+export const IssueClosedByPullRequestsReferencesPullRequestConnection = Schema.Struct({
+  /** Information to aid in pagination. */
+  pageInfo: LabelsPageInfoPageInfo,
+  /** A list of nodes. */
+  nodes: Schema.NullOr(Schema.Array(Schema.NullOr(IssueClosedByPullRequestsReferencesNodesPullRequest)))
+})
+export interface IssueClosedByPullRequestsReferencesPullRequestConnection extends Schema.Struct.Type<typeof IssueClosedByPullRequestsReferencesPullRequestConnection.fields> {}
+
+/** An Issue is a place to discuss ideas, enhancements, tasks, and bugs for a project. */
+export const IssuePullRequestsRepositoryIssueIssue = Schema.Struct({
+  /** List of open pull requests referenced from this issue */
+  closedByPullRequestsReferences: Schema.NullOr(IssueClosedByPullRequestsReferencesPullRequestConnection)
+})
+export interface IssuePullRequestsRepositoryIssueIssue extends Schema.Struct.Type<typeof IssuePullRequestsRepositoryIssueIssue.fields> {}
+
+/** A repository contains the content for a project. */
+export const IssuePullRequestsRepositoryRepository = Schema.Struct({
+  /** Returns a single issue from the current repository by number. */
+  issue: Schema.NullOr(IssuePullRequestsRepositoryIssueIssue)
+})
+export interface IssuePullRequestsRepositoryRepository extends Schema.Struct.Type<typeof IssuePullRequestsRepositoryRepository.fields> {}
+
+/** `query IssuePullRequests` */
+export const IssuePullRequests = GraphQL.query("IssuePullRequests", {
+  document: {
+    variables: [
+      { name: "owner", body: "String!" },
+      { name: "name", body: "String!" },
+      { name: "number", body: "Int!" }
+    ],
+    selections: [
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){issue(number:$", "number", "){closedByPullRequestsReferences(first:10 includeClosedPrs:false){pageInfo{hasNextPage}nodes{number url state isDraft updatedAt mergeable mergeStateStatus reviewDecision repository{nameWithOwner}reviewRequests(first:1){totalCount}commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}"] }
+    ],
+    fragments: []
+  },
+  variables: {
+    owner: Schema.String,
+    name: Schema.String,
+    number: Shared.Int
+  },
+  result: Schema.Struct({
+    /** Lookup a given repository by the owner and repository name. */
+    repository: Schema.NullOr(IssuePullRequestsRepositoryRepository)
+  })
+})
+export declare namespace IssuePullRequests {
+  export type Variables = typeof IssuePullRequests.variables.Type
+  export type Result = typeof IssuePullRequests.result.Type
+}
+
 /** Every operation in issues.graphql. */
-export const IssuesGraphQLGroup = GraphQLGroup.make(IssueSearch, IssueDetail, IssueComments, IssueLinkMetadata, IssueNodeId, IssueCommentScope, IssueCandidates, IssueTemplates, IssueViewer, IssueCollections, IssueSearchWithStatus, IssueDetailWithStatus, IssueStatuses, SetIssueStatus)
+export const IssuesGraphQLGroup = GraphQLGroup.make(IssueSearch, IssueDetail, IssueComments, IssueLinkMetadata, IssueNodeId, IssueCommentScope, IssueCandidates, IssueTemplates, IssueViewer, IssueCollections, IssueSearchWithStatus, IssueDetailWithStatus, IssueStatuses, SetIssueStatus, IssuePullRequests)

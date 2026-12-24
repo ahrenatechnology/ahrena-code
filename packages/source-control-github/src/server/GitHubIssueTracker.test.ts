@@ -954,3 +954,129 @@ body:
     }),
   );
 });
+
+/** Answers every alias of one batched read; `node` null is an issue GitHub cannot find. */
+function pendencyTracker(node: (number: number) => unknown) {
+  const queries: string[] = [];
+  const http = HttpClient.make((request) => {
+    if (request.body._tag !== "Uint8Array") return Effect.die("Expected a GraphQL JSON request.");
+    const { query, variables } = decodeVariables(new TextDecoder().decode(request.body.body));
+    queries.push(query);
+    const data: Record<string, unknown> = {};
+    const errors: unknown[] = [];
+    for (const [name, value] of Object.entries(variables)) {
+      const prefix = /^(_\d+_)number$/.exec(name)?.[1];
+      if (prefix === undefined) continue;
+      const found = node(Number(value));
+      data[`${prefix}repository`] = { issue: found };
+      if (found === null) {
+        errors.push({
+          type: "NOT_FOUND",
+          path: [`${prefix}repository`, "issue"],
+          message: "Could not resolve to an Issue.",
+        });
+      }
+    }
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        new Response(JSON.stringify(errors.length === 0 ? { data } : { data, errors }), {
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+  });
+  return { queries, api: GitHubIssueTracker.make.pipe(Effect.provide(transport(http))) };
+}
+
+const linked = (number: number, facts: Record<string, unknown> = {}) => ({
+  number,
+  url: `https://github.com/acme/web/pull/${number}`,
+  state: "OPEN",
+  isDraft: false,
+  updatedAt: "2026-07-01T00:00:00Z",
+  mergeable: "MERGEABLE",
+  mergeStateStatus: "CLEAN",
+  reviewDecision: null,
+  repository: { nameWithOwner: "acme/web" },
+  reviewRequests: { totalCount: 0 },
+  commits: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] },
+  ...facts,
+});
+
+const rollup = (state: string) => ({ nodes: [{ commit: { statusCheckRollup: { state } } }] });
+
+describe("GitHubIssueTracker linked pull requests", () => {
+  const target = { cwd: "/w", host: "github.com", scope: "acme/web" };
+
+  it.effect("#754/AC-4 reads a full batch of issues and their pull requests in one request", () =>
+    Effect.gen(function* () {
+      const test = pendencyTracker(() => ({
+        closedByPullRequestsReferences: { pageInfo: { hasNextPage: false }, nodes: [linked(1)] },
+      }));
+      const api = yield* test.api;
+      const keys = Array.from({ length: 64 }, (_, at) => String(at + 1));
+      const read = yield* api.getIssuePullRequests!({ ...target, keys });
+      expect(test.queries).toHaveLength(1);
+      expect(read.map((entry) => entry.key)).toEqual(keys);
+    }),
+  );
+
+  it.effect("#754/AC-1 decodes the facts that say whose move a pull request is", () =>
+    Effect.gen(function* () {
+      const nodes = [
+        linked(1, {
+          isDraft: true,
+          mergeable: "CONFLICTING",
+          reviewDecision: "REVIEW_REQUIRED",
+          commits: rollup("PENDING"),
+        }),
+        linked(2, {
+          reviewDecision: "CHANGES_REQUESTED",
+          reviewRequests: { totalCount: 1 },
+          mergeStateStatus: "BLOCKED",
+          commits: rollup("FAILURE"),
+        }),
+        // Only an optional check fails: GitHub calls the pull request unstable, not blocked.
+        linked(3, {
+          reviewDecision: "APPROVED",
+          mergeStateStatus: "UNSTABLE",
+          commits: rollup("FAILURE"),
+        }),
+        linked(4, { commits: { nodes: [{ commit: { statusCheckRollup: null } }] } }),
+        linked(5, { state: "MERGED" }),
+      ];
+      const test = pendencyTracker((number) =>
+        number === 2
+          ? null
+          : {
+              closedByPullRequestsReferences: {
+                pageInfo: { hasNextPage: number === 3 },
+                nodes: number === 1 ? nodes : [],
+              },
+            },
+      );
+      const api = yield* test.api;
+      const read = yield* api.getIssuePullRequests!({ ...target, keys: ["1", "2", "3", "x"] });
+      expect(read.map(({ key, truncated }) => [key, truncated])).toEqual([
+        ["1", false],
+        ["3", true],
+      ]);
+      expect(
+        read[0]?.pullRequests.map((pullRequest) => [
+          pullRequest.number,
+          pullRequest.isDraft,
+          pullRequest.hasConflicts,
+          pullRequest.reviewDecision,
+          pullRequest.reviewRequested,
+          pullRequest.checks,
+        ]),
+      ).toEqual([
+        [1, true, true, "review-required", false, "pending"],
+        [2, false, false, "changes-requested", true, "failing"],
+        [3, false, false, "approved", false, "passing"],
+        [4, false, false, null, false, null],
+      ]);
+    }),
+  );
+});

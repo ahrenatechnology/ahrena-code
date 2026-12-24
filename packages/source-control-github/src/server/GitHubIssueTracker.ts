@@ -1,8 +1,10 @@
 import * as Effect from "effect/Effect";
+import * as RequestResolver from "effect/RequestResolver";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { GraphQLClient, GraphQLClientError, GraphQLGroup } from "effect/graphql";
+import { GraphQLClient, GraphQLClientError, GraphQLGroup, GraphQLResolver } from "effect/graphql";
 import {
+  ISSUE_SUMMARY_BATCH_LIMIT,
   IssueTrackerKind,
   type IssueCapabilities,
   type IssueActor,
@@ -34,6 +36,7 @@ import {
   toIssueCandidates,
   toIssueComments,
   toIssueDetail,
+  toIssuePullRequests,
   toIssueSearch,
 } from "./gitHubIssueJson.ts";
 
@@ -144,6 +147,10 @@ const group = GraphQLGroup.merge(
 export const make = Effect.gen(function* () {
   const api = yield* GitHubRest.GitHubRest;
   const client = yield* GraphQLClient.make(group).pipe(Effect.provide(GitHubGraphQlClient.layer));
+
+  const pullRequestsResolver = GraphQLResolver.aliased(client.IssuePullRequests, {
+    batchKey: GitHubGraphQlClient.batchKey,
+  }).pipe(RequestResolver.batchN(ISSUE_SUMMARY_BATCH_LIMIT));
 
   const fail =
     (operation: string) =>
@@ -268,6 +275,29 @@ export const make = Effect.gen(function* () {
             : legacy;
         }),
       ),
+
+    getIssuePullRequests: Effect.fn("GitHubIssueTracker.getIssuePullRequests")(function* (input) {
+      const operation = "getIssuePullRequests";
+      const read = yield* Effect.forEach(
+        input.keys,
+        (key) =>
+          issue({ scope: input.scope, key }, operation).pipe(
+            Effect.flatMap(({ owner, name, number }) =>
+              GraphQLResolver.request({ owner, name, number }, pullRequestsResolver).pipe(
+                graphql(input.host, operation),
+              ),
+            ),
+            Effect.map((result) => toIssuePullRequests(key, result)),
+            // One missing issue fails only its own slice of the batch.
+            Effect.catchIf(
+              (error) => error.reason === "not-found",
+              () => Effect.succeed(null),
+            ),
+          ),
+        { concurrency: "unbounded" },
+      );
+      return read.filter((found) => found !== null);
+    }),
 
     getIssue: Effect.fn("GitHubIssueTracker.getIssue")(function* (input) {
       const { owner, name, number } = yield* issue(input, "getIssue");
@@ -616,6 +646,7 @@ export const make = Effect.gen(function* () {
   return {
     ...tracker,
     listIssues: inRepository(tracker.listIssues),
+    getIssuePullRequests: inRepository(tracker.getIssuePullRequests),
     getIssue: inRepository(tracker.getIssue),
     getIssueLink: inRepository(tracker.getIssueLink),
     getComments: inRepository(tracker.getComments),

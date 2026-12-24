@@ -13,7 +13,11 @@ import type {
   PullRequestState,
 } from "@t3tools/contracts";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
-import type { TrackerIssueSummary } from "@t3tools/source-control-core/server/IssueTracker";
+import type {
+  TrackerIssuePullRequests,
+  TrackerIssueSummary,
+  TrackerPendingPullRequest,
+} from "@t3tools/source-control-core/server/IssueTracker";
 
 import type * as Issues from "./issues.graphql.ts";
 import { toReactions } from "./gitHubPullRequestJson.ts";
@@ -438,4 +442,64 @@ export function decodeCreatedIssueJson(raw: string) {
     number: issue.number,
     url: issue.html_url,
   }));
+}
+
+type PendingPullRequestNode = NonNullable<
+  NonNullable<
+    NonNullable<
+      NonNullable<
+        NonNullable<Issues.IssuePullRequests.Result["repository"]>["issue"]
+      >["closedByPullRequestsReferences"]
+    >["nodes"]
+  >[number]
+>;
+
+/** GitHub calls a pull request these when whatever fails is not required to merge it. */
+const MERGEABLE_DESPITE_CHECKS = new Set(["CLEAN", "HAS_HOOKS", "UNSTABLE"]);
+
+const REVIEW_DECISIONS = {
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes-requested",
+  REVIEW_REQUIRED: "review-required",
+} as const;
+
+function checksOf(node: PendingPullRequestNode): TrackerPendingPullRequest["checks"] {
+  const state = node.commits.nodes?.[0]?.commit.statusCheckRollup?.state;
+  if (state === undefined) return null;
+  if (state === "PENDING" || state === "EXPECTED") return "pending";
+  // The rollup does not say which failure is required, so one that blocks for another reason
+  // (a missing review, a stale branch) with only an optional check failing also reads `failing`.
+  if (state === "SUCCESS" || MERGEABLE_DESPITE_CHECKS.has(node.mergeStateStatus)) return "passing";
+  return "failing";
+}
+
+/** The open linked pull requests of one issue, or null when GitHub did not report them. */
+export function toIssuePullRequests(
+  key: string,
+  result: Issues.IssuePullRequests.Result,
+): TrackerIssuePullRequests | null {
+  const links = result.repository?.issue?.closedByPullRequestsReferences;
+  if (links == null) return null;
+  return {
+    key,
+    truncated: links.pageInfo.hasNextPage,
+    pullRequests: (links.nodes ?? []).flatMap((node) =>
+      node == null || node.state !== "OPEN"
+        ? []
+        : [
+            {
+              repository: node.repository.nameWithOwner,
+              number: node.number,
+              url: node.url,
+              isDraft: node.isDraft,
+              updatedAt: node.updatedAt,
+              hasConflicts: node.mergeable === "CONFLICTING",
+              reviewDecision:
+                node.reviewDecision == null ? null : REVIEW_DECISIONS[node.reviewDecision],
+              reviewRequested: (node.reviewRequests?.totalCount ?? 0) > 0,
+              checks: checksOf(node),
+            },
+          ],
+    ),
+  };
 }
