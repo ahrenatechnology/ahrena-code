@@ -1368,10 +1368,145 @@ export const ReviewRequestConnection = Schema.Struct({
 })
 export interface ReviewRequestConnection extends Schema.Struct.Type<typeof ReviewRequestConnection.fields> {}
 
+/** Branch protection rules that are enforced on the viewer. */
+export const RefUpdateRule = Schema.Struct({
+  /** List of required status check contexts that must pass for commits to be accepted to matching branches. */
+  requiredStatusCheckContexts: Schema.NullOr(Schema.Array(Schema.NullOr(Schema.String)))
+})
+export interface RefUpdateRule extends Schema.Struct.Type<typeof RefUpdateRule.fields> {}
+
+/** Required status check */
+export const StatusCheckConfiguration = Schema.Struct({
+  /** The status check context name that must be present on the commit. */
+  context: Schema.String
+})
+export interface StatusCheckConfiguration extends Schema.Struct.Type<typeof StatusCheckConfiguration.fields> {}
+
+/**
+ * Choose which status checks must pass before the ref is updated. When enabled,
+ * commits must first be pushed to another ref where the checks pass.
+ */
+export const RequiredStatusChecksParameters = Schema.Struct({
+  __typename: Schema.Literal("RequiredStatusChecksParameters"),
+  /** Status checks that are required. */
+  requiredStatusChecks: Schema.Array(StatusCheckConfiguration)
+})
+export interface RequiredStatusChecksParameters extends Schema.Struct.Type<typeof RequiredStatusChecksParameters.fields> {}
+
+/** Types which can be parameters for `RepositoryRule` objects. */
+export const RuleParametersOther = Schema.Struct({
+  __typename: GraphQL.otherTypename<Shared.Typename.RuleParameters>()(["RequiredStatusChecksParameters"])
+})
+export interface RuleParametersOther extends Schema.Struct.Type<typeof RuleParametersOther.fields> {}
+
+/** A repository rule. */
+export const RepositoryRule = Schema.Struct({
+  /** The type of rule. */
+  type: GraphQL.enumLiterals(Shared.RepositoryRuleType.literals),
+  /** The parameters for this rule. */
+  parameters: Schema.NullOr(Schema.Union([
+    RequiredStatusChecksParameters,
+    RuleParametersOther
+  ]))
+})
+export interface RepositoryRule extends Schema.Struct.Type<typeof RepositoryRule.fields> {}
+
+/** The connection type for RepositoryRule. */
+export const RepositoryRuleConnection = Schema.Struct({
+  /** Information to aid in pagination. */
+  pageInfo: LabelsPageInfoPageInfo,
+  /** A list of nodes. */
+  nodes: Schema.NullOr(Schema.Array(Schema.NullOr(RepositoryRule)))
+})
+export interface RepositoryRuleConnection extends Schema.Struct.Type<typeof RepositoryRuleConnection.fields> {}
+
+/** Represents a Git reference. */
+export const Ref = Schema.Struct({
+  /** Branch protection rules that are viewable by non-admins */
+  refUpdateRule: Schema.NullOr(RefUpdateRule),
+  /** A list of rules from active Repository and Organization rulesets that apply to this ref. */
+  rules: Schema.NullOr(RepositoryRuleConnection)
+})
+export interface Ref extends Schema.Struct.Type<typeof Ref.fields> {}
+
+/** A workflow contains meta information about an Actions workflow file. */
+export const Workflow = Schema.Struct({
+  /** The Node ID of the Workflow object */
+  id: Shared.ID,
+  /** The name of the workflow. */
+  name: Schema.String
+})
+export interface Workflow extends Schema.Struct.Type<typeof Workflow.fields> {}
+
+/** A workflow run. */
+export const WorkflowRun = Schema.Struct({
+  /** The event that triggered the workflow run */
+  event: Schema.String,
+  /** A number that uniquely identifies this workflow run in its parent workflow. */
+  runNumber: Shared.Int,
+  /** The workflow executed in this workflow run. */
+  workflow: Workflow
+})
+export interface WorkflowRun extends Schema.Struct.Type<typeof WorkflowRun.fields> {}
+
+/** A check suite. */
+export const CheckSuite = Schema.Struct({
+  /** The workflow run associated with this check suite. */
+  workflowRun: Schema.NullOr(WorkflowRun)
+})
+export interface CheckSuite extends Schema.Struct.Type<typeof CheckSuite.fields> {}
+
+/** A check run. */
+export const CheckRun = Schema.Struct({
+  __typename: Schema.Literal("CheckRun"),
+  /** The name of the check for this check run. */
+  name: Schema.String,
+  /** The current status of the check run. */
+  status: GraphQL.enumLiterals(Shared.CheckStatusState.literals),
+  /** The conclusion of the check run. */
+  conclusion: Schema.NullOr(GraphQL.enumLiterals(Shared.CheckConclusionState.literals)),
+  /** Identifies the date and time when the check run was completed. */
+  completedAt: Schema.NullOr(Shared.DateTime),
+  /** The check suite that this run is a part of. */
+  checkSuite: CheckSuite
+})
+export interface CheckRun extends Schema.Struct.Type<typeof CheckRun.fields> {}
+
+/** Represents an individual commit status context */
+export const StatusContext = Schema.Struct({
+  __typename: Schema.Literal("StatusContext"),
+  /** The name of this status context. */
+  context: Schema.String,
+  /** The state of this status context. */
+  state: GraphQL.enumLiterals(Shared.StatusState.literals)
+})
+export interface StatusContext extends Schema.Struct.Type<typeof StatusContext.fields> {}
+
+/** Types that can be inside a StatusCheckRollup context. */
+export const StatusCheckRollupContextOther = Schema.Struct({
+  __typename: GraphQL.otherTypename<Shared.Typename.StatusCheckRollupContext>()(["CheckRun", "StatusContext"])
+})
+export interface StatusCheckRollupContextOther extends Schema.Struct.Type<typeof StatusCheckRollupContextOther.fields> {}
+
+/** The connection type for StatusCheckRollupContext. */
+export const StatusCheckRollupContextConnection = Schema.Struct({
+  /** Information to aid in pagination. */
+  pageInfo: LabelsPageInfoPageInfo,
+  /** A list of nodes. */
+  nodes: Schema.NullOr(Schema.Array(Schema.NullOr(Schema.Union([
+    CheckRun,
+    StatusContext,
+    StatusCheckRollupContextOther
+  ]))))
+})
+export interface StatusCheckRollupContextConnection extends Schema.Struct.Type<typeof StatusCheckRollupContextConnection.fields> {}
+
 /** Represents the rollup for both the check runs and status for a commit. */
 export const StatusCheckRollup = Schema.Struct({
   /** The combined status for the commit. */
-  state: GraphQL.enumLiterals(Shared.StatusState.literals)
+  state: GraphQL.enumLiterals(Shared.StatusState.literals),
+  /** A list of status contexts and check runs for this commit. */
+  contexts: StatusCheckRollupContextConnection
 })
 export interface StatusCheckRollup extends Schema.Struct.Type<typeof StatusCheckRollup.fields> {}
 
@@ -1410,14 +1545,14 @@ export const IssueClosedByPullRequestsReferencesNodesPullRequest = Schema.Struct
   updatedAt: Shared.DateTime,
   /** Whether or not the pull request can be merged based on the existence of merge conflicts. */
   mergeable: GraphQL.enumLiterals(Shared.MergeableState.literals),
-  /** Detailed information about the current pull request merge state status. */
-  mergeStateStatus: GraphQL.enumLiterals(Shared.MergeStateStatus.literals),
   /** The current status of this pull request with respect to code review. */
   reviewDecision: Schema.NullOr(GraphQL.enumLiterals(Shared.PullRequestReviewDecision.literals)),
   /** The repository associated with this node. */
   repository: NodesRepositoryRepository,
   /** A list of review requests associated with the pull request. */
   reviewRequests: Schema.NullOr(ReviewRequestConnection),
+  /** Identifies the base Ref associated with the pull request. */
+  baseRef: Schema.NullOr(Ref),
   /** A list of commits present in this pull request's head branch not present in the base branch. */
   commits: PullRequestCommitConnection
 })
@@ -1455,7 +1590,7 @@ export const IssuePullRequests = GraphQL.query("IssuePullRequests", {
       { name: "number", body: "Int!" }
     ],
     selections: [
-      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){issue(number:$", "number", "){closedByPullRequestsReferences(first:10 includeClosedPrs:false){pageInfo{hasNextPage}nodes{number url state isDraft updatedAt mergeable mergeStateStatus reviewDecision repository{nameWithOwner}reviewRequests(first:1){totalCount}commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}"] }
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){issue(number:$", "number", "){closedByPullRequestsReferences(first:10 includeClosedPrs:false){pageInfo{hasNextPage}nodes{number url state isDraft updatedAt mergeable reviewDecision repository{nameWithOwner}reviewRequests(first:1){totalCount}baseRef{refUpdateRule{requiredStatusCheckContexts}rules(first:50){pageInfo{hasNextPage}nodes{type parameters{__typename...on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}}commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){pageInfo{hasNextPage}nodes{__typename...on CheckRun{name status conclusion completedAt checkSuite{workflowRun{event runNumber workflow{id name}}}}...on StatusContext{context state}}}}}}}}}}}"] }
     ],
     fragments: []
   },

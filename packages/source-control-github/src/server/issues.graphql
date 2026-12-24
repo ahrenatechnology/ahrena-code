@@ -539,7 +539,6 @@ query IssuePullRequests($owner: String!, $name: String!, $number: Int!) {
           isDraft
           updatedAt
           mergeable
-          mergeStateStatus
           reviewDecision
           repository {
             nameWithOwner
@@ -547,11 +546,62 @@ query IssuePullRequests($owner: String!, $name: String!, $number: Int!) {
           reviewRequests(first: 1) {
             totalCount
           }
+          # What the base branch requires: rulesets show in `rules`, classic protection in
+          # `refUpdateRule`, both readable without administration rights.
+          baseRef {
+            refUpdateRule {
+              requiredStatusCheckContexts
+            }
+            rules(first: 50) {
+              pageInfo {
+                hasNextPage
+              }
+              nodes {
+                type
+                parameters {
+                  __typename
+                  ... on RequiredStatusChecksParameters {
+                    requiredStatusChecks {
+                      context
+                    }
+                  }
+                }
+              }
+            }
+          }
           commits(last: 1) {
             nodes {
               commit {
                 statusCheckRollup {
                   state
+                  contexts(first: 100) {
+                    pageInfo {
+                      hasNextPage
+                    }
+                    nodes {
+                      __typename
+                      ... on CheckRun {
+                        name
+                        status
+                        conclusion
+                        completedAt
+                        checkSuite {
+                          workflowRun {
+                            event
+                            runNumber
+                            workflow {
+                              id
+                              name
+                            }
+                          }
+                        }
+                      }
+                      ... on StatusContext {
+                        context
+                        state
+                      }
+                    }
+                  }
                 }
               }
             }

@@ -20,7 +20,11 @@ import type {
 } from "@t3tools/source-control-core/server/IssueTracker";
 
 import type * as Issues from "./issues.graphql.ts";
-import { toReactions } from "./gitHubPullRequestJson.ts";
+import {
+  pullRequestChecksFromContexts,
+  toReactions,
+  type GitHubCheckContext,
+} from "./gitHubPullRequestJson.ts";
 
 type DetailIssue = NonNullable<NonNullable<Issues.IssueDetail.Result["repository"]>["issue"]>;
 type Actor = {
@@ -454,23 +458,68 @@ type PendingPullRequestNode = NonNullable<
   >[number]
 >;
 
-/** GitHub calls a pull request these when whatever fails is not required to merge it. */
-const MERGEABLE_DESPITE_CHECKS = new Set(["CLEAN", "HAS_HOOKS", "UNSTABLE"]);
-
 const REVIEW_DECISIONS = {
   APPROVED: "approved",
   CHANGES_REQUESTED: "changes-requested",
   REVIEW_REQUIRED: "review-required",
 } as const;
 
+type CheckRollup = NonNullable<
+  NonNullable<PendingPullRequestNode["commits"]["nodes"]>[number]
+>["commit"]["statusCheckRollup"];
+
+function checkContextsOf(rollup: CheckRollup): ReadonlyArray<GitHubCheckContext> {
+  return (rollup?.contexts.nodes ?? []).flatMap((check): ReadonlyArray<GitHubCheckContext> => {
+    if (check === null) return [];
+    if (check.__typename !== "CheckRun") return [check];
+    const workflowRun = check.checkSuite.workflowRun;
+    return [{ ...check, workflowName: workflowRun?.workflow.name ?? null, workflowRun }];
+  });
+}
+
+/** These rules require workflows to pass without naming the checks they report. */
+const UNNAMED_CHECK_RULES = new Set(["WORKFLOWS", "REQUIRED_WORKFLOW_STATUS_CHECKS"]);
+
+/** The checks the base branch is known to require, and whether that is all of them. */
+function requiredChecksOf(baseRef: PendingPullRequestNode["baseRef"]) {
+  const names = new Set<string>();
+  for (const context of baseRef?.refUpdateRule?.requiredStatusCheckContexts ?? []) {
+    if (context !== null) names.add(context);
+  }
+  let complete = baseRef?.rules != null && !baseRef.rules.pageInfo.hasNextPage;
+  for (const rule of baseRef?.rules?.nodes ?? []) {
+    if (rule === null || UNNAMED_CHECK_RULES.has(rule.type)) complete = false;
+    const parameters = rule?.parameters;
+    if (parameters?.__typename !== "RequiredStatusChecksParameters") continue;
+    for (const { context } of parameters.requiredStatusChecks) names.add(context);
+  }
+  return { names, complete };
+}
+
+/** A required check nothing has reported yet is still to run; SKIPPED and NEUTRAL pass. */
+function requiredStateOf(name: string, contexts: ReadonlyArray<GitHubCheckContext>) {
+  const reported = contexts.filter((check) => (check.name ?? check.context) === name);
+  if (reported.length === 0) return "pending";
+  return pullRequestChecksFromContexts(reported).checksState ?? "passing";
+}
+
+/** What the required checks say; an optional one that fails or runs does not count. */
 function checksOf(node: PendingPullRequestNode): TrackerPendingPullRequest["checks"] {
-  const state = node.commits.nodes?.[0]?.commit.statusCheckRollup?.state;
-  if (state === undefined) return null;
-  if (state === "PENDING" || state === "EXPECTED") return "pending";
-  // The rollup does not say which failure is required, so one that blocks for another reason
-  // (a missing review, a stale branch) with only an optional check failing also reads `failing`.
-  if (state === "SUCCESS" || MERGEABLE_DESPITE_CHECKS.has(node.mergeStateStatus)) return "passing";
-  return "failing";
+  const rollup = node.commits.nodes?.[0]?.commit.statusCheckRollup ?? null;
+  const contexts = checkContextsOf(rollup);
+  const required = requiredChecksOf(node.baseRef);
+  const states = [...required.names].map((name) => requiredStateOf(name, contexts));
+  if (states.includes("failing")) return "failing";
+  const complete = required.complete && rollup?.contexts.pageInfo.hasNextPage !== true;
+  if (rollup === null && (!complete || states.length === 0)) return null;
+  if (complete) return states.includes("pending") ? "pending" : "passing";
+  // With the required set or the reports cut short, no unseen failure is claimed to be required:
+  // anything unfinished is `pending`, the rest `passing`.
+  const unfinished =
+    rollup?.state === "PENDING" ||
+    rollup?.state === "EXPECTED" ||
+    pullRequestChecksFromContexts(contexts).checks.some((check) => check.status === "pending");
+  return unfinished ? "pending" : "passing";
 }
 
 /** The open linked pull requests of one issue, or null when GitHub did not report them. */

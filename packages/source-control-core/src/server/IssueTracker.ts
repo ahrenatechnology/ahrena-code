@@ -117,7 +117,11 @@ export interface TrackerPendingPullRequest {
   readonly hasConflicts: boolean;
   readonly reviewDecision: "approved" | "changes-requested" | "review-required" | null;
   readonly reviewRequested: boolean;
-  /** `failing` means a required check fails; an optional one alone does not count. */
+  /**
+   * `failing` means a required check fails, and `pending` that one is unfinished or unreported;
+   * optional ones do not count. Where the host cuts short what is required or reported, any
+   * unfinished check reads `pending` and an unseen failure is not assumed required.
+   */
   readonly checks: "failing" | "pending" | "passing" | null;
 }
 
