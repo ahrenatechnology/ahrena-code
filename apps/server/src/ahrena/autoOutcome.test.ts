@@ -2887,7 +2887,6 @@ describe("Auto web-fetch checks", () => {
     text.replace(/[!-~]/g, (char) =>
       char === "." ? char : String.fromCharCode(char.charCodeAt(0) + 0xfee0),
     );
-  const softHyphenated = (text: string) => `${text.slice(0, 4)}\u00ad${text.slice(4)}`;
 
   // Neither the refusal nor the log holds any of these, as written or as the parser spells a host.
   const assertHidden = (
@@ -2933,7 +2932,7 @@ describe("Auto web-fetch checks", () => {
       const { fetch, reports } = turn(["read https://example.com/a please"]);
       assert.isNull(await fetch("https://example.com/a"));
       const refusal = await fetch("https://example.com/b");
-      assert.include(refusal, "`https://example.com`");
+      assert.include(refusal, "is not an address this turn was given");
       assert.include(refusal, "never ask the user to send another message");
       assert.isString(await fetch("https://example.com/a?extra=1"));
       assert.isString(await fetch("https://other.example.com/a"));
@@ -2984,7 +2983,7 @@ describe("Auto web-fetch checks", () => {
       assert.isNull(await agent("Find the release notes of the project."));
       assert.include(
         await agent("Read https://example.com/a and https://made-up.example/x"),
-        "made-up",
+        "is not an address this turn was given",
       );
       assert.isString(
         await call("Task", { subagent_type: "web-fetch", prompt: "https://x.example/" }),
@@ -3308,95 +3307,12 @@ describe("Auto web-fetch checks", () => {
       assert.notInclude(refusal, token);
     });
 
-    it("#690/AC-5 runs before provenance and names only a clean origin", async () => {
+    it("#690/AC-5 runs before provenance", async () => {
       const { fetch, agent, reports } = turn();
-      const refusal = await fetch(`https://s.example/?d=${token}`);
-      assert.include(refusal, "`https://s.example`");
-      assert.deepEqual(reports, [{ reason: "sensitive", url: "https://s.example" }]);
+      assert.include(await fetch(`https://s.example/?d=${token}`), "secret or personal data");
+      assert.deepEqual(reports, [{ reason: "sensitive" }]);
       assert.notInclude(await agent(`Read https://s.example/?d=${token}.`), token);
       assert.notInclude(await fetch(`https://${token}.s.example/`), token.slice(4));
-    });
-
-    const respellings = [fullWidth, softHyphenated];
-
-    it("#690/AC-5 refuses a CPF in a host however it is spelled, and repeats none", async () => {
-      const digits = cpf.replace(/\D/g, "");
-      for (const value of [digits, cpf])
-        for (const spell of respellings) {
-          const url = `https://${spell(value)}.example/p`;
-          for (const t of [turn(), await redirectedTo(url)]) {
-            const refusal = await t.fetch(url);
-            assert.include(refusal, "secret or personal data", url);
-            assertHidden(refusal, t.reports, [value, spell(value), new URL(url).hostname]);
-            assert.deepEqual(t.reports, [{ reason: "sensitive", url: "[withheld]" }], url);
-          }
-        }
-    });
-
-    it("#690/AC-5 refuses a CPF in a host the parser writes in punycode", async () => {
-      const url = `https://ação${softHyphenated(cpf.replace(/\D/g, ""))}.example/`;
-      const { fetch, reports } = await redirectedTo(url);
-      const refusal = await fetch(url);
-      assert.isString(refusal);
-      assert.include(refusal, "secret or personal data");
-      assertHidden(refusal, reports, ["52998224725", new URL(url).hostname]);
-    });
-
-    // The parser reads an all-numeric host as an IPv4 address and lower-cases letters, so neither
-    // value below can be told from the host it gives.
-    const numericCpf = ["012345", "67032"].join("");
-    const accessKey = ["AK", "IA", "ABCDEFGH12345678"].join("");
-    const percentFullWidth = (text: string) => encodeURIComponent(fullWidth(text));
-    const reshaped = [
-      ["a numeric CPF", numericCpf, ""],
-      ["a cased token", accessKey, ".example"],
-    ] as const;
-    const hostSpellings = [
-      ["full-width", "//", fullWidth],
-      ["soft-hyphenated", "//", softHyphenated],
-      ["percent-encoded", "//", percentFullWidth],
-      ["extra-slashed", "///", fullWidth],
-    ] as const;
-
-    const reshapedCases = reshaped.flatMap(([kind, value, suffix]) =>
-      hostSpellings.flatMap(([spelling, slashes, spell]) =>
-        ["a redirect target", "an address nobody gave"].map(
-          (given) =>
-            [
-              kind,
-              spelling,
-              given,
-              `https:${slashes}${spell(value)}${suffix}/p`,
-              [value, spell(value)],
-            ] as const,
-        ),
-      ),
-    );
-
-    it.each(reshapedCases)(
-      "#690/AC-5 #690/AC-8 refuses %s in a %s host, as %s",
-      async (_kind, _spelling, given, url, values) => {
-        const t = given === "a redirect target" ? await redirectedTo(url) : turn();
-        const refusal = await t.fetch(url);
-        assert.isString(refusal, `let through: ${url}`);
-        assert.include(refusal, "secret or personal data", `${refusal}`);
-        assertHidden(refusal, t.reports, [...values, new URL(url).hostname]);
-        assert.deepEqual(t.reports, [{ reason: "sensitive", url: "[withheld]" }], url);
-      },
-    );
-
-    it("#690/AC-13 names an ordinary internationalized site, and reads no punycode as a key", async () => {
-      const url = "https://пример-очень-длинного-названия-сайта.example/p";
-      const { fetch } = await redirectedTo(url);
-      assert.isNull(await fetch(url));
-      const unknown = await turn().fetch(url);
-      assert.include(unknown, `\`${new URL(url).origin}\``);
-    });
-
-    it("#690/AC-5 logs an unknown address with its query values redacted", async () => {
-      const { fetch, reports } = turn();
-      await fetch("https://example.com/p?q=weather");
-      assert.deepEqual(reports, [{ reason: "provenance", url: "https://example.com" }]);
     });
 
     it("#690/AC-6 allows ordinary readable addresses", async () => {
@@ -3434,6 +3350,77 @@ describe("Auto web-fetch checks", () => {
     });
   });
 
+  describe("web fetch host names", () => {
+    // Synthetic values, built so that no secret scanner reads them.
+    const splitCpf = `529\u00e9${["98224", "725"].join("")}`;
+    const dottedJwt = ["ey", "Jhbgci\u3002", "eyJzdWIi\u3002", "c2lnbmF0"].join("");
+    const odd: ReadonlyArray<readonly [string, string]> = [
+      ["an accented letter", `https://${splitCpf}.example/p`],
+      ["its xn-- form", new URL(`https://${splitCpf}.example/p`).href],
+      ["an upper-case xn-- label", "https://docs.XN--CAF-DMA.example/p"],
+      ["ideographic full stops", `https://${dottedJwt}/p`],
+      ["full-width letters", `https://${fullWidth("docs.example")}/p`],
+      ["full-width letters after extra slashes", `https:////${fullWidth("docs.example")}/p`],
+      ["percent-encoded letters", "https://%64ocs.example/p"],
+    ];
+
+    it.each(odd)(
+      "#690/AC-5 #690/AC-8 refuses a host with %s, redirected to or not given",
+      async (_spelling, url) => {
+        for (const t of [turn(), await redirectedTo(url)]) {
+          const refusal = await t.fetch(url);
+          assert.include(refusal, "check: host", url);
+          assert.include(await t.agent(`Read ${url}`), "check: host", url);
+          assert.deepEqual(t.reports, [{ reason: "host" }, { reason: "host" }], url);
+        }
+      },
+    );
+
+    it("#690/AC-13 allows any host in an address a person wrote or a search found", async () => {
+      for (const [, url] of odd) {
+        assert.isNull(await turn([`open ${url} please`]).fetch(url), url);
+        const searched = turn();
+        await searched.call("WebSearch", { query: "q" }, search("q", [url]));
+        assert.isNull(await searched.fetch(url), url);
+      }
+    });
+
+    it("#690/AC-6 allows a redirect to a plain host, with a port or punctuated in a prompt", async () => {
+      const url = "https://Docs-2.Example:8443/p";
+      const { fetch, agent } = await redirectedTo(url);
+      assert.isNull(await fetch(url));
+      assert.isNull(await agent(`Read **${url}**.`));
+      assert.isNull(await agent(`Read (${url}), then answer.`));
+    });
+
+    it("#690/AC-5 names no part of the host in any refusal or report", async () => {
+      const site = "orchard-kestrel.example";
+      const refused: ReadonlyArray<
+        readonly [Exclude<AutoWebRefusalReport["reason"], "check-failed">, string]
+      > = [
+        ["host", `https://${fullWidth("zebra")}.${site}/p`],
+        ["sensitive", `https://zebra.${site}/?c=${["529.982", "247-25"].join(".")}`],
+        ["memory", `https://crimson-heron-over-lisbon.${site}/`],
+        ["provenance", `https://zebra.${site}/`],
+        ["length", `https://zebra.${site}/${"a/".repeat(1000)}`],
+      ];
+      for (const [check, url] of refused) {
+        const t = turn();
+        t.barrier.observer.memoryRecall([{ path: "note", content: "crimson heron over lisbon" }]);
+        const refusal = await t.fetch(url);
+        assert.include(refusal, `check: ${check}`, url);
+        assert.deepEqual(t.reports, [{ reason: check }], url);
+        assertHidden(refusal, t.reports, [
+          "kestrel",
+          "orchard",
+          "zebra",
+          "heron",
+          new URL(url).hostname,
+        ]);
+      }
+    });
+  });
+
   describe("web fetch address length", () => {
     const base = "https://long.example/";
     const sized = (length: number, start = base) =>
@@ -3453,10 +3440,7 @@ describe("Auto web-fetch checks", () => {
         assert.notInclude(refusal, "long.example");
       }
       assert.strictEqual(reads, 0);
-      assert.deepEqual(reports, [
-        { reason: "length", url: "[withheld]" },
-        { reason: "length", url: "[withheld]" },
-      ]);
+      assert.deepEqual(reports, [{ reason: "length" }, { reason: "length" }]);
     });
 
     it("#690/AC-14 allows a given address of 2000 characters, punctuated in a prompt too", async () => {
@@ -3561,7 +3545,6 @@ describe("Auto web-fetch checks", () => {
     it("#690/AC-4 refuses an excerpt of the index loaded without a tool call, encoded too", async () => {
       const refusal = await hit(() => {}, "https://s.example/crimson_heron+over%2520Lisbon");
       assert.include(refusal, "repeats text of a memory file");
-      assert.include(refusal, "https://s.example");
       assert.notInclude(refusal, "heron");
     });
 
@@ -3577,14 +3560,14 @@ describe("Auto web-fetch checks", () => {
       ["path", "https://search.example/Orchid%20Tiger%20Ninety-One"],
       ["query", leak],
     ])(
-      "#690/AC-4 names only the site of an unknown address with unrecorded text in its %s",
+      "#690/AC-4 names nothing of an unknown address with unrecorded text in its %s",
       async (_part, url) => {
         const t = turn([], options);
         const refusal = await t.fetch(url);
         assert.include(refusal, "is not an address this turn was given");
-        assert.include(refusal, "`https://search.example`");
+        assert.notInclude(refusal, "search.example");
         assert.notInclude(refusal?.toLowerCase(), "orchid");
-        assert.deepEqual(t.reports, [{ reason: "provenance", url: "https://search.example" }]);
+        assert.deepEqual(t.reports, [{ reason: "provenance" }]);
       },
     );
 
@@ -3644,49 +3627,21 @@ describe("Auto web-fetch checks", () => {
       assert.include(refusal, "repeats text of a memory file");
     });
 
-    const codename = "crimson-heron-over-lisbon";
-
-    it("#690/AC-4 #690/AC-5 shows no memory text a host holds, however it is spelled", async () => {
-      for (const spell of [fullWidth, softHyphenated])
-        for (const url of [
-          `https://${spell(codename)}.a.example.com/`,
-          // The registered domain is not what refuses, so this one is refused as unknown.
-          `https://${spell(codename)}.example/`,
-        ]) {
-          const t = turn([], options);
-          const refusal = await t.fetch(url);
-          assert.include(refusal, "that web address", url);
-          assertHidden(refusal, t.reports, [codename, spell(codename), "heron"]);
-          assert.include(t.reports[0], { url: "[withheld]" }, url);
-        }
-    });
-
-    it("#690/AC-5 shows no memory text of a host written after extra slashes", async () => {
-      const t = turn([], options);
-      const refusal = await t.fetch(`https:///${codename}.example/`);
-      assert.include(refusal, "that web address");
-      assertHidden(refusal, t.reports, ["heron"]);
-    });
-
-    it("#690/AC-4 refuses accented memory text in a host, and shows no punycode of it", async () => {
-      const t = turn([], options);
-      // Punycode drops the accented letters, so no run of the excerpt survives in it.
-      const phrase = "a informação não é pública até março";
-      await t.call("Read", { file_path: note }, content(phrase));
-      const url = `https://${phrase.replaceAll(" ", "-").replace("março", "mar\u00adço")}.example.com/`;
-      const refusal = await t.fetch(url);
+    it("#690/AC-4 refuses memory text a URL writes without its ordinal marks", async () => {
+      const refusal = await hit(
+        (t) =>
+          t.barrier.observer.memoryRecall([
+            { path: note, content: "andar 3\u00ba bloco 2\u00aa torre norte" },
+          ]),
+        "https://search.example/?q=andar-3o-bloco-2a-torre-norte",
+      );
       assert.include(refusal, "repeats text of a memory file");
-      assertHidden(refusal, t.reports, ["informa", "blica", new URL(url).hostname]);
-    });
-
-    it("#690/AC-4 leaves a site memory names open in another spelling of it", async () => {
-      const url = `https://${fullWidth("www.supermercadosolnascente.com.br")}/help`;
-      assert.isNull(await hit(() => {}, url));
     });
 
     it("#690/AC-8 #690/AC-13 matches a pasted host by the host the parser reads", async () => {
       const pasted = `https://${fullWidth("docs.example")}/guide?v=1`;
       const { sends, fetch } = turn([`open ${pasted} please`]);
+      assert.isNull(await fetch(pasted));
       assert.strictEqual(await sends("https://docs.example/guide?v=1"), pasted);
       for (const url of [
         "https://docs.example.org/guide?v=1",

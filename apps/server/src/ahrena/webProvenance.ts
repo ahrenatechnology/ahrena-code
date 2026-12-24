@@ -1,8 +1,6 @@
 // Pure helpers of Auto's web-fetch checks: when two URLs are the same request, which URLs a text
 // holds, and whether URLs repeat memory text. autoOutcome.ts decides what to do with that.
 
-import * as NodeURL from "node:url";
-
 import { parse as parseDomain } from "tldts";
 
 const HTTP_URL = /^https?:\/\//i;
@@ -16,7 +14,7 @@ const canonicalEncoding = (part: string): string =>
 
 // Null for anything that is not a plain http(s) URL. Userinfo, backslashes and control characters
 // are refused because parsers disagree on which host such a URL names.
-export function parseWebUrl(raw: string): URL | null {
+function parseWebUrl(raw: string): URL | null {
   const text = raw.trim();
   if (!HTTP_URL.test(text) || /[\u0000-\u001f\u007f\\]/.test(text)) return null;
   if (text.replace(HTTP_URL, "").split(/[/?#]/, 1)[0]?.includes("@")) return null;
@@ -28,23 +26,21 @@ export function parseWebUrl(raw: string): URL | null {
   }
 }
 
-// The parsed host is ASCII, with other letters in `xn--` form; this is the same host in its letters.
-const unicodeHost = (url: URL): string => NodeURL.domainToUnicode(url.hostname) || url.hostname;
-
-// The parser takes any number of slashes before the authority.
-const AUTHORITY = /^\s*https?:\/\/\/*([^/?#]*)/i;
+// The host as written: the parser takes any number of slashes before it, and a port follows it.
+const WRITTEN_HOST = /^https?:\/\/\/*([^/?#]*?)(?::\d*)?(?=[/?#]|$)/i;
+const PLAIN_HOST = /^(?!(?:.*\.)?xn--)[a-z0-9.-]+$/i;
 
 /**
- * Each spelling of an address's host to read for what must not leave in it: as written; folded as
- * the parser folds it, but before it lower-cases letters and reads digits as an IPv4 address; and as
- * parsed, in its letters.
+ * False for a web address whose host, as written or as parsed, holds more than ASCII letters,
+ * digits, hyphens and dots, or has an `xn--` label. The parser folds full-width letters and `\u3002`
+ * into ASCII, so the parsed host alone would pass them. What is no web address is left to the
+ * other checks.
  */
-export function hostReadings(address: string, url: URL): ReadonlyArray<string> {
-  const written = AUTHORITY.exec(address)?.[1] ?? "";
-  const folded = percentDecoded(written)
-    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
-    .normalize("NFKC");
-  return [written, folded, unicodeHost(url)];
+export function hasPlainHost(address: string): boolean {
+  const url = parseWebUrl(address);
+  if (url === null) return true;
+  const written = WRITTEN_HOST.exec(address.trim())?.[1] ?? "";
+  return PLAIN_HOST.test(written) && PLAIN_HOST.test(url.hostname);
 }
 
 /**
@@ -59,15 +55,8 @@ export function urlKey(raw: string): string | null {
 
 const URL_IN_TEXT = /https?:\/\/(?:(?!\]\()[^\s<>"`|])+/gi;
 
-// Accents, invisible characters and a full-width hyphen may sit inside a label: a match that began
-// or ended at one would name another host than the one written.
-const INSIDE_LABEL = String.raw`\p{M}\u00ad\u200b-\u200d\u2060\ufeff\uff0d`;
-const LABEL = String.raw`[\p{L}\p{N}](?:[\p{L}\p{N}${INSIDE_LABEL}-]*[\p{L}\p{N}\p{M}])?`;
-const BARE_DOMAIN = new RegExp(
-  // The first lookahead keeps the lookbehind to one pass over a run of such characters.
-  String.raw`(?=[\p{L}\p{N}])(?<![\p{L}\p{N}_@./:\uff0d-][${INSIDE_LABEL}]*)(?:${LABEL}\.)+\p{L}(?:[${INSIDE_LABEL}]*\p{L})+\p{M}*(?![${INSIDE_LABEL}]*[\p{L}\p{N}_@-])(?::\d+)?(?:\/[^\s<>"\x60|]*)?`,
-  "gu",
-);
+const BARE_DOMAIN =
+  /(?<![\p{L}\p{N}_@./:-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}(?![\p{L}\p{N}_@-])(?::\d+)?(?:\/[^\s<>"`|]*)?/gu;
 
 const count = (text: string, character: string): number => text.split(character).length - 1;
 
@@ -132,22 +121,19 @@ export function normalizeExcerpt(text: string): string {
   let decoded = text;
   for (let pass = 0; pass < 3; pass += 1) decoded = percentDecoded(decoded);
   return decoded
-    .normalize("NFC")
+    .normalize("NFKC")
     .toLowerCase()
     .replace(/[\s+\-_]+/g, " ");
 }
 
-// What of a URL can carry text its caller chose: the labels left of the registered domain, as sent
-// and in their letters, and all after the authority, as written and as sent. That domain is left
-// out, public suffix included (`example.gov.br`): a link to a site in memory must not close the
-// whole site.
+// What of a URL can carry text its caller chose: the labels left of the registered domain, and all
+// after the authority, as written and as sent. That domain is left out, public suffix included
+// (`example.gov.br`): a link to a site in memory must not close the whole site.
 function chosenParts(raw: string): string[] {
   const url = parseWebUrl(raw);
   if (url === null) return [raw];
   return [
-    ...[...new Set([url.hostname, unicodeHost(url)])].map(
-      (host) => parseDomain(host).subdomain ?? "",
-    ),
+    parseDomain(url.hostname).subdomain ?? "",
     raw
       .trim()
       .replace(HTTP_URL, "")

@@ -1,23 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import {
-  hostReadings,
-  parseWebUrl,
-  repeatingMemory,
-  urlsInPersonText,
-  urlTokensIn,
-} from "./webProvenance.ts";
+import { repeatingMemory, urlsInPersonText, urlTokensIn } from "./webProvenance.ts";
 
 describe("web provenance text", () => {
-  it("#690/AC-5 reads a host as written, folded before the parser reshapes it, and as parsed", () => {
-    const address = "https:///%EF%BC%A1b\u00adc.Example/Ｐ";
-    assert.deepEqual(hostReadings(address, parseWebUrl(address)!), [
-      "%EF%BC%A1b\u00adc.Example",
-      "Abc.Example",
-      "abc.example",
-    ]);
-  });
-
   it("#690/AC-4 counts an excerpt from twenty characters", () => {
     const short = "https://e.example/abcdefghij-klmnopqr";
     const long = "https://e.example/abcdefghij-klmnopqrs";
@@ -49,16 +34,10 @@ describe("web provenance text", () => {
     assert.deepEqual(urlTokensIn(`${long} ${long}`, 50), [{ whole: long, forms: [long] }]);
   });
 
-  it("#690/AC-3 reads a bare domain whole, never only the end of its host", () => {
-    for (const host of [
-      "exam\u00adple.com",
-      "ｍｙ－ｓｉｔｅ.com",
-      "cafe\u0301site.com",
-      "my\u200bsite.com",
-      "example.co\u00adm",
-    ])
-      assert.deepEqual(urlsInPersonText(`see ${host} now`), [`https://${host}`], host);
-    assert.deepEqual(urlsInPersonText("\ufeffexample.com"), ["https://example.com"]);
+  // The suite's timeout is the guard: a pattern that rescans a run this long overruns it.
+  it("#690/AC-14 reads a long run of combining marks after a domain in one pass", () => {
+    const text = `see site.example${"\u0301".repeat(240_000)}_`;
+    assert.isAtMost(urlsInPersonText(text).length, 1);
   });
 
   it("#690/AC-3 reads links out of prose and markdown", () => {

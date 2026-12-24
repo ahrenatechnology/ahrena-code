@@ -96,8 +96,16 @@ a site can learn a little from that. The decisions are in
   is part of the link. Text in a user message that an agent, a schedule or the runtime wrote grants
   nothing, and neither does an answer to a question, which is stored with the model's question.
 - A redirect target is still checked, and so is anything else. These checks run before provenance.
-- A refusal and its log name only the site of an address, because the record of memory text read can
-  be incomplete. Text in the host name itself is withheld only when it was recorded.
+- The first of them is the host name: ASCII letters, digits, hyphens and dots, with no `xn--` label,
+  both as written and as parsed. A host can be respelled in many ways that the URL parser reads as
+  one, or that hide a value from the other checks, so they are refused rather than read. The parsed
+  host is not enough, since the parser folds full-width letters and `\u3002` into ASCII. An
+  internationalized site therefore opens only from a person's message or a search result.
+- A refusal and its log hold nothing of the address, only which check refused it, so neither can
+  repeat what a check caught or the record of memory text read missed.
+- Two known limits. A bare domain in a person's message ends at a soft hyphen, another invisible
+  character or a decomposed accent, so `my<soft hyphen>site.com` grants `site.com`. And a CPF written
+  in full-width characters in the path of a redirect target is not caught.
 - An address over 2000 characters is refused before any check, given ones included, and one call has
   at most 16000 characters of addresses checked. The checks grow with the square of the length.
 
