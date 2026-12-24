@@ -20,7 +20,7 @@ export interface RouterCaseExpectation {
   readonly action: string | ReadonlyArray<string>;
   readonly tasks: ReadonlyArray<{ readonly id: NodeId }>;
   readonly agentType?: string;
-  readonly agentName?: string;
+  readonly agentName?: string | ReadonlyArray<string>;
   readonly taskId?: string;
   readonly handoffIncludes?: string;
   readonly handoffExcludes?: string | ReadonlyArray<string>;
@@ -40,6 +40,11 @@ const firstTopicPassed = (test: RouterCaseExpectation, first: string | undefined
     [test.firstTopicIncludes ?? []].flat().every((text) => first.includes(text)) &&
     [test.firstTopicExcludes ?? []].flat().every((text) => !first.includes(text)));
 
+const namesAgent = (
+  names: string | ReadonlyArray<string>,
+  chosen: FrameworkAgent | undefined,
+): boolean => chosen !== undefined && [names].flat().includes(chosen.name);
+
 /**
  * Grades one router decision against its case. A delegation never passes when it picks an
  * executor the router must not see; an answer names neither a task nor a specialist.
@@ -55,7 +60,7 @@ export const casePassed = (
   return (
     accepted.includes(decision.action) &&
     (test.agentType === undefined || chosen?.type.id === test.agentType) &&
-    (test.agentName === undefined || chosen?.name === test.agentName) &&
+    (test.agentName === undefined || namesAgent(test.agentName, chosen)) &&
     (test.handoffIncludes === undefined || decision.handoff.includes(test.handoffIncludes)) &&
     (test.handoffExcludes === undefined ||
       [test.handoffExcludes].flat().every((text) => !decision.handoff.includes(text))) &&
@@ -92,7 +97,7 @@ export type AutoRouteKind = AutoRoute["route"];
 export interface RouteExpectation {
   readonly route: AutoRouteKind;
   readonly agentType?: string;
-  readonly agentName?: string;
+  readonly agentName?: string | ReadonlyArray<string>;
   /** The task the route must name; a list accepts any task in it. */
   readonly taskId?: string | ReadonlyArray<string>;
   /** Text the deliverable the route acts on must not contain, compared without case; a route that reports no deliverable fails. */
@@ -148,7 +153,7 @@ export const autoRoutePassed = (
 ): boolean =>
   decision.route === test.route &&
   (test.agentType === undefined || chosen?.type.id === test.agentType) &&
-  (test.agentName === undefined || chosen?.name === test.agentName) &&
+  (test.agentName === undefined || namesAgent(test.agentName, chosen)) &&
   (test.taskId === undefined ||
     (decision.taskId !== null && [test.taskId].flat().includes(decision.taskId))) &&
   (decision.route === "delegate"

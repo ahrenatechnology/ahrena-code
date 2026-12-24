@@ -1,9 +1,5 @@
 import type { AgentFacet } from "./agentCatalog.ts";
 
-/**
- * The one table of the skills the pinned framework ships: by plugin, with the specialty its
- * skills carry. A test holds it to the bundled framework.
- */
 const PLUGIN_SKILLS = [
   {
     plugin: "ahrena-contributing",

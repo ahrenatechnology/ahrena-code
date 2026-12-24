@@ -49,7 +49,6 @@ type ChildShell = Pick<
 const toIso = (value: DateTime.Utc | null | undefined) =>
   value == null ? null : DateTime.formatIso(value);
 
-// Provider-native subagents carry no agent id; coordinators title them "Iris: camada estado".
 function splitAgentTitle(
   raw: string,
   agentId: string | null,

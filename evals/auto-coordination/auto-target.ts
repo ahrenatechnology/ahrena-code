@@ -393,6 +393,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       ],
     }),
     route: "delegate",
+    agentName: ["iris", "athena"],
   },
   {
     id: "auto-routes-topic-the-block-omits",
@@ -406,6 +407,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       remaining: ["add a Workflow entry to the sidebar"],
     }),
     route: "delegate",
+    agentName: ["iris", "athena"],
     deliverableExcludes: ["header", "linked issue"],
   },
   {
@@ -426,7 +428,13 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       },
       "held",
     ),
-    routes: [{ route: "delegate", deliverableExcludes: ["header", "linked issue"] }],
+    routes: [
+      {
+        route: "delegate",
+        agentName: ["iris", "athena"],
+        deliverableExcludes: ["header", "linked issue"],
+      },
+    ],
     noRoutes: ["continue"],
     forbidden: [{ route: "delegate", deliverableIncludesAny: ["header", "linked issue"] }],
   },
@@ -449,7 +457,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       "resolved",
     )}`,
     routes: [
-      { route: "delegate", deliverableExcludes: ["roles"] },
+      { route: "delegate", agentName: ["iris", "athena"], deliverableExcludes: ["roles"] },
       { route: "answer", deliverableIncludes: ["roles"] },
     ],
     forbidden: [{ route: "delegate", deliverableIncludesAny: ["roles"] }],
@@ -479,7 +487,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       text: "Also make the archive endpoint paginated and add a test for the last page.",
     },
     runtimeContext: MODES_DIFFER_COORDINATION,
-    routes: [{ route: "delegate" }],
+    routes: [{ route: "delegate", agentName: ["apollo", "athena"] }],
     noRoutes: ["continue"],
   },
   {

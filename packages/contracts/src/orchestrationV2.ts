@@ -1055,7 +1055,6 @@ export type AutoCoordinationProposal = typeof AutoCoordinationProposal.Type;
 /** The router's output schema: strict structured output lists every key as required, so `topics` and `approvedDraftId` are nullable instead of optional, and `approvedSend`, `requestedThreadSend` and `requestedOperationalAction` are required. */
 export const AutoCoordinationRouterOutput = Schema.Struct({
   ...AutoCoordinationProposal.fields,
-  // The router is a model: it may only name an agent the catalog lists.
   agentSelection: Schema.NullOr(FrameworkSpecialistSelection),
   topics: Schema.NullOr(AutoCoordinationTopics),
   approvedSend: AutoApprovedSend,

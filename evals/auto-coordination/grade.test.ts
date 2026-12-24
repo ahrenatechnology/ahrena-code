@@ -276,6 +276,14 @@ describe("casePassed, the router eval's grade", () => {
     );
   });
 
+  it("#703/AC-3 passes any specialist a name list holds and no other", () => {
+    const test = { action: "delegate", agentName: ["iris", "athena"], tasks: [] };
+    for (const name of ["iris", "athena"])
+      expect(casePassed(test, decision("delegate", { agent: name }), agent(name))).toBe(true);
+    expect(casePassed(test, decision("delegate", { agent: "argos" }), agent("argos"))).toBe(false);
+    expect(casePassed(test, decision("delegate"), undefined)).toBe(false);
+  });
+
   it("requires the handoff to contain and to omit the pinned text", () => {
     const test = {
       action: "delegate",
@@ -444,6 +452,16 @@ describe("autoRoutePassed, the Auto target's grade", () => {
     expect(autoRoutePassed(byType, route("delegate", { agent: "athena" }), agent("athena"))).toBe(
       false,
     );
+  });
+
+  it("#703/AC-3 passes any specialist a name list holds and no other", () => {
+    const test = { route: "delegate", agentName: ["apollo", "athena"] } as const;
+    for (const name of ["apollo", "athena"])
+      expect(autoRoutePassed(test, route("delegate", { agent: name }), agent(name))).toBe(true);
+    expect(autoRoutePassed(test, route("delegate", { agent: "helios" }), agent("helios"))).toBe(
+      false,
+    );
+    expect(autoRoutePassed(test, route("delegate"), undefined)).toBe(false);
   });
 
   it("pins the task the route names", () => {
