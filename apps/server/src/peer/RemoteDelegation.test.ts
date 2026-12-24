@@ -1750,7 +1750,7 @@ it.effect("a task's result is its own run's whole last reply, not a later run's"
       const { taskId } = result.structuredContent as { taskId: NodeId };
       // The role reaches the thread there, as it does a child here.
       expect(yield* Ref.get(thread.message)).toContain(
-        "Act as the review sub-agent for this task.\n\nReview the diff.\n\nWhere this task runs: on the machine its delegator chose;",
+        "Act as the review sub-agent for this task.\n\nReview the diff.\n\nRuntime placement (set by Ahrena for this task; not part of the handoff):\non the machine its delegator chose;",
       );
 
       // A reply longer than one read, then a later run's reply on the same thread.
@@ -3485,7 +3485,7 @@ it.effect.each(["research", "design", "general", undefined] as const)(
 
         expect(placed.childThreadId).not.toBeNull();
         expect(yield* Ref.get(thread.launched)).toBeNull();
-        expect(yield* briefHere(a, placed.childThreadId!)).not.toContain("Where this task runs");
+        expect(yield* briefHere(a, placed.childThreadId!)).not.toContain("Runtime placement");
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -3606,7 +3606,7 @@ it.effect("#747/AC-1 an untargeted heavy task from any agent runs on the default
       expect(placed.remoteChild?.environmentId).toBe(box.environmentId);
       expect(placed.fallback).toBeUndefined();
       expect(yield* Ref.get(thread.message)).toContain(
-        "Where this task runs: on the default execution machine.",
+        "Runtime placement (set by Ahrena for this task; not part of the handoff):\non the default execution machine.",
       );
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
@@ -3628,7 +3628,7 @@ it.effect.each([
 
       expect(yield* Ref.get(thread.launched)).toBeNull();
       expect(yield* briefHere(a, placed.childThreadId!)).toContain(
-        "Where this task runs: not on the default execution machine.",
+        "Runtime placement (set by Ahrena for this task; not part of the handoff):\nnot on the default execution machine.",
       );
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

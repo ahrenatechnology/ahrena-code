@@ -113,10 +113,21 @@ describe("taskPlacement", () => {
       "unconfigured",
       "heavy suites (`make check`, full test suites, dangerous-command lists) here.",
     ],
-    ["elsewhere", "on the default execution machine remotely or through CI, not here."],
-    ["unanswered", "on the default execution machine remotely or through CI, not here."],
+    [
+      "elsewhere",
+      "on the default execution machine, Box (environmentId env-box), by delegating them with delegate_task and target.environmentId env-box, or through CI; not here.",
+    ],
+    [
+      "unanswered",
+      "on the default execution machine, Box (environmentId env-box), by delegating them with delegate_task and target.environmentId env-box, or through CI; not here.",
+    ],
   ] as const)("#747/AC-3 tells a %s child where its heavy suites run", (placement, where) => {
-    const text = delegatedTaskText({ task: "Run the suite", parentThreadId, placement });
+    const text = delegatedTaskText({
+      task: "Run the suite",
+      parentThreadId,
+      placement,
+      defaultMachine: { environmentId: EnvironmentId.make("env-box"), label: "Box" },
+    });
 
     expect(text).toContain(where);
   });
@@ -131,12 +142,12 @@ describe("taskPlacement", () => {
         placement,
       });
 
-      expect(text).toContain("Where this task runs:");
+      expect(text).toContain("Runtime placement (set by Ahrena");
       expect(text).toContain("`make check`");
       expect(text).toContain("return BLOCKED");
       expect(text).toContain("ahrena_thread_handoff");
       // A repeated delegation is matched on the body before the handoff.
-      expect(text.indexOf("Where this task runs:")).toBeGreaterThan(
+      expect(text.indexOf("Runtime placement (set by Ahrena")).toBeGreaterThan(
         text.indexOf("Handoff context"),
       );
     },

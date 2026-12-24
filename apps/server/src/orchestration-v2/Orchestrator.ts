@@ -166,6 +166,7 @@ import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
 import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { withoutParentSpan } from "../serverActivation.ts";
 import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
@@ -2080,6 +2081,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const peerLinks = yield* Effect.serviceOption(PeerLinks.PeerLinks);
   const environmentIdentity = yield* Effect.serviceOption(ServerEnvironmentIdentity);
   const localEnvironmentId = Option.isSome(environmentIdentity)
     ? yield* environmentIdentity.value.getEnvironmentId
@@ -12011,6 +12013,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const generatedTitle = auto && command.title === undefined;
       // Who runs it shows on the row's agent badge, so the title says only what the work is.
       const delegationTitle = generatedTitle ? undefined : titleDelegatedTask(command);
+      const defaultEnvironmentId = settings.defaultExecutionEnvironmentId;
+      const defaultLink =
+        defaultEnvironmentId === null || Option.isNone(peerLinks)
+          ? Option.none()
+          : yield* peerLinks.value
+              .get(defaultEnvironmentId)
+              .pipe(Effect.orElseSucceed(() => Option.none()));
       const delegationTask = delegatedTaskText({
         task: command.task,
         parentThreadId: command.parentThreadId,
@@ -12020,10 +12029,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         placement: taskPlacement({
           role: command.role,
           environmentId: localEnvironmentId,
-          defaultEnvironmentId: settings.defaultExecutionEnvironmentId,
+          defaultEnvironmentId,
           onDelegatorMachine: true,
           unanswered: command.fallback !== undefined,
         }),
+        defaultMachine:
+          defaultEnvironmentId === null
+            ? undefined
+            : {
+                environmentId: defaultEnvironmentId,
+                label: Option.getOrUndefined(defaultLink)?.label ?? defaultEnvironmentId,
+              },
       });
       const now = command.createdAt ?? (yield* DateTime.now);
       const taskNodeId = idAllocator.derive.delegatedTaskNode({

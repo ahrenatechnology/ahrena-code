@@ -52,15 +52,29 @@ export const taskPlacement = (input: {
 const LIGHT_HERE = "Run light checks (lint, typecheck, artifact validation) here.";
 const HEAVY = "heavy suites (`make check`, full test suites, dangerous-command lists)";
 const ALL_HERE = `Run light checks and ${HEAVY} here.`;
-const HEAVY_AWAY = `Run ${HEAVY} on the default execution machine remotely or through CI, not here.`;
+
+/** The default execution machine, named so a child elsewhere can reach it. */
+export interface DefaultMachine {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}
+
+const heavyAway = (machine: DefaultMachine | undefined): string =>
+  machine
+    ? `Run ${HEAVY} on the default execution machine, ${machine.label} (environmentId ${machine.environmentId}), by delegating them with delegate_task and target.environmentId ${machine.environmentId}, or through CI; not here.`
+    : `Run ${HEAVY} through CI, not here.`;
 
 /** Where the child is and what it may run there, so it never stops to ask to move. */
-const PLACEMENT_TEXT: Record<TaskPlacement, string> = {
-  execution: `on the default execution machine. ${ALL_HERE}`,
-  chosen: `on the machine its delegator chose; no default execution machine is configured. ${ALL_HERE}`,
-  elsewhere: `not on the default execution machine. ${LIGHT_HERE} ${HEAVY_AWAY}`,
-  unanswered: `on the delegator's machine because the default execution machine did not answer. ${LIGHT_HERE} ${HEAVY_AWAY}`,
-  unconfigured: `on the delegator's machine because no default execution machine is configured. ${ALL_HERE}`,
+const PLACEMENT_TEXT: Record<TaskPlacement, (machine: DefaultMachine | undefined) => string> = {
+  execution: () => `on the default execution machine. ${ALL_HERE}`,
+  chosen: () =>
+    `on the machine its delegator chose; no default execution machine is configured. ${ALL_HERE}`,
+  elsewhere: (machine) =>
+    `not on the default execution machine. ${LIGHT_HERE} ${heavyAway(machine)}`,
+  unanswered: (machine) =>
+    `on the delegator's machine because the default execution machine did not answer. ${LIGHT_HERE} ${heavyAway(machine)}`,
+  unconfigured: () =>
+    `on the delegator's machine because no default execution machine is configured. ${ALL_HERE}`,
 };
 const NEVER_MOVE =
   "Never stop, return BLOCKED, call ahrena_thread_handoff or ask for a machine-change card because of the machine you started on.";
@@ -78,6 +92,7 @@ export const delegatedTaskText = (input: {
   readonly lane?: DistinctTaskLane | undefined;
   readonly parentInOtherEnvironment?: boolean | undefined;
   readonly placement?: TaskPlacement | undefined;
+  readonly defaultMachine?: DefaultMachine | undefined;
 }): string => {
   const parentContext = input.parentInOtherEnvironment
     ? "The parent conversation is on another machine and cannot be read from here; this handoff is all the context you get. Return decisions, changed files, validation and unresolved items in your final reply."
@@ -86,7 +101,7 @@ export const delegatedTaskText = (input: {
     ? `\n\nDistinct lane objective: ${input.lane.objective}\nReason: ${input.lane.reason}\nExpected outcome: ${input.lane.expectedOutcome}\nReturn the result to the parent. This is not a continuation handoff.`
     : "";
   const placementContext = input.placement
-    ? `\n\nWhere this task runs: ${PLACEMENT_TEXT[input.placement]} ${NEVER_MOVE}`
+    ? `\n\nRuntime placement (set by Ahrena for this task; not part of the handoff):\n${PLACEMENT_TEXT[input.placement](input.defaultMachine)} ${NEVER_MOVE}`
     : "";
   return (
     (input.agentSelection

@@ -482,6 +482,15 @@ const make = Effect.gen(function* () {
         target.projectId,
         auto,
       );
+      const defaultEnvironmentId = (yield* serverSettings.getSettings.pipe(Effect.orDie))
+        .defaultExecutionEnvironmentId;
+      const defaultLink =
+        defaultEnvironmentId === null
+          ? undefined
+          : yield* links.get(defaultEnvironmentId).pipe(
+              Effect.map(Option.getOrUndefined),
+              Effect.orElseSucceed(() => undefined),
+            );
       const task = delegatedTaskText({
         task: taskPrompt(input),
         parentThreadId: parent.thread.id,
@@ -492,10 +501,16 @@ const make = Effect.gen(function* () {
         placement: taskPlacement({
           role: input.role,
           environmentId: target.environmentId,
-          defaultEnvironmentId: (yield* serverSettings.getSettings.pipe(Effect.orDie))
-            .defaultExecutionEnvironmentId,
+          defaultEnvironmentId,
           onDelegatorMachine: false,
         }),
+        defaultMachine:
+          defaultEnvironmentId === null
+            ? undefined
+            : {
+                environmentId: defaultEnvironmentId,
+                label: defaultLink?.label ?? defaultEnvironmentId,
+              },
       });
       const title = input.title;
       const launch = (role: typeof input.role) =>

@@ -3490,9 +3490,10 @@ const make = Effect.gen(function* () {
           target: { ...input.target, environmentId },
         });
         const { taskId } = yield* holdingHandoff(
-          // Auto's other delegations wait on this one, so a silent machine is given up on.
-          // Both keys are idempotent, so a retry finds what already started there.
-          auto
+          // Auto's other delegations wait on this one, and an untargeted caller never chose the
+          // machine, so a silent one is given up on. Both keys are idempotent, so a retry finds
+          // what already started there.
+          auto || input.target === undefined
             ? delegation.pipe(
                 Effect.timeoutOrElse({
                   duration: Duration.millis(MAX_WAIT_TIMEOUT_MS),
