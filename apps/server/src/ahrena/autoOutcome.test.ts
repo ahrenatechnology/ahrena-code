@@ -1077,6 +1077,49 @@ describe("#662 Auto answer turn guard", () => {
     expect(countsAsWork(call, true)).toBe(true);
   });
 
+  const connectorRead = "mcp__linear__get_issue";
+  const relayedRead = (environmentId: string) => relay(connectorRead, { environmentId });
+
+  it("#662/AC-4 refuses a relayed connector read aimed at another environment, before and after the turn", async () => {
+    const call = relayedRead("environment-other");
+    expect(await answerGuard(true)(call[0], call[1])).toBe(AUTO_ANSWER_ENVIRONMENT_REFUSAL);
+    expect(countsAsWork(call, true)).toBe(true);
+  });
+
+  // A connector's own `environmentId` argument names something of that service, not a machine.
+  it.each<Call>([
+    relayedRead(LOCAL_ENVIRONMENT),
+    [connectorRead, { environmentId: LOCAL_ENVIRONMENT }],
+    [connectorRead, { environmentId: "environment-other" }],
+  ])("#662/AC-4 runs the connector read %s %j", async (...call) => {
+    expect(await answerGuard(false)(call[0], call[1])).toBeNull();
+    expect(countsAsWork(call, false)).toBe(false);
+  });
+
+  it.each(["consult", "blocked"] as const)(
+    "#662/AC-4 keeps a %s turn's relayed connector read, whatever environment it names",
+    async (action) => {
+      const call = relayedRead("environment-other");
+      const guard = autoAnswerGuardFor(
+        {
+          taskId: NodeId.make("task"),
+          kind: "status",
+          runtimeDecision: { requestId: MessageId.make("request"), action, context: "Consulted." },
+        },
+        "request",
+        CHECKOUT,
+        noChildren,
+        undefined,
+        undefined,
+        { userFiles: true },
+      )!;
+      expect(await guard(call[0], call[1])).toBeNull();
+      expect(
+        isAutoSpecialistAction(answerItem(call), { localEnvironmentId: LOCAL_ENVIRONMENT }),
+      ).toBe(false);
+    },
+  );
+
   it("#662/AC-3 builds the guard from what the decision for this request records", async () => {
     const guardFor = (requestedOperationalAction: boolean, localEnvironmentId?: string) =>
       autoAnswerGuardFor(

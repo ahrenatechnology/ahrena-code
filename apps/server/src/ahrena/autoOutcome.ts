@@ -350,6 +350,13 @@ export function isAutoSpecialistAction(
     const protectedRead = isProtectedBuiltinRead(item.toolName, item.input, options);
     if (protectedRead !== null) return protectedRead;
   }
+  // Before the connector read below, which `tool_call` can aim at another environment.
+  if (
+    answer !== undefined &&
+    resolveAhrenaMcpToolName(item.toolName) !== null &&
+    namesOtherEnvironment(item.input, options.localEnvironmentId)
+  )
+    return true;
   const connectorName = codexConnectorName(item) ?? item.toolName;
   if (refusedConnectorCall(connectorName, item.input, options.memoryRoot) === false) return false;
   if (options.sendDraft !== undefined && isOutboundMessageCall(item.toolName, item.input)) {
