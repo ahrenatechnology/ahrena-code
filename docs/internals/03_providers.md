@@ -103,9 +103,14 @@ a site can learn a little from that. The decisions are in
   internationalized site therefore opens only from a person's message or a search result.
 - A refusal and its log hold nothing of the address, only which check refused it, so neither can
   repeat what a check caught or the record of memory text read missed.
-- Two known limits. A bare domain in a person's message ends at a soft hyphen, another invisible
-  character or a decomposed accent, so `my<soft hyphen>site.com` grants `site.com`. And a CPF written
-  in full-width characters in the path of a redirect target is not caught.
+- Known limits. A bare domain in a person's message ends at a soft hyphen, another invisible
+  character, a decomposed accent or a typographic hyphen (U+2010, U+2011, U+2013, U+FF0D), so
+  `my<U+2010>site.com/a` grants `site.com/a`, exactly as an address the person wrote. The secret and
+  personal-data detectors do not normalise text: in the path, query or fragment of a redirect target
+  they can miss any secret or personal datum written in full-width or other compatibility characters,
+  or split by an invisible character. The host is covered by the host rule above. A CPF with
+  separators in unusual places (`529-982-247-25`) is not caught in a redirect target. A redirect
+  target that is a private or loopback IPv4 address is not refused by these checks.
 - An address over 2000 characters is refused before any check, given ones included, and one call has
   at most 16000 characters of addresses checked. The checks grow with the square of the length.
 
