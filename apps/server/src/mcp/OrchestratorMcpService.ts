@@ -2160,7 +2160,7 @@ const make = Effect.gen(function* () {
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
 
   /**
-   * Where Auto's heavy task with no target runs: the person's default execution
+   * Where a heavy task with no target runs: the person's default execution
    * machine, or here, with the line that says so, when it does not answer.
    */
   const placeOnDefaultMachine = Effect.fn("OrchestratorMcpService.placeOnDefaultMachine")(
@@ -3473,7 +3473,7 @@ const make = Effect.gen(function* () {
         );
       }
       const placement =
-        auto && input.target === undefined && isHeavyTaskRole(input.role)
+        input.target === undefined && isHeavyTaskRole(input.role)
           ? yield* placeOnDefaultMachine(scope, input.clientRequestId)
           : {
               environmentId: PeerForwarding.remoteTarget(callerScope, input.target?.environmentId),

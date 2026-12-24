@@ -1546,7 +1546,7 @@ export const ServerSettings = Schema.Struct({
   ),
   /**
    * The linked environment that runs the `implementation`, `test` and `review`
-   * tasks Ahrena Auto delegates without naming a machine; null is this machine.
+   * tasks delegated without naming a target; null is this machine.
    */
   defaultExecutionEnvironmentId: Schema.NullOr(EnvironmentId).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),

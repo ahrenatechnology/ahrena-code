@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   AHRENA_AUTO_ID,
   ATHENA_FRAMEWORK_AGENT,
+  EnvironmentId,
   FRAMEWORK_REVISION,
   ThreadId,
 } from "@t3tools/contracts";
@@ -10,6 +11,7 @@ import {
   delegatedTaskText,
   titleDelegatedTask,
   isSameRoleDelegation,
+  taskPlacement,
 } from "./delegatedTaskText.ts";
 
 const parentThreadId = ThreadId.make("thread:parent");
@@ -62,6 +64,83 @@ describe("delegatedTaskText", () => {
       "Review the diff\n\nDistinct lane objective: Check security\nReason: Distinct concern\nExpected outcome: Findings\nReturn the result to the parent. This is not a continuation handoff.",
     );
   });
+});
+
+const here = EnvironmentId.make("environment:here");
+const box = EnvironmentId.make("environment:box");
+
+describe("taskPlacement", () => {
+  it.each([
+    ["the default machine", box, box, false, false, "execution"],
+    ["another linked machine", box, here, false, false, "elsewhere"],
+    ["a linked machine with no default", box, null, false, false, "chosen"],
+    ["here with no default", here, null, true, false, "unconfigured"],
+    ["here past a silent default", here, box, true, true, "unanswered"],
+    ["here though a default exists", here, box, true, false, "elsewhere"],
+  ] as const)(
+    "#747/AC-3 %s",
+    (_name, environmentId, defaultEnvironmentId, onDelegatorMachine, unanswered, expected) => {
+      expect(
+        taskPlacement({
+          role: "test",
+          environmentId,
+          defaultEnvironmentId,
+          onDelegatorMachine,
+          unanswered,
+        }),
+      ).toBe(expected);
+    },
+  );
+
+  it.each(["research", "design", "general", undefined] as const)(
+    "#747/AC-3 gives a %s child no placement",
+    (role) => {
+      expect(
+        taskPlacement({
+          role,
+          environmentId: box,
+          defaultEnvironmentId: box,
+          onDelegatorMachine: false,
+        }),
+      ).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["execution", "heavy suites (`make check`, full test suites, dangerous-command lists) here."],
+    ["chosen", "heavy suites (`make check`, full test suites, dangerous-command lists) here."],
+    [
+      "unconfigured",
+      "heavy suites (`make check`, full test suites, dangerous-command lists) here.",
+    ],
+    ["elsewhere", "on the default execution machine remotely or through CI, not here."],
+    ["unanswered", "on the default execution machine remotely or through CI, not here."],
+  ] as const)("#747/AC-3 tells a %s child where its heavy suites run", (placement, where) => {
+    const text = delegatedTaskText({ task: "Run the suite", parentThreadId, placement });
+
+    expect(text).toContain(where);
+  });
+
+  it.each(["execution", "chosen", "elsewhere", "unconfigured", "unanswered"] as const)(
+    "#747/AC-3 tells a %s child never to stop over its machine, outside the task body",
+    (placement) => {
+      const text = delegatedTaskText({
+        task: "Run the suite",
+        parentThreadId,
+        agentSelection: apollo,
+        placement,
+      });
+
+      expect(text).toContain("Where this task runs:");
+      expect(text).toContain("`make check`");
+      expect(text).toContain("return BLOCKED");
+      expect(text).toContain("ahrena_thread_handoff");
+      // A repeated delegation is matched on the body before the handoff.
+      expect(text.indexOf("Where this task runs:")).toBeGreaterThan(
+        text.indexOf("Handoff context"),
+      );
+    },
+  );
 });
 
 describe("isSameRoleDelegation", () => {

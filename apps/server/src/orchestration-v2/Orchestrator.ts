@@ -38,6 +38,7 @@ import {
 } from "./DelegationBirthRetry.ts";
 import {
   delegatedTaskText,
+  taskPlacement,
   isSameRoleDelegation,
   SAME_ROLE_NEEDS_LANE,
   titleDelegatedTask,
@@ -11999,7 +12000,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           handoffs: handoffs + 1,
         };
       }
-      const autoName = resolveAutoDisplayName(yield* serverSettings.getSettings.pipe(Effect.orDie));
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const autoName = resolveAutoDisplayName(settings);
       const previousRole =
         FRAMEWORK_AGENTS.find((agent) => agent.id === parentProjection.thread.agentSelection?.id)
           ?.name ?? autoName;
@@ -12015,6 +12017,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         agentSelection: command.agentSelection,
         handoff: command.handoff,
         lane: command.lane,
+        placement: taskPlacement({
+          role: command.role,
+          environmentId: localEnvironmentId,
+          defaultEnvironmentId: settings.defaultExecutionEnvironmentId,
+          onDelegatorMachine: true,
+          unanswered: command.fallback !== undefined,
+        }),
       });
       const now = command.createdAt ?? (yield* DateTime.now);
       const taskNodeId = idAllocator.derive.delegatedTaskNode({

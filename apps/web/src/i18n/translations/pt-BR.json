@@ -17153,7 +17153,7 @@
   ],
   "c56b618d212bf018": "Reiniciar e recuperar",
   "63555a876773e6e6": "Máquina não vinculada",
-  "9df1421bb6db9ab8": "Tarefas de implementação, teste e revisão que o Ahrena Auto delega sem escolher máquina rodam aqui.",
+  "9d2091f73b39436d": "Tarefas de implementação, teste e revisão que os agentes delegam sem escolher máquina rodam aqui.",
   "91b87f07d3e58730": "Vincule um ambiente nas configurações de Conexões para escolher outra máquina.",
   "3b1556472b770b53": "Redefinir a máquina padrão de execução para esta máquina",
   "fab3aeb9ee4a4c62": "Máquina padrão de execução",
