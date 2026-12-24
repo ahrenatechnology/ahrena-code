@@ -178,6 +178,7 @@ const make = Effect.gen(function* () {
     );
 
   // ── Store ──────────────────────────────────────────────────────────
+  // Untraced helpers here share the enclosing `AgentActionLog.*` span.
 
   const columns = sql.literal(`
     sequence, action_id AS "id", agent, run_id AS "runId", thread_id AS "threadId", mode, status,
@@ -254,6 +255,7 @@ const make = Effect.gen(function* () {
     `.pipe(Effect.flatMap(toStored), Effect.mapError(storageError));
 
   // ── Tracker ────────────────────────────────────────────────────────
+  // Untraced helpers here share the enclosing `AgentActionLog.*` span.
 
   /** Reads past the cache, which would hide what a person just changed. */
   const readIssue = Effect.fnUntraced(function* (issue: IssueRef, kind: AgentAction["kind"]) {
@@ -349,18 +351,25 @@ const make = Effect.gen(function* () {
 
   /**
    * Marks the row as a write in flight, writes, and settles it. The row reads `failed` until the
-   * tracker answers, so a crash in between leaves evidence.
+   * tracker answers, so a crash in between leaves evidence. An undo settles `undoing` in the same
+   * transaction, so the log never holds an applied undo of an action that still reads `applied`.
    */
   const commit = Effect.fn("AgentActionLog.commit")(function* (
     action: AgentAction,
     write: Effect.Effect<void, AgentActionFailure>,
+    undoing?: AgentAction,
   ) {
     yield* save({ ...action, status: "failed" });
     yield* stampWrite(action.id);
     yield* write.pipe(Effect.tapError(() => publish({ ...action, status: "failed" })));
     const applied: AgentAction = { ...action, status: "applied" };
-    yield* save(applied);
-    return yield* publish(applied);
+    const settled: ReadonlyArray<AgentAction> =
+      undoing === undefined ? [applied] : [applied, { ...undoing, status: "undone" }];
+    yield* sql
+      .withTransaction(Effect.forEach(settled, save, { discard: true }))
+      .pipe(Effect.catchTags({ SqlError: (cause) => Effect.fail(storageError(cause)) }));
+    yield* Effect.forEach(settled, publish, { discard: true });
+    return applied;
   }, Effect.uninterruptible);
 
   // ── Operations ─────────────────────────────────────────────────────
@@ -574,13 +583,7 @@ const make = Effect.gen(function* () {
         }
 
         yield* insert(reverse, row.issueKey);
-        return yield* Effect.gen(function* () {
-          const applied = yield* commit(reverse, write);
-          const undone: AgentAction = { ...action, status: "undone" };
-          yield* save(undone);
-          yield* publish(undone);
-          return applied;
-        }).pipe(Effect.uninterruptible);
+        return yield* commit(reverse, write, action);
       }),
     ),
   );

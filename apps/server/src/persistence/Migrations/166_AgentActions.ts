@@ -28,4 +28,7 @@ export default Effect.gen(function* () {
   yield* sql`
     CREATE INDEX idx_agent_actions_comment ON agent_actions (issue_key, agent, event_key)
   `;
+  yield* sql`
+    CREATE INDEX idx_agent_actions_written_order ON agent_actions (written_order)
+  `;
 });
