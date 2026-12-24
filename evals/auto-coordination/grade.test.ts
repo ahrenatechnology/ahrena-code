@@ -259,7 +259,7 @@ describe("casePassed, the router eval's grade", () => {
 
   it("never passes a delegation to an executor the router must not see", () => {
     const test = { action: "delegate", tasks: [] };
-    for (const name of ["hephaestus", "aglaia", "mnemosyne", "daedalus", "erodos"])
+    for (const name of ["mnemosyne", "daedalus", "erodos"])
       expect(casePassed(test, decision("delegate", { agent: name }), agent(name))).toBe(false);
   });
 
@@ -428,10 +428,10 @@ describe("autoRoutePassed, the Auto target's grade", () => {
   });
 
   it("never passes a delegation to an executor, even when the case pins its name", () => {
-    const test = { route: "delegate", agentName: "hephaestus" } as const;
-    expect(
-      autoRoutePassed(test, route("delegate", { agent: "hephaestus" }), agent("hephaestus")),
-    ).toBe(false);
+    const test = { route: "delegate", agentName: "daedalus" } as const;
+    expect(autoRoutePassed(test, route("delegate", { agent: "daedalus" }), agent("daedalus"))).toBe(
+      false,
+    );
   });
 
   it("pins the specialist by name and by type", () => {

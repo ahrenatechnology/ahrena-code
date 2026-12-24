@@ -2808,7 +2808,7 @@ it.effect("a task cancelled while the box is unreachable is stopped there after 
 // A canonical role delegated to the box: the role travels with the launch, and
 // the box's own framework gives it its instructions.
 const builder = {
-  id: "ahrena-engineering-backend:hephaestus",
+  id: "ahrena-engineering-frontend:iris",
   revision: FRAMEWORK_REVISION,
 } as const;
 const coordinator = {

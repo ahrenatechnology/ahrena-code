@@ -88,6 +88,7 @@ export * from "./clientRpcPermissions.ts";
 export * from "./readAloud.ts";
 
 export * from "./frameworkAgents.ts";
+export * from "./frameworkSkills.ts";
 export * from "./projectProviderPolicy.ts";
 
 export * from "./agentCatalog.ts";

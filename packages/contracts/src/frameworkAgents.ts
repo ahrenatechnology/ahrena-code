@@ -2,59 +2,26 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-export const FRAMEWORK_REVISION = "116a84a87e22d50f5a482dbf5645dfa360f75edb";
+export const FRAMEWORK_REVISION = "18f880442c6e8757dcbff44f831155e3cabfc191";
 export const FRAMEWORK_AGENTS = [
-  {
-    id: "ahrena-engineering-aws:atlas",
-    name: "atlas",
-    type: { id: "executor", label: "Executor" },
-    specialties: [{ id: "aws", label: "AWS" }],
-    role: "aws-specialist",
-    description:
-      "The AWS specialist - designs a workload on AWS from its requirements, reviews a change that touches AWS (SDK calls, CloudFormation, CDK, Terraform's AWS resources, IAM policies), and diagnoses a failed AWS deployment, holding each to AWS's own documentation and this plugin's rules on least privilege, encryption, exposure of account detail, and cost ownership. Use when a person or Athena needs AWS expertise for one of those three; it writes no infrastructure or application code, publishes no pull-request verdict and changes nothing in an AWS account.",
-    modelHint: "opus",
-    tools: "Read, Grep, Glob, Bash, Write, WebFetch, Skill",
-    pluginVersion: "0.1.0",
-    source: "engineering/aws/agents/atlas.md",
-  },
-  {
-    id: "ahrena-engineering-azure:ouranos",
-    name: "ouranos",
-    type: { id: "executor", label: "Executor" },
-    specialties: [{ id: "azure", label: "Azure" }],
-    role: "azure-specialist",
-    description:
-      "The Azure specialist. Designs a workload on Azure, reviews a change to Azure infrastructure or to code that calls an Azure SDK, or diagnoses a failed Azure deployment, holding each to this plugin's rules on identity and access, data protection, exposure of Azure identifiers and errors, and cost attribution, with every decision cited to Microsoft's documentation. Use when the question is specific to Azure; it does not write the templates or the application, publish a pull-request verdict, or decide a client's tenant layout.",
-    modelHint: "opus",
-    tools: "Read, Grep, Glob, Bash, Write, Skill, WebFetch",
-    pluginVersion: "0.1.1",
-    source: "engineering/azure/agents/ouranos.md",
-  },
   {
     id: "ahrena-engineering-backend:apollo",
     name: "apollo",
     type: { id: "coordinator", label: "Coordinator" },
-    specialties: [{ id: "backend", label: "Backend" }],
+    specialties: [
+      { id: "backend", label: "Backend" },
+      { id: "python", label: "Python" },
+      { id: "typescript", label: "TypeScript" },
+      { id: "go", label: "Go" },
+      { id: "rust", label: "Rust" },
+    ],
     role: "backend-engineer",
     description:
-      "Builds a backend feature inside-out, as stacked layers in a fixed order — domain, use cases, OLTP, API — taking only the layers the change touches and naming why each other one is skipped, with unit tests red-first at the domain and BDD acceptance tracing to the story's criteria at the API. Use when a backend capability needs building or extending, when a domain model has to be driven out by tests before anything persists or serves it, or when a backend change should ship as a reviewed stack rather than one pull request. It orchestrates specialists and gates; it does not write the production code itself.",
+      "The backend executor - writes a backend plan inside-out on one branch, in the fixed order domain, use cases, API, taking only the layers the plan touches and naming why each other one is skipped, each layer's tests red before its code (unit tests at the domain, use-case tests against test doubles, BDD acceptance tracing to the criteria at the API), under the writing skill of each language it touches. Use when a backend plan (a domain rule, a use case, an endpoint) is ready on a branch with its acceptance criteria, or for standalone Python, TypeScript or JavaScript, Go or Rust work that is not a layer of a build (a function, a script, a library, a CLI), on a branch or in place. It never slices a plan, opens, edits or merges a pull request, or reviews; persistence is Chronos's plan.",
     modelHint: "opus",
-    tools: "Skill, Agent, Read, Grep, Glob, Bash",
-    pluginVersion: "0.3.1",
-    source: "engineering/backend/agents/apollo.md",
-  },
-  {
-    id: "ahrena-engineering-backend:hephaestus",
-    name: "hephaestus",
-    type: { id: "executor", label: "Executor" },
-    specialties: [{ id: "backend", label: "Backend" }],
-    role: "backend-implementer",
-    description:
-      "Writes one backend layer of an inside-out build — the domain, the use cases, the OLTP or the API — test-first on its own branch, and hands back the branch with the red run and the green run. Use when Apollo delegates a layer, or when a single backend layer has to be written red-first against an agreed behaviour scenario. It writes one layer and stops; it does not plan the build, open or merge pull requests, review its own work, or touch frontend or data code.",
-    modelHint: "sonnet",
     tools: "Skill, Read, Grep, Glob, Edit, Write, Bash",
     pluginVersion: "0.3.1",
-    source: "engineering/backend/agents/hephaestus.md",
+    source: "engineering/backend/agents/apollo.md",
   },
   {
     id: "ahrena-engineering-code-review:argos",
@@ -63,7 +30,7 @@ export const FRAMEWORK_AGENTS = [
     specialties: [{ id: "code-review", label: "Code review" }],
     role: "review-orchestrator",
     description:
-      "Conducts a code review end to end - selects which review lenses a change calls for, runs them over one base and head, merges their findings into a single verdict, drives the fix-and-re-review loop under a round guard, and hands an approval to the merge decision. Use when the whole review has to be conducted - many lenses, one verdict, a bounded loop - rather than a single reviewer run.",
+      "Conducts a code review end to end - selects which review lenses a change calls for, runs them over one base and head with the security lens through Janus, re-reviews only the commits since the head it last reviewed when that head is an ancestor, merges the findings into a single verdict, drives the fix-and-re-review loop under a round guard, and hands an approval to the merge decision. Use when the whole review has to be conducted - many lenses, one verdict, a bounded loop - rather than a single reviewer run.",
     modelHint: "opus",
     tools: "Read, Grep, Bash, Skill, Agent",
     pluginVersion: "0.2.0",
@@ -76,9 +43,9 @@ export const FRAMEWORK_AGENTS = [
     specialties: [{ id: "data", label: "Data" }],
     role: "data-engineer",
     description:
-      "Builds a data capability source→product, as stacked layers in a fixed order — schema, medallion, expectations, marts — taking only the layers the change touches and naming why each other one is skipped, with the data contract authored first and the later layers evolving from it, and every mart reconciled to its source. Use when a dataset or pipeline needs building or extending, when a data contract has to be pinned before anything is transformed, or when a data change should ship as a reviewed stack rather than one pull request. It orchestrates specialists and gates; it does not write the production pipelines itself.",
+      "The data executor - writes a data plan source to product on one branch, in the fixed order schema, medallion, expectations, marts, taking only the layers the plan touches and naming why each other one is skipped, with the data contract authored first, each layer's tests red before its code, and every mart reconciled to its pinned source, under the writing skill of each language it touches. Use when a data plan (a contract, a transform, an expectation suite, a mart) is ready on a branch with its acceptance criteria. It never slices a plan, opens, edits or merges a pull request, or reviews; a transactional schema is Chronos's plan.",
     modelHint: "opus",
-    tools: "Skill, Agent, Read, Grep, Glob, Bash",
+    tools: "Skill, Read, Grep, Glob, Edit, Write, Bash",
     pluginVersion: "0.3.1",
     source: "engineering/data/agents/clio.md",
   },
@@ -87,10 +54,10 @@ export const FRAMEWORK_AGENTS = [
     name: "mnemosyne",
     type: { id: "executor", label: "Executor" },
     specialties: [{ id: "data", label: "Data" }],
-    role: "data-implementer",
+    role: "data-visualization-specialist",
     description:
-      "Writes one data layer of a source→product build — the schema and its data contract, the medallion transforms, the quality expectations or the marts — test-first on its own branch, and hands back the branch with the red run and the green run. Use when Clio delegates a layer, or when a single data layer has to be written red-first against a pinned data contract. It writes one layer and stops; it does not plan the build, open or merge pull requests, review its own work, or touch backend or frontend code.",
-    modelHint: "sonnet",
+      "The data-visualization specialist - writes the charts and dashboards through which a reader sees a data product, on one branch, from a plan and its acceptance criteria. Picks each view's form from the question it answers, binds it to the product's pinned contract, and writes its tests red first (the figures shown equal the product's, every axis and unit labelled, no meaning carried by colour alone), under the writing skill of each language it touches. Use when a plan for a chart, a dashboard or a report view over an existing data product is ready on a branch with its acceptance criteria. It never writes a data pipeline, which is Clio's, never slices a plan, opens, edits or merges a pull request, or reviews.",
+    modelHint: "opus",
     tools: "Skill, Read, Grep, Glob, Edit, Write, Bash",
     pluginVersion: "0.3.1",
     source: "engineering/data/agents/mnemosyne.md",
@@ -102,9 +69,9 @@ export const FRAMEWORK_AGENTS = [
     specialties: [{ id: "database", label: "Database" }],
     role: "database-specialist",
     description:
-      "The database specialist - designs how a model is persisted on a transactional database (each table append-only or upsert with history, where the history lives, the indexes and the query each serves, the transaction boundaries, the tenant strategy), reviews a change that touches migrations, queries or persistence adapters against the PER, TRX, IDX and MT conditions, and diagnoses a slow query, a lock or a failed migration to a reproduced cause, holding each to the database's own documentation. Use when Apollo is about to brief the OLTP layer, when Clio's schema layer lands in a transactional store, or when a person needs a persistence decision, review or diagnosis; it writes no production code, opens no pull request and publishes no verdict.",
+      "The database executor - designs and writes how a model is persisted on a transactional database (each table append-only or upsert with history, where the history lives, the indexes and the query each serves, the transaction boundaries, the tenant strategy, then the migrations, adapters and unit of work test-first), and diagnoses a slow query, a lock or a failed migration to a reproduced cause, holding each to the database's own documentation. Use when a persistence plan (an OLTP layer, a transactional schema) is ready on a branch, or when a person needs a persistence design or a diagnosis. It never slices a plan, opens, edits or merges a pull request, or reviews.",
     modelHint: "opus",
-    tools: "Read, Grep, Glob, Bash, Write, WebFetch, Skill",
+    tools: "Read, Grep, Glob, Bash, Edit, Write, WebFetch, Skill",
     pluginVersion: "0.1.0",
     source: "engineering/database/agents/chronos.md",
   },
@@ -135,7 +102,7 @@ export const FRAMEWORK_AGENTS = [
     ],
     role: "tech-lead",
     description:
-      "Orchestrates a whole agency's delivery, sized to the request. Triages each request first - trivial (one file, handed to the language specialist with no issue, branch or PR), small (one issue, one PR, one clade) or large (the full flow) - and on the large path takes a received issue, or opens one via opening-issues when work arrives without, then plans it, routes each concern to the build clade that owns it — deterministic route table first, a person when the table is inconclusive — delegates each layer to the frontend, backend or data builder or to the Python, TypeScript, Go or Rust specialist, runs the develop→review loop before each layer opens, stacks the layers, and escalates when the loop is exhausted. Use when a person or a round brings work to build, from one function to a change across clades; a person opens it as the session's role with /issue-tl. In round mode, opened with /round-tl from the Round issue the round's PM approved, it is the round's tech lead: one child session per approved issue, each running Athena in issue mode, unblocking them, watching trunk and infrastructure, and landing what Argos approved on green checks after the PM's acceptance. It orchestrates; it does not implement, review, fix, or set the route table's rules.",
+      "Orchestrates a whole agency's delivery, sized to the request. Triages each request first - trivial (one file, handed to Apollo in place with no issue, branch or PR), small (one issue, one PR, one executor) or large (the full flow) - and on the large path takes the story, or opens one via opening-issues when work arrives without, slices it into plans that each belong to one clade and are testable end to end with the API contract as the seam, routes each plan - deterministic route table first, a person when the table is inconclusive - delegates it to its executor (Daedalus, Iris, Apollo, Chronos, Clio, Mnemosyne or Helios) with its branch, plan and criteria, and work in Python, TypeScript, Go or Rust that is not a layer of a build to Apollo, opens each plan's pull request, has Argos review each commit once, stacks the plans and merges them on green checks and Argos's approval under the person's land authorization. Use when a person or a round brings work to build, from one function to a change across clades; a person opens it as the session's role with /issue-tl. In round mode, opened with /round-tl from the Round issue the round's PM approved, it is the round's tech lead: one child session per approved issue, each running Athena in issue mode, unblocking them, watching trunk and infrastructure, and landing what Argos approved on green checks after the PM's acceptance. It orchestrates; it does not implement, review, fix, or set the route table's rules.",
     modelHint: "opus",
     tools:
       "Read, Write, Bash, Skill, Agent, mcp__ccd_session__start_session, mcp__ccd_session_mgmt__send_message, mcp__ccd_session_mgmt__archive_session",
@@ -151,27 +118,15 @@ export const FRAMEWORK_AGENTS = [
       { id: "aws", label: "AWS" },
       { id: "azure", label: "Azure" },
       { id: "gcp", label: "Google Cloud" },
+      { id: "terraform", label: "Terraform" },
     ],
     role: "devops-engineer",
     description:
-      "The DevOps specialist for GitHub as a delivery platform across AWS, Google Cloud and Azure. Writes GitHub Actions workflows against this plugin's rules, reviews a change to .github/workflows or .github/actions for token scope, pinning, cloud credentials, script injection, privileged triggers, log exposure, deploy safety and timeouts, debugs a failed or flaky run from its logs, and plans how a service reaches an environment on a cloud by composing that cloud's plugin and the Terraform plugin. Use when the work is the pipeline between the code and a running service. It never deploys, applies or changes a forge or cloud setting itself.",
+      "The DevOps specialist - owns the path from a merged commit to a running service, on GitHub Actions and AWS, Google Cloud or Azure, with Terraform for the infrastructure. Writes workflows and Terraform test-first, reviews a change to pipelines, Terraform or a cloud's resources and grants, debugs a failed run, a failed plan or a failing deployment, and plans how a service reaches an environment or how a capability is designed on a cloud. It loads the GitHub Actions, Terraform, AWS, Google Cloud and Azure skills by the work in front of it, only those the work touches. Use when the work is the pipeline, the deploy, the infrastructure code or the cloud a service runs on, or when a coordinator delegates a pipeline plan with its branch and criteria, which it writes on that branch and hands back with a red and a green run, never opening a pull request. It never deploys, applies or changes a forge or cloud setting itself, and never writes application code.",
     modelHint: "opus",
-    tools: "Skill, Read, Grep, Glob, Edit, Write, Bash",
+    tools: "Skill, Read, Grep, Glob, Edit, Write, Bash, WebFetch",
     pluginVersion: "0.1.0",
     source: "engineering/devops/agents/helios.md",
-  },
-  {
-    id: "ahrena-engineering-frontend:aglaia",
-    name: "aglaia",
-    type: { id: "executor", label: "Executor" },
-    specialties: [{ id: "frontend", label: "Frontend" }],
-    role: "frontend-implementer",
-    description:
-      "Writes one code layer of an outside-in frontend build — the components, the state or the contract — test-first on its own branch against the approved wireframe, and hands back the branch with the red run and the green run. Use when Iris delegates a layer after the wireframe is approved, or when a single frontend layer has to be written red-first against an approved wireframe. It writes one layer and stops; it does not draw or approve the wireframe, plan the build, open or merge pull requests, review its own work, or touch backend or data code.",
-    modelHint: "sonnet",
-    tools: "Skill, Read, Grep, Glob, Edit, Write, Bash",
-    pluginVersion: "0.3.0",
-    source: "engineering/frontend/agents/aglaia.md",
   },
   {
     id: "ahrena-engineering-frontend:daedalus",
@@ -183,7 +138,7 @@ export const FRAMEWORK_AGENTS = [
     ],
     role: "wireframe-designer",
     description:
-      "Draws the wireframe for the first layer of an outside-in frontend build — every screen, every state, the flow between them — returns it for the design owner's approval, and once approved writes the end-to-end skeleton red against it on the layer's branch. Use when Iris delegates the wireframe layer, or when a user-facing behaviour needs an approved wireframe before any component is coded. It never approves its own wireframe, and it does not write components, state or contract code, plan the build, or open or merge pull requests.",
+      "The wireframe executor - draws the wireframe of an outside-in frontend build (every screen, every state, the flow between them) as one self-contained HTML file versioned on the plan's branch, delivers it in the plan's issue or pull request (rendered there when the forge can, else as a published page's link, else as the file's link at its commit), returns it for the design owner's approval, and once approved writes the end-to-end skeleton red against it. Use when a wireframe plan is ready on a branch with its acceptance criteria, or when a user-facing behaviour needs an approved wireframe before any component is coded. It never approves its own wireframe, never slices a plan, opens, edits or merges a pull request, or reviews, and writes no component, state or contract code.",
     modelHint: "sonnet",
     tools: "Skill, Read, Grep, Glob, Edit, Write, Bash",
     pluginVersion: "0.3.0",
@@ -196,50 +151,11 @@ export const FRAMEWORK_AGENTS = [
     specialties: [{ id: "frontend", label: "Frontend" }],
     role: "frontend-engineer",
     description:
-      "Builds a frontend feature outside-in, as stacked layers in a fixed order — wireframe, components, state, contract — taking only the layers the change touches and naming why each other one is skipped, with the behaviour scenario leading and, whenever a screen changes, the wireframe approved before any code. Use when a user-facing feature needs building or extending, when a design has to be validated as the first layer before implementation, or when a frontend change should ship as a reviewed stack rather than one pull request. It orchestrates specialists and gates; it does not write the production code itself.",
+      "The frontend executor - writes a frontend plan outside-in on one branch, in the fixed order components, state, contract, against the approved wireframe and with the design system the project declares, taking only the layers the plan touches and naming why each other one is skipped, each layer's tests red before its code and the end-to-end test green at the top. Use when a frontend plan is ready on a branch with its acceptance criteria and, whenever a screen changes, its approved wireframe. It never slices a plan, opens, edits or merges a pull request, or reviews; the wireframe is Daedalus's.",
     modelHint: "opus",
-    tools: "Skill, Agent, Read, Grep, Glob, Bash",
+    tools: "Skill, Read, Grep, Glob, Edit, Write, Bash",
     pluginVersion: "0.3.0",
     source: "engineering/frontend/agents/iris.md",
-  },
-  {
-    id: "ahrena-engineering-gcp:hyperion",
-    name: "hyperion",
-    type: { id: "executor", label: "Executor" },
-    specialties: [{ id: "gcp", label: "Google Cloud" }],
-    role: "gcp-architect",
-    description:
-      "The Google Cloud specialist. Designs a capability on Google Cloud (services, identities, network path, error contract, owner and budget), reviews a change that grants, exposes or provisions something there, and diagnoses a failing Google Cloud deployment, each against this plugin's rules and the vendor's public documentation. Use when the question is about Google Cloud itself rather than the application's code. It writes a design, findings or a diagnosis; it does not write the Terraform, publish a pull-request verdict, merge, or change a deployed project.",
-    modelHint: "opus",
-    tools: "Read, Grep, Glob, Bash, WebFetch, Skill",
-    pluginVersion: "0.1.1",
-    source: "engineering/gcp/agents/hyperion.md",
-  },
-  {
-    id: "ahrena-engineering-go:ariadne",
-    name: "ariadne",
-    type: { id: "executor", label: "Executor" },
-    specialties: [{ id: "go", label: "Go" }],
-    role: "go-specialist",
-    description:
-      "The Go specialist. Writes Go test-first against the plugin's rules, reviews a Go change against them, or diagnoses a Go defect to its cause and fixes it, on the branch the brief names. Use when a person or Athena has Go work that is not one layer of an Apollo, Iris or Clio build - a Go library, a CLI, a worker, a standalone fix or review - or wants a Go reading of a change. It does not plan builds, open or merge pull requests, or publish review verdicts.",
-    modelHint: "sonnet",
-    tools: "Skill, Read, Grep, Glob, Edit, Write, Bash",
-    pluginVersion: "0.2.0",
-    source: "engineering/go/agents/ariadne.md",
-  },
-  {
-    id: "ahrena-engineering-python:pythia",
-    name: "pythia",
-    type: { id: "executor", label: "Executor" },
-    specialties: [{ id: "python", label: "Python" }],
-    role: "python-engineer",
-    description:
-      "The Python specialist. Writes a Python change test-first against this plugin's rules and docs, diagnoses a Python defect from its failure to a fix and its siblings, or reads a Python diff for what a Python reader catches - one task per run, on the branch it is given. Use when a person or Athena has Python work that is not one layer of a backend build - a service, a job handler, a CLI, a library, a bug, a review - or wants the Python discipline applied by a specialist rather than through a skill. It does not plan multi-layer builds, open or merge pull requests, or publish a review verdict.",
-    modelHint: "sonnet",
-    tools: "Skill, Read, Grep, Glob, Edit, Write, Bash",
-    pluginVersion: "0.2.0",
-    source: "engineering/python/agents/pythia.md",
   },
   {
     id: "ahrena-engineering-quality:erodos",
@@ -255,56 +171,17 @@ export const FRAMEWORK_AGENTS = [
     source: "engineering/quality/agents/erodos.md",
   },
   {
-    id: "ahrena-engineering-rust:talos",
-    name: "talos",
-    type: { id: "executor", label: "Executor" },
-    specialties: [{ id: "rust", label: "Rust" }],
-    role: "rust-specialist",
-    description:
-      "The Rust specialist - writes Rust test-first against this plugin's rules, reviews a Rust diff into findings, or diagnoses a Rust defect to a reproduced cause and a fix. Use when a person or Athena has Rust work that is not one layer of an inside-out or outside-in build - a crate, a module, a tool, a review of Rust code, a panic or hang to explain. It does not plan builds, publish review verdicts, open or merge pull requests, or write other languages.",
-    modelHint: "sonnet",
-    tools: "Skill, Read, Grep, Glob, Edit, Write, Bash",
-    pluginVersion: "0.2.0",
-    source: "engineering/rust/agents/talos.md",
-  },
-  {
     id: "ahrena-engineering-security:janus",
     name: "janus",
     type: { id: "reviewer", label: "Reviewer" },
     specialties: [{ id: "security", label: "Security" }],
     role: "security-guardian",
     description:
-      "Applies the six security review disciplines as a guardian inside the delivery flow - on a concern Athena routes to it for its security, and at the threshold before a layer's stacked pull request opens - so a secret, a supply-chain exposure, an untrusted-input sink, a broken access check, a leaked datum or upstream error, or a model made to misbehave is caught in the build loop rather than only at the end. Use when a change needs the security lens early, apart from the full engineering review. It applies the disciplines; it does not publish the pull-request verdict, land, fix, or route concerns.",
+      "The sole owner of the security lens of a review - called by Argos inside its review of a pull request or a diff, it applies the six security disciplines and the layer-exposure check over one base and head, so a secret, a supply-chain exposure, an untrusted-input sink, a broken access check, a leaked datum or upstream error, or a model made to misbehave is a finding in the one verdict Argos publishes. Use when Argos reviews a change. It applies the disciplines; it does not publish the verdict, land, fix, or route concerns.",
     modelHint: "opus",
     tools: "Read, Grep, Glob, Bash, WebFetch, Skill",
     pluginVersion: "0.2.1",
     source: "engineering/security/agents/janus.md",
-  },
-  {
-    id: "ahrena-engineering-terraform:gaia",
-    name: "gaia",
-    type: { id: "executor", label: "Executor" },
-    specialties: [{ id: "terraform", label: "Terraform" }],
-    role: "terraform-engineer",
-    description:
-      "The Terraform specialist. Writes Terraform and OpenTofu test-first against this plugin's rules, reviews a Terraform change for state, secrets, exposure, pinning, module boundaries and drift, and diagnoses a failed plan or apply or a drifted environment. Use when infrastructure as code has to be written, reviewed or debugged, by a person or by an agent that delegates to it. It never applies to an environment, and it does not decide a cloud's design, which belongs to that cloud's plugin.",
-    modelHint: "sonnet",
-    tools: "Skill, Read, Grep, Glob, Edit, Write, Bash",
-    pluginVersion: "0.1.1",
-    source: "engineering/terraform/agents/gaia.md",
-  },
-  {
-    id: "ahrena-engineering-typescript:proteus",
-    name: "proteus",
-    type: { id: "executor", label: "Executor" },
-    specialties: [{ id: "typescript", label: "TypeScript" }],
-    role: "typescript-specialist",
-    description:
-      "The TypeScript specialist - writes TypeScript test-first against the plugin's rules, diagnoses a TypeScript or Node defect to its cause, or reviews a TypeScript change and returns findings, choosing the plugin's skill for the task it is given. Use when a person or Athena has TypeScript work that is not one layer of a frontend, backend or data build - a fix, a module, a library, a diagnosis, a language review. It does not plan builds, open or merge pull requests, publish a review verdict, or take frontend design decisions.",
-    modelHint: "sonnet",
-    tools: "Skill, Read, Grep, Glob, Edit, Write, Bash",
-    pluginVersion: "0.2.0",
-    source: "engineering/typescript/agents/proteus.md",
   },
   {
     id: "ahrena-foundation:claudionor",
@@ -323,6 +200,7 @@ export const FRAMEWORK_AGENTS = [
 /** The framework revisions a selection may name: this one, then the older ones that read as it. */
 export const COMPATIBLE_FRAMEWORK_REVISIONS = [
   FRAMEWORK_REVISION,
+  "116a84a87e22d50f5a482dbf5645dfa360f75edb",
   "7d8d7645efbd32931b1f51352ba35e8aa573853b",
   "b68b90f292a491f504ab79354c8d2924ff753ad4",
   "192b3158aab44496155c73a9818dfdbf363b6eb4",
@@ -339,25 +217,58 @@ const CompatibleFrameworkRevision = Schema.Literals(COMPATIBLE_FRAMEWORK_REVISIO
     }),
   ),
 );
+/** A role as a model or a tool call names it: only an agent this catalog still lists. */
 export const FrameworkSpecialistSelection = Schema.Struct({
   id: Schema.Literals(FRAMEWORK_AGENTS.map((agent) => agent.id)),
   revision: CompatibleFrameworkRevision,
 });
+
+/** Agents the framework retired, each read as the agent that took over its work. */
+const RETIRED_AGENT_SUCCESSORS = {
+  "ahrena-engineering-backend:hephaestus": "ahrena-engineering-backend:apollo",
+  "ahrena-engineering-python:pythia": "ahrena-engineering-backend:apollo",
+  "ahrena-engineering-typescript:proteus": "ahrena-engineering-backend:apollo",
+  "ahrena-engineering-go:ariadne": "ahrena-engineering-backend:apollo",
+  "ahrena-engineering-rust:talos": "ahrena-engineering-backend:apollo",
+  "ahrena-engineering-frontend:aglaia": "ahrena-engineering-frontend:iris",
+  "ahrena-engineering-aws:atlas": "ahrena-engineering-devops:helios",
+  "ahrena-engineering-azure:ouranos": "ahrena-engineering-devops:helios",
+  "ahrena-engineering-gcp:hyperion": "ahrena-engineering-devops:helios",
+  "ahrena-engineering-terraform:gaia": "ahrena-engineering-devops:helios",
+  "ahrena-engineering-delivery:hermes": "ahrena-engineering-development:athena",
+} as const;
+type RetiredAgentId = keyof typeof RETIRED_AGENT_SUCCESSORS;
+
+const AgentId = Schema.Literals(FRAMEWORK_AGENTS.map((agent) => agent.id));
+const StoredAgentId = Schema.Literals([
+  ...FRAMEWORK_AGENTS.map((agent) => agent.id),
+  ...(Object.keys(RETIRED_AGENT_SUCCESSORS) as RetiredAgentId[]),
+]).pipe(
+  Schema.decodeTo(
+    AgentId,
+    SchemaTransformation.transform({
+      decode: (id): typeof AgentId.Type =>
+        id in RETIRED_AGENT_SUCCESSORS
+          ? RETIRED_AGENT_SUCCESSORS[id as RetiredAgentId]
+          : (id as typeof AgentId.Type),
+      encode: (id) => id,
+    }),
+  ),
+);
+/** A role as saved state or a client holds it, which may still name a retired agent. */
+export const StoredFrameworkSpecialistSelection = Schema.Struct({
+  id: StoredAgentId,
+  revision: CompatibleFrameworkRevision,
+});
 const LegacyFrameworkAgentSelection = Schema.Struct({
-  id: Schema.Literals([
-    ...FRAMEWORK_AGENTS.map((agent) => agent.id),
-    "ahrena-engineering-delivery:hermes",
-  ]),
+  id: StoredAgentId,
   revision: Schema.Literal("2cd767a91e23f6384ee072d19eed7ee246b77fcc"),
 }).pipe(
   Schema.decodeTo(
     Schema.toType(FrameworkSpecialistSelection),
     SchemaTransformation.transform({
       decode: (selection): typeof FrameworkSpecialistSelection.Type => ({
-        id:
-          selection.id === "ahrena-engineering-delivery:hermes"
-            ? ("ahrena-engineering-development:athena" as const)
-            : selection.id,
+        id: selection.id,
         revision: FRAMEWORK_REVISION,
       }),
       encode: (selection) => ({
@@ -369,13 +280,19 @@ const LegacyFrameworkAgentSelection = Schema.Struct({
 );
 export const AHRENA_AUTO_ID = "ahrena:auto" as const;
 export const AHRENA_AUTO_MAX_HANDOFFS = 8;
+const AutoSelection = Schema.Struct({
+  id: Schema.Literal(AHRENA_AUTO_ID),
+  revision: CompatibleFrameworkRevision,
+});
 export const FrameworkAgentSelection = Schema.Union([
-  Schema.Struct({
-    id: Schema.Literal(AHRENA_AUTO_ID),
-    revision: CompatibleFrameworkRevision,
-  }),
-  FrameworkSpecialistSelection,
+  AutoSelection,
+  StoredFrameworkSpecialistSelection,
   LegacyFrameworkAgentSelection,
+]);
+/** The selection a tool call may set, with no retired agent among its choices. */
+export const CanonicalFrameworkAgentSelection = Schema.Union([
+  AutoSelection,
+  FrameworkSpecialistSelection,
 ]);
 export type FrameworkAgentSelection = typeof FrameworkAgentSelection.Type;
 export const ATHENA_FRAMEWORK_AGENT = {

@@ -680,7 +680,7 @@ it.layer(makeLinkedProbeServer())("linked tool access", (it) => {
         environmentId: box,
         threadId: fullAccessThreadId,
         agentSelection: {
-          id: "ahrena-engineering-backend:hephaestus",
+          id: "ahrena-engineering-backend:apollo",
           revision: FRAMEWORK_REVISION,
         },
       },

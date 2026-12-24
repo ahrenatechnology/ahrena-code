@@ -8,6 +8,7 @@ import {
   OrchestrationV2ContextTransfer,
   TrimmedNonEmptyString,
   ModelSelection,
+  CanonicalFrameworkAgentSelection,
   FrameworkAgentSelection,
   RuntimeMode,
   ProviderInteractionMode,
@@ -183,7 +184,7 @@ const ThreadConfigureTool = Tool.make("ahrena_thread_configure", {
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
-    agentSelection: Schema.optional(Schema.NullOr(FrameworkAgentSelection)),
+    agentSelection: Schema.optional(Schema.NullOr(CanonicalFrameworkAgentSelection)),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
   }),
   success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),

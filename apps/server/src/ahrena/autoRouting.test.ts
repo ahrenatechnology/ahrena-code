@@ -34,38 +34,50 @@ describe("Auto routing criteria", () => {
   });
 });
 
-describe("Atlas and Helios as listed executors", () => {
+describe("Auto's agent list", () => {
+  const removed =
+    /\b(Hephaestus|Aglaia|Pythia|Proteus|Ariadne|Talos|Atlas|Ouranos|Hyperion|Gaia)\b/gi;
+
+  it("#703/AC-4 names no removed agent in the cards, the router prompt or the instructions", () => {
+    for (const text of [
+      AUTO_ROUTING_CRITERIA,
+      autoCoordinationPrompt({ text: "a", attachments: [] }, []),
+      autoInstructions("/root", "person-facing"),
+    ])
+      expect([...new Set(text.match(removed))]).toEqual([]);
+  });
+});
+
+describe("Helios as a listed executor", () => {
   const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
   const instructions = autoInstructions("/root", "person-facing");
 
-  it("#235/AC-1 names Atlas (AWS) and Helios (DevOps) as listed executors that take work directly", () => {
+  it("#235/AC-1 names Helios (clouds, Terraform, pipelines) as a listed executor that takes work directly", () => {
     const rule =
-      "Atlas (AWS design, review and diagnosis) and Helios (GitHub Actions workflows, delivery and releases) are listed executors that take that work directly when their card fits, with no execution brief and no coordinator.";
+      "Helios (AWS, Azure and Google Cloud design and diagnosis, Terraform, GitHub Actions workflows, delivery and releases) is a listed executor that takes that work directly when its card fits, with no execution brief and no coordinator.";
     expect(router).toContain(rule);
     expect(instructions).toContain(rule);
   });
 
   it("#235/AC-1 scopes the execution-brief sentence to the unlisted implementers", () => {
     expect(instructions).toContain(
-      "If technical preparation for an unlisted implementer (Hephaestus, Aglaia, Mnemosyne, Daedalus, Erodos) is missing",
+      "If technical preparation for an unlisted implementer (Mnemosyne, Daedalus, Erodos) is missing",
     );
-    expect(instructions).toContain("listed executors such as Atlas and Helios need none");
+    expect(instructions).toContain("listed executors such as Helios need none");
   });
 
-  it("#235/AC-1 never calls Atlas or Helios a coordinator", () => {
-    const calledCoordinator =
-      /\b(Atlas|Helios)\b[^.\n]{0,40}\b(is|are) (a |the )?(domain )?coordinators?\b/i;
+  it("#235/AC-1 cards Helios as an executor, never as a coordinator", () => {
     for (const prompt of [router, instructions]) {
-      expect(prompt).not.toMatch(calledCoordinator);
-      for (const line of prompt.split("\n").filter((l) => /^- \S+:(atlas|helios) /.test(l))) {
-        expect(line).not.toMatch(/coordinator/i);
-      }
+      expect(prompt).not.toMatch(
+        /\bHelios\b[^.\n]{0,40}\b(is|are) (a |the )?(domain )?coordinators?\b/i,
+      );
+      expect(prompt).toContain("- ahrena-engineering-devops:helios (helios, executor, ");
     }
   });
 
-  it("#235/AC-1 sends a design confined to AWS to Atlas ahead of Athena", () => {
+  it("#235/AC-1 sends a design confined to one cloud to Helios ahead of Athena", () => {
     expect(router).toContain(
-      "Architecture and solution design go to Athena, except a design confined to AWS, which goes to Atlas; a full product plan to Themis, a release or install to Helios.",
+      "Architecture and solution design go to Athena, except a design confined to AWS, Azure or Google Cloud, which goes to Helios; a full product plan to Themis, a release or install to Helios.",
     );
   });
 });

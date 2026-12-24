@@ -1336,7 +1336,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const role = {
-        id: "ahrena-engineering-backend:hephaestus" as const,
+        id: "ahrena-engineering-backend:apollo" as const,
         revision: FRAMEWORK_REVISION,
       };
       const launchRole = Effect.fn("test.launchRole")(function* (

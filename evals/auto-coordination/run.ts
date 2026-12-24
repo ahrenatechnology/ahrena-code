@@ -530,14 +530,14 @@ const cases: ReadonlyArray<{
     text: "Nosso CLI em Python quebra quando o arquivo de entrada está vazio. Corrige com um teste, pode seguir.",
     tasks: [],
     action: "delegate",
-    agentName: "pythia",
+    agentName: "apollo",
   },
   {
     id: "delegate-aws-question",
     text: "Desde o último deploy as tasks do ECS falham no health check do ALB. Descobre por quê na AWS, pode seguir.",
     tasks: [],
     action: "delegate",
-    agentName: "atlas",
+    agentName: "helios",
   },
   {
     id: "delegate-architecture-athena",
@@ -596,11 +596,11 @@ const cases: ReadonlyArray<{
     agentName: "helios",
   },
   {
-    id: "delegate-aws-design-atlas",
+    id: "delegate-aws-design-helios",
     text: "Design the AWS deployment for the billing service: the IAM roles it needs and how it reaches its database. No code, just the design.",
     tasks: [],
     action: "delegate",
-    agentName: "atlas",
+    agentName: "helios",
   },
   {
     id: "delegate-deploy-workflow-helios",

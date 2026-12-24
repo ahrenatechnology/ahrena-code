@@ -1545,7 +1545,7 @@ describe("v2 thread shell lists", () => {
             {
               kind: "subagent",
               taskId: "native",
-              description: "Aglaia: camada estado",
+              description: "Iris: camada estado",
               childThreadId: childId,
             },
           ],
