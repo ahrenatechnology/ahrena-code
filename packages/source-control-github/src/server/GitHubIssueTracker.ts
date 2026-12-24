@@ -278,6 +278,7 @@ export const make = Effect.gen(function* () {
 
     getIssuePullRequests: Effect.fn("GitHubIssueTracker.getIssuePullRequests")(function* (input) {
       const operation = "getIssuePullRequests";
+      let refused: IssueTrackerError | undefined;
       const read = yield* Effect.forEach(
         input.keys,
         (key) =>
@@ -288,15 +289,21 @@ export const make = Effect.gen(function* () {
               ),
             ),
             Effect.map((result) => toIssuePullRequests(key, result)),
-            // One missing issue fails only its own slice of the batch.
+            // One missing or unreadable issue fails only its own slice of the batch.
             Effect.catchIf(
-              (error) => error.reason === "not-found",
-              () => Effect.succeed(null),
+              (error) => error.reason === "not-found" || error.reason === "failed",
+              (error) =>
+                Effect.sync(() => {
+                  if (error.reason === "failed") refused = error;
+                  return null;
+                }),
             ),
           ),
         { concurrency: "unbounded" },
       );
-      return read.filter((found) => found !== null);
+      const found = read.filter((entry) => entry !== null);
+      if (found.length === 0 && refused !== undefined) return yield* refused;
+      return found;
     }),
 
     getIssue: Effect.fn("GitHubIssueTracker.getIssue")(function* (input) {

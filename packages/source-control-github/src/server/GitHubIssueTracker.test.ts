@@ -956,6 +956,8 @@ body:
 });
 
 /** Answers every alias of one batched read; `node` null is an issue GitHub cannot find. */
+const forbidden = Symbol("forbidden");
+
 function pendencyTracker(node: (number: number) => unknown) {
   const queries: string[] = [];
   const http = HttpClient.make((request) => {
@@ -969,6 +971,14 @@ function pendencyTracker(node: (number: number) => unknown) {
       if (prefix === undefined) continue;
       const found = node(Number(value));
       data[`${prefix}repository`] = { issue: found };
+      if (found === forbidden) {
+        data[`${prefix}repository`] = { issue: null };
+        errors.push({
+          type: "FORBIDDEN",
+          path: [`${prefix}repository`, "issue", "closedByPullRequestsReferences", "nodes", 0],
+          message: "Resource protected by organization SAML enforcement.",
+        });
+      }
       if (found === null) {
         errors.push({
           type: "NOT_FOUND",
@@ -1019,6 +1029,19 @@ describe("GitHubIssueTracker linked pull requests", () => {
       const read = yield* api.getIssuePullRequests!({ ...target, keys });
       expect(test.queries).toHaveLength(1);
       expect(read.map((entry) => entry.key)).toEqual(keys);
+    }),
+  );
+
+  it.effect("#754 keeps the readable issues when GitHub refuses one of the batch", () =>
+    Effect.gen(function* () {
+      const test = pendencyTracker((number) =>
+        number === 2
+          ? forbidden
+          : { closedByPullRequestsReferences: { pageInfo: { hasNextPage: false }, nodes: [] } },
+      );
+      const api = yield* test.api;
+      const read = yield* api.getIssuePullRequests!({ ...target, keys: ["1", "2", "3"] });
+      expect(read.map((entry) => entry.key)).toEqual(["1", "3"]);
     }),
   );
 
