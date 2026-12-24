@@ -35,6 +35,13 @@ afterAll(() => {
 });
 
 describe("makeReadPolicy", () => {
+  it("#698/AC-2 denies checkout and drive reads with an unresolved Claude home", () => {
+    const denied = makeReadPolicy({ cwd, home, claudeConfigDirs: null });
+    expect(denied.readsCwd).toBe(false);
+    expect(denied.canRead("src")).toBe(false);
+    expect(denied.canRead("D:/checkout/src")).toBe(false);
+  });
+
   // Built per test: the roots are resolved when the policy is made, after the fixture exists.
   const policy = { canRead: (word: string) => makeReadPolicy({ cwd, home }).canRead(word) };
 

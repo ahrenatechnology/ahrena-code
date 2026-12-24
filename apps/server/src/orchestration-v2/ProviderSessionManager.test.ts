@@ -482,7 +482,9 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly runtimeIdleTimeoutMs?: number;
     readonly hangSessionScopeClose?: boolean;
     readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+    readonly started?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>;
     readonly resumed?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterResumeTurnInput>>;
+    readonly compacted?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>;
     readonly prepareCompaction?: ProviderAdapter.ProviderAdapterSessionRuntime["prepareCompaction"];
     readonly interruptTurn?: Effect.Effect<void>;
     readonly beforeUnload?: Effect.Effect<void>;
@@ -640,13 +642,21 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
               ),
               Effect.as(threadInput.providerThread),
             ),
-          startTurn: () => options.startTurn ?? Effect.void,
+          startTurn: (turnInput) =>
+            (options.started === undefined
+              ? Effect.void
+              : Ref.update(options.started, (inputs) => [...inputs, turnInput])
+            ).pipe(Effect.andThen(options.startTurn ?? Effect.void)),
           resumeTurn: (resumeInput) =>
             (options.resumed === undefined
               ? Effect.void
               : Ref.update(options.resumed, (inputs) => [...inputs, resumeInput])
             ).pipe(Effect.andThen(options.startTurn ?? Effect.void)),
-          compactThread: () => options.startTurn ?? Effect.void,
+          compactThread: (compactInput) =>
+            (options.compacted === undefined
+              ? Effect.void
+              : Ref.update(options.compacted, (inputs) => [...inputs, compactInput])
+            ).pipe(Effect.andThen(options.startTurn ?? Effect.void)),
           ...(options.prepareCompaction === undefined
             ? {}
             : {
@@ -743,7 +753,9 @@ function layerTest(input: {
   readonly runtimeIdleTimeoutMs?: number;
   readonly hangSessionScopeClose?: boolean;
   readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+  readonly started?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>;
   readonly resumed?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterResumeTurnInput>>;
+  readonly compacted?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>;
   readonly prepareCompaction?: ProviderAdapter.ProviderAdapterSessionRuntime["prepareCompaction"];
   readonly interruptTurn?: Effect.Effect<void>;
   readonly beforeUnload?: Effect.Effect<void>;
@@ -822,7 +834,9 @@ function layerTest(input: {
         ? {}
         : { hangSessionScopeClose: input.hangSessionScopeClose }),
       ...(input.startTurn === undefined ? {} : { startTurn: input.startTurn }),
+      ...(input.started === undefined ? {} : { started: input.started }),
       ...(input.resumed === undefined ? {} : { resumed: input.resumed }),
+      ...(input.compacted === undefined ? {} : { compacted: input.compacted }),
       ...(input.prepareCompaction === undefined
         ? {}
         : { prepareCompaction: input.prepareCompaction }),
@@ -4613,6 +4627,46 @@ it.effect.each([
         return;
       }
       assert.isTrue(Exit.isSuccess(resumeExit));
+      // Every Auto turn carries the web checks, fed by the person's messages.
+      const web = (yield* Ref.get(resumed))[0];
+      assert.isDefined(web?.autoToolObserver);
+      const opens = () =>
+        Effect.promise(() =>
+          web!.autoAnswerGuard!("Agent", {
+            subagent_type: "web-fetch",
+            prompt: "https://example.com/given",
+          }),
+        );
+      // An answer turn refuses the agent itself; every other turn kind reaches the web checks.
+      const before = yield* opens();
+      assert.isString(before);
+      yield* eventSink.write({
+        events: [
+          {
+            id: yield* idAllocator.allocate.event({ threadId }),
+            type: "message.updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: MessageId.make("person-link"),
+              threadId,
+              runId: null,
+              nodeId: null,
+              role: "user",
+              text: "open https://example.com/given",
+              attachments: [],
+              streaming: false,
+              createdBy: "user",
+              creationSource: "web",
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      const after = yield* opens();
+      if (typeof before === "string" && before.includes("not an address")) assert.isNull(after);
+      else assert.strictEqual(after, before);
       if ("requestedThreadSend" in scenario) {
         const seeded = {
           sibling: {},
@@ -4721,12 +4775,12 @@ it.effect.each([
   }),
 );
 
-it.effect(
-  "#232/AC-1 refuses to start an answer-guarded Auto turn on a provider that cannot enforce the guard",
-  () =>
+it.effect.each([false, true])(
+  "#232/AC-1 #650/AC-1 starts an answer-guarded Auto turn only with an enforced guard, which checks its fetches (enforced: %s)",
+  (enforced) =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
-      const started = yield* Ref.make(0);
+      const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
       yield* Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -4812,22 +4866,61 @@ it.effect(
               createdBy: "user",
               creationSource: "server",
               messageId,
-              text: "What is the status?",
+              text: "What does https://example.com/given say?",
               attachments: [],
             },
             modelSelection,
             runtimePolicy,
           }),
         );
-        assert.isTrue(Exit.isFailure(exit));
-        assert.include(JSON.stringify(exit), AUTO_ANSWER_GUARD_UNENFORCED);
-        assert.equal(yield* Ref.get(started), 0);
+        if (!enforced) {
+          assert.isTrue(Exit.isFailure(exit));
+          assert.include(JSON.stringify(exit), AUTO_ANSWER_GUARD_UNENFORCED);
+          assert.deepEqual(yield* Ref.get(started), []);
+          return;
+        }
+        assert.isTrue(Exit.isSuccess(exit), JSON.stringify(exit));
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "message.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: messageId,
+                threadId,
+                runId,
+                nodeId: null,
+                role: "user",
+                text: "What does https://example.com/given say?",
+                attachments: [],
+                streaming: false,
+                createdBy: "user",
+                creationSource: "web",
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+        const guard = (yield* Ref.get(started))[0]?.autoAnswerGuard;
+        assert.isDefined(guard);
+        const fetches = (url: string) =>
+          Effect.promise(() => guard!("WebFetch", { url, prompt: "summarise" }));
+        assert.isNull(yield* fetches("https://example.com/given"));
+        assert.include(
+          (yield* fetches("https://example.com/other")) ?? "",
+          "Refused (check: provenance)",
+        );
+        // The answer guard is inside the web checks.
+        assert.isString(yield* Effect.promise(() => guard!("Task", {})));
       }).pipe(
         Effect.provide(
           layerTest({
             state,
-            startTurn: Ref.update(started, (count) => count + 1),
-            enforcesAutoAnswerGuard: false,
+            started,
+            enforcesAutoAnswerGuard: enforced,
           }).pipe(
             Layer.provideMerge(
               ServerConfig.layerTest("/workspace", { prefix: "auto-answer-unenforced-" }).pipe(
@@ -4838,6 +4931,170 @@ it.effect(
         ),
       );
     }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  { name: "#718/AC-1 an Auto thread gets the checks of a normal turn", auto: true },
+  { name: "#718/AC-2 the run's answer decision applies", auto: true, answer: true },
+  { name: "#718/AC-3 another agent's input is passed on unchanged", auto: false },
+  { name: "#718/AC-4 runs where the guard cannot be enforced", auto: true, unenforced: true },
+  {
+    name: "#718/AC-4 is refused where a decision needs an unenforceable guard",
+    auto: true,
+    answer: true,
+    unenforced: true,
+  },
+])("the guard is applied to compaction turns: $name", (scenario) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const resumed = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterResumeTurnInput>>(
+      [],
+    );
+    const compacted = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("compaction-turn");
+      const messageId = MessageId.make("compaction-turn-message");
+      const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+      yield* eventSink.write({
+        events: [
+          {
+            ...created,
+            payload: {
+              ...created.payload,
+              agentSelection: scenario.auto ? DEFAULT_FRAMEWORK_AGENT : ATHENA_FRAMEWORK_AGENT,
+            },
+          },
+        ],
+      });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = makeProviderThread({
+        idAllocator,
+        threadId,
+        providerSessionId,
+        now,
+        nativeThreadId: `native-${threadId}`,
+      });
+      const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      yield* eventSink.write({
+        events: [
+          {
+            id: yield* idAllocator.allocate.event({ threadId }),
+            type: "run.created",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: runId,
+              threadId,
+              ordinal: 1,
+              providerInstanceId: modelSelection.instanceId,
+              modelSelection,
+              providerThreadId: providerThread.id,
+              userMessageId: messageId,
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "running",
+              requestedAt: now,
+              startedAt: now,
+              completedAt: null,
+              checkpointId: null,
+              contextHandoffId: null,
+              ...(scenario.answer
+                ? {
+                    autoSpecialistInteraction: {
+                      taskId: NodeId.make("accepted-task"),
+                      kind: "status" as const,
+                      runtimeDecision: {
+                        requestId: messageId,
+                        action: "answer" as const,
+                        context: "Runtime consulted the task state.",
+                      },
+                    },
+                  }
+                : {}),
+            },
+          },
+        ],
+      });
+      const turn = {
+        appThread: yield* projections.getThread(threadId),
+        threadId,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+        rootNodeId: idAllocator.derive.rootNode({ runId }),
+        providerThread,
+        modelSelection,
+        runtimePolicy,
+      };
+      const compaction: ProviderAdapter.ProviderAdapterTurnInput = {
+        ...turn,
+        message: {
+          createdBy: "user",
+          creationSource: "web",
+          messageId,
+          text: "/compact",
+          attachments: [],
+        },
+      };
+      const exit = yield* Effect.exit(runtime.compactThread!(compaction));
+      const received = yield* Ref.get(compacted);
+      if (scenario.unenforced && scenario.answer) {
+        assert.include(JSON.stringify(exit), AUTO_ANSWER_GUARD_UNENFORCED);
+        assert.deepEqual(received, []);
+        return;
+      }
+      assert.isTrue(Exit.isSuccess(exit));
+      if (!scenario.auto) return assert.strictEqual(received[0], compaction);
+      if (scenario.unenforced) return assert.deepEqual(received, [compaction]);
+
+      yield* runtime.resumeTurn!({ ...turn, messageId });
+      const normal = (yield* Ref.get(resumed))[0]!;
+      assert.isFunction(received[0]?.autoAnswerGuard, "compaction turn has no answer guard");
+      assert.isDefined(received[0]?.autoToolObserver);
+      assert.equal(received[0]?.message.text, "/compact");
+      const verdicts = (input: ProviderAdapter.ProviderAdapterTurnInput | typeof normal) =>
+        Effect.promise(() =>
+          Promise.all([
+            input.autoAnswerGuard!("Agent", {
+              subagent_type: "web-fetch",
+              prompt: "https://example.com/given",
+            }),
+            input.autoAnswerGuard!("mcp__ahrena-code__ahrena_thread_send", {
+              threadId: String(threadId),
+            }),
+          ]),
+        );
+      const compactionVerdicts = yield* verdicts(received[0]!);
+      assert.deepEqual(compactionVerdicts, yield* verdicts(normal));
+      assert.isString(compactionVerdicts[0]);
+      if (scenario.answer) assert.include(compactionVerdicts[1] ?? "", "delegate_task");
+      else assert.isNull(compactionVerdicts[1]);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          resumed,
+          compacted,
+          ...(scenario.unenforced ? { enforcesAutoAnswerGuard: false } : {}),
+        }),
+      ),
+    );
+  }),
 );
 
 const isEventStreamError = Schema.is(ProviderAdapter.ProviderAdapterEventStreamError);

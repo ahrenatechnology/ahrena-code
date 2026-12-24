@@ -1,4 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A synchronous path judgement inside a tool-call hook.
+import type { ProviderInstanceConfig } from "@t3tools/contracts";
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -12,6 +14,8 @@ export interface ReadRootOptions {
   // The directory the command runs in. Absent, or when it is not inside a git work tree, a relative
   // path and a command that reads the working directory are refused.
   readonly cwd?: string | null | undefined;
+  readonly attachmentsDir?: string | undefined;
+  readonly claudeConfigDirs?: ReadonlyArray<string> | null | undefined;
   // The home `~` stands for; the process home when absent.
   readonly home?: string | undefined;
 }
@@ -156,11 +160,61 @@ export function logicalPath(word: string, home: string, cwd: string | null): str
   return cwd === null ? null : `${cwd}/${word}`;
 }
 
+export function instanceClaudeConfigDirs(
+  instances: ReadonlyArray<ProviderInstanceConfig>,
+  home: string,
+  windows = NodePath.sep === "\\",
+): ReadonlyArray<string> | null {
+  const dirs = new Set<string>();
+  for (const { driver, config, environment } of instances) {
+    if (driver !== "claudeAgent") continue;
+    const path =
+      typeof config === "object" && config !== null && "homePath" in config
+        ? config.homePath
+        : undefined;
+    if (typeof path === "string" && path.trim())
+      dirs.add(NodePath.resolve(expandHomePath(path.trim(), home)));
+    const value = environment?.findLast(
+      ({ name }) => (windows ? name.toUpperCase() : name) === "CLAUDE_CONFIG_DIR",
+    )?.value;
+    if (value === undefined) continue;
+    if (typeof value !== "string") return null;
+    if (value.trim()) dirs.add(expandHomePath(value.trim(), home));
+  }
+  return [...dirs];
+}
+
+// A Claude home can link into a checkout. Keep both spellings even when a child links back out.
+export function privateReadRoots(
+  options: ReadRootOptions,
+  home: string,
+  checkout: Root | null,
+): ReadonlyArray<string> {
+  const roots = new Set<string>();
+  const protect = (path: string) => {
+    roots.add(path);
+    roots.add(resolveReal(path) ?? path);
+  };
+  protect(NodePath.join(home, ".claude", "projects"));
+  for (const dir of [process.env.CLAUDE_CONFIG_DIR?.trim(), ...(options.claudeConfigDirs ?? [])]) {
+    if (dir) protect(NodePath.resolve(options.cwd ?? ".", dir, "projects"));
+  }
+  if (options.attachmentsDir !== undefined)
+    protect(NodePath.join(NodePath.dirname(options.attachmentsDir), "owned-memory"));
+  if (checkout !== null) {
+    const local = NodePath.join(checkout.real, ".claude", "projects");
+    if (exists(local)) protect(local);
+  }
+  return [...roots];
+}
+
 export function makeReadPolicy(options: ReadRootOptions = {}): ReadPolicy {
+  if (options.claudeConfigDirs === null) return { readsCwd: false, canRead: () => false };
   const home = options.home ?? NodeOS.homedir();
   const checkout = checkoutRoot(options.cwd, home);
   const cwd = checkout === null ? null : (options.cwd ?? null);
 
+  const privateRoots = privateReadRoots(options, home, checkout);
   const realOf = (word: string): { logical: string; real: string } | null => {
     const logical = logicalPath(word, home, cwd);
     const real = logical === null ? null : resolveReal(logical);
@@ -170,11 +224,17 @@ export function makeReadPolicy(options: ReadRootOptions = {}): ReadPolicy {
   const canRead = (word: string): boolean => {
     const path = realOf(word);
     if (checkout === null || path === null || !contains(checkout.real, path.real)) return false;
+    if (
+      [NodePath.resolve(path.logical), path.real].some((candidate) =>
+        privateRoots.some((root) => contains(root, candidate) || contains(candidate, root)),
+      )
+    )
+      return false;
     return !hasSecretSegment([
       ...belowRoot(path.logical, checkout.logical),
       ...belowRoot(path.real, checkout.real),
     ]);
   };
 
-  return { readsCwd: checkout !== null, canRead };
+  return { readsCwd: canRead("."), canRead };
 }

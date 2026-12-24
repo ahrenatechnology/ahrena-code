@@ -101,7 +101,23 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   not do from where it runs (see 7 and 8).
 - A full-access agent can do whatever the user can. Prompt injection that stays
   within the agent's mode is the provider's concern; one that lets it act above
-  that mode is in scope (see 3).
+  that mode is in scope (see 3). The one exception is Ahrena Auto's web fetches
+  on Claude, below.
+- In a thread whose agent is Ahrena Auto, running on Claude (not the Auto
+  permission mode), `WebFetch` runs only for an address a person wrote in that
+  thread, a search of the same turn returned, or a fetch of that turn was
+  redirected to. A redirect target is also refused when its host is not plain
+  ASCII (`xn--` labels included) or it carries what looks like a secret,
+  personal data, or text of a memory file the turn loaded or read. The checks
+  apply to that thread's own turns, including Claude's own subagents inside
+  them. It is a finding when page content or the model gets any other address
+  fetched, or when the check's refusal or log line shows a refused address or
+  part of it.
+  Not covered: other providers' Auto turns; shell, browser and MCP reads; which
+  of the given addresses the model opens, and how often; and the known limits
+  under
+  [Auto's web-read boundary](docs/internals/03_providers.md#autos-web-read-boundary).
+  The text of a fetched page is not scanned for injection.
 - A compromised relay signing key can mint for linked environments. That is
   the stated trust assumption; device approval is the mitigation.
 - `T3CODE_DEV_AUTH_TOKEN` and dev startup URLs are administrative by design and
@@ -138,6 +154,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - Per-RPC scopes: [`auth/RpcAuthorization.ts`](apps/server/src/auth/RpcAuthorization.ts). It also enforces the scopes [`clientRpcPermissions.ts`](packages/contracts/src/clientRpcPermissions.ts) declares for client UI.
 - MCP: [`auth/McpOAuth.ts`](apps/server/src/auth/McpOAuth.ts), [`mcp/McpToolAccess.ts`](apps/server/src/mcp/McpToolAccess.ts), [`mcp/threadAccess.ts`](apps/server/src/mcp/threadAccess.ts), [`mcp/linkOrigin.ts`](apps/server/src/mcp/linkOrigin.ts)
 - Guest links: [`guest/GuestShareService.ts`](apps/server/src/guest/GuestShareService.ts)
+- Ahrena Auto's web fetches on Claude: [`ahrena/autoOutcome.ts`](apps/server/src/ahrena/autoOutcome.ts)
 - Files and assets: [`workspace/WorkspaceFileSystem.ts`](apps/server/src/workspace/WorkspaceFileSystem.ts), [`assets/AssetAccess.ts`](apps/server/src/assets/AssetAccess.ts)
 - Managed policy: [`apps/server/src/policy`](apps/server/src/policy)
 - Ahrena Connect: [`cloud/CloudLink.ts`](apps/server/src/cloud/CloudLink.ts), [`EnvironmentConnector.ts`](infra/relay/src/environments/EnvironmentConnector.ts)

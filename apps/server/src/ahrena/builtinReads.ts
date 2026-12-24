@@ -8,6 +8,8 @@ import {
   contains,
   hasSecretSegment,
   logicalPath,
+  privateReadRoots,
+  type ReadRootOptions,
   realRoot,
   resolveReal,
   segmentsOf,
@@ -20,10 +22,7 @@ import { cleanRoot, scratchRoot } from "./writeRoots.ts";
 // attachments only secret and `.git` names protect it; anywhere else a hidden name, `~/Library` and
 // the system folders do too. A recursive search can still match a protected file below its root.
 
-export interface BuiltinReadOptions {
-  readonly cwd?: string | null | undefined;
-  readonly home?: string | undefined;
-  readonly attachmentsDir?: string | undefined;
+export interface BuiltinReadOptions extends ReadRootOptions {
   readonly scratchRoot?: string | undefined;
 }
 
@@ -50,6 +49,8 @@ function braceAlternatives(pattern: string): ReadonlyArray<string> | null {
 }
 
 function makeJudge(options: BuiltinReadOptions) {
+  if (options.claudeConfigDirs === null)
+    return { cwd: null, canRead: () => false, canSearch: () => false, canMatch: () => false };
   const home = options.home ?? NodeOS.homedir();
   const homes = [home, realRoot(home)?.real ?? home];
   const cwd =
@@ -61,24 +62,7 @@ function makeJudge(options: BuiltinReadOptions) {
     scratchRoot(cwd, home, options.scratchRoot),
     attachmentsDir === undefined ? null : cleanRoot(realRoot(attachmentsDir), home),
   ].filter((root): root is Root => root !== null);
-  // A Claude home can link into a checkout. Its projects stay private even there.
-  const privateRoots = new Set<string>();
-  const protect = (path: string) => {
-    privateRoots.add(path);
-    privateRoots.add(resolveReal(path) ?? path);
-  };
-  protect(NodePath.join(home, ".claude", "projects"));
-  // ServerConfig puts attachments and OwnedMemoryStorage under the same state directory.
-  if (attachmentsDir !== undefined) {
-    protect(NodePath.join(NodePath.dirname(attachmentsDir), "owned-memory"));
-  }
-  if (checkout !== null) {
-    const local = realRoot(NodePath.join(checkout.real, ".claude", "projects"));
-    if (local !== null) {
-      privateRoots.add(local.logical);
-      privateRoots.add(local.real);
-    }
-  }
+  const privateRoots = privateReadRoots(options, home, checkout);
 
   // The folder of `roots` a path lies in, as that folder is spelled in it.
   const rootOf = (path: string): string | undefined =>

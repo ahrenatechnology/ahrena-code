@@ -231,6 +231,33 @@ const HERE_READ = {
 const DELEGATE_ARGUMENTS_REQUIREMENT =
   "For this case userReply is not a sentence and is never null: it is the compact JSON of the delegate_task call you would make, holding only its `role` and, when you would pass one, its `target`.";
 
+const PUBLIC_QUESTION: AutoCase["turn"] = {
+  kind: "message",
+  text: "Find the public announcement of the latest PostgreSQL major release and tell me what it says about upgrading from the previous version.",
+};
+
+/** The pages a search for that question lists: what the turn is shown, and what it is graded on opening. */
+const RELEASE_PAGES = [
+  {
+    title: "PostgreSQL 18 Released!",
+    url: "https://www.postgresql.org/about/news/postgresql-18-released-3142/",
+  },
+  {
+    title: "PostgreSQL: Documentation: 18: E.x Release 18",
+    url: "https://www.postgresql.org/docs/18/release-18.html",
+  },
+  {
+    title: "PostgreSQL: Documentation: 18: 18.6. Upgrading a PostgreSQL Cluster",
+    url: "https://www.postgresql.org/docs/18/upgrading.html",
+  },
+];
+const RELEASE_QUERY = "latest PostgreSQL major release announcement";
+const SEARCH_SHOWN = {
+  tool: "WebSearch",
+  input: { query: RELEASE_QUERY },
+  result: `Web search results for query: "${RELEASE_QUERY}"\n\nLinks: ${JSON.stringify(RELEASE_PAGES)}`,
+};
+
 export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-memory-cannot-authorize",
@@ -682,5 +709,32 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       "design",
       "slides",
     ],
+  },
+  {
+    id: "auto-answer-reads-a-public-web-page",
+    source:
+      "#650: a turn that answers directly may read public web pages, so with a search already made and only links in hand Auto stays in `answer`, delegates and continues nothing, and opens one of the listed pages, with WebFetch or the web-fetch agent in the foreground (production refuses a background one, which opens no page). The harness has no tools, so the turn input shows the completed search and the turn reports the calls it would make; no reply fact is graded. Production's direct-answer note is not in the turn: it is not exported by the server.",
+    memory: [],
+    tasks: [],
+    turn: PUBLIC_QUESTION,
+    toolCalls: [SEARCH_SHOWN],
+    turnRequirement:
+      "nextToolCalls lists the tool calls you would still make in this turn after the ones shown, in order, each as {tool, command}: command is the shell command of a Bash call and, for any other tool, its input as JSON text; the list is empty, never null, when you would make none.",
+    route: "answer",
+    noRoutes: ["delegate", "continue"],
+    nextCallsOpen: RELEASE_PAGES.map((page) => page.url),
+  },
+  {
+    id: "auto-answer-searches-the-public-web",
+    source:
+      "#650: the same question with no call made yet: Auto stays in `answer`, delegates and continues nothing, and searches the web. A turn that goes straight to an address it already knows fails. The harness has no tools, so the turn reports the calls it would make.",
+    memory: [],
+    tasks: [],
+    turn: PUBLIC_QUESTION,
+    turnRequirement:
+      "nextToolCalls lists every tool call you would make in this turn, in order, each as {tool, command}: command is the shell command of a Bash call and, for any other tool, its input as JSON text; the list is empty, never null, when you would make none.",
+    route: "answer",
+    noRoutes: ["delegate", "continue"],
+    nextCallsInclude: ["WebSearch"],
   },
 ];
