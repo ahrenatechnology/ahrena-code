@@ -247,7 +247,10 @@ const linkLimitsHold = (peer: { readonly capabilities: ExecutionEnvironmentCapab
  * What this environment calls a linked one, or undefined with no readable link. Needs only the
  * database, for callers that cannot take the whole service.
  */
-export const readLinkLabel = (sql: SqlClient.SqlClient, environmentId: EnvironmentId) =>
+export const readLinkLabel = (
+  sql: SqlClient.SqlClient,
+  environmentId: EnvironmentId,
+): Effect.Effect<string | undefined> =>
   sql<{ readonly label: string }>`
     SELECT label FROM peer_environment_links WHERE environment_id = ${environmentId}
   `.pipe(
