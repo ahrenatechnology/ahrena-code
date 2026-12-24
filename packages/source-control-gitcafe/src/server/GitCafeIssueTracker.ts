@@ -203,6 +203,7 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitCafeApi.GitCafeApi> 
         create: false,
         edit: false,
         comment: false,
+        editComments: false,
         labels: false,
         assignees: false,
         reactions: false,

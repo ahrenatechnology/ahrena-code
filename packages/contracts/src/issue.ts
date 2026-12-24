@@ -241,7 +241,11 @@ export const IssueCapabilities = Schema.Struct({
   /** Title and body can be rewritten after filing. */
   edit: Schema.Boolean,
   comment: Schema.Boolean,
+  /** A posted comment can be rewritten. Absent means it cannot. */
+  editComments: Schema.optional(Schema.Boolean),
   labels: Schema.Boolean,
+  /** `Bug` and `bug` are two labels. Absent means they are one. */
+  caseSensitiveLabels: Schema.optional(Schema.Boolean),
   assignees: Schema.Boolean,
   /** Reactions can be read and written on the issue and its comments. */
   reactions: Schema.Boolean,
