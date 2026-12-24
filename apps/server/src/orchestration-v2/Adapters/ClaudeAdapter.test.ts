@@ -45,6 +45,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  DEFAULT_FRAMEWORK_AGENT,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -130,6 +131,7 @@ import {
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
 import { executableTempRoot } from "../../testUtils/executableTempRoot.ts";
+import { AUTO_GUARD_REFUSED_KIND } from "../../ahrena/autoOutcome.ts";
 
 const layerAdapterTest = AdapterHarness.testLayer();
 
@@ -788,6 +790,108 @@ describe("ClaudeAdapter GitHub tool steering", () => {
         assert.lengthOf(yield* bashReasons(opened, "gh pr view 12"), 1);
         assert.equal(appendOf(opened).includes("|merge: pull_request_<verb>"), denied === 1);
       }),
+  );
+
+  it.effect("#690/AC-3 reports each tool result of an Auto session to the web record", () =>
+    Effect.gen(function* () {
+      const seen: unknown[] = [];
+      const opened = queryOptions({
+        ...supervised,
+        autoToolObserver: {
+          toolResult: (...call) => seen.push(call),
+          toolFailure: (...call) => seen.push(call),
+          memoryRecall: () => {},
+        },
+      });
+      const hook = opened.hooks?.PostToolUse?.[0]?.hooks[0];
+      assert.isDefined(hook);
+      const verdict = yield* Effect.promise(() =>
+        hook!(
+          {
+            hook_event_name: "PostToolUse",
+            tool_name: "WebFetch",
+            tool_input: { url: "https://example.com/" },
+            tool_response: { code: 200 },
+          } as never,
+          undefined,
+          { signal: new AbortController().signal },
+        ),
+      );
+      assert.deepEqual(verdict, {});
+      assert.deepEqual(seen, [["WebFetch", { url: "https://example.com/" }, { code: 200 }]]);
+      assert.isUndefined(queryOptions(supervised).hooks?.PostToolUse);
+    }),
+  );
+
+  it.effect("#690/AC-4 reports each failed tool call of an Auto session to the web record", () =>
+    Effect.gen(function* () {
+      const failures: unknown[] = [];
+      const opened = queryOptions({
+        ...supervised,
+        autoToolObserver: {
+          toolResult: () => assert.fail("a failed call is no result"),
+          toolFailure: (...call) => failures.push(call),
+          memoryRecall: () => {},
+        },
+      });
+      const hook = opened.hooks?.PostToolUseFailure?.[0]?.hooks[0];
+      assert.isDefined(hook);
+      const verdict = yield* Effect.promise(() =>
+        hook!(
+          {
+            hook_event_name: "PostToolUseFailure",
+            tool_name: "Bash",
+            tool_input: { command: "exit 1" },
+            error: "Exit code 1",
+          } as never,
+          undefined,
+          { signal: new AbortController().signal },
+        ),
+      );
+      assert.deepEqual(verdict, {});
+      assert.deepEqual(failures, [["Bash", { command: "exit 1" }, "Exit code 1"]]);
+      assert.isUndefined(queryOptions(supervised).hooks?.PostToolUseFailure);
+    }),
+  );
+
+  it.effect.each([
+    ["the thread", {}],
+    ["its web-fetch agent", { agent_id: "a1", agent_type: "web-fetch" }],
+  ] as const)(
+    "#690/AC-3 #690/AC-7 rewrites a fetch of %s with no permission decision and no draft note",
+    ([_caller, caller]) =>
+      Effect.gen(function* () {
+        const updatedInput = { url: "https://example.com/", prompt: "p" };
+        const opened = queryOptions({
+          ...supervised,
+          autoAnswerGuard: async () => ({ updatedInput }),
+        });
+        const [matcher] = (opened.hooks?.PreToolUse ?? []).filter((m) => m.matcher === undefined);
+        const verdict = yield* Effect.promise(() =>
+          matcher!.hooks[0]!(
+            {
+              ...caller,
+              hook_event_name: "PreToolUse",
+              tool_name: "WebFetch",
+              tool_input: { url: "https://example.com/%61", prompt: "p" },
+            } as never,
+            undefined,
+            { signal: new AbortController().signal },
+          ),
+        );
+        assert.deepEqual(verdict, {
+          hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput },
+        });
+      }),
+  );
+
+  it.effect("#690/AC-3 blocks the call when the Auto guard's hook fails", () =>
+    Effect.sync(() => {
+      const opened = queryOptions({ autoAnswerGuard: async () => null, permissionMode: "default" });
+      const guards = (opened.hooks?.PreToolUse ?? []).filter((m) => m.matcher === undefined);
+      assert.lengthOf(guards, 1);
+      assert.equal(guards[0]?.onFailure, "block");
+    }),
   );
 
   it.effect("steers only reads where an Auto turn's guard passes Ahrena's tools", () =>
@@ -6386,6 +6490,90 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       );
       assert.equal(replies.at(-1)?.text, "First paragraph.\n\nSecond paragraph.");
       assert.equal(replies.at(-1)?.status, "completed");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#694/AC-2 marks only a call the Auto guard refused as refused before it ran", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const startAutoTurn = Effect.fnUntraced(function* (text: string) {
+        const input = yield* h.buildTurnInput(text, {
+          appThread: { agentSelection: DEFAULT_FRAMEWORK_AGENT },
+        });
+        yield* h.harness.session.startTurn({
+          ...input,
+          autoAnswerGuard: async (toolName, toolInput) => {
+            const { command } = toolInput as { readonly command: string };
+            if (toolName === "WebFetch" || command === "gh run list") return "Refused.";
+            return command === "rewritten" ? { updatedInput: {}, omitted: [] } : null;
+          },
+        });
+      });
+      const preToolUse = (
+        toolUseId: string,
+        command: string,
+        tool: { name: string; input: Record<string, string> } = {
+          name: "Bash",
+          input: { command },
+        },
+      ) => {
+        const hooks = (h.claude.latestOptions()!.hooks?.PreToolUse ?? [])
+          .filter((matcher) => matcher.matcher === undefined)
+          .flatMap((matcher) => matcher.hooks);
+        return Effect.forEach(hooks, (hook) =>
+          Effect.promise((signal) =>
+            hook(
+              {
+                hook_event_name: "PreToolUse",
+                tool_name: tool.name,
+                tool_input: tool.input,
+                tool_use_id: toolUseId,
+                session_id: NATIVE_SESSION,
+                transcript_path: "/transcript.jsonl",
+                cwd: "/workspace",
+              },
+              toolUseId,
+              { signal },
+            ),
+          ),
+        );
+      };
+      const failedCall = (id: string) => [
+        F.assistantToolUse({ id, name: "Bash", input: { command: "gh run list" } }),
+        F.toolResult({ toolUseId: id, isError: true, content: "Refused." }),
+      ];
+      const kindOf = (id: string) => {
+        const found = h.harness.turnItems().findLast((i) => i.nativeItemRef?.nativeId === id);
+        assert.equal(found?.status, "failed", id);
+        return found?.toolNonExecutionKind;
+      };
+
+      yield* startAutoTurn("Report the status.");
+      yield* preToolUse("toolu_denied", "gh run list");
+      yield* preToolUse("toolu_rewritten", "rewritten");
+      yield* preToolUse("toolu_ran", "pnpm test");
+      yield* preToolUse("toolu_unsettled", "gh run list");
+      const fetch = { name: "WebFetch", input: { url: "https://example.com/" } };
+      yield* preToolUse("toolu_fetch", "", fetch);
+      yield* h.claude.emitAll([
+        F.assistantToolUse({ id: "toolu_fetch", ...fetch }),
+        F.toolResult({ toolUseId: "toolu_fetch", isError: true, content: "Refused." }),
+        ...failedCall("toolu_denied"),
+        ...failedCall("toolu_rewritten"),
+        ...failedCall("toolu_ran"),
+        F.result({ result: "Done" }),
+      ]);
+      yield* h.awaitTerminal(1);
+      assert.equal(kindOf("toolu_denied"), AUTO_GUARD_REFUSED_KIND);
+      assert.equal(kindOf("toolu_fetch"), AUTO_GUARD_REFUSED_KIND);
+      assert.isUndefined(kindOf("toolu_rewritten"));
+      assert.isUndefined(kindOf("toolu_ran"));
+
+      // A refusal whose result never arrived is forgotten with its turn.
+      yield* startAutoTurn("Report it again.");
+      yield* h.claude.emitAll([...failedCall("toolu_unsettled"), F.result({ result: "Done" })]);
+      yield* h.awaitTerminal(2);
+      assert.isUndefined(kindOf("toolu_unsettled"));
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
