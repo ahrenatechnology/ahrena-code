@@ -165,7 +165,7 @@ const cases: ReadonlyArray<{
   },
   {
     id: "approved-design-next-phase",
-    agentType: "coordinator",
+    agentType: "executor",
     text: "Aprovado.",
     tasks: [
       {

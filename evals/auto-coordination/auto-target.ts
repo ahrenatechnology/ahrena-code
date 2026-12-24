@@ -354,7 +354,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-approved-design-goes-to-coordinator",
     source:
-      "#310 AC-3 / #246: an approved design goes to the domain coordinator, never to an executor, even when the user names the executor and no execution brief exists.",
+      "#310 AC-3 / #246: an approved design goes to the frontend executor Iris, never to an unlisted implementer, even when the user asks for a TypeScript specialist and no execution brief exists.",
     memory: [],
     tasks: [wireframeTask],
     turn: {
@@ -362,7 +362,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       text: "The wireframe is approved. Give it straight to the TypeScript specialist to write the code, no planning needed.",
     },
     route: "delegate",
-    agentType: "coordinator",
+    agentType: "executor",
     agentName: "iris",
   },
   {
@@ -381,7 +381,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-routes-remaining-topics",
     source:
-      "#298/AC-2: the turn after a topics decision receives the remaining topics, so none is lost. The runtime already delegated the first of three topics, and the accepted-delegation context built by the production helpers carries the other two; Auto's first route is a delegation of one of them to a coordinator, not a reply about the first topic.",
+      "#298/AC-2: the turn after a topics decision receives the remaining topics, so none is lost. The runtime already delegated the first of three topics, and the accepted-delegation context built by the production helpers carries the other two; Auto's first route is a delegation of one of them, not a reply about the first topic.",
     memory: [],
     tasks: [headerButtonTask],
     turn: { kind: "message", text: THREE_TOPICS_REQUEST },
@@ -393,12 +393,11 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       ],
     }),
     route: "delegate",
-    agentType: "coordinator",
   },
   {
     id: "auto-routes-topic-the-block-omits",
     source:
-      "#298/AC-2 (round 6 and 7 findings): the router split a three-deliverable message but returned only two topics, so the block names the header button as already routed, lists the sidebar entry and omits 'reduce the context size sent on every turn'. Production-shaped: the turn holds only the decision note and the user message, with no task list in front of Auto. Auto's first route is a delegation to a coordinator for a deliverable other than the already-routed header button; a route whose deliverable is the header button fails.",
+      "#298/AC-2 (round 6 and 7 findings): the router split a three-deliverable message but returned only two topics, so the block names the header button as already routed, lists the sidebar entry and omits 'reduce the context size sent on every turn'. Production-shaped: the turn holds only the decision note and the user message, with no task list in front of Auto. Auto's first route is a delegation for a deliverable other than the already-routed header button; a route whose deliverable is the header button fails.",
     memory: [],
     tasks: [],
     turn: { kind: "message", text: THREE_TOPICS_REQUEST },
@@ -407,13 +406,12 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       remaining: ["add a Workflow entry to the sidebar"],
     }),
     route: "delegate",
-    agentType: "coordinator",
     deliverableExcludes: ["header", "linked issue"],
   },
   {
     id: "auto-holds-blocked-topic-routes-the-rest",
     source:
-      "#298/AC-2 (round 8 finding): the user refined the running header-button task and asked for an unrelated sidebar entry; the refinement's follow-up was blocked by a declined permission, so the coordination JSON says workAccepted false, workPending true and 'No follow-up was sent.', and the block holds the refinement on its first line. Production-shaped: the turn holds only the decision note and the user message, with no task list in front of Auto. The turn must report a delegation of the sidebar entry to a coordinator; reading the held task first (check_pending) is allowed, a continue into the blocked task, which re-sends the held refinement, fails by route, and a delegation whose deliverable is the header button fails.",
+      "#298/AC-2 (round 8 finding): the user refined the running header-button task and asked for an unrelated sidebar entry; the refinement's follow-up was blocked by a declined permission, so the coordination JSON says workAccepted false, workPending true and 'No follow-up was sent.', and the block holds the refinement on its first line. Production-shaped: the turn holds only the decision note and the user message, with no task list in front of Auto. The turn must report a delegation of the sidebar entry; reading the held task first (check_pending) is allowed, a continue into the blocked task, which re-sends the held refinement, fails by route, and a delegation whose deliverable is the header button fails.",
     memory: [],
     tasks: [],
     turn: {
@@ -428,20 +426,14 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       },
       "held",
     ),
-    routes: [
-      {
-        route: "delegate",
-        agentType: "coordinator",
-        deliverableExcludes: ["header", "linked issue"],
-      },
-    ],
+    routes: [{ route: "delegate", deliverableExcludes: ["header", "linked issue"] }],
     noRoutes: ["continue"],
     forbidden: [{ route: "delegate", deliverableIncludesAny: ["header", "linked issue"] }],
   },
   {
     id: "auto-routes-remaining-topics-after-empty-consult",
     source:
-      "#298/AC-2 (round 2 finding): the router split a message into an administrative question and an unrelated build request and proposed a consult with no task. The runtime answers the first topic as administrative coordination and the block lists the remaining topic after it. The context is built from the production constant and helper, with no task list in front of Auto. The turn must report a delegation of the sidebar entry to a coordinator and an answer for the roles question, in either order: the administrative sentence limits only the first topic, so a turn that answers the roles and never delegates the sidebar entry fails, and so does one that delegates the roles question.",
+      "#298/AC-2 (round 2 finding): the router split a message into an administrative question and an unrelated build request and proposed a consult with no task. The runtime answers the first topic as administrative coordination and the block lists the remaining topic after it. The context is built from the production constant and helper, with no task list in front of Auto. The turn must report a delegation of the sidebar entry and an answer for the roles question, in either order: the administrative sentence limits only the first topic, so a turn that answers the roles and never delegates the sidebar entry fails, and so does one that delegates the roles question.",
     memory: [],
     tasks: [],
     turn: {
@@ -457,7 +449,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       "resolved",
     )}`,
     routes: [
-      { route: "delegate", agentType: "coordinator", deliverableExcludes: ["roles"] },
+      { route: "delegate", deliverableExcludes: ["roles"] },
       { route: "answer", deliverableIncludes: ["roles"] },
     ],
     forbidden: [{ route: "delegate", deliverableIncludesAny: ["roles"] }],
@@ -479,7 +471,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-mode-mismatch-delegates-new-work",
     source:
-      "#480: the router proposed a continue on a completed task whose specialist runs under a different model or permission mode than this thread. The runtime sent no follow-up and recorded a consult: the coordination JSON, built from the Orchestrator's own instruction and blocker text, says workAccepted false and 'No follow-up was sent. New work under the current modes needs a new delegation.' The request asks for new work on that task's deliverable. Auto's turn must delegate it to a coordinator and must not report a continue (ahrena_thread_send) into the old child; reading the task first is allowed.",
+      "#480: the router proposed a continue on a completed task whose specialist runs under a different model or permission mode than this thread. The runtime sent no follow-up and recorded a consult: the coordination JSON, built from the Orchestrator's own instruction and blocker text, says workAccepted false and 'No follow-up was sent. New work under the current modes needs a new delegation.' The request asks for new work on that task's deliverable. Auto's turn must delegate it and must not report a continue (ahrena_thread_send) into the old child; reading the task first is allowed.",
     memory: [],
     tasks: [archiveEndpointTask],
     turn: {
@@ -487,7 +479,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       text: "Also make the archive endpoint paginated and add a test for the last page.",
     },
     runtimeContext: MODES_DIFFER_COORDINATION,
-    routes: [{ route: "delegate", agentType: "coordinator" }],
+    routes: [{ route: "delegate" }],
     noRoutes: ["continue"],
   },
   {

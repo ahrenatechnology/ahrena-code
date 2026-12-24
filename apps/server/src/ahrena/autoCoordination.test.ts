@@ -309,12 +309,13 @@ describe("Auto routing prompts", () => {
   });
 
   it("#297/AC-3 states the executor-brief rule in both prompts and lists no executor", () => {
-    const rule = "an executor only receives work when its execution brief exists";
+    const rule = "an unlisted implementer only receives work when its execution brief exists";
     const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
     const instructions = autoInstructions("/root", "person-facing");
     expect(router).toContain(rule);
     expect(instructions).toContain(rule);
-    expect(instructions).toContain("otherwise the work goes to a coordinator");
+    expect(router).toContain("reached only through Athena");
+    expect(instructions).toContain("delegate it to Athena (ahrena-engineering-development:athena)");
     const scope = "a listed executor such as Helios takes work directly when its card fits";
     expect(router).toContain(scope);
     expect(instructions).toContain(scope);

@@ -33,6 +33,13 @@ describe("framework agent catalog", () => {
     expect(listed.filter((value) => removed.includes(value))).toEqual([]);
   });
 
+  it("#703/AC-1 types the builders that cannot delegate as executors", () => {
+    const builders = FRAMEWORK_AGENTS.filter((agent) =>
+      ["apollo", "clio", "iris"].includes(agent.name),
+    );
+    expect(builders.map((agent) => agent.type.id)).toEqual(["executor", "executor", "executor"]);
+  });
+
   it("#703/AC-2 reads a saved selection of a removed agent as its successor", () => {
     for (const [id, successor] of Object.entries(REMOVED)) {
       for (const revision of [

@@ -7,7 +7,7 @@ export const FRAMEWORK_AGENTS = [
   {
     id: "ahrena-engineering-backend:apollo",
     name: "apollo",
-    type: { id: "coordinator", label: "Coordinator" },
+    type: { id: "executor", label: "Executor" },
     specialties: [
       { id: "backend", label: "Backend" },
       { id: "python", label: "Python" },
@@ -39,7 +39,7 @@ export const FRAMEWORK_AGENTS = [
   {
     id: "ahrena-engineering-data:clio",
     name: "clio",
-    type: { id: "coordinator", label: "Coordinator" },
+    type: { id: "executor", label: "Executor" },
     specialties: [{ id: "data", label: "Data" }],
     role: "data-engineer",
     description:
@@ -147,7 +147,7 @@ export const FRAMEWORK_AGENTS = [
   {
     id: "ahrena-engineering-frontend:iris",
     name: "iris",
-    type: { id: "coordinator", label: "Coordinator" },
+    type: { id: "executor", label: "Executor" },
     specialties: [{ id: "frontend", label: "Frontend" }],
     role: "frontend-engineer",
     description:
@@ -223,7 +223,6 @@ export const FrameworkSpecialistSelection = Schema.Struct({
   revision: CompatibleFrameworkRevision,
 });
 
-/** Agents the framework retired, each read as the agent that took over its work. */
 const RETIRED_AGENT_SUCCESSORS = {
   "ahrena-engineering-backend:hephaestus": "ahrena-engineering-backend:apollo",
   "ahrena-engineering-python:pythia": "ahrena-engineering-backend:apollo",
