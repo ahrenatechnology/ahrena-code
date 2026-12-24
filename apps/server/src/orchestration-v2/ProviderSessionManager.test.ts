@@ -478,7 +478,6 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly backgroundTasksEndWithProcess?: boolean;
     /** Defaults to true; false stands for an adapter, such as Antigravity or Codex, that cannot enforce the answer guard. */
     readonly enforcesAutoAnswerGuard?: boolean;
-    readonly claudeMemoryDirectory?: string;
     readonly canResumeAfterRestart?: boolean;
     readonly runtimeIdleTimeoutMs?: number;
     readonly hangSessionScopeClose?: boolean;
@@ -612,9 +611,6 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.enforcesAutoAnswerGuard === false
             ? {}
             : { enforcesAutoAnswerGuard: true as const }),
-          ...(options.claudeMemoryDirectory === undefined
-            ? {}
-            : { claudeMemoryDirectory: options.claudeMemoryDirectory }),
           ...(options.canResumeAfterRestart === undefined
             ? {}
             : { canResumeAfterRestart: options.canResumeAfterRestart }),
@@ -743,7 +739,6 @@ function layerTest(input: {
   readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly enforcesAutoAnswerGuard?: boolean;
-  readonly claudeMemoryDirectory?: string;
   readonly canResumeAfterRestart?: boolean;
   readonly runtimeIdleTimeoutMs?: number;
   readonly hangSessionScopeClose?: boolean;
@@ -817,9 +812,6 @@ function layerTest(input: {
       ...(input.enforcesAutoAnswerGuard === undefined
         ? {}
         : { enforcesAutoAnswerGuard: input.enforcesAutoAnswerGuard }),
-      ...(input.claudeMemoryDirectory === undefined
-        ? {}
-        : { claudeMemoryDirectory: input.claudeMemoryDirectory }),
       ...(input.canResumeAfterRestart === undefined
         ? {}
         : { canResumeAfterRestart: input.canResumeAfterRestart }),
@@ -2392,14 +2384,15 @@ it.effect.each([
 
       assert.isDefined(resolved);
       assert.equal(resolved.thread.projectId, projectId);
-      assert.deepEqual(
-        yield* registry.resolveMemorySource(resolved),
-        driver === CLAUDE_DRIVER
-          ? { kind: "claude", directory: "/fixture/project/memory", projectId }
-          : { kind: "absent", projectId },
-      );
+      assert.deepEqual(yield* registry.resolveMemorySource(resolved), {
+        kind: "absent",
+        projectId,
+      });
       const calls: Array<{ name: string; args: Readonly<Record<string, unknown>> }> = [];
       const syncCalls: string[] = [];
+      const local = { path: "", snippet: "local", title: "Page", rank: 1 };
+      const stale = { path: "imports/claude/other.md", snippet: "other account" };
+      let onCall: (() => void) | undefined;
       let response: unknown;
       let failure: "unavailable" | "page_not_found" | "precondition_failed" | undefined;
       const memoryLayer = Memory.layer.pipe(
@@ -2433,6 +2426,7 @@ it.effect.each([
                               name === "memory_write_page" &&
                               String(args.path).startsWith("imports/claude/")
                             ) {
+                              local.path = String(args.path);
                               syncCalls.push(name);
                               return {
                                 content: [
@@ -2447,6 +2441,7 @@ it.effect.each([
                               };
                             }
                             calls.push({ name, args });
+                            onCall?.();
                             if (response === null)
                               return {
                                 isError: true,
@@ -2486,6 +2481,7 @@ it.effect.each([
         } as const;
         let imports = 0;
         const adapter = ImportedMemory.of({
+          importedPaths: () => Effect.succeed(new Set([local.path])),
           forSession: () =>
             Effect.sync(() => {
               imports++;
@@ -2540,11 +2536,11 @@ it.effect.each([
           workspace: "ahrena",
           project: "p-cab65c3cd39b0b6c5587a08c0b30a6502f6805e15cb0bad92039484b8b14975d",
         };
-        const local = { path: "imports/claude/a.md", snippet: "local", title: "Page", rank: 1 };
         const foreign = { path: "learnings/x.md", snippet: "foreign" };
         response = {
           hits: [
             local,
+            stale,
             { ...local, ...coordinates, path: "learnings/b.md" },
             { ...foreign, ...coordinates, project: "other" },
             { ...foreign, ...coordinates, workspace: "other" },
@@ -2575,6 +2571,7 @@ it.effect.each([
         });
         const prepared = dispatchMemory(resolved, query).pipe(
           Effect.provideService(ImportedMemory, {
+            ...adapter,
             ...integration.importedMemory,
             prepare: integration.prepare,
           }),
@@ -2582,7 +2579,7 @@ it.effect.each([
         assert.deepEqual(yield* prepared, {
           status: "context-only",
           pages: [
-            { path: "imports/claude/a.md", text: "local" },
+            { path: local.path, text: "local" },
             { path: "learnings/b.md", text: "local" },
           ],
         });
@@ -2593,7 +2590,7 @@ it.effect.each([
         });
         const page = {
           operation: "read",
-          path: "imports/claude/a.md",
+          path: local.path,
           include_related: true,
         } as const;
         response = { path: page.path, body: "context", related: [{ body: "foreign" }] };
@@ -2657,9 +2654,16 @@ it.effect.each([
           status: "deny",
         });
         assert.equal(imports, beforeFabrication);
+        const decisions = makeClaudeMemorySessions({
+          memory,
+          registry,
+          sessions: yield* McpProviderSessions.McpProviderSessions,
+          resolveSource: (_, scope) => registry.resolveMemorySource(scope),
+        });
+        yield* decisions.prepare(resolved);
         const auto = (credentialId: string) =>
           recordAutoMemory(threadId, credentialId, messageId, learning.text).pipe(
-            Effect.provideService(ImportedMemory, { forSession: () => Effect.succeed(instance) }),
+            Effect.provideService(ImportedMemory, decisions.importedMemory),
           );
         assert.deepEqual(yield* auto("expired"), { status: "deny" });
         assert.deepEqual(yield* auto(resolved.thread.providerSessionId), { status: "written" });
@@ -2711,11 +2715,64 @@ it.effect.each([
           "deny",
         );
         assert.equal(calls.length, 6);
+        const native = { path: String(path), snippet: learning.text };
+        const withoutSource = (input: Parameters<typeof dispatchMemory>[1]) =>
+          dispatchMemory(resolved, input).pipe(
+            Effect.provideService(ImportedMemory, decisions.importedMemory),
+          );
+        response = { hits: [local, native] };
+        assert.deepEqual(yield* withoutSource(query), {
+          status: "context-only",
+          pages: [{ path: native.path, text: learning.text }],
+        });
+        assert.deepEqual(calls.at(-1)?.args, {
+          scopes: [coordinates],
+          query: "local",
+          global: false,
+          path_prefix: "learnings/",
+        });
+        response = { path, body: learning.text };
+        assert.deepEqual(yield* withoutSource({ operation: "read", path: native.path }), {
+          status: "context-only",
+          pages: [{ path: native.path, text: learning.text }],
+        });
+        const beforeDenied = calls.length;
+        response = { path: page.path, body: "private" };
+        assert.deepEqual(yield* withoutSource(page), { status: "deny" });
+        assert.deepEqual(yield* dispatch({ ...page, path: stale.path }), { status: "deny" });
+        assert.equal(calls.length, beforeDenied);
+        const allowed = new Set<string>();
+        let valid = true;
+        const changing = (input: Parameters<typeof dispatchMemory>[1]) =>
+          dispatchMemory(resolved, input).pipe(
+            Effect.provideService(ImportedMemory, {
+              forSession: () => Effect.succeed(valid ? instance : undefined),
+              importedPaths: () => Effect.succeed(allowed),
+            }),
+          );
+        assert.deepEqual(yield* changing(page), { status: "deny" });
+        assert.equal(calls.length, beforeDenied);
+        allowed.add(local.path);
+        onCall = () => {
+          allowed.delete(local.path);
+          allowed.add(stale.path);
+        };
+        assert.deepEqual(yield* changing(page), { status: "skip" });
+        allowed.delete(stale.path);
+        allowed.add(local.path);
+        response = { hits: [local, stale] };
+        assert.deepEqual(yield* changing(query), { status: "context-only", pages: [] });
+        onCall = () => {
+          valid = false;
+        };
+        assert.deepEqual(yield* changing(query), { status: "skip" });
+        onCall = undefined;
         response = { hits: [local] };
         for (const first of ["not-ready", "defect", "interrupted"] as const) {
           let attempts = 0;
           const retry = dispatchMemory(resolved, query).pipe(
             Effect.provideService(ImportedMemory, {
+              ...adapter,
               forSession: () => Effect.sync(() => (attempts >= 2 ? instance : undefined)),
               prepare: () =>
                 Effect.suspend(() => {
@@ -2858,7 +2915,6 @@ it.effect.each([
           idleTimeoutMs: 1_000,
           mcpConfigs,
           driver,
-          claudeMemoryDirectory: "/fixture/project/memory",
           serverSettingsLayer: ServerSettings.layerTest(),
         }),
       ),
@@ -2867,11 +2923,10 @@ it.effect.each([
 );
 
 it.effect(
-  "#698/AC-2 a shared Claude runtime imports only into its launch project on attach and reuse",
+  "#698/AC-2 a shared Claude runtime keeps only launch project decisions on attach and reuse",
   () =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
-      const directory = "/fixture/launch/memory";
       yield* Effect.gen(function* () {
         const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const registry = yield* McpSessionRegistry.McpSessionRegistry;
@@ -2903,9 +2958,17 @@ it.effect(
           assert.isDefined(scope);
           assert.deepEqual(
             yield* registry.resolveMemorySource(scope),
-            project === projectId ? { kind: "claude", projectId, directory } : undefined,
+            project === projectId ? { kind: "absent", projectId } : undefined,
             name,
           );
+          if (name === "attached") {
+            yield* registry.bindMemorySource(config.providerSessionId, {
+              kind: "claude",
+              directory: "/fixture/projects/-work-a-b/memory",
+            });
+            yield* open;
+            assert.isUndefined(yield* registry.resolveMemorySource(scope));
+          }
         }
         assert.equal((yield* Ref.get(state)).openCount, 1);
       }).pipe(
@@ -2913,7 +2976,6 @@ it.effect(
           layerTest({
             state,
             driver: CLAUDE_DRIVER,
-            claudeMemoryDirectory: directory,
             capabilities: CodexCapabilities,
             serverSettingsLayer: ServerSettings.layerTest(),
           }),
@@ -4597,11 +4659,6 @@ it.effect.each([
           autoEvidenceReadFailure,
           resumed,
           ...("unenforced" in scenario ? { enforcesAutoAnswerGuard: false } : {}),
-          ...("memory" in scenario
-            ? {
-                claudeMemoryDirectory: NodePath.dirname(AUTO_MEMORY_FIXTURE.index),
-              }
-            : {}),
         }),
       ),
     );

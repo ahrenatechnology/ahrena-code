@@ -873,6 +873,8 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
     let active = true;
     let revoke = false;
     let written = false;
+    let reads = 0;
+    const stale = "imports/claude/stale.md";
     let failure: "query_scope_not_found" | "unavailable" | "unknown" | undefined;
     const path = learningPath(text);
     const logs: unknown[] = [];
@@ -883,9 +885,11 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
           assert.deepEqual(args, {
             scopes: [ownedMemoryScope(projectId)],
             global: false,
+            path_prefix: "learnings/",
             query: "local",
           });
         }
+        if (name === "memory_read_page") reads++;
         if (revoke) active = false;
         if (failure === "unknown")
           return { isError: true, content: [{ type: "text", text: "private diagnostic" }] };
@@ -895,7 +899,12 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
         const result =
           name === "memory_write_page"
             ? { path: args.path, page_id: "new" }
-            : { hits: [{ path, snippet: text }] };
+            : {
+                hits: [
+                  { path, snippet: text },
+                  { path: stale, snippet: "private" },
+                ],
+              };
         return { content: [{ type: "text", text: JSON.stringify(result) }] };
       }),
     };
@@ -965,6 +974,9 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
     failure = undefined;
     assert.deepEqual(yield* write(), { status: "written" });
     assert.deepEqual(yield* query(), { status: "context-only", pages: [{ path, text }] });
+    const before = reads;
+    assert.deepEqual(yield* dispatch({ operation: "read", path: stale }), { status: "deny" });
+    assert.equal(reads, before);
     failure = "query_scope_not_found";
     revoke = true;
     assert.deepEqual(yield* query(), { status: "skip" });

@@ -230,14 +230,12 @@ import {
   compileClaudeModelSelection,
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
-import { claudeProjectFolder } from "../../ahrena/autoMemory.ts";
 import {
   AUTO_GUARD_REFUSED_KIND,
   relayedTool,
   autoSentDraftNote,
 } from "../../ahrena/autoOutcome.ts";
 import { frameworkInstructions } from "../../ahrena/frameworkRuntime.ts";
-import { resolveReal } from "../../ahrena/readRoots.ts";
 import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
@@ -17973,9 +17971,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ),
         );
 
-        const autoMemoryRoot = yield* claudeProjectsDir;
-        // Claude Code names the folder of this session's memory after the session's resolved cwd.
-        const autoMemoryProject = claudeProjectFolder(resolveReal(session.cwd) ?? session.cwd);
         const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
           instanceId: adapterOptions.instanceId,
           driver: CLAUDE_PROVIDER,
@@ -17988,7 +17983,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           events: Stream.fromEffectRepeat(Queue.take(events)),
           backgroundTasksEndWithProcess: true,
           enforcesAutoAnswerGuard: true,
-          claudeMemoryDirectory: path.join(autoMemoryRoot, autoMemoryProject, "memory"),
           hasPendingBackgroundWork: Effect.gen(function* () {
             // A wakeup can be up to an hour out, past the idle timeout, and dies with the process.
             if (

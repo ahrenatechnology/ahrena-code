@@ -1138,11 +1138,11 @@ export const layerWithOptions = (
       ) =>
         mcpSessionRegistry.bindMemorySource(
           credentialId,
-          runtime.driver !== PER_PROCESS_INSTRUCTION_DRIVER
-            ? { kind: "absent" }
-            : sameProject && runtime.claudeMemoryDirectory
-              ? { kind: "claude", directory: runtime.claudeMemoryDirectory }
-              : undefined,
+          // Claude's lossy cwd encoding cannot prove note ownership. Keep project decisions
+          // available without importing native notes, including on runtime reuse.
+          runtime.driver === PER_PROCESS_INSTRUCTION_DRIVER && !sameProject
+            ? undefined
+            : { kind: "absent" },
         );
       const clearMcpSession = (threadId: ThreadId, mcpCredentialId?: string) =>
         mcpCredentialId === undefined

@@ -37,21 +37,6 @@ export function autoMemoryAccess(
   );
 }
 
-// Claude Code names a project's folder after the session's resolved working directory: every
-// character that is not an ASCII letter or digit becomes `-`, and a name over 200 characters is cut
-// to 200 and given `-` and the base-36 absolute value of the Java string hash of the whole path
-// (the `Ir` function of the Claude Agent SDK's core bundle, 0.3.321).
-const PROJECT_FOLDER_LIMIT = 200;
-
-export function claudeProjectFolder(cwd: string): string {
-  const name = cwd.replace(/[^a-zA-Z0-9]/g, "-");
-  if (name.length <= PROJECT_FOLDER_LIMIT) return name;
-  let hash = 0;
-  for (let index = 0; index < cwd.length; index += 1)
-    hash = ((hash << 5) - hash + cwd.charCodeAt(index)) | 0;
-  return `${name.slice(0, PROJECT_FOLDER_LIMIT)}-${Math.abs(hash).toString(36)}`;
-}
-
 export function learningKind(text: string): "correction" | "decision" | "feedback" | undefined {
   if (/^(?:correction|correção): [^\s].*$/iu.test(text)) return "correction";
   if (/^feedback: [^\s].*$/iu.test(text)) return "feedback";

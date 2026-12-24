@@ -984,8 +984,6 @@ export interface ProviderAdapterSessionRuntime {
    * `autoAnswerGuard`. An adapter without it ignores the guard.
    */
   readonly enforcesAutoAnswerGuard?: true;
-  /** Local import source captured at launch. Never grants the model filesystem access. */
-  readonly claudeMemoryDirectory?: string;
   readonly getModelContextWindow?: (
     modelSelection: ModelSelection,
     cwd?: string | null,

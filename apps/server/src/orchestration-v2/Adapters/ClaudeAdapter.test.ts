@@ -2616,39 +2616,34 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     ]);
   });
 
-  it.effect("#698/AC-1 captures the import folder of the account's config directory", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-memory-" });
-      const h = yield* makeClaudeHarness({ environment: { CLAUDE_CONFIG_DIR: configDir } });
-      assert.equal(
-        path.dirname(path.dirname(h.runtime.claudeMemoryDirectory!)),
-        path.join(configDir, "projects"),
-      );
-    }).pipe(Effect.provide(layerAdapterTest)),
-  );
-
-  it.effect("#532/AC-4 names the project folder Claude Code derives from the session's cwd", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-own-memory-" });
-      const h = yield* makeClaudeHarness({ runtimePolicy: { cwd } });
-      assert.equal(
-        (yield* Path.Path).basename((yield* Path.Path).dirname(h.runtime.claudeMemoryDirectory!)),
-        NodeFS.realpathSync.native(cwd).replace(/[^a-zA-Z0-9]/g, "-"),
-      );
-    }).pipe(Effect.provide(layerAdapterTest)),
-  );
-
-  it.effect("#532/AC-4 names the folder of the process cwd for a session without a cwd", () =>
-    Effect.gen(function* () {
-      const h = yield* makeClaudeHarness({ runtimePolicy: { cwd: null } });
-      assert.equal(
-        (yield* Path.Path).basename((yield* Path.Path).dirname(h.runtime.claudeMemoryDirectory!)),
-        NodeFS.realpathSync.native(process.cwd()).replace(/[^a-zA-Z0-9]/g, "-"),
-      );
-    }).pipe(Effect.provide(layerAdapterTest)),
+  it.effect(
+    "#698/AC-2 rejects historical Claude notes even when the colliding project is gone",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-memory-" });
+        const cwd = path.join(root, "a-b");
+        const other = path.join(root, "a_b");
+        yield* fs.makeDirectory(cwd);
+        const open = (directory: string) =>
+          makeClaudeHarness({
+            environment: { CLAUDE_CONFIG_DIR: root },
+            runtimePolicy: { cwd: directory },
+          });
+        const first = yield* open(cwd);
+        const folder = NodeFS.realpathSync.native(cwd).replace(/[^a-zA-Z0-9]/g, "-");
+        const memory = path.join(root, "projects", folder, "memory");
+        yield* fs.makeDirectory(memory, { recursive: true });
+        yield* fs.writeFileString(path.join(memory, "MEMORY.md"), "Decision: private");
+        yield* fs.remove(cwd);
+        yield* fs.makeDirectory(other);
+        assert.equal(NodeFS.realpathSync.native(other).replace(/[^a-zA-Z0-9]/g, "-"), folder);
+        const second = yield* open(other);
+        for (const { runtime } of [first, second]) {
+          assert.notProperty(runtime, "claudeMemoryDirectory");
+        }
+      }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect("Auto-accept edits asks before a Bash command instead of allowing it", () =>

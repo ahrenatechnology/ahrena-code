@@ -359,6 +359,9 @@ export const layer = Layer.effect(McpGateway, make);
 export class ImportedMemory extends Context.Service<
   ImportedMemory,
   {
+    readonly importedPaths?: (
+      scope: McpThreadInvocationScope,
+    ) => Effect.Effect<ReadonlySet<string>>;
     readonly prepare?: (scope: McpThreadInvocationScope) => Effect.Effect<void>;
     readonly forSession: (scope: McpThreadInvocationScope) => Effect.Effect<Instance | undefined>;
   }
@@ -382,6 +385,7 @@ function memoryResult(
   value: unknown,
   command: MemoryCommand,
   coordinates: ReturnType<typeof ownedMemoryScope>,
+  allowed: (path: string) => boolean,
 ) {
   if (
     !record(value) ||
@@ -406,7 +410,7 @@ function memoryResult(
       ? ({ status: "written" } as const)
       : skip;
   if (command.operation === "read")
-    return data.path === command.path && typeof data.body === "string"
+    return data.path === command.path && allowed(command.path) && typeof data.body === "string"
       ? ({ status: "context-only", pages: [{ path: command.path, text: data.body }] } as const)
       : skip;
   // ai-memory v3.7.3 omits coordinates on ordinary hits from the explicit scopes list.
@@ -419,6 +423,7 @@ function memoryResult(
       ((hit.workspace === undefined && hit.project === undefined) ||
         (hit.workspace === coordinates.workspace && hit.project === coordinates.project)) &&
       memoryPath(hit.path) &&
+      allowed(hit.path) &&
       typeof hit.snippet === "string"
     )
       pages.push({ path: hit.path, text: hit.snippet });
@@ -561,6 +566,12 @@ export const dispatchMemory = Effect.fn("McpGateway.dispatchMemory")(
     }
     if (!imported) return skip;
     if (imported !== instance) return deny;
+    const paths = command.operation === "write" ? undefined : source.value.importedPaths;
+    const beforePaths = new Set(paths ? yield* paths(scope) : []);
+    const allowed = (path: string, current: ReadonlySet<string> = beforePaths) =>
+      path.startsWith("learnings/") || (beforePaths.has(path) && current.has(path));
+    if (command.operation === "read" && !allowed(command.path)) return deny;
+    if (command.operation === "query" && beforePaths.size === 0) args.path_prefix = "learnings/";
     const confirmed = yield* authorize;
     if (confirmed === "skip") return skip;
     if (confirmed !== access) return deny;
@@ -573,9 +584,14 @@ export const dispatchMemory = Effect.fn("McpGateway.dispatchMemory")(
       (command.operation !== "query" || response.failure !== "query_scope_not_found")
     )
       return yield* Effect.fail(response.failure);
+    const afterPaths = paths ? yield* paths(scope) : beforePaths;
+    if (command.operation !== "write" && (yield* source.value.forSession(scope)) !== instance)
+      return skip;
     if ((yield* authorize) !== access) return skip;
     if (response._tag === "Failure") return { status: "context-only", pages: [] } as const;
-    return memoryResult(response.success, command, coordinates);
+    return memoryResult(response.success, command, coordinates, (path) =>
+      allowed(path, afterPaths),
+    );
   },
   (effect, _scope, command) =>
     Effect.catch(effect, (error) => {
