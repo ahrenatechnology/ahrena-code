@@ -203,6 +203,7 @@ describe("JiraIssueTracker", () => {
           closedAt: "2026-07-03T00:00:00.000Z",
           assignees: [{ login: "Theo", name: "Theo", avatarUrl: "https://avatars.test/acc_theo" }],
           labels: [{ name: "bug", color: null }],
+          issueType: null,
           commentCount: 0,
         },
       ]);

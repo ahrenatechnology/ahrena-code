@@ -1405,6 +1405,30 @@
       }
     ]
   ],
+  "d61326fbc464d383": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Zmieniono etykiety ", ["count"], " zgłoszeń"],
+        "many": ["Zmieniono etykiety ", ["count"], " zgłoszeń"],
+        "one": ["Zmieniono etykiety ", ["count"], " zgłoszenia"],
+        "other": ["Zmieniono etykiety ", ["count"], " zgłoszeń"]
+      }
+    ]
+  ],
+  "394ec6d58d12261b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano zmienić etykiety ", ["count"], " zgłoszeń"],
+        "many": ["Próbowano zmienić etykiety ", ["count"], " zgłoszeń"],
+        "one": ["Próbowano zmienić etykiety ", ["count"], " zgłoszenia"],
+        "other": ["Próbowano zmienić etykiety ", ["count"], " zgłoszeń"]
+      }
+    ]
+  ],
   "20f346f2c784002c": [
     [
       "count",
@@ -5117,6 +5141,20 @@
       }
     ]
   ],
+  "1d17e1cf6bed1cfc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zmieniono etykiety zgłoszenia",
+        "declined": "Odrzucono zmienianie etykiet zgłoszenia",
+        "failed": "Nie udało się zmienić etykiet zgłoszenia",
+        "inProgress": "Zmienianie etykiet zgłoszenia",
+        "other": "Zmienianie etykiet zgłoszenia",
+        "stopped": "Zatrzymano zmienianie etykiet zgłoszenia"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -6635,6 +6673,7 @@
   "751a7c7e9d81ed38": "Utwórz zgłoszenie",
   "73d61ab5913c6ed3": "Skomentuj zgłoszenie",
   "412acd7029956ab1": "Zmień stan zgłoszenia",
+  "a512fd5038bcb3da": "Zmień etykiety zgłoszenia",
   "565e362437d7ca22": "Powiąż zgłoszenie",
   "05c2fd21900a554a": "Odwiąż zgłoszenie",
   "659c3e2a86becef7": "Sprawdź powiązane zgłoszenia",

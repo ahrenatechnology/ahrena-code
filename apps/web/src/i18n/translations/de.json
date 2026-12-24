@@ -1245,6 +1245,26 @@
       }
     ]
   ],
+  "d61326fbc464d383": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Labels von ", ["count"], " Issue geändert"],
+        "other": ["Labels von ", ["count"], " Issues geändert"]
+      }
+    ]
+  ],
+  "394ec6d58d12261b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, die Labels von ", ["count"], " Issue zu ändern"],
+        "other": ["Versucht, die Labels von ", ["count"], " Issues zu ändern"]
+      }
+    ]
+  ],
   "20f346f2c784002c": [
     [
       "count",
@@ -4451,6 +4471,20 @@
       }
     ]
   ],
+  "1d17e1cf6bed1cfc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Labels eines Issues geändert",
+        "declined": "Ändern der Labels eines Issues abgelehnt",
+        "failed": "Labels eines Issues konnten nicht geändert werden",
+        "inProgress": "Labels eines Issues werden geändert",
+        "other": "Labels eines Issues werden geändert",
+        "stopped": "Ändern der Labels eines Issues abgebrochen"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -5967,6 +6001,7 @@
   "751a7c7e9d81ed38": "Ein Issue erstellen",
   "73d61ab5913c6ed3": "Ein Issue kommentieren",
   "412acd7029956ab1": "Status eines Issues ändern",
+  "a512fd5038bcb3da": "Labels eines Issues ändern",
   "565e362437d7ca22": "Ein Issue verknüpfen",
   "05c2fd21900a554a": "Verknüpfung eines Issues aufheben",
   "659c3e2a86becef7": "Verknüpfte Issues prüfen",

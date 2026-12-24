@@ -63,6 +63,7 @@ const CAPABILITIES: IssueCapabilities = {
   linkedPullRequests: false,
   events: true,
   search: true,
+  issueTypes: false,
   internalComments: true,
 };
 
@@ -128,6 +129,7 @@ function toSummary(
       isClosed(fields.status) && fields.resolutiondate != null ? iso(fields.resolutiondate) : null,
     assignees: fields.assignee == null ? [] : [toActor(fields.assignee)],
     labels: (fields.labels ?? []).map((name) => ({ name, color: null })),
+    issueType: null,
     commentCount,
   };
 }

@@ -455,6 +455,9 @@ query IssueSearchWithStatus($q: String!, $cursor: String, $rows: Int!) {
     nodes {
       ... on Issue {
         ...IssueRow
+        issueType {
+          name
+        }
         status {
           ...PlanningStatusFields
         }
@@ -493,6 +496,9 @@ query IssueDetailWithStatus($owner: String!, $name: String!, $number: Int!) {
     }
     issue(number: $number) {
       ...IssueDetailFields
+      issueType {
+        name
+      }
       viewerCanSetStatus
       status {
         ...PlanningStatusFields
@@ -512,6 +518,71 @@ query IssueStatuses($owner: String!, $name: String!, $number: Int!) {
       viewerCanSetStatus
       status {
         ...PlanningStatusFields
+      }
+    }
+  }
+}
+
+# Issue types without statuses, for a github.com account the status preview skips. Enterprise
+# Server is asked for neither.
+query IssueSearchTyped($q: String!, $cursor: String, $rows: Int!) {
+  search(query: $q, type: ISSUE, first: $rows, after: $cursor) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      ... on Issue {
+        ...IssueRow
+        issueType {
+          name
+        }
+        assignees(first: 20) {
+          nodes {
+            login
+            name
+            avatarUrl
+          }
+        }
+        labels(first: 20) {
+          nodes {
+            name
+            color
+          }
+        }
+        comments {
+          totalCount
+        }
+      }
+    }
+  }
+}
+
+query IssueDetailTyped($owner: String!, $name: String!, $number: Int!) {
+  viewer {
+    login
+  }
+  repository(owner: $owner, name: $name) {
+    viewerPermission
+    issue(number: $number) {
+      ...IssueDetailFields
+      issueType {
+        name
+      }
+    }
+  }
+}
+
+query IssueLabelNames($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    labels(first: 100, after: $cursor) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      nodes {
+        name
+        color
       }
     }
   }

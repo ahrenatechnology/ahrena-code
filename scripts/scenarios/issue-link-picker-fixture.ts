@@ -35,6 +35,7 @@ export async function stubIssueDetail(browser: Browser) {
         closedAt: null,
         assignees: [],
         labels: [],
+        issueType: null,
         commentCount: 0,
         writable: false,
         capabilities: {
@@ -48,6 +49,7 @@ export async function stubIssueDetail(browser: Browser) {
           linkedPullRequests: false,
           events: false,
           search: true,
+          issueTypes: false,
         },
         viewerPermissions: {
           setState: false,

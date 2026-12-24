@@ -252,6 +252,8 @@ import {
   IssueReactionInput,
   IssueScopeRef,
   IssueSetStateInput,
+  UpdateIssueLabelsInput,
+  UpdateIssueLabelsResult,
   IssueStartDevelopmentInput,
   IssueStartDevelopmentResult,
   IssueSummariesInput,
@@ -822,6 +824,7 @@ export const WS_METHODS = {
   issuesComment: "issues.comment",
   issuesUpdate: "issues.update",
   issuesSetState: "issues.setState",
+  issuesUpdateLabels: "issues.updateLabels",
   issuesReact: "issues.react",
   issuesLinkedThreads: "issues.linkedThreads",
   issuesStartDevelopment: "issues.startDevelopment",
@@ -1793,6 +1796,12 @@ const WsIssuesUpdateRpc = Rpc.make(WS_METHODS.issuesUpdate, {
 const WsIssuesSetStateRpc = Rpc.make(WS_METHODS.issuesSetState, {
   payload: IssueSetStateInput,
   success: Schema.Void,
+  error: IssueRpcError,
+});
+
+const WsIssuesUpdateLabelsRpc = Rpc.make(WS_METHODS.issuesUpdateLabels, {
+  payload: UpdateIssueLabelsInput,
+  success: UpdateIssueLabelsResult,
   error: IssueRpcError,
 });
 
@@ -2913,6 +2922,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssuesCommentRpc,
   WsIssuesUpdateRpc,
   WsIssuesSetStateRpc,
+  WsIssuesUpdateLabelsRpc,
   WsIssuesReactRpc,
   WsIssueTrackersListRpc,
   WsIssueTrackersConnectRpc,

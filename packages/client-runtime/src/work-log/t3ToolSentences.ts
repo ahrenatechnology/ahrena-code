@@ -394,6 +394,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Change\nChanging\nChanged\nan issue's labels",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Changing an issue's labels",
+            completed: "Changed an issue's labels",
+            failed: "Failed to change an issue's labels",
+            declined: "Declined to change an issue's labels",
+            stopped: "Stopped changing an issue's labels",
+            other: "Changing an issue's labels",
+          },
+        )}`,
+    },
+  ],
+  [
     "Link\nLinking\nLinked\nan issue",
     {
       detail: ({ status }: { status: string }) =>

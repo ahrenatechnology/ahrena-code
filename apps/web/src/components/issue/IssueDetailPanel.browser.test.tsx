@@ -20,6 +20,7 @@ const detail = vi.hoisted(() => ({
   closedAt: null,
   assignees: [],
   labels: [],
+  issueType: null,
   commentCount: 0,
   projectId: "project-1",
   projectTitle: "Project",
@@ -35,6 +36,7 @@ const detail = vi.hoisted(() => ({
     linkedPullRequests: false,
     events: false,
     search: false,
+    issueTypes: false,
   },
   viewerPermissions: {
     setState: false,

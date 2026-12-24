@@ -104,6 +104,7 @@ const detail: IssueDetail = {
   closedAt: null,
   assignees: [],
   labels: [],
+  issueType: null,
   commentCount: 0,
   projectId: PROJECT_ID,
   projectTitle: "Project",
@@ -119,6 +120,7 @@ const detail: IssueDetail = {
     linkedPullRequests: true,
     events: true,
     search: true,
+    issueTypes: false,
   },
   states: [],
   viewerPermissions: { setState: true, comment: true, edit: true, labels: true, assignees: true },
@@ -547,6 +549,63 @@ describe("issue toolkit handlers", () => {
             .call("read_issue", { projectId: PROJECT_ID, url: detail.url }, ["pull-requests"])
             .pipe(Effect.flip),
         ).toMatchObject(refused);
+      }),
+    ),
+  );
+
+  it.effect("changes only the labels an agent names (#755/AC-3, #755/AC-4)", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const changes = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const harness = yield* makeHarness({
+          issueOverrides: {
+            ...defaultIssueOverrides,
+            updateLabels: ({ add, remove, key }) =>
+              Ref.update(changes, (all) => [...all, { key, add, remove }]).pipe(
+                Effect.as({ labels: [{ name: "bug", color: null }] }),
+              ),
+          },
+        });
+        const params = { projectId: PROJECT_ID, key: "7", add: ["bug"] };
+
+        expect(yield* harness.call("update_issue_labels", params)).toMatchObject({
+          key: "7",
+          labels: ["bug"],
+        });
+        expect(yield* Ref.get(changes)).toEqual([{ key: "7", add: ["bug"], remove: [] }]);
+        const refused = yield* harness
+          .call("update_issue_labels", params, ["pull-requests"])
+          .pipe(Effect.flip);
+        expect(refused).toMatchObject({ capability: "issues" });
+      }),
+    ),
+  );
+
+  it.effect("lists by the types an agent names and returns each one (#755/AC-2)", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const asked = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const harness = yield* makeHarness({
+          issueOverrides: {
+            ...defaultIssueOverrides,
+            list: (input) =>
+              Ref.update(asked, (all) => [...all, input.issueTypes]).pipe(
+                Effect.as({
+                  viewers: {},
+                  trackers: [],
+                  entries: [{ ...detail, issueType: "Bug" }],
+                  errors: [],
+                  nextCursors: {},
+                  scopes: [],
+                }),
+              ),
+          },
+        });
+
+        const listed = yield* harness.call("list_issues", { issueTypes: ["Bug"] });
+
+        expect(listed.issues).toEqual([expect.objectContaining({ issueType: "Bug" })]);
+        expect(yield* Ref.get(asked)).toEqual([["Bug"]]);
       }),
     ),
   );

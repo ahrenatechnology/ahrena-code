@@ -1015,6 +1015,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "update-issue-labels": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Changed the labels of ${{ count }} issue`,
+                other: part`Changed the labels of ${{ count }} issues`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to change the labels of ${{ count }} issue`,
+                other: part`Tried to change the labels of ${{ count }} issues`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "link-issue": {
       const count = selected.length;
       label = done

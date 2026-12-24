@@ -58,6 +58,7 @@ const CAPABILITIES: IssueCapabilities = {
   linkedPullRequests: true,
   events: true,
   search: true,
+  issueTypes: false,
 };
 
 /** Forgejo's own ceiling on a page, which a self-hosted server may lower. */
@@ -475,6 +476,7 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
 
     return {
       kind: KIND,
+      refusesUnknownLabels: true,
       capabilities: CAPABILITIES,
 
       getViewer: (input) => getViewer({ ...input, scope: "" }, "getViewer"),
