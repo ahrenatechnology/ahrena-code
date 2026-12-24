@@ -131,7 +131,7 @@ function extract(platform, arch, image, temp, run, verify) {
   const files = [license, binary(key)].map((file) => "resources/" + file);
   if (platform === "linux") {
     const offset = squashOffset(fs.readFileSync(image));
-    run("unsquashfs", [
+    run("/usr/bin/unsquashfs", [
       "-no-progress",
       "-no-wildcards",
       "-strict-errors",

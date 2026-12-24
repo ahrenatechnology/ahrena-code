@@ -676,6 +676,15 @@ jobs:
             sudo apt-get install -y --no-install-recommends squashfs-tools=1:4.6.1-1build1
           fi
           command -v unsquashfs >/dev/null
+      - name: Audit the native extractor against Ubuntu Noble CVEs
+        if: runner.os == 'Linux'
+        env:
+          MEMORY_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          curl -q --proto '=https' --fail --silent --show-error --max-time 180 \
+            https://security-metadata.canonical.com/oval/com.ubuntu.noble.cve.oval.xml.bz2 |
+            bzip2 -dc | /usr/bin/python3 -I .github/scripts/audit_squashfs.py
       - name: Verify final installer resources against the prepared native build
         env:
           MEMORY_TARGET: ${{ matrix.target }}

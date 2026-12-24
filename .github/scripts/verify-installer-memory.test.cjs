@@ -202,3 +202,15 @@ test("#696 Linux installs squashfs-tools only when missing and requires unsquash
   );
   assert.equal(run("missing").status, 1);
 });
+
+test("#696 Linux audits preinstalled and prepared unsquashfs before extraction", () => {
+  const workflow = fs.readFileSync(path.join(__dirname, "../workflows/ahrena-release.yml"), "utf8");
+  const job = workflow.split("\n  memory-smoke:\n")[1].split("\n  publish:\n")[0];
+  const steps = job.split("      - name: ");
+  const audit = steps.findIndex((step) => step.includes("audit_squashfs.py"));
+  assert.ok(audit > steps.findIndex((step) => step.includes("apt-get install")));
+  assert.ok(audit < steps.findIndex((step) => step.includes("verify-installer-memory.cjs")));
+  assert.match(steps[audit], /if: runner.os == 'Linux'\n/);
+  assert.match(steps[audit], /set -euo pipefail/);
+  assert.doesNotMatch(job, /continue-on-error/);
+});
