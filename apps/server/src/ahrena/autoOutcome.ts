@@ -257,6 +257,9 @@ function exportsUserFile(
   return true;
 }
 
+// `toolNonExecutionKind` of a call the runtime's own guard refused before it ran.
+export const AUTO_GUARD_REFUSED_KIND = "auto-guard-refused";
+
 // Server-owned items carry no native ref. A read-only shell command and a file search change
 // nothing; a command item names no directory, so `options.cwd` judges a relative read. A file change
 // that only creates files in a write root, or edits one an earlier item of the run created, is not
@@ -265,6 +268,7 @@ export function isAutoSpecialistAction(
   item: OrchestrationV2TurnItem,
   options: AutoSpecialistActionOptions = {},
 ): boolean {
+  if (item.toolNonExecutionKind === AUTO_GUARD_REFUSED_KIND) return false;
   if (item.nativeItemRef === null) return false;
   if (item.type === "file_search") return false;
   if (item.type === "command_execution")
@@ -279,6 +283,7 @@ export function isAutoSpecialistAction(
   if (item.type !== "dynamic_tool") return item.type === "web_search";
   if (item.toolName == null) return true;
   if (readsMemory(item.toolName, item.input, options)) return false;
+  if (refusedConnectorCall(item.toolName, item.input, options.memoryRoot) === false) return false;
   if (options.sendDraft !== undefined && isOutboundMessageCall(item.toolName, item.input)) {
     const sends = options.sends ?? { count: 0 };
     // Only the Claude driver's pre-call hook puts the stored text in the call, so a send from any
@@ -316,6 +321,23 @@ function readsMemory(
   if (toolName !== "Read") return false;
   const path = recordOf(input).file_path;
   return typeof path === "string" && canAccessMemoryFile(options.memoryRoot, path);
+}
+
+// Judges a call of a connector, an MCP server that is not one of this app's own, made directly or
+// relayed by `tool_call`: true when it is not a read, null when the call reaches no connector. An
+// ai-memory read is one only where the run was offered its memory folder.
+function refusedConnectorCall(
+  toolName: string,
+  toolInput: unknown,
+  memoryRoot: string | undefined,
+): boolean | null {
+  const target =
+    resolveAhrenaMcpToolName(toolName) === "tool_call" ? relayedTool(toolInput) : toolName;
+  if (typeof target !== "string" || !target.startsWith("mcp__")) return null;
+  const ownTool = resolveAhrenaMcpToolName(target) !== null;
+  if (ownTool || isT3McpServerName(target.split("__")[1] ?? "")) return null;
+  if (isAiMemoryReadTool(target)) return memoryRoot === undefined;
+  return isRefusedUnderAnswer(target);
 }
 
 // True when any item of one run is specialist work. The items are judged in order, the way the run made
@@ -1021,9 +1043,9 @@ export const AUTO_RESTRICTED_WRITE_REFUSAL =
   "Refused: this turn may read (shell lookups included) and create a new text file for the user in the places its instructions list; it may not replace or edit another file, run a command that writes, or send. Do not try the same effect through the shell or another tool. If the user asked for it, route it with ahrena_thread_send to the task's specialist or delegate_task, only where those instructions allow it. Say in one line what was not done and why, then the path forward this turn can take, such as creating a new file in one of those places; never ask the user to send another message for it.";
 
 // The pre-tool guard of a consult, blocked or administrative turn: it refuses a file write the
-// shared check refuses and a shell command that is not read-only, so neither takes effect. Every
-// other call passes, including `ahrena_thread_send` and `delegate_task`, which are the real path;
-// the post-turn check still judges those turns' other limits.
+// shared check refuses, a shell command that is not read-only and a connector call that is not a
+// read. Every other call passes, including `ahrena_thread_send` and `delegate_task`, which are the
+// real path; the post-turn check still judges those turns' other limits.
 function makeAutoRestrictedWriteGuard(
   cwd: string | null,
   options: Omit<WriteRootOptions, "cwd"> = {},
@@ -1037,6 +1059,7 @@ function makeAutoRestrictedWriteGuard(
       !isReadOnlyShellCommand(recordOf(toolInput).command, { cwd, memoryRoot })
     )
       return AUTO_RESTRICTED_WRITE_REFUSAL;
+    if (refusedConnectorCall(toolName, toolInput, memoryRoot)) return AUTO_RESTRICTED_WRITE_REFUSAL;
     const verdict = checkWrite(toolName, toolInput);
     return typeof verdict === "string"
       ? verdict
