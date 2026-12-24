@@ -154,9 +154,17 @@ export function resultMayHoldMemory(
     }
     case "Grep": {
       if (reachOfMemory(memoryRoot, String(glob ?? "")).reaches) return true;
-      if (typeof path !== "string") return false;
-      const { spelled, reaches } = reachOfMemory(memoryRoot, path);
-      return reaches || holdsStore(spelled, memoryRoot) || isMemory(path);
+      // A session with no folder of its own runs in the server's.
+      const from = cwd ?? process.cwd();
+      const searched = typeof path === "string" && path !== "" ? path : from;
+      const { spelled, reaches } = reachOfMemory(memoryRoot, searched);
+      const folder = NodePath.resolve(from, spelled);
+      return (
+        reaches ||
+        holdsStore(folder, memoryRoot) ||
+        reachOfMemory(memoryRoot, folder).reaches ||
+        isMemory(searched)
+      );
     }
     default:
       return false;

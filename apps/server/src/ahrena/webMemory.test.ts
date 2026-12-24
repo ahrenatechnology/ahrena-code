@@ -119,4 +119,26 @@ describe("web memory", () => {
     ])
       assert.isFalse(grep(input), JSON.stringify(input));
   });
+
+  it("#713/AC-5 judges a Grep from the folder the search runs in", () => {
+    const grepFrom = (cwd: string | null, input: Record<string, string>, memoryRoot = projects) =>
+      resultMayHoldMemory("Grep", { pattern: "x", ...input }, memoryRoot, cwd);
+    const code = NodePath.join(home, "code");
+    const memory = NodePath.join(projects, "-w-repo", "memory");
+
+    for (const [cwd, input] of [
+      [home, { path: "." }],
+      [code, { path: ".." }],
+      [NodePath.join(code, "repo"), { path: "../.." }],
+      [home, {}],
+      [NodePath.dirname(home), { path: "" }],
+      [memory, {}],
+      [memory, { path: "." }],
+    ] as const)
+      assert.isTrue(grepFrom(cwd, input), `${cwd} ${JSON.stringify(input)}`);
+    for (const input of [{ path: "." }, { path: "../src" }, {}])
+      assert.isFalse(grepFrom("/w/repo", input), JSON.stringify(input));
+    // A session with no folder searches from the server's.
+    assert.isTrue(grepFrom(null, {}, NodePath.resolve("store", "projects")));
+  });
 });
