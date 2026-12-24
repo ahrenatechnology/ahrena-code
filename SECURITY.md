@@ -99,6 +99,19 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   the environment it was rendered in, when it is made where the product says
   none is made, or when the app does for the content what the content could
   not do from where it runs (see 7 and 8).
+- The Auto direct-answer guard is a refusal list, not a sandbox. Without the
+  user's request it refuses destructive and outward-facing commands, messages in
+  their name, and writes to files later sessions execute or obey. It does not
+  open scripts or build targets, so what they do, including a publish or deploy,
+  gets through, as can a URL built from a variable that holds a command's output
+  or a push from a clone of another repository. Web-address checks cover WebFetch
+  and the web-fetch agent only: a shell request or an HTML preview is not checked,
+  so text the turn has read can leave in an address. A connector the user set up
+  to reach another Ahrena machine is judged like any other connector, not as a
+  call to another environment, and a delegation with no target still follows the
+  person's default execution machine. The thread's runtime mode is the
+  real limit: a new way past the list is a bug, not a crossed boundary, unless
+  it also acts above that mode (see 3).
 - A full-access agent can do whatever the user can. Prompt injection that stays
   within the agent's mode is the provider's concern; one that lets it act above
   that mode is in scope (see 3). The one exception is Ahrena Auto's web fetches
@@ -153,6 +166,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - Session issuance, pairing, token exchange: [`auth/http.ts`](apps/server/src/auth/http.ts), [`auth/EnvironmentAuth.ts`](apps/server/src/auth/EnvironmentAuth.ts), [`auth/dpop.ts`](apps/server/src/auth/dpop.ts)
 - Per-RPC scopes: [`auth/RpcAuthorization.ts`](apps/server/src/auth/RpcAuthorization.ts). It also enforces the scopes [`clientRpcPermissions.ts`](packages/contracts/src/clientRpcPermissions.ts) declares for client UI.
 - MCP: [`auth/McpOAuth.ts`](apps/server/src/auth/McpOAuth.ts), [`mcp/McpToolAccess.ts`](apps/server/src/mcp/McpToolAccess.ts), [`mcp/threadAccess.ts`](apps/server/src/mcp/threadAccess.ts), [`mcp/linkOrigin.ts`](apps/server/src/mcp/linkOrigin.ts)
+- Auto direct-answer guard: [`ahrena/answerShell.ts`](apps/server/src/ahrena/answerShell.ts), [`ahrena/autoOutcome.ts`](apps/server/src/ahrena/autoOutcome.ts)
 - Guest links: [`guest/GuestShareService.ts`](apps/server/src/guest/GuestShareService.ts)
 - Ahrena Auto's web fetches on Claude: [`ahrena/autoOutcome.ts`](apps/server/src/ahrena/autoOutcome.ts)
 - Files and assets: [`workspace/WorkspaceFileSystem.ts`](apps/server/src/workspace/WorkspaceFileSystem.ts), [`assets/AssetAccess.ts`](apps/server/src/assets/AssetAccess.ts)

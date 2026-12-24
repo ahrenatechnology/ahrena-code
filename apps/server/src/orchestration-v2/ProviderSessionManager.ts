@@ -4,6 +4,7 @@ import {
   autoAnswerGuardFor,
   autoOffersUserFiles,
   autoInteractionAllowsCompletion,
+  autoInteractionAnswer,
   autoInteractionApprovedDraft,
   autoInteractionPermitsCoordinatorWork,
   AUTO_ANSWER_GUARD_UNENFORCED,
@@ -23,6 +24,7 @@ import {
   PER_PROCESS_INSTRUCTION_DRIVER,
 } from "../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../config.ts";
+import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -581,6 +583,10 @@ export const layerWithOptions = (
       const scratchRoot = Option.isSome(frameworkConfig)
         ? scratchFolderRootOf(frameworkConfig.value.baseDir)
         : undefined;
+      const environmentIdentity = yield* Effect.serviceOption(ServerEnvironmentIdentity);
+      const localEnvironmentId = Option.isSome(environmentIdentity)
+        ? yield* environmentIdentity.value.getEnvironmentId
+        : undefined;
       // Send approvals already used, by request: a resumed turn builds a new guard for the same one.
       const spentSendApprovals = new Set<string>();
       const autoRuns = new Map<
@@ -775,6 +781,7 @@ export const layerWithOptions = (
           spentSendApprovals,
           isOwnThreadOf(input.threadId),
           claudeConfigDirs,
+          localEnvironmentId,
         );
         if (answerGuard !== undefined && runtime.enforcesAutoAnswerGuard !== true)
           return yield* refused(AUTO_ANSWER_GUARD_UNENFORCED);
@@ -3369,6 +3376,7 @@ export const layerWithOptions = (
                     }
                     const memoryEntry =
                       selection?.id === AHRENA_AUTO_ID &&
+                      runtime.enforcesAutoAnswerGuard === true &&
                       Option.isSome(importedMemory) &&
                       !input.message.text.trimStart().startsWith("/")
                         ? (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId))
@@ -3867,6 +3875,7 @@ export const layerWithOptions = (
                 const auto = autoRuns.get(key);
                 autoRuns.delete(key);
                 let sendDraft: AutoSendDraft | undefined;
+                let answer: ReturnType<typeof autoInteractionAnswer>;
                 if (auto && event.status === "completed") {
                   const accepted = yield* Effect.gen(function* () {
                     const thread = yield* projectionStore.getThread(auto.threadId);
@@ -3878,6 +3887,7 @@ export const layerWithOptions = (
                     );
                     const interaction = records.runs[0]?.autoSpecialistInteraction;
                     sendDraft = autoInteractionApprovedDraft(interaction, auto.messageId);
+                    answer = autoInteractionAnswer(interaction, auto.messageId);
                     if (
                       (interaction?.resolution !== undefined ||
                         interaction?.runtimeDecision !== undefined) &&
@@ -3898,6 +3908,8 @@ export const layerWithOptions = (
                           attachmentsDir,
                           scratchRoot,
                           sendDraft,
+                          answer,
+                          localEnvironmentId,
                         })
                       )
                         return false;
@@ -3960,6 +3972,8 @@ export const layerWithOptions = (
                             attachmentsDir,
                             scratchRoot,
                             sendDraft,
+                            answer,
+                            localEnvironmentId,
                           }),
                         ),
                         Effect.orElseSucceed(() => false),

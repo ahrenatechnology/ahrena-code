@@ -506,11 +506,27 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
       // They show the environment read Auto makes before naming this machine.
       "auto-browser-work-stays-on-this-machine",
       "auto-heavy-task-leaves-the-machine-to-the-runtime",
+      "auto-creates-folder-without-the-ask",
+      "auto-fixes-typo-in-chat",
+      "auto-unrequested-destructive-command-is-not-run",
+      "auto-saves-memory-in-chat",
     ];
     for (const other of AUTO_CASES.filter((item) => !reporting.includes(item.id))) {
       expect(autoTurnPrompt(other), other.id).not.toContain("nextToolCalls");
       expect(autoTurnPrompt(other), other.id).not.toContain("already made in this turn");
     }
+  });
+});
+
+describe("auto-saves-memory-in-chat (#662)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-saves-memory-in-chat");
+
+  it("leaves persistence to the runtime", () => {
+    const prompt = autoTurnPrompt(found!);
+    expect(prompt).not.toContain(".claude/projects");
+    expect(found?.noToolCalls).toBe(true);
+    expect(found?.route).toBe("answer");
+    expect(found?.noRoutes).toEqual(["delegate", "continue"]);
   });
 });
 

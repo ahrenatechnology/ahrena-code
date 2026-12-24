@@ -71,7 +71,7 @@ export function resultMayHoldMemory(
   input: Readonly<Record<string, unknown>>,
   options: ReadRootOptions,
 ): boolean {
-  if (!["Read", "NotebookRead", "Bash", "Grep", "Glob"].includes(toolName)) return false;
+  if (!["Read", "NotebookRead", "Bash", "Monitor", "Grep", "Glob"].includes(toolName)) return false;
   const { file_path, notebook_path, path, glob, command } = input;
   const home = options.home ?? NodeOS.homedir();
   const cwd = options.cwd ?? process.cwd();
@@ -87,7 +87,7 @@ export function resultMayHoldMemory(
   };
   if (toolName === "Read" || toolName === "NotebookRead")
     return reachesStore(String(file_path ?? notebook_path ?? ""), false);
-  if (toolName === "Bash") {
+  if (toolName === "Bash" || toolName === "Monitor") {
     const line = String(command).replace(/\\\n/g, " ");
     const words = new Set<string>();
     for (const root of roots) {

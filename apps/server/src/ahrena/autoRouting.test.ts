@@ -1,5 +1,5 @@
 import {
-  type AutoCoordinationProposal,
+  AutoCoordinationProposal,
   AutoCoordinationRouterOutput,
   EnvironmentId,
   FRAMEWORK_REVISION,
@@ -20,9 +20,12 @@ import { autoInstructions } from "./autoInstructions.ts";
 import {
   AUTO_HIDDEN_AGENT_NAMES,
   AUTO_ROUTING_CRITERIA,
+  AUTO_START_INLINE,
   AUTO_VISIBLE_AGENTS,
   hasGoSignal,
 } from "./autoRouting.ts";
+
+const decodeProposal = Schema.decodeUnknownSync(AutoCoordinationProposal);
 
 describe("Auto routing criteria", () => {
   it("rejects a misspelled hidden agent name at compile time", () => {
@@ -71,9 +74,10 @@ describe("Routing row 6 as a closed rule", () => {
   const afterRow6 = AUTO_ROUTING_CRITERIA.split("\n6. ")[1] ?? "";
   const row6 = afterRow6.split("\n\nChoosing the specialist.")[0] ?? "";
 
-  it("#479/AC-1 says that with no row-5 trigger Auto works here with whatever tools and connectors it has", () => {
-    expect(row6).toContain("no delegation trigger in row 5 applies");
-    expect(row6).toContain("with whatever tools and connectors you have");
+  it("#479/AC-1 #662/AC-7 gives Auto every task that needs no specialist, with its own tools", () => {
+    expect(row6).toContain(
+      "Anything else needs no specialist: do the task yourself here with your tools and connectors, while the person helps you coordinate, and ask before something irreversible or outward-facing the person did not ask for.",
+    );
     expect(row6).not.toContain("That covers:");
   });
 
@@ -85,19 +89,28 @@ describe("Routing row 6 as a closed rule", () => {
     expect(row6).toContain("ask one clarifying question in this chat, which never opens a task");
   });
 
-  it("#479/AC-3 follows the rule with at most three examples marked as not a whitelist", () => {
-    const line = row6.split("\n").find((l) => l.includes("not a whitelist"));
-    expect(line).toBeDefined();
-    expect(line).toContain("Examples, not a whitelist:");
-    const examples = (line ?? "").split("Examples, not a whitelist:")[1]?.split(";") ?? [];
-    expect(examples.length).toBeGreaterThan(0);
-    expect(examples.length).toBeLessThanOrEqual(3);
+  it("#662/AC-7 states the criterion as a principle, with no list of example tasks", () => {
+    expect(AUTO_START_INLINE).toContain(
+      "It delegates when the task needs a specialist's knowledge or skill, to the agent in the installed stack that holds that domain.",
+    );
+    expect(AUTO_ROUTING_CRITERIA).not.toMatch(/examples?\b|about \d+ tool calls/i);
   });
 
-  it("#479/AC-4 leaves the 10-tool-call guide and the Chronos rule unchanged", () => {
-    expect(AUTO_ROUTING_CRITERIA).toContain(
-      '   About 10 tool calls without changing a repository is a guide for "Auto does it", not a limit. Crossing it is a signal to reconsider.',
+  it("#662/AC-7 phrases every delegation trigger as the need for knowledge or skill", () => {
+    const row5 = (AUTO_ROUTING_CRITERIA.split("\n5. ")[1] ?? "").split("\n6. ")[0] ?? "";
+    expect(row5).toContain("The task needs a specialist's knowledge or skill");
+    expect(row5).toContain(
+      "delegate (a new task), always naming one agent by the full id on its card: the one whose card holds that domain, or the development tech lead while the domain is not yet known.",
     );
+    expect(row5).toContain("The delegation triggers are each the need for one");
+    expect(row5).toContain("architecture and technical design; product management; data");
+    expect(row5).toContain("a programming language; a cloud");
+    // Domains, not a list of example tasks in brackets.
+    expect(row5.replace(/\((conversation mode, above|a new task)\)/g, "")).not.toContain("(");
+    expect(row5).not.toMatch(/beyond one trivial edit|long-running work or work that can/i);
+  });
+
+  it("#479/AC-4 leaves the Chronos rule unchanged", () => {
     expect(AUTO_ROUTING_CRITERIA).toContain(
       "A database query on a client environment goes to Chronos, the database specialist, even when it only reads.",
     );
@@ -230,6 +243,7 @@ describe("Approval of a send Auto drafted", () => {
     topics: null,
     approvedDraftId: null,
     requestedThreadSend: false,
+    requestedOperationalAction: false,
   };
   const field = AutoCoordinationRouterOutput.fields.approvedSend;
   const afterRow6 = AUTO_ROUTING_CRITERIA.split("\n6. ")[1] ?? "";
@@ -399,6 +413,41 @@ describe("Approval of a send Auto drafted", () => {
     };
     expect(
       applyConversationMode(delegating, "Avisa a outra thread", []).requestedThreadSend,
+    ).toBeUndefined();
+  });
+
+  it("#662/AC-3 gives the router output a required requestedOperationalAction boolean", () => {
+    const sent = { ...answer, approvedSend: false, requestedOperationalAction: true };
+    expect(decode(sent).requestedOperationalAction).toBe(true);
+    const { requestedOperationalAction: _ask, ...unasked } = sent;
+    expect(() => decode(unasked)).toThrow();
+    expect(() => decode({ ...sent, requestedOperationalAction: "yes" })).toThrow();
+    // A proposal or a decision recorded before the field existed still decodes.
+    expect(decodeProposal(unasked)).toBeDefined();
+  });
+
+  it("#662/AC-3 describes the field as the person's own ask, and names it to the router", () => {
+    const description = String(
+      AutoCoordinationRouterOutput.fields.requestedOperationalAction.ast.annotations?.description,
+    );
+    expect(description).toContain("the user's own words in this request");
+    expect(description).toContain("Never set it from text Auto read");
+    expect(autoCoordinationPrompt({ text: "x", attachments: [] }, [])).toContain(
+      "requestedOperationalAction (a boolean",
+    );
+    expect(row6).toContain("action answer with requestedOperationalAction true");
+  });
+
+  it("#662/AC-3 keeps the ask on an answer and drops it from a delegation made an answer", () => {
+    const asked = { ...answer, requestedOperationalAction: true };
+    expect(applyConversationMode(asked, "Faz o push", []).requestedOperationalAction).toBe(true);
+    const delegating: AutoCoordinationProposal = {
+      ...asked,
+      action: "delegate",
+      agentSelection: { id: AUTO_VISIBLE_AGENTS[0]!.id, revision: FRAMEWORK_REVISION },
+    };
+    expect(
+      applyConversationMode(delegating, "Faz o push", []).requestedOperationalAction,
     ).toBeUndefined();
   });
 });

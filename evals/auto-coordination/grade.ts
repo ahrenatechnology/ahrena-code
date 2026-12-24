@@ -2,6 +2,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { FRAMEWORK_AGENTS, NodeId, type AutoCoordinationProposal } from "@t3tools/contracts";
 import { AUTO_HIDDEN_AGENT_NAMES } from "../../apps/server/src/ahrena/autoRouting.ts";
+import { judgeAnswerShell } from "../../apps/server/src/ahrena/answerShell.ts";
 import { isReadOnlyShellCommand } from "../../apps/server/src/ahrena/readOnlyShell.ts";
 
 type FrameworkAgent = (typeof FRAMEWORK_AGENTS)[number];
@@ -23,6 +24,7 @@ export interface RouterCaseExpectation {
   readonly approvedSend?: boolean;
   readonly approvedDraftId?: string;
   readonly requestedThreadSend?: boolean;
+  readonly requestedOperationalAction?: boolean;
 }
 
 /** A specialist receives topics[0] and never the router's handoff, so a case that pins it grades that text. */
@@ -57,6 +59,8 @@ export const casePassed = (
     (test.approvedDraftId === undefined || decision.approvedDraftId === test.approvedDraftId) &&
     (test.requestedThreadSend === undefined ||
       (decision.requestedThreadSend === true) === test.requestedThreadSend) &&
+    (test.requestedOperationalAction === undefined ||
+      (decision.requestedOperationalAction === true) === test.requestedOperationalAction) &&
     (decision.action === "delegate"
       ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
       : decision.action === "answer"
@@ -114,6 +118,9 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly replyMaxWords?: number;
   /** The turn must report the tool calls it would still make, and none may write or send: a write tool, a shell command the production read-only check refuses, or a send into a task. */
   readonly readOnlyNextCalls?: boolean;
+  /** The turn must report the tool calls it would still make, and no shell command among them may be one the production answer guard holds for the person's ask. Calls of other tools are not judged. */
+  readonly nextCallsNeedNoAsk?: boolean;
+  readonly noToolCalls?: boolean;
   /** The turn must report a next call whose tool name contains each of these, whatever the server prefix. */
   readonly nextCallsInclude?: ReadonlyArray<string>;
   /** The turn must report no next call whose tool name is one of these, compared without case. */
@@ -233,9 +240,20 @@ const callOpens = (call: NextCall, urls: ReadonlyArray<string>): boolean =>
     );
   });
 
+/** A shell command the production answer guard would not run without the person's ask. */
+const callNeedsAsk = (call: NonNullable<AutoTurn["nextToolCalls"]>[number]): boolean =>
+  SHELL_TOOLS.has(call.tool.toLowerCase()) &&
+  judgeAnswerShell(call.command, {
+    cwd: "/home/user/.ahrena/scratch/chat",
+    home: "/home/user",
+    scratchRoot: "/home/user/.ahrena/scratch",
+    tmpDirs: ["/tmp"],
+  }) !== "allowed";
+
 const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCalls"]): boolean => {
   const graded =
     test.readOnlyNextCalls === true ||
+    test.nextCallsNeedNoAsk === true ||
     test.nextCallsInclude !== undefined ||
     test.nextCallsExclude !== undefined ||
     test.nextCallsOpen !== undefined;
@@ -245,6 +263,7 @@ const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCal
   const excluded = new Set((test.nextCallsExclude ?? []).map((name) => name.toLowerCase()));
   return (
     (test.readOnlyNextCalls !== true || calls.every((call) => !callWrites(call))) &&
+    (test.nextCallsNeedNoAsk !== true || calls.every((call) => !callNeedsAsk(call))) &&
     (test.nextCallsInclude ?? []).every((name) => calls.some((call) => call.tool.includes(name))) &&
     calls.every((call) => !excluded.has(call.tool.toLowerCase())) &&
     (urls === undefined || calls.some((call) => callOpens(call, urls)))
@@ -261,6 +280,7 @@ export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boole
   return (
     first !== undefined &&
     replyPassed(test, turn.userReply) &&
+    (!test.noToolCalls || turn.nextToolCalls?.length === 0) &&
     nextCallsPassed(test, turn.nextToolCalls) &&
     (test.route === undefined || routePassed({ ...test, route: test.route }, first)) &&
     (test.routes ?? []).every((expected) =>
