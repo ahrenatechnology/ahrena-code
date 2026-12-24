@@ -123,11 +123,12 @@ test("line breaks and percent signs in a file name are escaped", () => {
 
 test("the legacy command form in a claim or a file name is not emitted", () => {
   const result = evaluate({
-    changedFiles: ["apps/server/src/claude##[warning]x.ts"],
+    changedFiles: ["packages/provider-codex/src/##[warning]x.ts"],
     commitMessages: ["Claude only ##[warning]x"],
     body: "## Providers\nCodex: not supported ##[warning]x.",
   });
   const { stdout, stderr } = outputLines(result);
+  assert.match(stdout[0], /packages\/provider-codex\/src\/##%5Bwarning\]x\.ts/);
   assert.deepEqual(
     [...stdout, ...stderr].filter((line) => line.includes("##[")),
     [],
