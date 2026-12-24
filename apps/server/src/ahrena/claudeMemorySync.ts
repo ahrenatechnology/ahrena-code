@@ -1,0 +1,150 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Stable local source identity and opaque diagnostics.
+import * as NodeCrypto from "node:crypto";
+import * as NodePath from "node:path";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import type { Instance, OwnedMemory } from "./OwnedMemory.ts";
+import { importClaudeMemory, type ClaudeMemoryImport } from "./claudeMemoryImport.ts";
+import { ownedMemoryScope } from "./ownedMemoryScope.ts";
+
+const encodeHeader = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const maxChars = 64_000;
+const envelope = Schema.decodeUnknownOption(
+  Schema.Struct({
+    content: Schema.Tuple([Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })]),
+    isError: Schema.optional(Schema.Literal(false)),
+  }),
+);
+const version = { path: Schema.String, page_id: Schema.String.check(Schema.isUUID()) };
+const decodeWrite = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct(version)));
+const decodeRead = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      ...version,
+      body: Schema.String,
+      truncated: Schema.Literal(false),
+    }),
+  ),
+);
+type Service = Pick<OwnedMemory["Service"], "getInstance">;
+type Target = ReturnType<typeof ownedMemoryScope> & { readonly path: string };
+type Mode = "create-only" | "refresh";
+type Operation = "source" | "read" | "write";
+type Failure = { readonly operation: Operation; readonly correlationId: string };
+
+function session(service: Service, client: Instance) {
+  const check = Effect.gen(function* () {
+    const current = yield* service.getInstance;
+    if (Option.isNone(current) || current.value !== client)
+      return yield* Effect.fail("revoked" as const);
+  });
+  const call = Effect.fnUntraced(function* (name: string, args: Readonly<Record<string, unknown>>) {
+    yield* check;
+    const response = yield* Effect.result(client.callTool(name, args));
+    yield* check;
+    return response;
+  });
+  return { check, call };
+}
+
+function text(value: unknown): string {
+  const decoded = envelope(value);
+  return Option.isSome(decoded) ? decoded.value.content[0].text : "";
+}
+
+const readPage = Effect.fnUntraced(function* (
+  call: ReturnType<typeof session>["call"],
+  target: Target,
+) {
+  const response = yield* call("memory_read_page", {
+    ...target,
+    include_related: false,
+    max_chars: maxChars,
+  });
+  if (Result.isFailure(response)) return response.failure === "page_not_found" ? null : undefined;
+  const decoded = decodeRead(text(response.success));
+  return Option.isSome(decoded) && decoded.value.path === target.path ? decoded.value : undefined;
+});
+
+const syncPage = Effect.fnUntraced(function* (
+  call: ReturnType<typeof session>["call"],
+  target: Target,
+  source: { readonly header: string; readonly body: string },
+  mode: Mode,
+) {
+  const { header, body } = source;
+  if (Array.from(body).length > maxChars) return "source" as const;
+  const page = mode === "create-only" ? null : yield* readPage(call, target);
+  if (page === undefined || (page !== null && !page.body.startsWith(header)))
+    return "read" as const;
+  if (page?.body === body) return;
+  const condition = page === null ? { create_only: true } : { expected_page_id: page.page_id };
+  const response = yield* call("memory_write_page", { ...target, body, ...condition });
+  if (Result.isSuccess(response)) {
+    const saved = decodeWrite(text(response.success));
+    if (Option.isNone(saved) || saved.value.path !== target.path) return "write" as const;
+    return;
+  }
+  if (response.failure !== "precondition_failed") return "write" as const;
+  // A concurrent writer may have already imported the same version. Never retry the write.
+  const winner = yield* readPage(call, target);
+  if (winner?.body !== body) return "write" as const;
+});
+
+const sync = Effect.fn("ClaudeMemory.sync")(function* (
+  service: Service,
+  owner: ClaudeMemoryImport["owner"],
+  directory: string,
+  mode: Mode,
+) {
+  const { instanceId, projectId } = owner;
+  const current = yield* service.getInstance;
+  if (Option.isNone(current) || current.value.instanceId !== instanceId)
+    return yield* Effect.fail("revoked" as const);
+  const { check, call } = session(service, current.value);
+  const source = yield* Effect.promise(() =>
+    importClaudeMemory({ instanceId, projectId }, directory),
+  );
+  yield* check;
+  const scope = ownedMemoryScope(projectId);
+  const failures: Failure[] = source.failures.map(({ correlationId }) => ({
+    operation: "source",
+    correlationId,
+  }));
+  if (source.complete) {
+    for (const entry of source.entries.values()) {
+      const relative = NodePath.relative(directory, entry.sourcePath).split(NodePath.sep).join("/");
+      const path = "imports/claude/" + NodeCrypto.hash("sha256", relative, "hex") + ".md";
+      const header = encodeHeader({ source: "claude", path: relative, rank: entry.rank }) + "\n\n";
+      const operation = yield* syncPage(
+        call,
+        { ...scope, path },
+        { header, body: header + entry.content },
+        mode,
+      );
+      if (operation) failures.push({ operation, correlationId: NodeCrypto.randomUUID() });
+    }
+  }
+  for (const { operation, correlationId } of failures) {
+    yield* Effect.logWarning("Claude memory import failed", {
+      operation,
+      owner: scope.project,
+      correlationId,
+    });
+  }
+  yield* check;
+  return { failures, ready: source.complete && failures.length === 0 };
+});
+
+export function syncClaudeMemory(
+  service: Service,
+  owner: ClaudeMemoryImport["owner"],
+  directory: string,
+  mode: Mode = "refresh",
+): Effect.Effect<
+  Option.Option<{ readonly failures: readonly Failure[]; readonly ready: boolean }>
+> {
+  return Effect.option(sync(service, owner, directory, mode));
+}

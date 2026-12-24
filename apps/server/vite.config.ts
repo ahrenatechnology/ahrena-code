@@ -159,6 +159,13 @@ export default mergeConfig(
         js: "#!/usr/bin/env node\n",
       },
       define: {
+        ...(process.env.AHRENA_OWNED_MEMORY_BUNDLE_MANIFEST
+          ? {
+              __AHRENA_MEMORY_MANIFEST__: JSON.stringify(
+                btoa(process.env.AHRENA_OWNED_MEMORY_BUNDLE_MANIFEST),
+              ),
+            }
+          : {}),
         // The server drafts workflows from the skill, and packaged builds carry no repo.
         __AHRENA_WORKFLOWS_SKILL__: JSON.stringify(NodeFS.readFileSync(workflowsSkillPath, "utf8")),
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),

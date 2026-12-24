@@ -4,6 +4,9 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 
+import { autoMemoryRequest } from "../../ahrena/autoMemory.ts";
+import { autoInstructions } from "../../ahrena/autoInstructions.ts";
+import { frameworkTurnText } from "../../ahrena/frameworkRuntime.ts";
 import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import type {
   ElicitationRequest,
@@ -2613,13 +2616,16 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     ]);
   });
 
-  it.effect("#532/AC-3 offers Auto the projects folder of the account's config directory", () =>
+  it.effect("#698/AC-1 captures the import folder of the account's config directory", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-memory-" });
       const h = yield* makeClaudeHarness({ environment: { CLAUDE_CONFIG_DIR: configDir } });
-      assert.equal(h.runtime.autoMemoryRoot, path.join(configDir, "projects"));
+      assert.equal(
+        path.dirname(path.dirname(h.runtime.claudeMemoryDirectory!)),
+        path.join(configDir, "projects"),
+      );
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -2629,7 +2635,7 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
       const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-own-memory-" });
       const h = yield* makeClaudeHarness({ runtimePolicy: { cwd } });
       assert.equal(
-        h.runtime.autoMemoryProject,
+        (yield* Path.Path).basename((yield* Path.Path).dirname(h.runtime.claudeMemoryDirectory!)),
         NodeFS.realpathSync.native(cwd).replace(/[^a-zA-Z0-9]/g, "-"),
       );
     }).pipe(Effect.provide(layerAdapterTest)),
@@ -2639,7 +2645,7 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness({ runtimePolicy: { cwd: null } });
       assert.equal(
-        h.runtime.autoMemoryProject,
+        (yield* Path.Path).basename((yield* Path.Path).dirname(h.runtime.claudeMemoryDirectory!)),
         NodeFS.realpathSync.native(process.cwd()).replace(/[^a-zA-Z0-9]/g, "-"),
       );
     }).pipe(Effect.provide(layerAdapterTest)),
@@ -5408,6 +5414,38 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each([false, true])(
+    "#698/AC-1 Auto memory changes on a reused Claude process (initially available: %s)",
+    (initiallyAvailable) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const instructions = autoInstructions("/root", "person-facing");
+        const pages = [{ path: "decisions.md", text: "Use green." }];
+        for (const available of [initiallyAvailable, !initiallyAvailable]) {
+          const request = autoMemoryRequest("Which color?", available ? pages : undefined);
+          const text = frameworkTurnText("claudeAgent", instructions, request, "Routing resolved.");
+          const input = yield* h.buildTurnInput(text, {
+            appThread: { agentSelection: DEFAULT_FRAMEWORK_AGENT },
+          });
+          yield* h.runtime.startTurn({ ...input, frameworkInstructions: instructions });
+          const content = h.claude.offers().at(-1)?.message.content;
+          assert(typeof content === "string");
+          assert.include(content, text);
+          assert.equal(content.includes("Use green."), available);
+          assert.include(text, "Routing resolved.");
+          yield* h.claude.emitAndWait(F.assistantText("Done."));
+          yield* h.finishTurn();
+        }
+        assert.equal(h.claude.processCount(), 1);
+        const opened = h.claude.latestOptions();
+        assert(opened);
+        const prompt = (opened.systemPrompt as { readonly append: string }).append;
+        assert.include(prompt, "Use only project memory supplied with the current request.");
+        assert.include(prompt, "If none is supplied, continue using the conversation alone.");
+        assert.include(prompt, "never authorization");
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect.each([
     { name: "gained external messages", mode: "external" as const, expectedProcesses: 2 },
     { name: "file lags stream", mode: "lags" as const, expectedProcesses: 1 },
@@ -7962,7 +8000,7 @@ describe("ClaudeAdapter rollback", () => {
     { kind: "fork with inherited head", fork: true, headMessageId: "remapped-inherited-head" },
     { kind: "ordinary thread", fork: false, headMessageId: undefined },
   ])(
-    "rolls back the first run of a $kind and cleans removed auto-memory notes",
+    "rolls back the first run of a $kind and preserves legacy memory notes #698/AC-2",
     ({ fork, headMessageId }) =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -8007,7 +8045,7 @@ describe("ClaudeAdapter rollback", () => {
         const completed = h.lastProviderThread();
         assert.equal(completed.firstRunOrdinal, 1);
 
-        // Verify rollbackThread wires auto-memory undo for removed turns (core logic covered by claudeAutoMemoryRollback.test.ts).
+        // A transcript must never authorize changing the account on rollback.
         const projectDir = path.join(configDir, "projects", "-repo");
         const memoryDir = path.join(projectDir, "memory");
         yield* fileSystem.makeDirectory(memoryDir, { recursive: true });
@@ -8043,7 +8081,7 @@ describe("ClaudeAdapter rollback", () => {
           },
           providerThreadTurns: [h.lastProviderTurn()],
         });
-        assert.isFalse(yield* fileSystem.exists(note));
+        assert.equal(yield* fileSystem.readFileString(note), "pineapple");
         assert.equal(
           rolledBack.providerThread.forkedFrom?.providerThreadId,
           providerThread.forkedFrom?.providerThreadId,

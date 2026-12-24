@@ -1,3 +1,4 @@
+import { autoMemoryRequest } from "../ahrena/autoMemory.ts";
 import {
   autoAnswerGuardFor,
   autoOffersUserFiles,
@@ -23,6 +24,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
   type MessageId,
+  type ProjectId,
   AHRENA_AUTO_ID,
   type AutoSendDraft,
   isOrchestrationV2WorkActive,
@@ -408,6 +410,7 @@ export class ProviderSessionManagerV2 extends Context.Service<
 >()("ahrena-code/orchestration-v2/ProviderSessionManager/ProviderSessionManagerV2") {}
 
 interface LiveSessionEntry {
+  readonly launchProjectId: ProjectId | undefined;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
   /** Scope revocation to recorded credential ids so superseded sessions cannot revoke replacements opened before detach. */
@@ -910,6 +913,7 @@ export const layerWithOptions = (
       });
       const maxIdlePinMs = Math.max(0, options.maxIdlePinMs ?? DEFAULT_MAX_IDLE_PIN_MS);
       interface PreparedMcpCredential {
+        readonly projectId: ProjectId | undefined;
         readonly mcpCredentialId: string | undefined;
         readonly issued: boolean;
       }
@@ -933,6 +937,12 @@ export const layerWithOptions = (
       const isMcpCredentialReserved = (threadId: ThreadId, mcpCredentialId: string) =>
         (mcpCredentialReservations.get(mcpReservationKey(threadId, mcpCredentialId)) ?? 0) > 0;
       const mcpGateway = yield* Effect.serviceOption(McpGateway.McpGateway);
+      const importedMemory = yield* Effect.serviceOption(McpGateway.ImportedMemory);
+      const memoryContext = yield* Effect.context<
+        | McpProviderSessions.McpProviderSessions
+        | McpSessionRegistry.McpSessionRegistry
+        | ProjectionStore.ProjectionStoreV2
+      >();
       // Kept outside the session runtime, so what a turn read survives the idle release.
       const contextWindowDetails = Option.map(
         yield* Effect.serviceOption(ContextWindowDetailCache.ContextWindowDetailCache),
@@ -1035,6 +1045,7 @@ export const layerWithOptions = (
                 resolved !== undefined &&
                 resolved.thread.threadId === threadId &&
                 resolved.thread.providerInstanceId === providerInstanceId &&
+                resolved.thread.projectId === mcpProject?.id &&
                 resolved.capabilities.has("preview") === browserToolsAvailable &&
                 resolved.capabilities.has("device") === deviceToolsAvailable &&
                 // A failed capability read cannot tell that the live credential is wrong.
@@ -1068,7 +1079,11 @@ export const layerWithOptions = (
                     ),
                   ),
                 );
-                return { mcpCredentialId: existing.providerSessionId, issued: false };
+                return {
+                  projectId: mcpProject?.id,
+                  mcpCredentialId: existing.providerSessionId,
+                  issued: false,
+                };
               }
               dropMcpCredentialReservation(threadId, existing.providerSessionId);
             }
@@ -1083,6 +1098,7 @@ export const layerWithOptions = (
                 Effect.uninterruptible,
               );
             const credential = yield* mcpSessionRegistry.issue({
+              projectId: mcpProject?.id,
               threadId,
               providerInstanceId,
               browserToolsAvailable,
@@ -1108,8 +1124,25 @@ export const layerWithOptions = (
                 ),
             });
             reserveMcpCredential(threadId, credential.config.providerSessionId);
-            return { mcpCredentialId: credential.config.providerSessionId, issued: true };
+            return {
+              projectId: mcpProject?.id,
+              mcpCredentialId: credential.config.providerSessionId,
+              issued: true,
+            };
           }),
+        );
+      const bindMemorySource = (
+        credentialId: string,
+        runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        sameProject: boolean,
+      ) =>
+        mcpSessionRegistry.bindMemorySource(
+          credentialId,
+          runtime.driver !== PER_PROCESS_INSTRUCTION_DRIVER
+            ? { kind: "absent" }
+            : sameProject && runtime.claudeMemoryDirectory
+              ? { kind: "claude", directory: runtime.claudeMemoryDirectory }
+              : undefined,
         );
       const clearMcpSession = (threadId: ThreadId, mcpCredentialId?: string) =>
         mcpCredentialId === undefined
@@ -2320,7 +2353,7 @@ export const layerWithOptions = (
               ...entry,
               attachedThreadIds: new Set([...entry.attachedThreadIds, input.threadId]),
             });
-            return [entry.runtime, updated] as const;
+            return [entry, updated] as const;
           }),
         );
 
@@ -2422,7 +2455,7 @@ export const layerWithOptions = (
           const attach = Effect.gen(function* () {
             const attached = yield* attachThread(input).pipe(
               // Record without interruption so cleanup undoes only this call's attachment.
-              Effect.tap((runtime) => Effect.sync(() => (attachedTo = runtime))),
+              Effect.tap((entry) => Effect.sync(() => (attachedTo = entry?.runtime))),
               Effect.uninterruptible,
             );
             if (attached !== undefined) {
@@ -2442,6 +2475,12 @@ export const layerWithOptions = (
                   updated.set(key, { ...entry, mcpCredentialIdByThread });
                   return [true, updated] as const;
                 });
+                if (recorded)
+                  yield* bindMemorySource(
+                    mcpCredentialId,
+                    attached.runtime,
+                    attached.launchProjectId === prepared.projectId,
+                  );
                 // Detached while preparing: its detach found no credential to end, so this does.
                 if (!recorded && Option.isSome(mcpGateway)) {
                   yield* mcpGateway.value.revokeCredential(mcpCredentialId);
@@ -3218,6 +3257,25 @@ export const layerWithOptions = (
                         cause: "Ahrena framework runtime is unavailable on this server.",
                       });
                     }
+                    const memoryEntry =
+                      selection?.id === AHRENA_AUTO_ID &&
+                      Option.isSome(importedMemory) &&
+                      !input.message.text.trimStart().startsWith("/")
+                        ? (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId))
+                        : undefined;
+                    const credential = memoryEntry?.mcpCredentialIdByThread.get(input.threadId);
+                    const pages = credential
+                      ? yield* McpGateway.readAutoMemory(
+                          input.threadId,
+                          credential,
+                          input.message.text,
+                        ).pipe(
+                          Effect.provide(memoryContext),
+                          Effect.timeoutOption("1500 millis"),
+                          Effect.map(Option.getOrUndefined),
+                          Effect.catchCause(() => Effect.undefined),
+                        )
+                      : undefined;
                     const persona = yield* autoPersona;
                     let instructions = yield* Effect.tryPromise({
                       try: () =>
@@ -3227,7 +3285,6 @@ export const layerWithOptions = (
                             ? frameworkConfig.value.stateDir + "/ahrena"
                             : "",
                           persona,
-                          { memoryFiles: runtime.autoMemoryRoot !== undefined },
                         ),
                       catch: (cause) =>
                         new ProviderAdapter.ProviderAdapterTurnStartError({
@@ -3270,8 +3327,6 @@ export const layerWithOptions = (
                           { userFiles: autoOffersUserFiles(runtime.driver) },
                           spentSendApprovals,
                           isOwnThreadOf(input.threadId),
-                          runtime.autoMemoryRoot,
-                          runtime.autoMemoryProject,
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3289,10 +3344,11 @@ export const layerWithOptions = (
                           instructions = `${instructions ?? ""}\n${decisionNote}`;
                       }
                     }
+                    const request = autoMemoryRequest(input.message.text, pages);
                     const text = frameworkTurnText(
                       runtime.driver,
                       instructions,
-                      input.message.text,
+                      request,
                       decisionNote,
                     );
                     const autoKey = `${input.providerThread.id}:${input.runOrdinal}`;
@@ -3311,6 +3367,14 @@ export const layerWithOptions = (
                           cause:
                             "Ahrena Auto requires the environment's delegation tools. No generic fallback was started.",
                         });
+                      if (memoryEntry && credential) {
+                        yield* McpGateway.recordAutoMemory(
+                          input.threadId,
+                          credential,
+                          input.message.messageId,
+                          input.message.text,
+                        ).pipe(Effect.provide(memoryContext), Effect.forkIn(memoryEntry.scope));
+                      }
                       autoRuns.set(autoKey, {
                         threadId: input.threadId,
                         runId: input.runId,
@@ -3385,8 +3449,6 @@ export const layerWithOptions = (
                           { userFiles: autoOffersUserFiles(runtime.driver) },
                           spentSendApprovals,
                           isOwnThreadOf(input.threadId),
-                          runtime.autoMemoryRoot,
-                          runtime.autoMemoryProject,
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3777,8 +3839,6 @@ export const layerWithOptions = (
                           cwd: auto.cwd,
                           attachmentsDir,
                           scratchRoot,
-                          memoryRoot: entry.runtime.autoMemoryRoot,
-                          memoryProject: entry.runtime.autoMemoryProject,
                           sendDraft,
                         })
                       )
@@ -3840,8 +3900,6 @@ export const layerWithOptions = (
                             cwd: auto.cwd,
                             attachmentsDir,
                             scratchRoot,
-                            memoryRoot: entry.runtime.autoMemoryRoot,
-                            memoryProject: entry.runtime.autoMemoryProject,
                             sendDraft,
                           }),
                         ),
@@ -4322,6 +4380,8 @@ export const layerWithOptions = (
                     attributes: { provider: adapter.driver, operation: "open" },
                   }),
                 );
+              if (mcpCredentialId !== undefined)
+                yield* bindMemorySource(mcpCredentialId, runtime, true);
               const eventSubscribers = yield* Ref.make<ReadonlyMap<number, SessionSubscriber>>(
                 new Map(),
               );
@@ -4337,6 +4397,7 @@ export const layerWithOptions = (
                 runtime.providerSession.capabilities.sessions
                   .supportsMultipleProviderThreadsPerSession;
               const entry: LiveSessionEntry = {
+                launchProjectId: prepared.projectId,
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
                 mcpCredentialIdByThread:

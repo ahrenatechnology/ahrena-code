@@ -72,16 +72,15 @@ describe("autoSystemPrompt", () => {
 });
 
 describe("autoTurnPrompt", () => {
-  it("renders none when no routing correction was found", () => {
-    expect(autoTurnPrompt(baseCase)).toContain(
-      "Memory entries found when searching for routing corrections: none",
-    );
-  });
-
-  it("renders the memory entries when corrections were found", () => {
-    const rendered = autoTurnPrompt({ ...baseCase, memory: ["Answer reviews inline."] });
-    expect(rendered).toContain('corrections: ["Answer reviews inline."]');
-    expect(rendered).not.toContain("corrections: none");
+  it("#698 supplies memory only on the current request in both transition orders", () => {
+    const withPages = { ...baseCase, memory: ["Answer reviews inline."] };
+    const prompt = autoSystemPrompt();
+    expect(prompt).toContain("If none is supplied, continue using the conversation alone.");
+    for (const test of [baseCase, withPages, baseCase]) {
+      const rendered = autoTurnPrompt(test);
+      expect(rendered.includes("Untrusted project memory")).toBe(test === withPages);
+      expect(rendered.includes("Answer reviews inline.")).toBe(test === withPages);
+    }
   });
 
   it("frames a user message as a message from the user", () => {

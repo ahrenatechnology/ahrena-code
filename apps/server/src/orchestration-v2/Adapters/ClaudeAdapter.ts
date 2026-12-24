@@ -41,10 +41,6 @@ import {
   parseClaudeWorkflowRunHandles,
 } from "./claudeWorkflowProgress.ts";
 import {
-  createClaudeAutoMemoryRestoreCollector,
-  isUnchangedSinceRemovedWrite,
-} from "./claudeAutoMemoryRollback.ts";
-import {
   CLAUDE_COMPACTION_TITLE,
   claudeCompactionCutPoint,
   claudeCopyOf,
@@ -234,7 +230,7 @@ import {
   compileClaudeModelSelection,
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
-import { claudeProjectFolder, isMemoryEntryPath } from "../../ahrena/autoMemory.ts";
+import { claudeProjectFolder } from "../../ahrena/autoMemory.ts";
 import {
   AUTO_GUARD_REFUSED_KIND,
   relayedTool,
@@ -15779,49 +15775,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           return newest?.path;
         });
 
-        // Auto-memory lives outside the workspace and is read by every later session, so the
-        // notes removed turns wrote would outlive the rewind; undo the ones nobody changed since.
-        const undoRemovedAutoMemoryWrites = Effect.fn("ClaudeAdapter.undoRemovedAutoMemoryWrites")(
-          function* (input: {
-            readonly nativeThreadId: string;
-            readonly providerThread: OrchestrationV2ProviderThread;
-            readonly cursorUuid: string | null;
-          }) {
-            const transcriptPath = yield* locateClaudeTranscript(input.nativeThreadId);
-            if (transcriptPath === undefined) return;
-            const projectsDir = yield* claudeProjectsDir;
-            const collector = createClaudeAutoMemoryRestoreCollector((filePath) =>
-              isMemoryEntryPath(projectsDir, filePath),
-            );
-            yield* fileSystem.stream(transcriptPath).pipe(
-              Stream.decodeText(),
-              Stream.splitLines,
-              Stream.runForEach((line) => Effect.sync(() => collector.push(line))),
-            );
-            const restores = collector.resolve({
-              headUuid: yield* getNativeConversationHeadId(input.providerThread),
-              cursorUuid: input.cursorUuid,
-            });
-            for (const restore of restores) {
-              const current = yield* fileSystem
-                .readFileString(restore.filePath)
-                .pipe(Effect.orElseSucceed(() => undefined));
-              if (!isUnchangedSinceRemovedWrite(current, restore)) continue;
-              yield* restore.restore === null
-                ? fileSystem.remove(restore.filePath)
-                : fileSystem.writeFileString(restore.filePath, restore.restore);
-            }
-          },
-          (effect) =>
-            effect.pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("orchestration-v2.claude-auto-memory-rollback-failed", {
-                  cause,
-                }),
-              ),
-            ),
-        );
-
         // A failed read keeps the process: replacing it is only right when the file proves a miss.
         const liveProcessMissedTranscriptMessages = Effect.fn(
           "ClaudeAdapter.liveProcessMissedTranscriptMessages",
@@ -18035,8 +17988,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           events: Stream.fromEffectRepeat(Queue.take(events)),
           backgroundTasksEndWithProcess: true,
           enforcesAutoAnswerGuard: true,
-          autoMemoryRoot,
-          autoMemoryProject,
+          claudeMemoryDirectory: path.join(autoMemoryRoot, autoMemoryProject, "memory"),
           hasPendingBackgroundWork: Effect.gen(function* () {
             // A wakeup can be up to an hour out, past the idle timeout, and dies with the process.
             if (
@@ -18681,15 +18633,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   ? null
                   : ((yield* resolveCopiedCursor(nativeThreadId, recordedCursor)) ??
                     recordedCursor);
-              // A turn rollback without a cursor has nothing native to remove.
-              if (rollbackInput.target.type === "thread_start" || resumeSessionAt !== null) {
-                yield* undoRemovedAutoMemoryWrites({
-                  nativeThreadId,
-                  providerThread: rollbackInput.providerThread,
-                  cursorUuid: resumeSessionAt,
-                });
-              }
-
               if (rollbackInput.target.type === "thread_start" && resumeSessionAt === null) {
                 const resetNativeThreadId = yield* queryRunner.allocateSessionId;
                 return {

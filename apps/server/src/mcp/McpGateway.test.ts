@@ -18,6 +18,11 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
+import * as Deferred from "effect/Deferred";
+import * as TestClock from "effect/testing/TestClock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -25,6 +30,8 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 
+import * as Memory from "../ahrena/OwnedMemory.ts";
+import { ownedMemoryScope, learningPath } from "../ahrena/ownedMemoryScope.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -236,6 +243,9 @@ const registry = Layer.succeed(
     resolve: (token) => Effect.succeed(sessions.get(token)),
     touch: () => Effect.void,
     revokeProviderSession: () => Effect.void,
+    bindMemorySource: () => Effect.void,
+    resolveMemorySource: () => Effect.undefined,
+    isActive: () => Effect.succeed(false),
     revokeThread: () => Effect.void,
     revokeAll: Effect.void,
   }),
@@ -465,6 +475,16 @@ it.live("points every agent at the gateway while Labs is on", () =>
     const { route, upstream, gateway } = yield* setup;
     {
       const tools = yield* route();
+      const scope = scopeOf(threadA, "credential-a");
+      assert.isUndefined(
+        yield* gateway.upstream(
+          {
+            ...scope,
+            thread: { ...scope.thread, providerInstanceId: ProviderInstanceId.make("other") },
+          },
+          "logs",
+        ),
+      );
       const routed = tools.servers.find((server) => server.name === "logs");
       assert.deepStrictEqual(routed?.transport, {
         type: "http",
@@ -806,4 +826,148 @@ it.live("asks for a sign-in when a routed grant is lost, and recovers without a 
     assert.strictEqual(recovered.status, 200);
     assert.isFalse(yield* gateway.signInRequired(threadA, "logs"));
   }).pipe(Effect.scoped),
+);
+
+it.effect("#698/AC-1 treats a missing query scope as empty only while authorized", () =>
+  Effect.gen(function* () {
+    yield* seedThreads;
+    const projectId = ProjectId.make("project:gateway-test");
+    const caller = scopeOf(threadA, "memory-session");
+    const scope = { ...caller, thread: { ...caller.thread, projectId } };
+    const provider = yield* ProviderSessions.McpProviderSessions;
+    yield* provider.set({
+      ...scope.thread,
+      environmentId: scope.environmentId,
+      endpoint: "http://127.0.0.1/mcp",
+      authorizationHeader: "Bearer fixture",
+      browserToolsAvailable: false,
+      mcpProject: { id: projectId, servers: new Set<string>() },
+    });
+    const messageId = MessageId.make("memory-learning");
+    const text = "Decision: Use local fixtures";
+    const now = yield* DateTime.now;
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [
+        {
+          id: EventId.make("event:learning"),
+          type: "message.updated",
+          threadId: threadA,
+          occurredAt: now,
+          payload: {
+            id: messageId,
+            threadId: threadA,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            text,
+            attachments: [],
+            streaming: false,
+            createdBy: "user",
+            creationSource: "web",
+            createdAt: now,
+            updatedAt: now,
+          },
+        },
+      ],
+    });
+    let active = true;
+    let revoke = false;
+    let written = false;
+    let failure: "query_scope_not_found" | "unavailable" | "unknown" | undefined;
+    const path = learningPath(text);
+    const logs: unknown[] = [];
+    const instance: Memory.Instance = {
+      instanceId: "owned",
+      callTool: Effect.fnUntraced(function* (name, args) {
+        if (name === "memory_query") {
+          assert.deepEqual(args, {
+            scopes: [ownedMemoryScope(projectId)],
+            global: false,
+            query: "local",
+          });
+        }
+        if (revoke) active = false;
+        if (failure === "unknown")
+          return { isError: true, content: [{ type: "text", text: "private diagnostic" }] };
+        if (failure) return yield* Effect.fail(failure);
+        if (name === "memory_write_page") written = true;
+        if (!written) return yield* Effect.fail("query_scope_not_found" as const);
+        const result =
+          name === "memory_write_page"
+            ? { path: args.path, page_id: "new" }
+            : { hits: [{ path, snippet: text }] };
+        return { content: [{ type: "text", text: JSON.stringify(result) }] };
+      }),
+    };
+    const memory = yield* Layer.build(
+      Memory.layer.pipe(
+        Layer.provide(
+          Layer.succeed(Memory.Storage, {
+            directory: "/fixture",
+            load: Effect.succeed(true),
+            save: () => Effect.void,
+          }),
+        ),
+        Layer.provide(
+          Layer.succeed(Memory.Runtime, {
+            start: () => {
+              const ready = Deferred.makeUnsafe<Memory.Instance, Memory.StartFailure>();
+              const exited = Deferred.makeUnsafe<void>();
+              Deferred.doneUnsafe(ready, Effect.succeed(instance));
+              return { ready, exited, requestStop: () => Deferred.doneUnsafe(exited, Effect.void) };
+            },
+          }),
+        ),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    );
+    yield* TestClock.adjust(0);
+    const imported = Option.getOrThrow(yield* Context.get(memory, Memory.OwnedMemory).getInstance);
+    const base = yield* McpSessionRegistry.McpSessionRegistry;
+    const dispatch = (command: Parameters<typeof McpGateway.dispatchMemory>[1], target = scope) =>
+      McpGateway.dispatchMemory(target, command).pipe(
+        Effect.provideService(McpSessionRegistry.McpSessionRegistry, {
+          ...base,
+          isActive: () => Effect.succeed(active),
+        }),
+        Effect.provide(memory),
+        Effect.provideService(McpGateway.ImportedMemory, {
+          forSession: () => Effect.succeed(imported),
+        }),
+        Effect.provide(Logger.layer([Logger.make(({ message }) => void logs.push(message))])),
+      );
+    const query = () => dispatch({ operation: "query", query: "local" });
+    const write = () => dispatch({ operation: "write", messageId, text });
+    assert.deepEqual(yield* query(), { status: "context-only", pages: [] });
+    assert.deepEqual(logs, []);
+    assert.deepEqual(
+      yield* dispatch(
+        { operation: "query", query: "local" },
+        { ...scope, thread: { ...scope.thread, projectId: ProjectId.make("other") } },
+      ),
+      { status: "deny" },
+    );
+    failure = "query_scope_not_found";
+    assert.deepEqual(yield* dispatch({ operation: "read", path }), { status: "skip" });
+    assert.deepEqual(yield* write(), { status: "skip" });
+    failure = "unknown";
+    assert.deepEqual(yield* query(), { status: "skip" });
+    assert.deepEqual(logs, [
+      ["memory.dispatch-failed", { operation: "read", category: "query_scope_not_found" }],
+      ["memory.dispatch-failed", { operation: "write", category: "query_scope_not_found" }],
+    ]);
+    failure = "unavailable";
+    assert.deepEqual(yield* query(), { status: "skip" });
+    assert.deepEqual(logs.at(-1), [
+      "memory.dispatch-failed",
+      { operation: "query", category: "transport" },
+    ]);
+    failure = undefined;
+    assert.deepEqual(yield* write(), { status: "written" });
+    assert.deepEqual(yield* query(), { status: "context-only", pages: [{ path, text }] });
+    failure = "query_scope_not_found";
+    revoke = true;
+    assert.deepEqual(yield* query(), { status: "skip" });
+    assert.isFalse(active);
+  }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
 );

@@ -12,6 +12,7 @@ import { vpnHelperSigningIdentifier } from "./lib/vpn-helper.ts";
 export default async function signAppKeepingVpnEngine(options: SignOptions): Promise<void> {
   const ignore = options.ignore;
   const isPreSigned = (filePath: string) =>
+    /\/Contents\/Resources\/ai-memory\/3\.7\.3\/darwin-(arm64|x64)\/ai-memory$/.test(filePath) ||
     vpnEngineSigningIdentifier(filePath) !== undefined ||
     vpnHelperSigningIdentifier(filePath) !== undefined;
   await sign({

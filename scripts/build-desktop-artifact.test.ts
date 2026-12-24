@@ -32,6 +32,8 @@ import {
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   StagePackageMutationOutsideStageError,
+  stageDesktopMemory,
+  validateDesktopMemory,
   stageWslRuntimeArchive,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
@@ -238,6 +240,64 @@ const makeLinuxPackagedAppFixture = Effect.fn("test.makeLinuxPackagedAppFixture"
 );
 
 it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
+  it.effect("stages owned memory outside ASAR and rejects repackaged bytes (#696/AC-1)", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const sourceRoot = path.join(root, "resources");
+      const stageRoot = path.join(root, "stage");
+      const dist = path.join(stageRoot, "app/dist");
+      const bytes = "signed fixture";
+      const digest = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+      for (const [platform, key, folder] of [
+        ["win", "win32-arm64", "win-arm64-unpacked/resources"],
+        ["linux", "linux-arm64", "linux-arm64-unpacked/resources"],
+        ["mac", "darwin-arm64", "mac-arm64/App.app/Contents/Resources"],
+      ] as const) {
+        const input = { sourceRoot, stageRoot, platform, arch: "arm64" } as const;
+        const manifest = { version: "3.7.3", sha256: { [key]: digest } };
+        const to = `ai-memory/3.7.3/${key}/ai-memory${platform === "win" ? ".exe" : ""}`;
+        const file = path.join(sourceRoot, to);
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fs.writeFileString(file, bytes);
+        assert.deepEqual(yield* stageDesktopMemory(input, { version: "3.7.3", sha256: {} }), []);
+        const resources = yield* stageDesktopMemory(input, manifest);
+        const from = path.join(stageRoot, to);
+        assert.deepEqual(resources, [{ from, to, key }]);
+        const config = yield* createBuildConfig(
+          platform,
+          "dir",
+          "1.2.3",
+          false,
+          false,
+          undefined,
+          undefined,
+          false,
+          "arm64",
+          [],
+          resources,
+        );
+        assert.deepInclude(config.extraResources, { from, to });
+        const packaged = path.join(dist, folder, to);
+        yield* fs.makeDirectory(path.dirname(packaged), { recursive: true });
+        yield* fs.copyFile(from, packaged);
+        assert.isTrue(
+          yield* Effect.isFailure(validateDesktopMemory(dist, platform, resources, manifest)),
+        );
+        const license = path.join(dist, folder, "ai-memory/3.7.3/LICENSE");
+        yield* fs.copyFile(
+          path.resolve(import.meta.dirname, "../apps/server/resources/ai-memory-LICENSE.txt"),
+          license,
+        );
+        yield* validateDesktopMemory(dist, platform, resources, manifest);
+        yield* fs.writeFileString(packaged, "modified");
+        assert.isTrue(
+          yield* Effect.isFailure(validateDesktopMemory(dist, platform, resources, manifest)),
+        );
+      }
+    }),
+  );
   it.effect("requires stable signing for macOS packages, including local updates", () =>
     Effect.gen(function* () {
       const resolve = (
@@ -305,6 +365,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-desktop-build-version-" });
+        yield* fs.makeDirectory(path.join(root, "apps/server/resources"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(root, "apps/server/resources/owned-memory-manifest.json"),
+          '{"version":"3.7.3","sha256":{}}',
+        );
         const packageJson = `{
           "name": "desktop-version-fixture",
           "version": "0.0.42",

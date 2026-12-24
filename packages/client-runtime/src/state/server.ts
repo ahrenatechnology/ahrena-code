@@ -1442,6 +1442,20 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly environmentId: EnvironmentId;
     readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeServerLifecycle>;
   }) => legacyThreadMigrationFamily(target.environmentId);
+  const ownedMemoryStatus = createEnvironmentQueryAtomFamily(runtime, {
+    label: "environment-data:server:owned-memory-status",
+    execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetOwnedMemoryStatus>) =>
+      request(WS_METHODS.serverGetOwnedMemoryStatus, input).pipe(Effect.timeout("5 seconds")),
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
+  // Storage and shutdown can each take five seconds. Startup continues after the reply.
+  const ownedMemoryWriteTimeout = Effect.timeout("15 seconds");
+  const refreshOwnedMemory = (
+    { environmentId }: { readonly environmentId: EnvironmentId },
+    registry: AtomRegistry.AtomRegistry,
+  ) => Effect.sync(() => registry.refresh(ownedMemoryStatus({ environmentId, input: {} })));
+
   const updateSettings = createEnvironmentRpcCommand(runtime, {
     label: "environment-data:server:update-settings",
     tag: WS_METHODS.serverUpdateSettings,
@@ -1998,6 +2012,21 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:chat-groups:sync",
       tag: WS_METHODS.chatGroupsSync,
       execute: (input) => requestGuarded(WS_METHODS.chatGroupsSync, input),
+    }),
+    ownedMemoryStatus,
+    restartOwnedMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:restart-owned-memory",
+      tag: WS_METHODS.serverRestartOwnedMemory,
+      execute: (input) =>
+        requestGuarded(WS_METHODS.serverRestartOwnedMemory, input).pipe(ownedMemoryWriteTimeout),
+      onSettled: refreshOwnedMemory,
+    }),
+    setOwnedMemoryEnabled: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-owned-memory-enabled",
+      tag: WS_METHODS.serverSetOwnedMemoryEnabled,
+      execute: (input) =>
+        requestGuarded(WS_METHODS.serverSetOwnedMemoryEnabled, input).pipe(ownedMemoryWriteTimeout),
+      onSettled: refreshOwnedMemory,
     }),
     updateSettings,
     mutateProviderInstance: updateSettings,

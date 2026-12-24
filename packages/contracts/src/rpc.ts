@@ -705,6 +705,9 @@ export const WS_METHODS = {
   peerLinksThreadItem: "peerLinks.threadItem",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
+  serverGetOwnedMemoryStatus: "server.getOwnedMemoryStatus",
+  serverSetOwnedMemoryEnabled: "server.setOwnedMemoryEnabled",
+  serverRestartOwnedMemory: "server.restartOwnedMemory",
   serverGetSettings: "server.getSettings",
   chatGroupsSync: "chatGroups.sync",
   serverUpdateSettings: "server.updateSettings",
@@ -1235,6 +1238,39 @@ const WsPeerLinksPairLinkRpc = Rpc.make(WS_METHODS.peerLinksPairLink, {
 const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, {
   payload: PeerLinkRequestAnswerInput,
   error: Schema.Union([PeerLinkRequestError, EnvironmentAuthorizationError]),
+});
+
+export const OwnedMemoryStatus = Schema.Struct({
+  enabled: Schema.Boolean,
+  state: Schema.Literals(["disabled", "starting", "ready", "restarting", "unavailable"]),
+  restartCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  reason: Schema.NullOr(
+    Schema.Literals([
+      "runtime_unavailable",
+      "start_failed",
+      "restart_limit",
+      "storage_unavailable",
+    ]),
+  ),
+});
+export type OwnedMemoryStatus = typeof OwnedMemoryStatus.Type;
+
+const WsServerGetOwnedMemoryStatusRpc = Rpc.make(WS_METHODS.serverGetOwnedMemoryStatus, {
+  payload: Schema.Struct({}),
+  success: OwnedMemoryStatus,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerSetOwnedMemoryEnabledRpc = Rpc.make(WS_METHODS.serverSetOwnedMemoryEnabled, {
+  payload: Schema.Struct({ enabled: Schema.Boolean }),
+  success: OwnedMemoryStatus,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerRestartOwnedMemoryRpc = Rpc.make(WS_METHODS.serverRestartOwnedMemory, {
+  payload: Schema.Struct({}),
+  success: OwnedMemoryStatus,
+  error: EnvironmentAuthorizationError,
 });
 
 // No in-tree caller; installed Swift TestFlight builds still request it.
@@ -2948,6 +2984,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRunStorageCleanupRpc,
   WsServerGetStorageCleanupReportRpc,
   WsServerGetDatabaseStorageRpc,
+  WsServerGetOwnedMemoryStatusRpc,
+  WsServerSetOwnedMemoryEnabledRpc,
+  WsServerRestartOwnedMemoryRpc,
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsChatGroupsSyncRpc,

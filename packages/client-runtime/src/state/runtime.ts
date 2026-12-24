@@ -410,9 +410,13 @@ export function isAtomCommandInterrupted(result: AtomCommandResult<unknown, unkn
   return result._tag === "Failure" && Cause.hasInterruptsOnly(result.cause);
 }
 
-/** The command may have been applied even though its reply was lost with the socket. */
+/** The command may have been applied even though the connection or deadline ended the wait. */
 export function isAtomCommandOutcomeUnknown(result: AtomCommandResult<unknown, unknown>): boolean {
-  return result._tag === "Failure" && isLostTransportCause(result.cause);
+  return (
+    result._tag === "Failure" &&
+    (isLostTransportCause(result.cause) ||
+      Option.exists(Cause.findErrorOption(result.cause), Cause.isTimeoutError))
+  );
 }
 
 export function squashAtomCommandFailure(result: {
@@ -1137,6 +1141,7 @@ export function createEnvironmentRpcCommand<
   TTag extends EnvironmentUnaryRpcTag,
   Input extends EnvironmentRpcInput<TTag> = EnvironmentRpcInput<TTag>,
   Started = undefined,
+  ExecuteError extends Cause.TimeoutError = never,
 >(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   options: {
@@ -1156,7 +1161,7 @@ export function createEnvironmentRpcCommand<
       environmentId: EnvironmentIdType,
     ) => Effect.Effect<
       EnvironmentRpcSuccess<TTag>,
-      EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError,
+      EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError | ExecuteError,
       EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry
     >;
     readonly scheduler?: AtomCommandScheduler;
@@ -1196,13 +1201,12 @@ export function createEnvironmentRpcCommand<
       let started: Started | undefined;
       // Routing requires consent on the origin as well as the actual destination.
       // The transport check below deliberately checks the destination again.
-      return permissions.authorize(registry, environmentId, input).pipe(
-        Effect.andThen(() => {
-          started = options.onStart?.(target, registry);
-          return (
-            options.execute?.(input, registry, environmentId) ?? requestGuarded(options.tag, input)
-          );
-        }),
+      return Effect.gen(function* () {
+        yield* permissions.authorize(registry, environmentId, input);
+        started = options.onStart?.(target, registry);
+        if (options.execute) return yield* options.execute(input, registry, environmentId);
+        return yield* requestGuarded(options.tag, input);
+      }).pipe(
         Effect.provideService(RpcPermissionGuard, {
           authorize: (id, method, payload) =>
             createCommandPermissions(runtime, method).authorize(registry, id, payload),

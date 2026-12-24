@@ -1,4 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  encodeMemoryManifest,
+  recordExecutableManifest,
+  verifyExecutableManifest,
+  verifyStagedMemory,
+} from "@t3tools/shared/ownedMemoryBinary";
 import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -9,7 +15,11 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { awaitCliNotarization, signMacArchiveContents } from "./build-cli-archive.ts";
+import {
+  awaitCliNotarization,
+  signMacArchiveContents,
+  stageCliOwnedMemory,
+} from "./build-cli-archive.ts";
 
 const signedEnv = {
   T3CODE_CLI_MAC_SIGN_IDENTITY: "Developer ID Application: Test (TEAM)",
@@ -218,3 +228,73 @@ it.layer(NodeServices.layer)("build-cli-archive notarization", (it) => {
     }).pipe(Effect.scoped),
   );
 });
+
+it.effect("stages only the verified owned memory executable for the archive target", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = path.resolve(
+      yield* fs.makeTempDirectoryScoped({ directory: ".", prefix: "memory-stage-" }),
+    );
+    const relative = "ai-memory/3.7.3/win32-x64/ai-memory.exe";
+    const source = path.join(root, "resources", relative);
+    const contentDir = path.join(root, "archive");
+    yield* fs.makeDirectory(path.dirname(source), { recursive: true });
+    yield* fs.writeFileString(source, "abc");
+    const manifest = {
+      version: "3.7.3" as const,
+      sha256: { "win32-x64": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+    };
+    const stage = stageCliOwnedMemory(
+      { serverDir: root, contentDir, platform: "win", arch: "x64" },
+      manifest,
+    );
+    yield* stage;
+    assert.strictEqual(yield* fs.readFileString(path.join(contentDir, relative)), "abc");
+    yield* fs.writeFileString(source, "modified");
+    assert.isTrue(yield* Effect.isFailure(stage));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("checks SEA bytes before signing and keeps the signed memory helper unchanged", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { root, contentDir, executablePath } = yield* makeContent();
+    const key = "darwin-arm64";
+    const manifest = {
+      version: "3.7.3" as const,
+      sha256: { [key]: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+    };
+    const helper = path.join(contentDir, "ai-memory/3.7.3/darwin-arm64/ai-memory");
+    yield* fs.makeDirectory(path.dirname(helper), { recursive: true });
+    yield* fs.writeFileString(helper, "abc");
+    yield* fs.chmod(helper, 0o755);
+    const built = path.join(root, "t3");
+    yield* fs.writeFileString(built, "SEA" + btoa(yield* encodeMemoryManifest(manifest)));
+    yield* recordExecutableManifest(built, manifest);
+    yield* fs.copyFile(built, executablePath);
+    const pre = verifyExecutableManifest(built, executablePath, key, manifest);
+    yield* pre;
+    const stub = stubSpawner(() => ({ exitCode: 0 }));
+    yield* withStubs(
+      signMacArchiveContents({
+        repoRoot: root,
+        contentDir,
+        executablePath,
+        notarySubmissionFile: Option.none(),
+      }),
+      stub,
+      {},
+    );
+    assert.deepEqual(
+      stub.calls.filter((call) => call[0] === "codesign").map((call) => call.at(-1)),
+      [executablePath],
+    );
+    yield* fs.writeFileString(executablePath, "signed SEA");
+    assert.isTrue(yield* Effect.isFailure(pre));
+    yield* verifyStagedMemory(contentDir, key, manifest);
+    yield* fs.writeFileString(helper, "resigned");
+    assert.isTrue(yield* Effect.isFailure(verifyStagedMemory(contentDir, key, manifest)));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
