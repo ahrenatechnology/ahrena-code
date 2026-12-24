@@ -34,6 +34,7 @@ import {
   parseWebUrl,
   percentDecoded,
   repeatingMemory,
+  unicodeHost,
   urlKey,
   urlsInPersonText,
   urlTokensIn,
@@ -1249,20 +1250,42 @@ function carriesSecretOrPersonalData(address: string): boolean {
   });
 }
 
-// The authority of an address as written, and the site it names.
-function siteOf(address: string): { readonly origin: string; readonly probe: string } | null {
+// A host as written and as the parser reads it can differ (full-width letters, a soft hyphen), and
+// the parser's is the one looked up and shown.
+function carriesSecretOrPersonalDataInUrl(address: string): boolean {
+  const url = parseWebUrl(address);
+  return (
+    carriesSecretOrPersonalData(address) ||
+    (url !== null && carriesSecretOrPersonalData(unicodeHost(url)))
+  );
+}
+
+interface Site {
+  readonly origin: string;
+  /** The host as written and in its letters, each read for secrets and memory text. */
+  readonly hosts: ReadonlyArray<string>;
+  /** The host as sent, read for memory text only: a long `xn--` name looks random as a key does. */
+  readonly sent: string;
+}
+
+function siteOf(address: string): Site | null {
   const url = parseWebUrl(address);
   const authority = /^\s*https?:\/\/([^/?#]*)/i.exec(address)?.[1];
   return url === null || authority === undefined
     ? null
-    : { origin: url.origin, probe: `https://x/${authority}` };
+    : { origin: url.origin, hosts: [authority, unicodeHost(url)], sent: url.hostname };
 }
 
-// The site of a refused address, when the site as written holds none of what was caught.
+// Each spelling of a host as an address of its own, so that the memory check reads all of it,
+// registered domain included.
+const hostProbes = (site: Site | null): ReadonlyArray<string> =>
+  site === null ? [] : [...new Set([...site.hosts, site.sent])].map((host) => `https://x/${host}`);
+
+// The site of a refused address, when no spelling of its host holds any of what was caught.
 function cleanOrigin(address: string, repeating: ReadonlySet<string>): string | null {
   const site = siteOf(address);
-  if (site === null || repeating.has(site.probe)) return null;
-  return carriesSecretOrPersonalData(site.probe.slice("https://x/".length)) ? null : site.origin;
+  if (site === null || hostProbes(site).some((probe) => repeating.has(probe))) return null;
+  return site.hosts.some(carriesSecretOrPersonalData) ? null : site.origin;
 }
 
 const shownUrl = (url: string): string => url.replace(/[`\s]+/g, " ").slice(0, 200);
@@ -1380,12 +1403,12 @@ export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarri
     if (checked.reduce((total, { whole }) => total + whole.length, 0) > CHECKED_TEXT_LIMIT)
       return refuseLength(TOO_MUCH_TEXT_REFUSAL);
     const repeating = repeatingMemory(
-      checked.flatMap(({ whole }) => [whole, siteOf(whole)?.probe ?? whole]),
+      checked.flatMap(({ whole }) => [whole, ...hostProbes(siteOf(whole))]),
       [...memory, ...loadedMemoryIndexes(options).map(normalizeExcerpt)],
     );
     // Both run before provenance, so that a caught address is refused as caught.
     for (const { whole } of checked) {
-      const reason = carriesSecretOrPersonalData(whole)
+      const reason = carriesSecretOrPersonalDataInUrl(whole)
         ? "sensitive"
         : repeating.has(whole)
           ? "memory"

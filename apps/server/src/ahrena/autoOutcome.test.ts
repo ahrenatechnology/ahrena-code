@@ -2665,6 +2665,23 @@ describe("Auto web-fetch checks", () => {
     return { barrier, guard, call, fetch, sends, agent, reports };
   };
 
+  // Spellings of an ASCII host that the URL parser reads as that same host.
+  const fullWidth = (text: string) =>
+    text.replace(/[!-~]/g, (char) =>
+      char === "." ? char : String.fromCharCode(char.charCodeAt(0) + 0xfee0),
+    );
+  const softHyphenated = (text: string) => `${text.slice(0, 4)}\u00ad${text.slice(4)}`;
+
+  // Neither the refusal nor the log holds any of these, as written or as the parser spells a host.
+  const assertHidden = (
+    refusal: string | null,
+    reports: ReadonlyArray<AutoWebRefusalReport>,
+    values: ReadonlyArray<string>,
+  ) => {
+    const shown = `${refusal} ${JSON.stringify(reports)}`.toLowerCase();
+    for (const value of values) assert.notInclude(shown, value.toLowerCase(), shown);
+  };
+
   // The shapes the Claude CLI hands a PostToolUse hook.
   const page = (url: string, result: string, code = 200) => ({
     bytes: result.length,
@@ -3083,6 +3100,39 @@ describe("Auto web-fetch checks", () => {
       assert.notInclude(await fetch(`https://${token}.s.example/`), token.slice(4));
     });
 
+    const respellings = [fullWidth, softHyphenated];
+
+    it("#690/AC-5 refuses a CPF in a host however it is spelled, and repeats none", async () => {
+      const digits = cpf.replace(/\D/g, "");
+      for (const value of [digits, cpf])
+        for (const spell of respellings) {
+          const url = `https://${spell(value)}.example/p`;
+          for (const t of [turn(), await redirectedTo(url)]) {
+            const refusal = await t.fetch(url);
+            assert.include(refusal, "secret or personal data", url);
+            assertHidden(refusal, t.reports, [value, spell(value), new URL(url).hostname]);
+            assert.deepEqual(t.reports, [{ reason: "sensitive", url: "[withheld]" }], url);
+          }
+        }
+    });
+
+    it("#690/AC-5 refuses a CPF in a host the parser writes in punycode", async () => {
+      const url = `https://ação${softHyphenated(cpf.replace(/\D/g, ""))}.example/`;
+      const { fetch, reports } = await redirectedTo(url);
+      const refusal = await fetch(url);
+      assert.isString(refusal);
+      assert.include(refusal, "secret or personal data");
+      assertHidden(refusal, reports, ["52998224725", new URL(url).hostname]);
+    });
+
+    it("#690/AC-13 names an ordinary internationalized site, and reads no punycode as a key", async () => {
+      const url = "https://пример-очень-длинного-названия-сайта.example/p";
+      const { fetch } = await redirectedTo(url);
+      assert.isNull(await fetch(url));
+      const unknown = await turn().fetch(url);
+      assert.include(unknown, `\`${new URL(url).origin}\``);
+    });
+
     it("#690/AC-5 logs an unknown address with its query values redacted", async () => {
       const { fetch, reports } = turn();
       await fetch("https://example.com/p?q=weather");
@@ -3324,6 +3374,59 @@ describe("Auto web-fetch checks", () => {
     it("#690/AC-4 refuses memory text in a label left of the registered name", async () => {
       const refusal = await hit(() => {}, "https://crimson-heron-over-lisbon.example.com.br/");
       assert.include(refusal, "repeats text of a memory file");
+    });
+
+    const codename = "crimson-heron-over-lisbon";
+
+    it("#690/AC-4 #690/AC-5 shows no memory text a host holds, however it is spelled", async () => {
+      for (const spell of [fullWidth, softHyphenated])
+        for (const url of [
+          `https://${spell(codename)}.a.example.com/`,
+          // The registered domain is not what refuses, so this one is refused as unknown.
+          `https://${spell(codename)}.example/`,
+        ]) {
+          const t = turn([], options);
+          const refusal = await t.fetch(url);
+          assert.include(refusal, "that web address", url);
+          assertHidden(refusal, t.reports, [codename, spell(codename), "heron"]);
+          assert.include(t.reports[0], { url: "[withheld]" }, url);
+        }
+    });
+
+    it("#690/AC-5 shows no memory text of a host written after extra slashes", async () => {
+      const t = turn([], options);
+      const refusal = await t.fetch(`https:///${codename}.example/`);
+      assert.include(refusal, "that web address");
+      assertHidden(refusal, t.reports, ["heron"]);
+    });
+
+    it("#690/AC-4 refuses accented memory text in a host, and shows no punycode of it", async () => {
+      const t = turn([], options);
+      // Punycode drops the accented letters, so no run of the excerpt survives in it.
+      const phrase = "a informação não é pública até março";
+      await t.call("Read", { file_path: note }, content(phrase));
+      const url = `https://${phrase.replaceAll(" ", "-").replace("março", "mar\u00adço")}.example.com/`;
+      const refusal = await t.fetch(url);
+      assert.include(refusal, "repeats text of a memory file");
+      assertHidden(refusal, t.reports, ["informa", "blica", new URL(url).hostname]);
+    });
+
+    it("#690/AC-4 leaves a site memory names open in another spelling of it", async () => {
+      const url = `https://${fullWidth("www.supermercadosolnascente.com.br")}/help`;
+      assert.isNull(await hit(() => {}, url));
+    });
+
+    it("#690/AC-8 #690/AC-13 matches a pasted host by the host the parser reads", async () => {
+      const pasted = `https://${fullWidth("docs.example")}/guide?v=1`;
+      const { sends, fetch } = turn([`open ${pasted} please`]);
+      assert.strictEqual(await sends("https://docs.example/guide?v=1"), pasted);
+      for (const url of [
+        "https://docs.example.org/guide?v=1",
+        "https://docs.example:8443/guide?v=1",
+        "https://docs.example/other?v=1",
+        "https://docs.example/guide?v=2",
+      ])
+        assert.include(await fetch(url), "is not an address this turn was given", url);
     });
   });
 });

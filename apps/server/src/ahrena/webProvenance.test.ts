@@ -34,6 +34,18 @@ describe("web provenance text", () => {
     assert.deepEqual(urlTokensIn(`${long} ${long}`, 50), [{ whole: long, forms: [long] }]);
   });
 
+  it("#690/AC-3 reads a bare domain whole, never only the end of its host", () => {
+    for (const host of [
+      "exam\u00adple.com",
+      "ｍｙ－ｓｉｔｅ.com",
+      "cafe\u0301site.com",
+      "my\u200bsite.com",
+      "example.co\u00adm",
+    ])
+      assert.deepEqual(urlsInPersonText(`see ${host} now`), [`https://${host}`], host);
+    assert.deepEqual(urlsInPersonText("\ufeffexample.com"), ["https://example.com"]);
+  });
+
   it("#690/AC-3 reads links out of prose and markdown", () => {
     const urls = urlsInPersonText(
       "(see https://en.wikipedia.org/wiki/Heron_(bird)). Or <https://a.example/x>, **b.example/y**!",
