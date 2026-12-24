@@ -1,7 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Test fixture reads and writes a real temporary file.
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as Schema from "effect/Schema";
 import { assert, it } from "@effect/vitest";
@@ -134,7 +133,10 @@ it("serves the case's tools over MCP and answers each call from the world", asyn
 });
 
 it("runs the claude binary with its arguments and no credential in its environment", async () => {
-  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "fake-claude-"));
+  // Not under os.tmpdir(), which may be mounted noexec.
+  const root = NodePath.join(import.meta.dirname, "../node_modules/.cache/test-executables");
+  NodeFS.mkdirSync(root, { recursive: true });
+  const dir = NodeFS.mkdtempSync(NodePath.join(root, "fake-claude-"));
   const record = NodePath.join(dir, "seen.json");
   NodeFS.writeFileSync(
     NodePath.join(dir, "claude"),
@@ -145,12 +147,17 @@ console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false
 `,
     { mode: 0o755 },
   );
+  // spawn() skips a PATH entry it cannot execute and starts the next `claude`.
+  NodeFS.accessSync(NodePath.join(dir, "claude"), NodeFS.constants.X_OK);
+  NodeFS.symlinkSync(process.execPath, NodePath.join(dir, "node"));
   const saved = { ...process.env };
-  process.env.PATH = `${dir}:${saved.PATH ?? ""}`;
+  process.env.PATH = dir;
   process.env.ANTHROPIC_API_KEY = "sentinel-api-key";
   process.env.ANTHROPIC_AUTH_TOKEN = "sentinel-auth-token";
   process.env.CLAUDE_CODE_OAUTH_TOKEN = "sentinel-oauth-token";
   try {
+    // Checked before spawning, so no installed `claude` can be started.
+    assert.strictEqual(process.env.PATH, dir);
     const run = await claudeSession({
       model: "claude-haiku-5-5",
       systemPrompt: "the system prompt",

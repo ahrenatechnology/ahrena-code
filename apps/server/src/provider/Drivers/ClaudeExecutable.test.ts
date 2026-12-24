@@ -15,6 +15,7 @@ import {
   claudeProgramWasReplaced,
   resolveClaudeSdkExecutablePath,
 } from "./ClaudeExecutable.ts";
+import { executableTempRoot } from "../../testUtils/executableTempRoot.ts";
 
 const NPM_DIR = "C:\\Users\\dev\\AppData\\Roaming\\npm";
 const NPM_SHIM = `${NPM_DIR}\\claude.cmd`;
@@ -150,7 +151,10 @@ describe("claudeProgramReader", () => {
   /** An install as the Claude installer lays it out: one file per version and a link. */
   const makeInstall = Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "claude-program-" });
+    const root = yield* fileSystem.makeTempDirectoryScoped({
+      directory: executableTempRoot(),
+      prefix: "claude-program-",
+    });
     const bin = NodePath.join(root, "bin");
     const link = NodePath.join(bin, "claude");
     const version = (name: string) => {
