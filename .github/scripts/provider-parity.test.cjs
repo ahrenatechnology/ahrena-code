@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { evaluate, isProviderSpecificPath } = require("./provider-parity.cjs");
+const { evaluate, isProviderSpecificPath, outputLines } = require("./provider-parity.cjs");
 
 const adapter = "apps/server/src/orchestration-v2/Adapters/claudeGhApiGuard.ts";
 
@@ -91,4 +91,33 @@ test("a 'Claude only' claim with a declared, tracked gap passes", () => {
 test("an HTML entity is not an issue reference", () => {
   const body = "## Providers\nCodex: not supported &#39;yet&#39;.";
   assert.equal(evaluate({ changedFiles: [adapter], body }).errors.length, 1);
+});
+
+// The Actions runner also ends a line at a lone CR and ignores leading whitespace.
+function workflowCommands(result) {
+  const { stdout, stderr } = outputLines(result);
+  return [...stdout, ...stderr]
+    .join("\n")
+    .split(/\r\n?|\n/)
+    .filter((line) => line.trimStart().startsWith("::"));
+}
+
+test("a lone CR in the body or a commit message emits no workflow command", () => {
+  const result = evaluate({
+    changedFiles: [adapter],
+    commitMessages: ["Claude only for now\r::warning::x"],
+    body: "## Providers\nCodex: not supported yet.\r::warning::x\n",
+  });
+  const commands = workflowCommands(result);
+  assert.equal(commands.length, 1);
+  assert.match(commands[0], /^::error::This provider gap/);
+});
+
+test("line breaks and percent signs in a file name are escaped", () => {
+  const result = evaluate({
+    changedFiles: ["apps/server/src/claude-100%\r\n::warning::x.ts"],
+    body: "## Providers\nClaude: hook.",
+  });
+  assert.deepEqual(workflowCommands(result), []);
+  assert.match(outputLines(result).stdout[0], /claude-100%25%0D%0A::warning::x\.ts/);
 });

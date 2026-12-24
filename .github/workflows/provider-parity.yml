@@ -21,6 +21,8 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
 
       # Title and body reach the script only through the environment, never the shell.
       - name: Check provider coverage is declared

@@ -1,4 +1,3 @@
-// Decides the mechanical part of docs/internals/03_providers.md#capability-parity-across-providers.
 const { execFileSync } = require("node:child_process");
 
 const PROVIDERS = [
@@ -16,6 +15,7 @@ const PROVIDERS = [
 ];
 
 const NEUTRAL_PACKAGES = new Set(["provider-core", "provider-testing"]);
+const LINE_BREAK = /\r\n?|\n|\u2028|\u2029/;
 const TEST_FILE = /\.(test|testkit)\.[cm]?[jt]sx?$/;
 const ISSUE_REF = /(^|[^\w&])#\d+\b|\/issues\/\d+\b/;
 const GAP_WORDS =
@@ -47,7 +47,7 @@ function isProviderSpecificPath(path) {
 
 function providersSection(body) {
   const text = (body ?? "").replace(/<!--[\s\S]*?-->/g, "");
-  const lines = text.split(/\r?\n/);
+  const lines = text.split(LINE_BREAK);
   const start = lines.findIndex((line) => /^#{2,3}\s+providers\s*$/i.test(line.trim()));
   if (start === -1) return null;
   const rest = lines.slice(start + 1);
@@ -62,7 +62,7 @@ function evaluate({ changedFiles = [], commitMessages = [], title = "", body = "
     reasons.push(`changes provider-named files: ${providerFiles.join(", ")}`);
   }
   const claims = [title, body, ...commitMessages]
-    .flatMap((text) => (text ?? "").split(/\r?\n/))
+    .flatMap((text) => (text ?? "").split(LINE_BREAK))
     .filter((line) => PROVIDER_ONLY.test(line));
   if (claims.length > 0) {
     reasons.push(`declares a provider-only capability: "${claims[0].trim()}"`);
@@ -89,6 +89,27 @@ function evaluate({ changedFiles = [], commitMessages = [], title = "", body = "
   return { triggered: true, reasons, errors };
 }
 
+function escapeData(value) {
+  return value.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+}
+
+function outputLines({ triggered, reasons, errors }) {
+  if (!triggered) {
+    return { stdout: ["Provider parity: no provider-specific change."], stderr: [] };
+  }
+  const applies = `Provider parity applies: ${escapeData(reasons.join("; "))}.`;
+  if (errors.length === 0) {
+    const declared = "Provider parity: the `## Providers` section declares coverage and gaps.";
+    return { stdout: [applies, declared], stderr: [] };
+  }
+  const help =
+    "See docs/internals/03_providers.md#capability-parity-across-providers. Edit the PR body to re-run this check.";
+  return {
+    stdout: [applies],
+    stderr: [...errors.map((error) => `::error::${escapeData(error)}`), help],
+  };
+}
+
 function git(args) {
   return execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
@@ -96,7 +117,7 @@ function git(args) {
 function main() {
   const { BASE_SHA: base, HEAD_SHA: head } = process.env;
   if (!base || !head) throw new Error("BASE_SHA and HEAD_SHA are required");
-  const changedFiles = git(["diff", "--name-only", `${base}...${head}`])
+  const changedFiles = git(["diff", "--name-only", "--no-renames", `${base}...${head}`])
     .split("\n")
     .filter(Boolean);
   const commitMessages = git(["log", "--format=%B%x00", `${base}..${head}`]).split("\0");
@@ -106,22 +127,12 @@ function main() {
     title: process.env.PR_TITLE ?? "",
     body: process.env.PR_BODY ?? "",
   });
-  if (!result.triggered) {
-    console.log("Provider parity: no provider-specific change.");
-    return;
-  }
-  console.log(`Provider parity applies: ${result.reasons.join("; ")}.`);
-  if (result.errors.length === 0) {
-    console.log("Provider parity: the `## Providers` section declares coverage and gaps.");
-    return;
-  }
-  for (const error of result.errors) console.error(`::error::${error}`);
-  console.error(
-    "See docs/internals/03_providers.md#capability-parity-across-providers. Edit the PR body to re-run this check.",
-  );
-  process.exitCode = 1;
+  const { stdout, stderr } = outputLines(result);
+  for (const line of stdout) console.log(line);
+  for (const line of stderr) console.error(line);
+  if (result.errors.length > 0) process.exitCode = 1;
 }
 
-module.exports = { evaluate, isProviderSpecificPath, providersSection };
+module.exports = { evaluate, isProviderSpecificPath, outputLines, providersSection };
 
 if (require.main === module) main();
