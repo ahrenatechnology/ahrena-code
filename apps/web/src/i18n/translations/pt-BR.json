@@ -1200,6 +1200,48 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Ações de agentes listadas",
+  "b12472695e39c81f": "Tentou listar ações de agentes",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Aplicou ", ["count"], " ação de agente"],
+        "other": ["Aplicou ", ["count"], " ações de agentes"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou aplicar ", ["count"], " ação de agente"],
+        "other": ["Tentou aplicar ", ["count"], " ações de agentes"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Desfez ", ["count"], " ação de agente"],
+        "other": ["Desfez ", ["count"], " ações de agentes"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou desfazer ", ["count"], " ação de agente"],
+        "other": ["Tentou desfazer ", ["count"], " ações de agentes"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",
@@ -18430,6 +18472,41 @@
   "ff9d2512282e9aa9": "Ahrena Code é um fork não oficial baseado no código-fonte do T3 Code. Não é afiliado, endossado ou mantido pela T3 Tools, Inc. Código original © 2026 T3 Tools Inc., distribuído sob a licença MIT.",
   "dfabc4c20ab78d41": "Nenhuma licença corresponde a essa pesquisa.",
   "a6f0345697704afa": "Carregando avisos de código aberto…",
+  "b78b9316542e53ef": "O serviço de memória está indisponível.",
+  "b770cac45c056d2d": "O serviço de memória não pôde iniciar.",
+  "b655b0703dfda8db": "O limite de reinícios foi atingido.",
+  "5790844f8e9778b6": "O armazenamento da memória está indisponível.",
+  "9f7e11e10f43ec0f": "Reiniciar",
+  "34a625eddce02982": "Desligar",
+  "88be8eedf6b04737": "Reativar",
+  "0de57424b84bc3ed": "Não foi possível alterar o acesso à memória.",
+  "44730d59e22824a2": "Não foi possível reiniciar a memória.",
+  "4bdac3dca0a8968e": "Não foi possível desligar a memória.",
+  "aa7d5aac455eace6": "Não foi possível reativar a memória.",
+  "c764f87ad39d568a": "Em execução",
+  "10cc6d5b955bf51e": "Falha",
+  "e39a4cfd21285483": "Desligada",
+  "007d4b865c68a6d9": "Desligando…",
+  "ed201e2f4662409b": "Reativando…",
+  "99cceb2f1f1323a6": "Protegida",
+  "267cbcee8e663108": "Compartilhada",
+  "346ed5284d5cbd89": "Desativada",
+  "5e54c948e8e99bda": "Qualquer provedor pode receber a memória do projeto, mesmo quando o Ahrena não consegue bloquear chamadas de ferramentas antes da execução. Ferramentas externas também podem recebê-la. Alterar o acesso depois não desfaz os envios anteriores.",
+  "62237cc959b806d7": "Padrão. Só podem ler a memória do projeto os provedores cujas chamadas de ferramentas o Ahrena consegue bloquear antes da execução.",
+  "d264991044b9b1d1": "Impede novos acessos e mantém os dados salvos.",
+  "716d13d69c4c8b09": "Acesso à memória",
+  "ace0be72b222ecd8": "A mudança afeta os próximos acessos neste ambiente. A memória pode ficar indisponível por alguns instantes durante o reinício.",
+  "468963f08a71c577": "Compartilhar a memória do projeto?",
+  "5a66eafc7605989f": "Compartilhar memória",
+  "000a34b957bc7be5": "Selecione um ambiente para consultar a memória.",
+  "b35be78633557ce4": "Consultando a memória…",
+  "d084357442c9f937": "Você não tem permissão para consultar a memória neste ambiente.",
+  "37d6ddcf07148df5": "A memória do Ahrena não está disponível neste ambiente.",
+  "62bada3dfeeb4180": "Não foi possível consultar a memória deste ambiente.",
+  "3ac36ee9b4b19518": "Não foi possível confirmar o resultado. Consulte o estado antes de tentar de novo.",
+  "0e75583ae56f87a9": "Memória do Ahrena",
+  "f21c4c5101fed998": "As alterações valem para todos os clientes conectados a este ambiente.",
+  "9e7e87cb94193227": "Estado",
   "b52370a0dcac31a2": "Repetir a pré-visualização da animação do painel",
   "1ecf552066a9867c": ["Enviar ", ["signal"]],
   "7048eb1a797cac72": [
@@ -19195,6 +19272,14 @@
   "b827f227bca31cd9": "Inacessível",
   "4e7ae2fa84e3341d": "Sidecar",
   "7e1a2c0ff8376354": "Reinícios",
+  "4e29f897c592f283": "Conta as tentativas automáticas de reinício. O contador volta a zero quando você reinicia a memória manualmente.",
+  "a7f39bb12391d83b": "Memória reiniciada.",
+  "46498da3581bf5d6": "Motivo indisponível.",
+  "71ebc48ada52f182": "Abrir Ambientes",
+  "7e9bea8f5ce0f875": "Os dados salvos foram mantidos.",
+  "a12a5b126c658c44": "Desligar mantém os dados salvos.",
+  "c2ac17b507447e59": "Somente leitura. Você não tem permissão para alterar a memória.",
+  "8926cd2b89fd6a50": "Consultar estado",
   "80d7f39019e4e48e": "Linha do tempo de recursos",
   "06d87201cb53cc1f": "Árvore de processos ativos",
   "306998211e8d0b54": "E/S instrumentada do aplicativo",
@@ -22200,6 +22285,7 @@
   "c1d65ff684515b18": "Tarefas agendadas",
   "6d094f19f872ffda": "Ferramentas",
   "d539069ef50b4453": "Versões e issues",
+  "d35254d57d471af6": "Integrações",
   "e3c934558953f8ae": "Compartilhamento",
   "cb42df13dee0dc91": "Segredos",
   "bc8eac5a8919c85d": "Manutenção",

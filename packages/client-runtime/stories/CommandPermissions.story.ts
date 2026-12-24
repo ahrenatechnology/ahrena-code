@@ -12,9 +12,12 @@ import {
   ScheduledTaskId,
   ThreadId,
   WS_METHODS,
+  type OwnedMemoryStatus,
   type PeerLinkSummary,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
+import * as TestClock from "effect/testing/TestClock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -22,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as EnvironmentSupervisor from "../src/connection/supervisor.ts";
@@ -33,9 +37,15 @@ import {
 } from "../src/connection/catalog.ts";
 import { BearerConnectionTarget } from "../src/connection/model.ts";
 import * as EnvironmentSessions from "../src/state/environmentSessions.ts";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import { isAtomCommandOutcomeUnknown } from "../src/state/runtime.ts";
+import { createServerEnvironmentAtoms, EnvironmentServers } from "../src/state/server.ts";
+import { createEnvironmentSessionAtoms } from "../src/state/session.ts";
+import { awaitAtomSuccess, makeAtomRuntime } from "../testkit/story/Runner.ts";
 import * as Story from "../testkit/story/Story.ts";
 
 const { Commands } = Story;
+const decodeMemoryToggle = Schema.decodeUnknownEffect(Schema.Struct({ enabled: Schema.Boolean }));
 
 const PEER_SUMMARY: PeerLinkSummary = {
   environmentId: EnvironmentId.make("peer"),
@@ -50,6 +60,205 @@ const PEER_SUMMARY: PeerLinkSummary = {
 };
 
 describe("Spec: Command Permissions and Scope Enforcement", () => {
+  it.effect(
+    "#430/AC-6 bounds the owned memory deadline without replaying unanswered writes",
+    () => {
+      const writer = Commands.host("writer", { label: "Writer" });
+      return Story.make({ name: "owned-memory-deadline", hosts: [writer] })(
+        Commands.connect(writer),
+        Commands.grant(writer, [AuthOrchestrationReadScope, AuthSettingsWriteScope]),
+        Story.do("leave RPCs unanswered while the socket stays connected", (state) =>
+          Effect.gen(function* () {
+            const registry = state.atomRegistry;
+            const runtime = yield* makeAtomRuntime(state, EnvironmentServers.layer());
+            const server = createServerEnvironmentAtoms(
+              runtime,
+              createEnvironmentSessionAtoms(runtime),
+            );
+            const host = state.host(writer);
+            const target = { environmentId: writer.environmentId, input: {} };
+            const query = server.ownedMemoryStatus(target);
+            const reading = yield* Deferred.make<void>();
+            host.setRpcHandler(WS_METHODS.serverGetOwnedMemoryStatus, ({ interrupted }) =>
+              Deferred.succeed(reading, undefined).pipe(
+                Effect.andThen(Deferred.await(interrupted)),
+              ),
+            );
+            yield* AtomRegistry.mount(registry, query);
+            yield* Deferred.await(reading);
+            yield* TestClock.adjust("5 seconds");
+            const result = registry.get(query);
+            expect(result._tag).toBe("Failure");
+            if (result._tag === "Failure")
+              expect(Option.exists(Cause.findErrorOption(result.cause), Cause.isTimeoutError)).toBe(
+                true,
+              );
+
+            let reads = 0;
+            host.setRpcHandler(WS_METHODS.serverGetOwnedMemoryStatus, ({ socket, request }) =>
+              Effect.sync(() =>
+                socket.sendExitSuccess(request.id, {
+                  enabled: true,
+                  state: "ready",
+                  restartCount: ++reads,
+                  reason: null,
+                }),
+              ),
+            );
+            for (const [tag, action, count] of [
+              [
+                WS_METHODS.serverRestartOwnedMemory,
+                server.restartOwnedMemory.run(registry, target),
+                1,
+              ],
+              [
+                WS_METHODS.serverSetOwnedMemoryEnabled,
+                server.setOwnedMemoryEnabled.run(registry, {
+                  ...target,
+                  input: { enabled: false },
+                }),
+                2,
+              ],
+            ] as const) {
+              const sent = yield* Deferred.make<void>();
+              host.setRpcHandler(tag, ({ interrupted }) =>
+                Deferred.succeed(sent, undefined).pipe(Effect.andThen(Deferred.await(interrupted))),
+              );
+              const fiber = yield* Effect.forkChild(action);
+              yield* Deferred.await(sent);
+              yield* TestClock.adjust("14 seconds");
+              expect(fiber.pollUnsafe()).toBeUndefined();
+              yield* TestClock.adjust("1 second");
+              const exit = fiber.pollUnsafe();
+              expect(
+                exit &&
+                  Exit.isFailure(exit) &&
+                  Option.exists(Cause.findErrorOption(exit.cause), Cause.isTimeoutError),
+              ).toBe(true);
+              if (exit && Exit.isFailure(exit)) {
+                expect(isAtomCommandOutcomeUnknown(AsyncResult.failure(exit.cause))).toBe(true);
+              }
+              expect((yield* awaitAtomSuccess(registry, query)).restartCount).toBe(count);
+              expect(host.sockets.flatMap((socket) => socket.sentRequests(tag))).toHaveLength(1);
+            }
+          }),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "#430/AC-6 refreshes owned memory only on the selected host and rejects read-only writes",
+    () => {
+      const writer = Commands.host("writer", { label: "Writer" });
+      const reader = Commands.host("reader", { label: "Reader" });
+      return Story.make({ name: "owned-memory", hosts: [writer, reader] })(
+        Commands.connect(writer),
+        Commands.connect(reader),
+        Commands.grant(writer, [AuthOrchestrationReadScope, AuthSettingsWriteScope]),
+        Commands.grant(reader, [AuthOrchestrationReadScope]),
+        Story.do("restart, disable, re-enable and switch to a read-only environment", (state) =>
+          Effect.gen(function* () {
+            const registry = state.atomRegistry;
+            const runtime = yield* makeAtomRuntime(state, EnvironmentServers.layer());
+            const server = createServerEnvironmentAtoms(
+              runtime,
+              createEnvironmentSessionAtoms(runtime),
+            );
+            const host = state.host(writer);
+            let status: OwnedMemoryStatus = {
+              enabled: true,
+              state: "ready",
+              restartCount: 2,
+              reason: null,
+            };
+            host.setRpcHandler(WS_METHODS.serverGetOwnedMemoryStatus, ({ socket, request }) =>
+              Effect.sync(() => socket.sendExitSuccess(request.id, status)),
+            );
+            host.setRpcHandler(WS_METHODS.serverRestartOwnedMemory, ({ socket, request }) =>
+              Effect.sync(() => {
+                status = { ...status, restartCount: status.restartCount + 1 };
+                socket.sendExitSuccess(request.id, status);
+              }),
+            );
+            host.setRpcHandler(WS_METHODS.serverSetOwnedMemoryEnabled, ({ socket, request }) =>
+              Effect.gen(function* () {
+                const { enabled } = yield* Effect.orDie(decodeMemoryToggle(request.payload));
+                status = { ...status, enabled, state: enabled ? "ready" : "disabled" };
+                socket.sendExitSuccess(request.id, status);
+              }),
+            );
+            const target = { environmentId: writer.environmentId, input: {} };
+            const query = server.ownedMemoryStatus(target);
+            yield* AtomRegistry.mount(registry, query);
+            expect((yield* awaitAtomSuccess(registry, query)).restartCount).toBe(2);
+            yield* server.restartOwnedMemory.run(registry, target);
+            expect((yield* awaitAtomSuccess(registry, query)).restartCount).toBe(3);
+            for (const enabled of [false, true]) {
+              yield* server.setOwnedMemoryEnabled.run(registry, { ...target, input: { enabled } });
+              expect((yield* awaitAtomSuccess(registry, query)).enabled).toBe(enabled);
+            }
+            const environmentId = reader.environmentId;
+            state
+              .host(reader)
+              .setRpcHandler(WS_METHODS.serverGetOwnedMemoryStatus, ({ socket, request }) =>
+                Effect.sync(() =>
+                  socket.sendExitSuccess(request.id, { ...status, restartCount: 9 }),
+                ),
+              );
+            const other = server.ownedMemoryStatus({ environmentId, input: {} });
+            yield* AtomRegistry.mount(registry, other);
+            expect((yield* awaitAtomSuccess(registry, other)).restartCount).toBe(9);
+
+            host.setRpcHandler(WS_METHODS.serverRestartOwnedMemory, ({ socket, request }) =>
+              Effect.sync(() => {
+                status = { ...status, restartCount: 4 };
+                socket.sendExitInterrupt(request.id);
+              }),
+            );
+            expect(
+              Exit.isFailure(yield* Effect.exit(server.restartOwnedMemory.run(registry, target))),
+            ).toBe(true);
+            expect((yield* awaitAtomSuccess(registry, query)).restartCount).toBe(4);
+            expect((yield* awaitAtomSuccess(registry, other)).restartCount).toBe(9);
+            status = { ...status, restartCount: 5 };
+            registry.refresh(query);
+            expect((yield* awaitAtomSuccess(registry, query)).restartCount).toBe(5);
+
+            for (const command of [server.restartOwnedMemory, server.setOwnedMemoryEnabled]) {
+              expect(registry.get(command.permissionAtom(writer.environmentId))).toBe(true);
+              expect(registry.get(command.permissionAtom(environmentId))).toBe(false);
+            }
+            expect(
+              yield* Effect.isFailure(
+                server.restartOwnedMemory.run(registry, { environmentId, input: {} }),
+              ),
+            ).toBe(true);
+            expect(
+              yield* Effect.isFailure(
+                server.setOwnedMemoryEnabled.run(registry, {
+                  environmentId,
+                  input: { enabled: false },
+                }),
+              ),
+            ).toBe(true);
+            for (const [tag, count] of [
+              [WS_METHODS.serverRestartOwnedMemory, 2],
+              [WS_METHODS.serverSetOwnedMemoryEnabled, 2],
+            ] as const) {
+              expect(host.sockets.flatMap((socket) => socket.sentRequests(tag))).toHaveLength(
+                count,
+              );
+              expect(
+                state.host(reader).sockets.flatMap((socket) => socket.sentRequests(tag)),
+              ).toHaveLength(0);
+            }
+          }),
+        ),
+      );
+    },
+  );
+
   it.effect(
     "enforces per-environment isolation, memoization, and static single- and multi-scope grants",
     () => {

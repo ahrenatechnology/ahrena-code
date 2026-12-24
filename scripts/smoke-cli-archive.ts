@@ -15,6 +15,11 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as NetService from "@t3tools/shared/Net";
+import {
+  readBuildMemory,
+  verifyStagedMemory,
+  verifyMemoryLicense,
+} from "@t3tools/shared/ownedMemoryBinary";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -96,6 +101,15 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
   const contentDir = path.join(scratch, root);
+  const memory = yield* readBuildMemory(path.resolve(import.meta.dirname, "../apps/server"));
+  if (Object.keys(memory.manifest.sha256).length) {
+    yield* verifyStagedMemory(
+      contentDir,
+      platform + "-" + (yield* HostProcess.Architecture),
+      memory.manifest,
+    );
+    yield* verifyMemoryLicense(contentDir);
+  }
   const executable = path.join(contentDir, platform === "win32" ? "t3.exe" : "t3");
   const bundledLibatomic = path.join(contentDir, "lib/libatomic.so.1");
   for (const required of [

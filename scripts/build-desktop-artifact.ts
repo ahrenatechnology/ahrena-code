@@ -4,6 +4,10 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
+import {
+  InvalidDesktopMemoryBinary,
+  verifiedDesktopMemoryBinary,
+} from "@t3tools/shared/desktopOwnedMemory";
 import { macOfficeUnpackPatterns } from "./lib/mac-update-assets.ts";
 // plist is CommonJS; Node cannot load its named exports from an ES module.
 import Plist from "plist";
@@ -23,6 +27,14 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
 import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
 import gnomeCaptureBundle from "../apps/desktop/gnome-extension/bundle.json" with { type: "json" };
+import {
+  readBuildMemory,
+  encodeMemoryManifest,
+  verifyBundleManifest,
+  verifyMemoryLicense,
+  memoryLicense,
+} from "@t3tools/shared/ownedMemoryBinary";
+import ownedMemoryManifest from "../apps/server/resources/owned-memory-manifest.json" with { type: "json" };
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
 
 import {
@@ -2007,6 +2019,8 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const memory = yield* readBuildMemory(path.join(repoRoot, "apps/server"));
+  const manifestJson = yield* encodeMemoryManifest(memory.manifest);
   const spawnCommand = yield* resolveSpawnCommand("vp", ["run", "build:desktop"]);
   yield* Effect.acquireUseRelease(
     Effect.forEach(releasePackageFiles, (relativePath) =>
@@ -2029,7 +2043,7 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
           ChildProcess.make(spawnCommand.command, spawnCommand.args, {
             cwd: repoRoot,
             shell: spawnCommand.shell,
-            env: { APP_VERSION: appVersion },
+            env: { APP_VERSION: appVersion, AHRENA_OWNED_MEMORY_BUNDLE_MANIFEST: manifestJson },
             extendEnv: true,
           }),
           { label: "vp run build:desktop", verbose },
@@ -2983,6 +2997,67 @@ export function resolveDesktopProductName(version: string): string {
     : (desktopPackageJson.productName ?? "Ahrena Code");
 }
 
+interface DesktopMemoryResource {
+  readonly key: string;
+  readonly from: string;
+  readonly to: string;
+}
+
+export const stageDesktopMemory = Effect.fn("stageDesktopMemory")(function* (
+  input: {
+    readonly sourceRoot: string;
+    readonly stageRoot: string;
+    readonly platform: typeof BuildPlatform.Type;
+    readonly arch: typeof BuildArch.Type;
+  },
+  manifest: unknown = ownedMemoryManifest,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const platform = { mac: "darwin", win: "win32", linux: "linux" }[input.platform];
+  const arches = input.arch === "universal" ? ["arm64", "x64"] : [input.arch];
+  const resources: DesktopMemoryResource[] = [];
+  for (const arch of arches) {
+    const key = `${platform}-${arch}`;
+    const binary = yield* verifiedDesktopMemoryBinary(input.sourceRoot, key, manifest);
+    if (!binary) continue;
+    const from = path.join(input.stageRoot, binary.to);
+    yield* fs.makeDirectory(path.dirname(from), { recursive: true });
+    yield* fs.copyFile(binary.from, from);
+    yield* fs.chmod(from, 0o755);
+    const staged = yield* verifiedDesktopMemoryBinary(input.stageRoot, key, manifest);
+    if (!staged) return yield* new InvalidDesktopMemoryBinary({ file: from });
+    resources.push({ key, ...staged });
+  }
+  return resources;
+});
+
+export const validateDesktopMemory = Effect.fn("validateDesktopMemory")(function* (
+  stageDistDir: string,
+  platform: typeof BuildPlatform.Type,
+  resources: readonly DesktopMemoryResource[],
+  manifest: unknown = ownedMemoryManifest,
+) {
+  if (!resources.length) return;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const roots =
+    platform === "mac"
+      ? (yield* macPackagedAsarPaths(stageDistDir)).map((file) => path.dirname(file))
+      : (yield* fs.readDirectory(stageDistDir))
+          .filter((entry) => entry.startsWith(platform) && entry.endsWith("-unpacked"))
+          .map((entry) => path.join(stageDistDir, entry, "resources"));
+  if (!roots.length) return yield* new InvalidDesktopMemoryBinary({ file: stageDistDir });
+  for (const root of roots) {
+    yield* verifyMemoryLicense(root);
+    for (const { key, to } of resources) {
+      const binary = yield* verifiedDesktopMemoryBinary(root, key, manifest);
+      if (binary?.to !== to)
+        return yield* new InvalidDesktopMemoryBinary({ file: path.join(root, to) });
+    }
+  }
+});
+
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   platform: typeof BuildPlatform.Type,
   target: string,
@@ -2999,6 +3074,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
   officeUnpack: readonly string[] = [],
+  memoryResources: readonly DesktopMemoryResource[] = [],
 ) {
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
@@ -3041,6 +3117,18 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       { from: (yield* Path.Path).join(yield* RepoRoot, "LICENSE"), to: "LICENSE-T3.txt" },
       { from: (yield* Path.Path).join(yield* RepoRoot, "TRADEMARK.md"), to: "TRADEMARK-T3.md" },
       ...DESKTOP_EXTRA_RESOURCES,
+      ...(memoryResources.length
+        ? [
+            {
+              from: (yield* Path.Path).join(
+                yield* RepoRoot,
+                "apps/server/resources/ai-memory-LICENSE.txt",
+              ),
+              to: memoryLicense,
+            },
+          ]
+        : []),
+      ...memoryResources.map(({ from, to }) => ({ from, to })),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
@@ -3365,6 +3453,10 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
   const serverStageDir = path.join(input.stageRoot, "server");
   yield* fs.makeDirectory(path.join(serverStageDir, "apps/server"), { recursive: true });
   yield* fs.copy(input.serverDistDir, path.join(serverStageDir, "apps/server/dist"));
+  yield* fs.remove(path.join(serverStageDir, "apps/server/dist/ai-memory"), {
+    recursive: true,
+    force: true,
+  });
 
   const sidecarDependencies = {
     ...input.runtimeExternalDependencies,
@@ -3818,24 +3910,29 @@ export class MacPackagedAppMissingError extends Schema.TaggedError<MacPackagedAp
   }
 }
 
-export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMacPackagedPayload")(
-  function* (input: { readonly stageDistDir: string; readonly verbose?: boolean }) {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const asarPaths: string[] = [];
-    for (const entry of yield* fs.readDirectory(input.stageDistDir)) {
-      if (!entry.startsWith("mac")) continue;
-      const outputDir = path.join(input.stageDistDir, entry);
-      const apps = yield* fs.readDirectory(outputDir).pipe(Effect.orElseSucceed(() => []));
-      for (const app of apps) {
-        if (app.endsWith(".app")) {
-          asarPaths.push(path.join(outputDir, app, "Contents/Resources/app.asar"));
-        }
+const macPackagedAsarPaths = Effect.fn("macPackagedAsarPaths")(function* (stageDistDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const asarPaths: string[] = [];
+  for (const entry of yield* fs.readDirectory(stageDistDir)) {
+    if (!entry.startsWith("mac")) continue;
+    const outputDir = path.join(stageDistDir, entry);
+    const apps = yield* fs.readDirectory(outputDir).pipe(Effect.orElseSucceed(() => []));
+    for (const app of apps) {
+      if (app.endsWith(".app")) {
+        asarPaths.push(path.join(outputDir, app, "Contents/Resources/app.asar"));
       }
     }
-    if (asarPaths.length === 0) {
-      return yield* new MacPackagedAppMissingError({ stageDistDir: input.stageDistDir });
-    }
+  }
+  if (asarPaths.length === 0) {
+    return yield* new MacPackagedAppMissingError({ stageDistDir });
+  }
+  return asarPaths;
+});
+
+export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMacPackagedPayload")(
+  function* (input: { readonly stageDistDir: string; readonly verbose?: boolean }) {
+    const asarPaths = yield* macPackagedAsarPaths(input.stageDistDir);
     for (const asarPath of asarPaths) {
       yield* verifyPackagedBundleIsSelfContained({ asarPath, verbose: input.verbose ?? false });
     }
@@ -4183,6 +4280,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
   if (options.platform !== "win") {
     yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
+    yield* fs.remove(path.join(stageAppDir, "apps/server/dist/ai-memory"), {
+      recursive: true,
+      force: true,
+    });
   }
   yield* stageResourceMonitor({
     repoRoot,
@@ -4303,6 +4404,26 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     options.platform === "win"
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
+  const memory = yield* readBuildMemory(path.join(repoRoot, "apps/server"));
+  const memoryResources = yield* stageDesktopMemory(
+    {
+      sourceRoot: path.join(memory.serverDir, "resources"),
+      stageRoot,
+      platform: options.platform,
+      arch: options.arch,
+    },
+    memory.manifest,
+  );
+  if (Object.keys(memory.manifest.sha256).length) {
+    if (!memoryResources.length)
+      return yield* new InvalidDesktopMemoryBinary({ file: memory.serverDir });
+    for (const dir of [distDirs.desktopDist, distDirs.serverDist]) {
+      const files = (yield* fs.readDirectory(dir))
+        .filter((name) => /\.[cm]?js$/.test(name))
+        .map((name) => path.join(dir, name));
+      yield* verifyBundleManifest(files, memory.manifest);
+    }
+  }
   const stagePackageJson: StagePackageJson = {
     name: "t3code",
     version: appVersion,
@@ -4334,6 +4455,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
       options.platform === "mac" ? yield* macOfficeUnpackPatterns(repoRoot, stageAppDir) : [],
+      memoryResources,
     ),
     dependencies: stageDependencies,
     devDependencies: {
@@ -4517,6 +4639,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     yield* validateMacPackagedPayload({ stageDistDir, verbose: options.verbose });
   }
 
+  yield* validateDesktopMemory(stageDistDir, options.platform, memoryResources, memory.manifest);
   const copiedArtifacts = yield* copyDesktopBuildArtifacts(
     stageDistDir,
     options.outputDir,

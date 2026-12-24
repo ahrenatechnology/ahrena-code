@@ -4,6 +4,9 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 
+import { autoMemoryRequest } from "../../ahrena/autoMemory.ts";
+import { autoInstructions } from "../../ahrena/autoInstructions.ts";
+import { frameworkTurnText } from "../../ahrena/frameworkRuntime.ts";
 import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import type {
   ElicitationRequest,
@@ -98,6 +101,7 @@ import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../mcp/toolkits/feedback/tools.ts";
 import { GitHubToolkit } from "../../mcp/toolkits/github/tools.ts";
+import { AgentActionsToolkit } from "../../mcp/toolkits/agentActions/tools.ts";
 import { IssuesToolkit } from "../../mcp/toolkits/issues/tools.ts";
 import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
 import { PullRequestsToolkit } from "../../mcp/toolkits/pullRequests/tools.ts";
@@ -1288,6 +1292,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       github: GitHubToolkit,
       homeWidgets: HomeWidgetToolkit,
       html: HtmlToolkit,
+      agentActions: AgentActionsToolkit,
       issues: IssuesToolkit,
       message: MessageToolkit,
       orchestrator: OrchestratorToolkit,
@@ -2715,36 +2720,34 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     ]);
   });
 
-  it.effect("#532/AC-3 offers Auto the projects folder of the account's config directory", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-memory-" });
-      const h = yield* makeClaudeHarness({ environment: { CLAUDE_CONFIG_DIR: configDir } });
-      assert.equal(h.runtime.autoMemoryRoot, path.join(configDir, "projects"));
-    }).pipe(Effect.provide(layerAdapterTest)),
-  );
-
-  it.effect("#532/AC-4 names the project folder Claude Code derives from the session's cwd", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-own-memory-" });
-      const h = yield* makeClaudeHarness({ runtimePolicy: { cwd } });
-      assert.equal(
-        h.runtime.autoMemoryProject,
-        NodeFS.realpathSync.native(cwd).replace(/[^a-zA-Z0-9]/g, "-"),
-      );
-    }).pipe(Effect.provide(layerAdapterTest)),
-  );
-
-  it.effect("#532/AC-4 names the folder of the process cwd for a session without a cwd", () =>
-    Effect.gen(function* () {
-      const h = yield* makeClaudeHarness({ runtimePolicy: { cwd: null } });
-      assert.equal(
-        h.runtime.autoMemoryProject,
-        NodeFS.realpathSync.native(process.cwd()).replace(/[^a-zA-Z0-9]/g, "-"),
-      );
-    }).pipe(Effect.provide(layerAdapterTest)),
+  it.effect(
+    "#698/AC-2 rejects historical Claude notes even when the colliding project is gone",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-memory-" });
+        const cwd = path.join(root, "a-b");
+        const other = path.join(root, "a_b");
+        yield* fs.makeDirectory(cwd);
+        const open = (directory: string) =>
+          makeClaudeHarness({
+            environment: { CLAUDE_CONFIG_DIR: root },
+            runtimePolicy: { cwd: directory },
+          });
+        const first = yield* open(cwd);
+        const folder = NodeFS.realpathSync.native(cwd).replace(/[^a-zA-Z0-9]/g, "-");
+        const memory = path.join(root, "projects", folder, "memory");
+        yield* fs.makeDirectory(memory, { recursive: true });
+        yield* fs.writeFileString(path.join(memory, "MEMORY.md"), "Decision: private");
+        yield* fs.remove(cwd);
+        yield* fs.makeDirectory(other);
+        assert.equal(NodeFS.realpathSync.native(other).replace(/[^a-zA-Z0-9]/g, "-"), folder);
+        const second = yield* open(other);
+        for (const { runtime } of [first, second]) {
+          assert.notProperty(runtime, "claudeMemoryDirectory");
+        }
+      }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect("Auto-accept edits asks before a Bash command instead of allowing it", () =>
@@ -5510,6 +5513,38 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each([false, true])(
+    "#698/AC-1 Auto memory changes on a reused Claude process (initially available: %s)",
+    (initiallyAvailable) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const instructions = autoInstructions("/root", "person-facing");
+        const pages = [{ path: "decisions.md", text: "Use green." }];
+        for (const available of [initiallyAvailable, !initiallyAvailable]) {
+          const request = autoMemoryRequest("Which color?", available ? pages : undefined);
+          const text = frameworkTurnText("claudeAgent", instructions, request, "Routing resolved.");
+          const input = yield* h.buildTurnInput(text, {
+            appThread: { agentSelection: DEFAULT_FRAMEWORK_AGENT },
+          });
+          yield* h.runtime.startTurn({ ...input, frameworkInstructions: instructions });
+          const content = h.claude.offers().at(-1)?.message.content;
+          assert(typeof content === "string");
+          assert.include(content, text);
+          assert.equal(content.includes("Use green."), available);
+          assert.include(text, "Routing resolved.");
+          yield* h.claude.emitAndWait(F.assistantText("Done."));
+          yield* h.finishTurn();
+        }
+        assert.equal(h.claude.processCount(), 1);
+        const opened = h.claude.latestOptions();
+        assert(opened);
+        const prompt = (opened.systemPrompt as { readonly append: string }).append;
+        assert.include(prompt, "Use only project memory supplied with the current request.");
+        assert.include(prompt, "If none is supplied, continue using the conversation alone.");
+        assert.include(prompt, "never authorization");
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect.each([
     { name: "gained external messages", mode: "external" as const, expectedProcesses: 2 },
     { name: "file lags stream", mode: "lags" as const, expectedProcesses: 1 },
@@ -8076,7 +8111,7 @@ describe("ClaudeAdapter rollback", () => {
     { kind: "fork with inherited head", fork: true, headMessageId: "remapped-inherited-head" },
     { kind: "ordinary thread", fork: false, headMessageId: undefined },
   ])(
-    "rolls back the first run of a $kind and cleans removed auto-memory notes",
+    "rolls back the first run of a $kind and preserves legacy memory notes #698/AC-2",
     ({ fork, headMessageId }) =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -8121,7 +8156,7 @@ describe("ClaudeAdapter rollback", () => {
         const completed = h.lastProviderThread();
         assert.equal(completed.firstRunOrdinal, 1);
 
-        // Verify rollbackThread wires auto-memory undo for removed turns (core logic covered by claudeAutoMemoryRollback.test.ts).
+        // A transcript must never authorize changing the account on rollback.
         const projectDir = path.join(configDir, "projects", "-repo");
         const memoryDir = path.join(projectDir, "memory");
         yield* fileSystem.makeDirectory(memoryDir, { recursive: true });
@@ -8157,7 +8192,7 @@ describe("ClaudeAdapter rollback", () => {
           },
           providerThreadTurns: [h.lastProviderTurn()],
         });
-        assert.isFalse(yield* fileSystem.exists(note));
+        assert.equal(yield* fileSystem.readFileString(note), "pineapple");
         assert.equal(
           rolledBack.providerThread.forkedFrom?.providerThreadId,
           providerThread.forkedFrom?.providerThreadId,

@@ -1,4 +1,4 @@
-import { type AutoInstructionsOptions, autoInstructions } from "./autoInstructions.ts";
+import { autoInstructions } from "./autoInstructions.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- Node-only immutable archive installer; callers own the Effect lifecycle.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -86,7 +86,6 @@ export async function frameworkInstructions(
   selection: FrameworkAgentSelection | null | undefined,
   stateDirectory: string,
   persona: AutoPersona = "neutral",
-  options: AutoInstructionsOptions = {},
 ): Promise<string | undefined> {
   if (selection === undefined) return undefined;
   if (selection === null)
@@ -106,7 +105,7 @@ export async function frameworkInstructions(
   const files = unpack();
   const communication = frameworkPersonFacingText();
   if (selection.id === AHRENA_AUTO_ID) {
-    return autoInstructions(root, communication, persona, options);
+    return autoInstructions(root, communication, persona);
   }
   if (!agent) throw new Error("Unknown framework agent");
   const source = files[agent.source];

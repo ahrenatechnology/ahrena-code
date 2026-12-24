@@ -6,6 +6,9 @@ export interface T3McpToolPresentation {
 }
 
 export type T3McpToolSummaryAction =
+  | "list-agent-actions"
+  | "apply-agent-action"
+  | "undo-agent-action"
   | "capabilities"
   | "delegate"
   | "task-status"
@@ -193,6 +196,12 @@ const T3_MCP_TOOL_DEFINITIONS = {
   list_issues: tool(["List", "Listing", "Listed", "issues"], "list-issues"),
   read_issue: tool(["Read", "Reading", "Read", "an issue"], "read-issue"),
   create_issue: tool(["File", "Filing", "Filed", "an issue"], "create-issue"),
+  agent_actions_list: tool(["List", "Listing", "Listed", "agent actions"], "list-agent-actions"),
+  agent_action_apply: tool(
+    ["Apply", "Applying", "Applied", "an agent action"],
+    "apply-agent-action",
+  ),
+  agent_action_undo: tool(["Undo", "Undoing", "Undid", "an agent action"], "undo-agent-action"),
   comment_on_issue: tool(
     ["Comment on", "Commenting on", "Commented on", "an issue"],
     "comment-issue",

@@ -26,7 +26,7 @@ import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
 import { IssuePullRequests, IssuesGraphQLGroup } from "./issues.graphql.ts";
 import type * as Issues from "./issues.graphql.ts";
-import { AddReaction, RemoveReaction } from "./pullRequestMutations.graphql.ts";
+import { AddReaction, RemoveReaction, UpdateIssueComment } from "./pullRequestMutations.graphql.ts";
 import { gitHubReactionContent } from "./gitHubPullRequestJson.ts";
 import {
   ISSUE_STATES,
@@ -47,6 +47,7 @@ const CAPABILITIES: IssueCapabilities = {
   create: true,
   edit: true,
   comment: true,
+  editComments: true,
   labels: true,
   assignees: true,
   reactions: true,
@@ -178,7 +179,7 @@ const FAILURE_DETAIL: Record<IssueTrackerError["reason"], string> = {
 
 const group = GraphQLGroup.merge(
   IssuesGraphQLGroup,
-  GraphQLGroup.make(AddReaction, RemoveReaction),
+  GraphQLGroup.make(AddReaction, RemoveReaction, UpdateIssueComment),
 ).middleware(GitHubGraphQlClient.GitHubGraphQlAuth);
 
 export const make = Effect.gen(function* () {
@@ -254,6 +255,26 @@ export const make = Effect.gen(function* () {
     const found = result.repository?.issue;
     if (found == null) return yield* notFound(operation);
     return { ...target, id: found.id, state: found.state, stateReason: found.stateReason };
+  });
+
+  /** Node ids are global: proves the comment belongs to this issue before a write. */
+  const commentOnIssue = Effect.fn("GitHubIssueTracker.commentOnIssue")(function* (
+    input: { readonly host: string; readonly scope: string; readonly key: string },
+    commentId: string,
+    operation: string,
+  ) {
+    const { owner, name, number } = yield* issue(input, operation);
+    const result = yield* client
+      .IssueCommentScope({ owner, name, number, commentId })
+      .pipe(graphql(input.host, operation));
+    const expected = result.repository?.issue?.id;
+    if (
+      expected === undefined ||
+      result.node?.__typename !== "IssueComment" ||
+      result.node.issue.id !== expected
+    ) {
+      return yield* invalid(operation, "The comment does not belong to the selected issue.");
+    }
   });
 
   /** The repository's statuses and the issue's, or null on a host without them. */
@@ -678,28 +699,20 @@ export const make = Effect.gen(function* () {
         .pipe(Effect.mapError(fail("setState")));
     }),
 
+    editComment: Effect.fn("GitHubIssueTracker.editComment")(function* (input) {
+      yield* commentOnIssue(input, input.commentId, "editComment");
+      yield* client
+        .UpdateIssueComment({ commentId: input.commentId, body: input.body })
+        .pipe(graphql(input.host, "editComment"));
+    }),
+
     setReaction: Effect.fn("GitHubIssueTracker.setReaction")(function* (input) {
       let subjectId: string;
       if (input.subjectId === undefined) {
         const target = yield* verifiedIssue(input, "setReaction");
         subjectId = target.id;
       } else {
-        const { owner, name, number } = yield* issue(input, "setReaction");
-        // Node ids are global: prove the comment belongs to this issue before writing.
-        const result = yield* client
-          .IssueCommentScope({ owner, name, number, commentId: input.subjectId })
-          .pipe(graphql(input.host, "setReaction"));
-        const expected = result.repository?.issue?.id;
-        if (
-          expected === undefined ||
-          result.node?.__typename !== "IssueComment" ||
-          result.node.issue.id !== expected
-        ) {
-          return yield* invalid(
-            "setReaction",
-            "The comment does not belong to the selected issue.",
-          );
-        }
+        yield* commentOnIssue(input, input.subjectId, "setReaction");
         subjectId = input.subjectId;
       }
       const variables = { subjectId, content: gitHubReactionContent(input.content) };
@@ -752,6 +765,7 @@ export const make = Effect.gen(function* () {
     getComments: inRepository(tracker.getComments),
     create: inRepository(tracker.create),
     comment: inRepository(tracker.comment),
+    editComment: inRepository(tracker.editComment),
     update: inRepository(tracker.update),
     setState: inRepository(tracker.setState),
     setReaction: inRepository(tracker.setReaction),

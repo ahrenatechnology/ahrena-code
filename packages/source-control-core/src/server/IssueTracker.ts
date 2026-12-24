@@ -223,6 +223,14 @@ export interface IssueTrackerApi {
   ) => Effect.Effect<void, IssueTrackerError>;
 
   /**
+   * Replaces the text of a comment on this issue, refusing one that belongs elsewhere. Only
+   * called when `capabilities.editComments` is true.
+   */
+  readonly editComment?: (
+    input: IssueTarget & { readonly commentId: string; readonly body: string },
+  ) => Effect.Effect<void, IssueTrackerError>;
+
+  /**
    * Rewrites the present fields. Only called with a field the tracker declared it can write
    * (`edit` for title and body, `labels`, `assignees`), and never with all of them absent.
    */

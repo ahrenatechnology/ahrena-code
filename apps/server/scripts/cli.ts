@@ -9,6 +9,18 @@ import * as Path from "effect/Path";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  stageBinary,
+  verifyBundleManifest,
+  recordExecutableManifest,
+  InvalidMemoryBuild,
+  encodeMemoryManifest,
+  readBuildMemory,
+  verifyStagedMemory,
+  verifyMemoryLicense,
+  memoryLicense,
+} from "@t3tools/shared/ownedMemoryBinary";
 import { DEVELOPMENT_ICON_OVERRIDES } from "../../../scripts/lib/brand-assets.ts";
 import { cliAssets } from "../../../scripts/lib/cli-assets.ts";
 import { findEsmImportsOfExternalPackages } from "../../../scripts/lib/cli-executable-imports.ts";
@@ -77,17 +89,41 @@ const buildCmd = Command.make(
       const fs = yield* FileSystem.FileSystem;
       const repoRoot = yield* RepoRoot;
       const serverDir = path.join(repoRoot, "apps/server");
+      const memory = yield* readBuildMemory(serverDir);
+      const manifestJson = yield* encodeMemoryManifest(memory.manifest);
+      const env = {
+        ...(yield* HostProcess.Environment),
+        AHRENA_OWNED_MEMORY_BUNDLE_MANIFEST: manifestJson,
+      };
 
       yield* Effect.log("[cli] Running tsdown...");
       yield* runCommand(
         ChildProcess.make(process.execPath, ["--run", "build:bundle"], {
           cwd: serverDir,
+          env,
           stdout: config.verbose ? "inherit" : "ignore",
           stderr: "inherit",
           shell: false,
         }),
       );
 
+      yield* verifyBundleManifest(
+        Object.values(cliAssets(path.join(serverDir, "dist"))),
+        memory.manifest,
+      );
+      for (const key of Object.keys(memory.manifest.sha256)) {
+        const contentDir = path.join(serverDir, "dist");
+        yield* stageBinary({ serverDir: memory.serverDir, contentDir, key }, memory.manifest);
+        yield* verifyStagedMemory(contentDir, key, memory.manifest);
+      }
+      if (Object.keys(memory.manifest.sha256).length) {
+        const dist = path.join(serverDir, "dist");
+        yield* fs.copyFile(
+          path.join(serverDir, "resources/ai-memory-LICENSE.txt"),
+          path.join(dist, memoryLicense),
+        );
+        yield* verifyMemoryLicense(dist);
+      }
       const webDist = path.join(repoRoot, "apps/web/dist");
       const clientTarget = path.join(serverDir, "dist/client");
 
@@ -118,6 +154,12 @@ const buildExeCmd = Command.make(
       const fs = yield* FileSystem.FileSystem;
       const repoRoot = yield* RepoRoot;
       const serverDir = path.join(repoRoot, "apps/server");
+      const memory = yield* readBuildMemory(serverDir);
+      const manifestJson = yield* encodeMemoryManifest(memory.manifest);
+      const env = {
+        ...(yield* HostProcess.Environment),
+        AHRENA_OWNED_MEMORY_BUNDLE_MANIFEST: manifestJson,
+      };
 
       yield* Effect.log("[cli] Building single-executable...");
       const target = Option.getOrUndefined(config.target);
@@ -128,7 +170,7 @@ const buildExeCmd = Command.make(
           ChildProcess.make(spawnCommand.command, spawnCommand.args, {
             cwd: serverDir,
             env: {
-              ...process.env,
+              ...env,
               T3CODE_PACK_EXE: packMode,
               T3CODE_CLI_ASSET_DIR: cliAssetDir,
               T3CODE_PACK_EXE_TARGET: target ?? "",
@@ -140,11 +182,12 @@ const buildExeCmd = Command.make(
         );
 
       yield* pack("bundle");
+      const cliModulePaths = Object.values(cliAssets(cliAssetDir));
+      yield* verifyBundleManifest(cliModulePaths, memory.manifest);
       yield* pack("1");
 
       // Executables reject non-builtin imports even when bundling succeeds; inspect the emitted graph.
       const bootstrapPath = path.join(serverDir, "dist-exe/bin.mjs");
-      const cliModulePaths = Object.values(cliAssets(cliAssetDir));
       for (const bundlePath of [bootstrapPath, ...cliModulePaths]) {
         const specifiers = findEsmImportsOfExternalPackages(yield* fs.readFileString(bundlePath));
         if (specifiers.length > 0) {
@@ -158,6 +201,15 @@ const buildExeCmd = Command.make(
           bootstrapPath,
           bytes: Number(bootstrapBytes),
         });
+      }
+      if (Object.keys(memory.manifest.sha256).length) {
+        const dir = path.join(serverDir, "dist-exe");
+        const names = (yield* fs.readDirectory(dir)).filter((name) =>
+          /^t3(?:-(?:darwin|linux|win)-(?:x64|arm64))?(?:\.exe)?$/.test(name),
+        );
+        const [name] = names;
+        if (!name || names.length !== 1) return yield* new InvalidMemoryBuild({ stage: "output" });
+        yield* recordExecutableManifest(path.join(dir, name), memory.manifest);
       }
       yield* Effect.log(
         "[cli] Built Ahrena executable at dist-exe/t3 (expects client/, resource-monitor/, and the runtime-external node_modules beside it; scripts/build-cli-archive.ts assembles that tree)",

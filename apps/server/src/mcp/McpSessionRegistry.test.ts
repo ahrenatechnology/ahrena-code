@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
@@ -259,5 +259,41 @@ it.effect.each(["provider-session", "thread", "all"] as const)(
       }[revocation];
       yield* registry.touch(threadId);
       expect(yield* registry.resolve(token)).toBeUndefined();
+    }),
+);
+
+it.effect(
+  "#698/AC-2 binds an import only to its active credential and rejects conflicting reuse",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* makeRegistry(() => 1);
+      const projectId = ProjectId.make("app");
+      const issue = Effect.gen(function* () {
+        const { config } = yield* registry.issue({
+          projectId,
+          threadId: ThreadId.make("thread"),
+          providerInstanceId: ProviderInstanceId.make("custom"),
+        });
+        const scope = yield* registry.resolve(config.authorizationHeader.slice(7));
+        if (!scope) throw new Error("missing fixture scope");
+        return scope;
+      });
+      const a = yield* issue;
+      const b = yield* issue;
+      const source = { kind: "claude", directory: "/fixture/memory" } as const;
+      yield* registry.bindMemorySource(a.thread.providerSessionId, source);
+      yield* registry.bindMemorySource(a.thread.providerSessionId, source);
+      expect(yield* registry.resolveMemorySource(a)).toEqual({ ...source, projectId });
+      expect(
+        yield* registry.resolveMemorySource({ ...a, thread: { ...a.thread } }),
+      ).toBeUndefined();
+      expect(yield* registry.resolveMemorySource(b)).toBeUndefined();
+      yield* registry.bindMemorySource(b.thread.providerSessionId, { kind: "absent" });
+      expect(yield* registry.resolveMemorySource(b)).toEqual({ kind: "absent", projectId });
+      yield* registry.bindMemorySource(b.thread.providerSessionId, source);
+      yield* registry.bindMemorySource(b.thread.providerSessionId, source);
+      expect(yield* registry.resolveMemorySource(b)).toBeUndefined();
+      yield* registry.revokeProviderSession(a.thread.providerSessionId);
+      expect(yield* registry.resolveMemorySource(a)).toBeUndefined();
     }),
 );

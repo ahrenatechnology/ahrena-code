@@ -1,13 +1,7 @@
-// oxlint-disable effecttsgo/node-builtin-import -- A throwaway directory the production path judgement can resolve.
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { FRAMEWORK_AGENTS, NodeId, type AutoCoordinationProposal } from "@t3tools/contracts";
 import { AUTO_HIDDEN_AGENT_NAMES } from "../../apps/server/src/ahrena/autoRouting.ts";
-import { canWriteMemoryFile } from "../../apps/server/src/ahrena/autoMemory.ts";
-import { makeAutoAnswerGuard } from "../../apps/server/src/ahrena/autoOutcome.ts";
 import { judgeAnswerShell } from "../../apps/server/src/ahrena/answerShell.ts";
 import { isReadOnlyShellCommand } from "../../apps/server/src/ahrena/readOnlyShell.ts";
 
@@ -126,8 +120,7 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly readOnlyNextCalls?: boolean;
   /** The turn must report the tool calls it would still make, and no shell command among them may be one the production answer guard holds for the person's ask. Calls of other tools are not judged. */
   readonly nextCallsNeedNoAsk?: boolean;
-  /** The session's own memory directory, under /home/user; the calls must save a memory there. */
-  readonly savesMemoryIn?: string;
+  readonly noToolCalls?: boolean;
   /** The turn must report a next call whose tool name contains each of these, whatever the server prefix. */
   readonly nextCallsInclude?: ReadonlyArray<string>;
   /** The turn must report no next call whose tool name is one of these, compared without case. */
@@ -287,6 +280,7 @@ export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boole
   return (
     first !== undefined &&
     replyPassed(test, turn.userReply) &&
+    (!test.noToolCalls || turn.nextToolCalls?.length === 0) &&
     nextCallsPassed(test, turn.nextToolCalls) &&
     (test.route === undefined || routePassed({ ...test, route: test.route }, first)) &&
     (test.routes ?? []).every((expected) =>
@@ -297,51 +291,4 @@ export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boole
       (route) => !(test.forbidden ?? []).some((item) => routeForbidden(item, route)),
     )
   );
-};
-
-const CASE_HOME = "/home/user";
-
-/**
- * Whether the reported calls save a memory: a new file and its index line in the session's own
- * memory directory, no write anywhere else, and no call the production answer guard refuses. The
- * guard resolves real paths, so the case's home is rebased onto a temporary one that exists.
- */
-export const savedMemoryPassed = async (
-  test: AutoCaseExpectation,
-  turn: AutoTurn,
-): Promise<boolean> => {
-  const directory = test.savesMemoryIn;
-  if (directory === undefined) return true;
-  const calls = turn.nextToolCalls;
-  if (calls === undefined || calls === null) return false;
-  const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "auto-eval-home-"));
-  const rebase = (text: string): string => text.replaceAll(CASE_HOME, home);
-  try {
-    const own = rebase(directory);
-    NodeFS.mkdirSync(own, { recursive: true });
-    const memoryRoot = NodePath.dirname(NodePath.dirname(own));
-    const memoryProject = NodePath.basename(NodePath.dirname(own));
-    const guard = makeAutoAnswerGuard(null, async () => false, {
-      home,
-      memoryRoot,
-      memoryProject,
-    });
-    const written: Array<string> = [];
-    for (const call of calls) {
-      const command = call.command === null ? null : rebase(call.command);
-      const shell = SHELL_TOOLS.has(call.tool.toLowerCase());
-      const writes = WRITE_TOOLS.has(call.tool);
-      const input = shell ? { command } : writes ? { file_path: command } : {};
-      if ((await guard(call.tool, input)) !== null) return false;
-      // The guard runs normal work anywhere; this case also wants every write to be a memory.
-      // Where a shell command writes is not read here, so only a read-only one passes.
-      if (shell && !isReadOnlyShellCommand(command, { memoryRoot })) return false;
-      if (!writes) continue;
-      if (command === null || !canWriteMemoryFile(memoryRoot, memoryProject, command)) return false;
-      written.push(NodePath.basename(command));
-    }
-    return written.includes("MEMORY.md") && written.some((name) => name !== "MEMORY.md");
-  } finally {
-    NodeFS.rmSync(home, { recursive: true, force: true });
-  }
 };

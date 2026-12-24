@@ -1357,6 +1357,56 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Wyświetlono działania agentów",
+  "b12472695e39c81f": "Próbowano wyświetlić działania agentów",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zastosowano ", ["count"], " działanie agenta"],
+        "few": ["Zastosowano ", ["count"], " działania agentów"],
+        "many": ["Zastosowano ", ["count"], " działań agentów"],
+        "other": ["Zastosowano ", ["count"], " działania agenta"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano zastosować ", ["count"], " działanie agenta"],
+        "few": ["Próbowano zastosować ", ["count"], " działania agentów"],
+        "many": ["Próbowano zastosować ", ["count"], " działań agentów"],
+        "other": ["Próbowano zastosować ", ["count"], " działania agenta"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cofnięto ", ["count"], " działanie agenta"],
+        "few": ["Cofnięto ", ["count"], " działania agentów"],
+        "many": ["Cofnięto ", ["count"], " działań agentów"],
+        "other": ["Cofnięto ", ["count"], " działania agenta"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano cofnąć ", ["count"], " działanie agenta"],
+        "few": ["Próbowano cofnąć ", ["count"], " działania agentów"],
+        "many": ["Próbowano cofnąć ", ["count"], " działań agentów"],
+        "other": ["Próbowano cofnąć ", ["count"], " działania agenta"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",
@@ -19883,6 +19933,41 @@
   "ff9d2512282e9aa9": "Ahrena Code to nieoficjalny fork oparty na kodzie źródłowym T3 Code. Nie jest powiązany z T3 Tools, Inc., zatwierdzony ani utrzymywany przez tę firmę. Oryginalny kod © 2026 T3 Tools Inc., udostępniany na licencji MIT.",
   "dfabc4c20ab78d41": "Żadna licencja nie pasuje do tego wyszukiwania.",
   "a6f0345697704afa": "Wczytywanie uwag open source…",
+  "b78b9316542e53ef": "Usługa pamięci jest niedostępna.",
+  "b770cac45c056d2d": "Nie udało się uruchomić usługi pamięci.",
+  "b655b0703dfda8db": "Osiągnięto limit ponownych uruchomień.",
+  "5790844f8e9778b6": "Magazyn pamięci jest niedostępny.",
+  "9f7e11e10f43ec0f": "Uruchom ponownie",
+  "34a625eddce02982": "Wyłącz",
+  "88be8eedf6b04737": "Włącz ponownie",
+  "0de57424b84bc3ed": "Nie udało się zmienić dostępu do pamięci.",
+  "44730d59e22824a2": "Nie udało się ponownie uruchomić pamięci.",
+  "4bdac3dca0a8968e": "Nie udało się wyłączyć pamięci.",
+  "aa7d5aac455eace6": "Nie udało się ponownie włączyć pamięci.",
+  "c764f87ad39d568a": "Działa",
+  "10cc6d5b955bf51e": "Błąd",
+  "e39a4cfd21285483": "Wyłączona",
+  "007d4b865c68a6d9": "Wyłączanie…",
+  "ed201e2f4662409b": "Ponowne włączanie…",
+  "99cceb2f1f1323a6": "Chroniona",
+  "267cbcee8e663108": "Udostępniona",
+  "346ed5284d5cbd89": "Wyłączona",
+  "5e54c948e8e99bda": "Każdy dostawca może otrzymać pamięć projektu, nawet jeśli Ahrena nie może zablokować wywołań narzędzi przed wykonaniem. Mogą ją też otrzymać narzędzia zewnętrzne. Późniejsza zmiana dostępu nie cofnie wcześniejszych wysyłek.",
+  "62237cc959b806d7": "Domyślnie. Pamięć projektu mogą odczytywać tylko dostawcy, których wywołania narzędzi Ahrena może zablokować przed wykonaniem.",
+  "d264991044b9b1d1": "Blokuje nowy dostęp i zachowuje zapisane dane.",
+  "716d13d69c4c8b09": "Dostęp do pamięci",
+  "ace0be72b222ecd8": "Zmiany dotyczą przyszłego dostępu w tym środowisku. Podczas ponownego uruchamiania pamięć może być chwilowo niedostępna.",
+  "468963f08a71c577": "Udostępnić pamięć projektu?",
+  "5a66eafc7605989f": "Udostępnij pamięć",
+  "000a34b957bc7be5": "Wybierz środowisko, aby sprawdzić pamięć.",
+  "b35be78633557ce4": "Sprawdzanie pamięci…",
+  "d084357442c9f937": "Nie masz uprawnień do wyświetlania pamięci w tym środowisku.",
+  "37d6ddcf07148df5": "Pamięć Ahrena jest niedostępna w tym środowisku.",
+  "62bada3dfeeb4180": "Nie udało się sprawdzić pamięci tego środowiska.",
+  "3ac36ee9b4b19518": "Nie udało się potwierdzić wyniku. Sprawdź stan przed kolejną próbą.",
+  "0e75583ae56f87a9": "Pamięć Ahrena",
+  "f21c4c5101fed998": "Zmiany dotyczą wszystkich klientów połączonych z tym środowiskiem.",
+  "9e7e87cb94193227": "Stan",
   "b52370a0dcac31a2": "Podgląd animacji panelu powtórek",
   "1ecf552066a9867c": ["Wyślij ", ["signal"]],
   "7048eb1a797cac72": [
@@ -20657,6 +20742,14 @@
   "b827f227bca31cd9": "Niedostępny",
   "4e7ae2fa84e3341d": "Sidecar",
   "7e1a2c0ff8376354": "Ponowne uruchomienia",
+  "4e29f897c592f283": "Liczba prób automatycznego ponownego uruchomienia. Ręczne ponowne uruchomienie pamięci zeruje licznik.",
+  "a7f39bb12391d83b": "Pamięć została ponownie uruchomiona.",
+  "46498da3581bf5d6": "Przyczyna niedostępna.",
+  "71ebc48ada52f182": "Otwórz środowiska",
+  "7e9bea8f5ce0f875": "Zapisane dane zostały zachowane.",
+  "a12a5b126c658c44": "Wyłączenie pamięci nie usuwa zapisanych danych.",
+  "c2ac17b507447e59": "Tylko do odczytu. Nie masz uprawnień do zmiany pamięci.",
+  "8926cd2b89fd6a50": "Sprawdź stan",
   "80d7f39019e4e48e": "Oś czasu zasobów",
   "06d87201cb53cc1f": "Drzewo procesów na żywo",
   "306998211e8d0b54": "We/wy instrumentowanej aplikacji",
@@ -23735,6 +23828,7 @@
   "c1d65ff684515b18": "Zaplanowane zadania",
   "6d094f19f872ffda": "Narzędzia",
   "d539069ef50b4453": "Kontrola wersji i zgłoszenia",
+  "d35254d57d471af6": "Integracje",
   "e3c934558953f8ae": "Udostępnianie i dostęp",
   "cb42df13dee0dc91": "Sekrety",
   "bc8eac5a8919c85d": "Konserwacja",

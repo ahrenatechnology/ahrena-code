@@ -1205,6 +1205,48 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Actions d’agents listées",
+  "b12472695e39c81f": "Tentative de listage des actions d’agents",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Application de ", ["count"], " action d’agent"],
+        "other": ["Application de ", ["count"], " actions d’agents"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d’application de ", ["count"], " action d’agent"],
+        "other": ["Tentative d’application de ", ["count"], " actions d’agents"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Annulation de ", ["count"], " action d’agent"],
+        "other": ["Annulation de ", ["count"], " actions d’agents"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d’annulation de ", ["count"], " action d’agent"],
+        "other": ["Tentative d’annulation de ", ["count"], " actions d’agents"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",
@@ -18485,6 +18527,41 @@
   "ff9d2512282e9aa9": "Ahrena Code est un fork non officiel basé sur le code source de T3 Code. Il n’est ni affilié, ni approuvé, ni maintenu par T3 Tools, Inc. Code original © 2026 T3 Tools Inc., distribué sous licence MIT.",
   "dfabc4c20ab78d41": "Aucune licence ne correspond à cette recherche.",
   "a6f0345697704afa": "Chargement des mentions open source…",
+  "b78b9316542e53ef": "Le service de mémoire est indisponible.",
+  "b770cac45c056d2d": "Le service de mémoire n’a pas pu démarrer.",
+  "b655b0703dfda8db": "La limite de redémarrages est atteinte.",
+  "5790844f8e9778b6": "Le stockage de la mémoire est indisponible.",
+  "9f7e11e10f43ec0f": "Redémarrer",
+  "34a625eddce02982": "Désactiver",
+  "88be8eedf6b04737": "Réactiver",
+  "0de57424b84bc3ed": "Impossible de modifier l’accès à la mémoire.",
+  "44730d59e22824a2": "Impossible de redémarrer la mémoire.",
+  "4bdac3dca0a8968e": "Impossible de désactiver la mémoire.",
+  "aa7d5aac455eace6": "Impossible de réactiver la mémoire.",
+  "c764f87ad39d568a": "En cours d’exécution",
+  "10cc6d5b955bf51e": "Échec",
+  "e39a4cfd21285483": "Désactivée",
+  "007d4b865c68a6d9": "Désactivation…",
+  "ed201e2f4662409b": "Réactivation…",
+  "99cceb2f1f1323a6": "Protégée",
+  "267cbcee8e663108": "Partagée",
+  "346ed5284d5cbd89": "Désactivée",
+  "5e54c948e8e99bda": "Tout fournisseur peut recevoir la mémoire du projet, même si Ahrena ne peut pas bloquer les appels d’outils avant leur exécution. Les outils externes peuvent aussi la recevoir. Une modification ultérieure ne peut pas annuler les envois précédents.",
+  "62237cc959b806d7": "Par défaut. Seuls les fournisseurs dont Ahrena peut bloquer les appels d’outils avant leur exécution peuvent lire la mémoire du projet.",
+  "d264991044b9b1d1": "Empêche tout nouvel accès et conserve les données enregistrées.",
+  "716d13d69c4c8b09": "Accès à la mémoire",
+  "ace0be72b222ecd8": "Le changement concerne les accès futurs dans cet environnement. La mémoire peut être brièvement indisponible au redémarrage.",
+  "468963f08a71c577": "Partager la mémoire du projet ?",
+  "5a66eafc7605989f": "Partager la mémoire",
+  "000a34b957bc7be5": "Sélectionnez un environnement pour consulter la mémoire.",
+  "b35be78633557ce4": "Vérification de la mémoire…",
+  "d084357442c9f937": "Vous n’avez pas l’autorisation de consulter la mémoire dans cet environnement.",
+  "37d6ddcf07148df5": "La mémoire d’Ahrena est indisponible dans cet environnement.",
+  "62bada3dfeeb4180": "Impossible de consulter la mémoire de cet environnement.",
+  "3ac36ee9b4b19518": "Impossible de confirmer le résultat. Vérifiez l’état avant de réessayer.",
+  "0e75583ae56f87a9": "Mémoire d’Ahrena",
+  "f21c4c5101fed998": "Les modifications s’appliquent à tous les clients connectés à cet environnement.",
+  "9e7e87cb94193227": "État",
   "b52370a0dcac31a2": "Rejouer l’aperçu de l’animation du panneau",
   "1ecf552066a9867c": ["Envoyer ", ["signal"]],
   "7048eb1a797cac72": [
@@ -19261,6 +19338,14 @@
   "b827f227bca31cd9": "Inaccessible",
   "4e7ae2fa84e3341d": "Sidecar",
   "7e1a2c0ff8376354": "Redémarrages",
+  "4e29f897c592f283": "Compte les tentatives de redémarrage automatique. Le compteur revient à zéro lorsque vous redémarrez la mémoire manuellement.",
+  "a7f39bb12391d83b": "Mémoire redémarrée.",
+  "46498da3581bf5d6": "Motif indisponible.",
+  "71ebc48ada52f182": "Ouvrir les environnements",
+  "7e9bea8f5ce0f875": "Les données enregistrées ont été conservées.",
+  "a12a5b126c658c44": "La désactivation de la mémoire conserve les données enregistrées.",
+  "c2ac17b507447e59": "Lecture seule. Vous n’avez pas l’autorisation de modifier la mémoire.",
+  "8926cd2b89fd6a50": "Vérifier l’état",
   "80d7f39019e4e48e": "Chronologie des ressources",
   "06d87201cb53cc1f": "Arborescence des processus actifs",
   "306998211e8d0b54": "E/S applicatives instrumentées",
@@ -22294,6 +22379,7 @@
   "c1d65ff684515b18": "Tâches planifiées",
   "6d094f19f872ffda": "Outils",
   "d539069ef50b4453": "Versions et tickets",
+  "d35254d57d471af6": "Intégrations",
   "e3c934558953f8ae": "Partage et accès",
   "cb42df13dee0dc91": "Secrets",
   "bc8eac5a8919c85d": "Maintenance",

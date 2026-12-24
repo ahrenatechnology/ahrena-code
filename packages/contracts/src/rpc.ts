@@ -534,6 +534,14 @@ import {
   HomeWidgetListResult,
 } from "./homeWidget.ts";
 import {
+  AgentAction,
+  AgentActionError,
+  AgentActionFailure,
+  AgentActionListInput,
+  AgentActionListResult,
+  AgentActionTargetInput,
+} from "./agentAction.ts";
+import {
   SecretRequestAnswerInput,
   SecretRequestError,
   SecretStorePastedInput,
@@ -707,6 +715,9 @@ export const WS_METHODS = {
   peerLinksThreadItem: "peerLinks.threadItem",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
+  serverGetOwnedMemoryStatus: "server.getOwnedMemoryStatus",
+  serverSetOwnedMemoryEnabled: "server.setOwnedMemoryEnabled",
+  serverRestartOwnedMemory: "server.restartOwnedMemory",
   serverGetSettings: "server.getSettings",
   chatGroupsSync: "chatGroups.sync",
   serverUpdateSettings: "server.updateSettings",
@@ -752,6 +763,12 @@ export const WS_METHODS = {
   workflowsGraph: "workflows.graph",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
+  agentActionsList: "agentActions.list",
+  agentActionsApply: "agentActions.apply",
+  agentActionsDismiss: "agentActions.dismiss",
+  agentActionsRestore: "agentActions.restore",
+  agentActionsUndo: "agentActions.undo",
+  agentActionsSubscribe: "agentActions.subscribe",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
@@ -1238,6 +1255,51 @@ const WsPeerLinksPairLinkRpc = Rpc.make(WS_METHODS.peerLinksPairLink, {
 const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, {
   payload: PeerLinkRequestAnswerInput,
   error: Schema.Union([PeerLinkRequestError, EnvironmentAuthorizationError]),
+});
+
+export const OwnedMemoryMode = Schema.Literals(["protected", "shared", "disabled"]);
+export type OwnedMemoryMode = typeof OwnedMemoryMode.Type;
+
+const ownedMemorySettings = Schema.Struct({
+  enabled: Schema.Boolean,
+  mode: Schema.optionalKey(OwnedMemoryMode),
+});
+const consistentMemoryMode = Schema.makeFilter<typeof ownedMemorySettings.Type>(
+  ({ enabled, mode }) =>
+    mode === undefined || enabled === (mode !== "disabled") || "Memory mode conflicts with enabled",
+);
+
+export const OwnedMemoryStatus = Schema.Struct({
+  ...ownedMemorySettings.fields,
+  state: Schema.Literals(["disabled", "starting", "ready", "restarting", "unavailable"]),
+  restartCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  reason: Schema.NullOr(
+    Schema.Literals([
+      "runtime_unavailable",
+      "start_failed",
+      "restart_limit",
+      "storage_unavailable",
+    ]),
+  ),
+}).check(consistentMemoryMode);
+export type OwnedMemoryStatus = typeof OwnedMemoryStatus.Type;
+
+const WsServerGetOwnedMemoryStatusRpc = Rpc.make(WS_METHODS.serverGetOwnedMemoryStatus, {
+  payload: Schema.Struct({}),
+  success: OwnedMemoryStatus,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerSetOwnedMemoryEnabledRpc = Rpc.make(WS_METHODS.serverSetOwnedMemoryEnabled, {
+  payload: ownedMemorySettings.check(consistentMemoryMode),
+  success: OwnedMemoryStatus,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerRestartOwnedMemoryRpc = Rpc.make(WS_METHODS.serverRestartOwnedMemory, {
+  payload: Schema.Struct({}),
+  success: OwnedMemoryStatus,
+  error: EnvironmentAuthorizationError,
 });
 
 // No in-tree caller; installed Swift TestFlight builds still request it.
@@ -2831,6 +2893,43 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
+const WsAgentActionsListRpc = Rpc.make(WS_METHODS.agentActionsList, {
+  payload: AgentActionListInput,
+  success: AgentActionListResult,
+  error: Schema.Union([AgentActionError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentActionsApplyRpc = Rpc.make(WS_METHODS.agentActionsApply, {
+  payload: AgentActionTargetInput,
+  success: AgentAction,
+  error: Schema.Union([AgentActionFailure, EnvironmentAuthorizationError]),
+});
+
+const WsAgentActionsDismissRpc = Rpc.make(WS_METHODS.agentActionsDismiss, {
+  payload: AgentActionTargetInput,
+  success: AgentAction,
+  error: Schema.Union([AgentActionFailure, EnvironmentAuthorizationError]),
+});
+
+const WsAgentActionsRestoreRpc = Rpc.make(WS_METHODS.agentActionsRestore, {
+  payload: AgentActionTargetInput,
+  success: AgentAction,
+  error: Schema.Union([AgentActionFailure, EnvironmentAuthorizationError]),
+});
+
+const WsAgentActionsUndoRpc = Rpc.make(WS_METHODS.agentActionsUndo, {
+  payload: AgentActionTargetInput,
+  success: AgentAction,
+  error: Schema.Union([AgentActionFailure, EnvironmentAuthorizationError]),
+});
+
+const WsAgentActionsSubscribeRpc = Rpc.make(WS_METHODS.agentActionsSubscribe, {
+  payload: Schema.Struct({}),
+  success: AgentAction,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsHomeWidgetsSubscribeRpc = Rpc.make(WS_METHODS.homeWidgetsSubscribe, {
   payload: HomeWidgetListInput,
   success: HomeWidgetListResult,
@@ -2958,6 +3057,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRunStorageCleanupRpc,
   WsServerGetStorageCleanupReportRpc,
   WsServerGetDatabaseStorageRpc,
+  WsServerGetOwnedMemoryStatusRpc,
+  WsServerSetOwnedMemoryEnabledRpc,
+  WsServerRestartOwnedMemoryRpc,
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsChatGroupsSyncRpc,
@@ -3017,6 +3119,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsDeleteDefinitionRpc,
   WsWorkflowsGraphRpc,
   WsScheduledTasksSubscribeRpc,
+  WsAgentActionsListRpc,
+  WsAgentActionsApplyRpc,
+  WsAgentActionsDismissRpc,
+  WsAgentActionsRestoreRpc,
+  WsAgentActionsUndoRpc,
+  WsAgentActionsSubscribeRpc,
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,

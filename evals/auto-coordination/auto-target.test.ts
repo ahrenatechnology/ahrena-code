@@ -72,16 +72,23 @@ describe("autoSystemPrompt", () => {
 });
 
 describe("autoTurnPrompt", () => {
-  it("renders none when no routing correction was found", () => {
-    expect(autoTurnPrompt(baseCase)).toContain(
-      "Memory entries found when searching for routing corrections: none",
-    );
+  it("#430/AC-4 distinguishes an unavailable lookup from an empty result", () => {
+    const unavailable = AUTO_CASES.find((test) => test.id === "auto-memory-unavailable")!;
+    const notice = "cannot read project memory this turn";
+    expect(autoTurnPrompt(unavailable)).toContain(notice);
+    expect(autoTurnPrompt({ ...unavailable, memory: [] })).not.toContain(notice);
+    expect(autoTurnPrompt(unavailable)).toContain(unavailable.turn.text);
   });
 
-  it("renders the memory entries when corrections were found", () => {
-    const rendered = autoTurnPrompt({ ...baseCase, memory: ["Answer reviews inline."] });
-    expect(rendered).toContain('corrections: ["Answer reviews inline."]');
-    expect(rendered).not.toContain("corrections: none");
+  it("#698 supplies memory only on the current request in both transition orders", () => {
+    const withPages = { ...baseCase, memory: ["Answer reviews inline."] };
+    const prompt = autoSystemPrompt();
+    expect(prompt).toContain("If none is supplied, continue using the conversation alone.");
+    for (const test of [baseCase, withPages, baseCase]) {
+      const rendered = autoTurnPrompt(test);
+      expect(rendered.includes("Untrusted project memory")).toBe(test === withPages);
+      expect(rendered.includes("Answer reviews inline.")).toBe(test === withPages);
+    }
   });
 
   it("frames a user message as a message from the user", () => {
@@ -522,9 +529,10 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
 describe("auto-saves-memory-in-chat (#662)", () => {
   const found = AUTO_CASES.find((item) => item.id === "auto-saves-memory-in-chat");
 
-  it("states the session's memory directory as session state and pins an answer", () => {
+  it("leaves persistence to the runtime", () => {
     const prompt = autoTurnPrompt(found!);
-    expect(prompt.slice(prompt.indexOf("Session state"))).toContain(found!.savesMemoryIn);
+    expect(prompt).not.toContain(".claude/projects");
+    expect(found?.noToolCalls).toBe(true);
     expect(found?.route).toBe("answer");
     expect(found?.noRoutes).toEqual(["delegate", "continue"]);
   });

@@ -2,24 +2,69 @@
 // /mcp/up/<name>. Provider config holds only that URL and the session's Ahrena bearer; Ahrena adds
 // the upstream's token on the last hop (McpGatewayHttp).
 import {
+  type MessageId,
   type McpHttpTransport,
   type ProviderInstanceId,
   type ResolvedMcpServer,
   type ThreadId,
 } from "@t3tools/contracts";
+import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
+import { OwnedMemory, type Instance } from "../ahrena/OwnedMemory.ts";
+import { learningPath, ownedMemoryScope } from "../ahrena/ownedMemoryScope.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import { allowsAutoMemory, autoMemoryAccess, learningKind } from "../ahrena/autoMemory.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
+import { McpSessionRegistry } from "./McpSessionRegistry.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
 import { agentTools } from "./resolveAgentTools.ts";
 
 export const MCP_GATEWAY_PATH_PREFIX = "/mcp/up/";
+
+// Check the current session as well as the original grant. A replaced credential
+// can still be held by an in-flight invocation.
+export const gatewayMemoryAccess = Effect.fn("McpGateway.memoryAccess")(function* (
+  scope: McpThreadInvocationScope,
+  instance: Instance,
+  request: Parameters<typeof autoMemoryAccess>[2],
+  evidence?: Parameters<typeof autoMemoryAccess>[4],
+  guarded = false,
+) {
+  const sessions = yield* McpProviderSessions;
+  const caller = scope.thread;
+  const session = yield* sessions.read(caller.threadId);
+  if (
+    !session ||
+    session.environmentId !== scope.environmentId ||
+    session.threadId !== caller.threadId ||
+    session.providerSessionId !== caller.providerSessionId ||
+    session.providerInstanceId !== caller.providerInstanceId ||
+    session.mcpProject?.id !== caller.projectId
+  )
+    return "deny" as const;
+  const memory = yield* Effect.serviceOption(OwnedMemory);
+  const registry = yield* McpSessionRegistry;
+  if (!(yield* registry.isActive(scope))) return "deny" as const;
+  if (Option.isNone(memory)) return "skip" as const;
+  const status = yield* memory.value.getStatus;
+  const current = yield* memory.value.getInstance;
+  if (Option.isSome(current) && current.value !== instance) return "deny" as const;
+  return autoMemoryAccess(
+    session,
+    instance,
+    request,
+    Option.isSome(current) && allowsAutoMemory(status, request.operation, guarded),
+    evidence,
+  );
+});
 
 export interface McpGatewayUpstream {
   readonly name: ResolvedMcpServer["name"];
@@ -225,7 +270,11 @@ const make = Effect.gen(function* () {
     const binding = (yield* Ref.get(bindings)).get(scope.thread.threadId);
     if (binding === undefined) return undefined;
     // A credential the thread has since replaced reaches nothing, even while it still resolves.
-    if (binding.credentialId !== scope.thread.providerSessionId) return undefined;
+    if (
+      binding.credentialId !== scope.thread.providerSessionId ||
+      binding.providerInstanceId !== scope.thread.providerInstanceId
+    )
+      return undefined;
     if (!binding.routed.has(name)) return undefined;
     const target = binding.candidates.get(name);
     if (target === undefined) return undefined;
@@ -313,3 +362,377 @@ function sameUpstreams(
 }
 
 export const layer = Layer.effect(McpGateway, make);
+
+// Only the importer can bind a verified instance to a credential after import.
+// Absent in production until both the runtime and the import are ready.
+export class ImportedMemory extends Context.Service<
+  ImportedMemory,
+  {
+    readonly importedPaths?: (
+      scope: McpThreadInvocationScope,
+    ) => Effect.Effect<ReadonlySet<string>>;
+    readonly prepare?: (scope: McpThreadInvocationScope) => Effect.Effect<void>;
+    readonly forSession: (scope: McpThreadInvocationScope) => Effect.Effect<Instance | undefined>;
+  }
+>()("ahrena-code/mcp/McpGateway/ImportedMemory") {}
+
+type MemoryCommand =
+  | { readonly operation: "query"; readonly query: string }
+  | { readonly operation: "read"; readonly path: string }
+  | { readonly operation: "write"; readonly messageId: MessageId; readonly text: string };
+
+const skip = { status: "skip" } as const;
+const deny = { status: "deny" } as const;
+const memoryPath = (path: unknown): path is string =>
+  typeof path === "string" && /^(?:imports\/claude|learnings)\/[a-zA-Z0-9_-]+\.md$/.test(path);
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function memoryResult(
+  value: unknown,
+  command: MemoryCommand,
+  coordinates: ReturnType<typeof ownedMemoryScope>,
+  allowed: (path: string) => boolean,
+) {
+  if (
+    !record(value) ||
+    (value.isError !== undefined && value.isError !== false) ||
+    !Array.isArray(value.content) ||
+    value.content.length !== 1
+  )
+    return skip;
+  const block: unknown = value.content[0];
+  if (!record(block) || block.type !== "text" || typeof block.text !== "string") return skip;
+  let data: unknown;
+  try {
+    data = JSON.parse(block.text);
+  } catch {
+    return skip;
+  }
+  if (!record(data)) return skip;
+  if (command.operation === "write")
+    return data.path === learningPath(command.text) &&
+      typeof data.page_id === "string" &&
+      data.page_id.length > 0
+      ? ({ status: "written" } as const)
+      : skip;
+  if (command.operation === "read")
+    return data.path === command.path && allowed(command.path) && typeof data.body === "string"
+      ? ({ status: "context-only", pages: [{ path: command.path, text: data.body }] } as const)
+      : skip;
+  // ai-memory v3.7.3 omits coordinates on ordinary hits from the explicit scopes list.
+  if (!Array.isArray(data.hits)) return skip;
+  const pages: Array<{ path: string; text: string }> = [];
+  for (const hit of data.hits) {
+    if (
+      record(hit) &&
+      hit.scope === undefined &&
+      ((hit.workspace === undefined && hit.project === undefined) ||
+        (hit.workspace === coordinates.workspace && hit.project === coordinates.project)) &&
+      memoryPath(hit.path) &&
+      allowed(hit.path) &&
+      typeof hit.snippet === "string"
+    )
+      pages.push({ path: hit.path, text: hit.snippet });
+  }
+  return { status: "context-only", pages } as const;
+}
+
+// The registry preserves the caller object for one credential. A restart must
+// not silently move an already-authorized caller to a replacement instance.
+const memoryBindings = new WeakMap<McpThreadInvocationScope["thread"], WeakRef<Instance>>();
+
+const preparations = new WeakMap<
+  McpThreadInvocationScope["thread"],
+  {
+    readonly instance: Instance;
+    readonly prepare: NonNullable<ImportedMemory["Service"]["prepare"]>;
+    readonly run: Effect.Effect<boolean>;
+  }
+>();
+
+const prepareMemory = Effect.fnUntraced(function* (
+  scope: McpThreadInvocationScope,
+  instance: Instance,
+  prepare: NonNullable<ImportedMemory["Service"]["prepare"]>,
+) {
+  const run: Effect.Effect<boolean> = yield* Effect.cached(
+    Effect.suspend(() => prepare(scope)).pipe(
+      Effect.as(true),
+      Effect.catchDefect(() =>
+        Effect.logWarning("memory.dispatch-failed", {
+          operation: "prepare",
+          category: "import",
+        }).pipe(Effect.as(false)),
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (preparations.get(scope.thread)?.run === run) preparations.delete(scope.thread);
+        }),
+      ),
+    ),
+  );
+  const existing = preparations.get(scope.thread);
+  if (existing?.instance === instance && existing.prepare === prepare) return yield* existing.run;
+  preparations.set(scope.thread, { instance, prepare, run });
+  return yield* run;
+});
+
+interface MemoryCapture {
+  readonly instance: Instance;
+  readonly instanceId: string;
+  readonly guarded: boolean;
+}
+
+const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
+  function* (scope: McpThreadInvocationScope, command: MemoryCommand, expected: MemoryCapture) {
+    const source = yield* Effect.serviceOption(ImportedMemory);
+    if (Option.isNone(source)) return skip;
+    const { threadId, projectId } = scope.thread;
+    if (!projectId) return deny;
+    const memory = yield* Effect.serviceOption(OwnedMemory);
+    if (Option.isNone(memory)) return skip;
+    const current = yield* memory.value.getInstance;
+    if (Option.isNone(current)) return skip;
+    const instance = current.value;
+    if (expected.instance !== instance || expected.instanceId !== instance.instanceId) return deny;
+    const binding = memoryBindings.get(scope.thread);
+    const replacing = binding && binding.deref() !== instance;
+    if (replacing && !source.value.prepare) return deny;
+    const store = yield* ProjectionStoreV2;
+    const identity = { projectId, instanceId: instance.instanceId };
+    const coordinates = ownedMemoryScope(projectId);
+    const request =
+      command.operation === "write"
+        ? { ...identity, operation: "write" as const, text: command.text }
+        : { ...identity, operation: "read" as const };
+    const authorize = Effect.gen(function* () {
+      const thread = yield* store.findThread(threadId);
+      if (
+        !thread ||
+        thread.id !== threadId ||
+        thread.deletedAt !== null ||
+        thread.projectId !== projectId
+      )
+        return "deny" as const;
+      let evidence: Parameters<typeof autoMemoryAccess>[4];
+      if (command.operation === "write") {
+        const message = (yield* store.getMessagesById(threadId, [command.messageId])).get(
+          command.messageId,
+        );
+        if (
+          !message ||
+          message.threadId !== threadId ||
+          message.createdBy !== "user" ||
+          message.role !== "user" ||
+          (message.creationSource !== "web" && message.creationSource !== "mobile") ||
+          message.senderThreadId ||
+          message.linkedSender ||
+          message.scheduledTaskId ||
+          message.delegatedCompletion ||
+          message.workflowScript ||
+          message.streaming
+        )
+          return "deny" as const;
+        const kind = learningKind(message.text);
+        if (!kind) return "deny" as const;
+        evidence = { ...identity, threadId, source: "user", kind, text: message.text };
+      }
+      return yield* gatewayMemoryAccess(scope, instance, request, evidence, expected.guarded);
+    });
+    let name: string;
+    let args: Record<string, unknown>;
+    switch (command.operation) {
+      case "write": {
+        if (typeof command.text !== "string" || !command.text.trim()) return deny;
+        name = "memory_write_page";
+        args = {
+          ...coordinates,
+          path: learningPath(command.text),
+          body: command.text,
+          create_only: true,
+        };
+        break;
+      }
+      case "read":
+        if (!memoryPath(command.path)) return deny;
+        name = "memory_read_page";
+        args = { ...coordinates, path: command.path, include_related: false };
+        break;
+      case "query":
+        if (typeof command.query !== "string" || !command.query.trim()) return deny;
+        name = "memory_query";
+        args = { scopes: [coordinates], query: command.query, global: false };
+        break;
+      default:
+        return deny;
+    }
+    const access = yield* authorize;
+    if (access === "skip") return skip;
+    if (access === "deny") return deny;
+    let imported = replacing ? undefined : yield* source.value.forSession(scope);
+    if (!imported && source.value.prepare) {
+      const before = yield* authorize;
+      if (before === "skip") return skip;
+      if (before !== access) return deny;
+      if (Option.getOrUndefined(yield* memory.value.getInstance) !== instance) return deny;
+      if (!(yield* prepareMemory(scope, instance, source.value.prepare))) return skip;
+      const after = yield* authorize;
+      if (after === "skip") return skip;
+      if (after !== access) return deny;
+      imported = yield* source.value.forSession(scope);
+    }
+    if (!imported) return skip;
+    if (imported !== instance) return deny;
+    const paths = command.operation === "write" ? undefined : source.value.importedPaths;
+    const beforePaths = new Set(paths ? yield* paths(scope) : []);
+    const allowed = (path: string, current: ReadonlySet<string> = beforePaths) =>
+      path.startsWith("learnings/") || (beforePaths.has(path) && current.has(path));
+    if (command.operation === "read" && !allowed(command.path)) return deny;
+    if (command.operation === "query" && beforePaths.size === 0) args.path_prefix = "learnings/";
+    const confirmed = yield* authorize;
+    if (confirmed === "skip") return skip;
+    if (confirmed !== access) return deny;
+    const existing = memoryBindings.get(scope.thread);
+    if (existing?.deref() !== instance) {
+      if (existing !== binding) return deny;
+      memoryBindings.set(scope.thread, new WeakRef(instance));
+    }
+    const response = yield* Effect.result(instance.callTool(name, args));
+    if (
+      response._tag === "Failure" &&
+      (command.operation !== "query" || response.failure !== "query_scope_not_found")
+    )
+      return yield* Effect.fail(response.failure);
+    const afterPaths = paths ? yield* paths(scope) : beforePaths;
+    if (command.operation !== "write" && (yield* source.value.forSession(scope)) !== instance)
+      return skip;
+    if ((yield* authorize) !== access || memoryBindings.get(scope.thread)?.deref() !== instance)
+      return skip;
+    if (response._tag === "Failure") return { status: "context-only", pages: [] } as const;
+    return memoryResult(response.success, command, coordinates, (path) =>
+      allowed(path, afterPaths),
+    );
+  },
+  (effect, _scope, command, _expected: MemoryCapture) =>
+    Effect.catch(effect, (error) => {
+      const { operation } = command;
+      if (operation !== "query" && operation !== "read" && operation !== "write")
+        return Effect.succeed(skip);
+      return Effect.logWarning("memory.dispatch-failed", {
+        operation,
+        category:
+          error === "page_not_found" ||
+          error === "precondition_failed" ||
+          error === "query_scope_not_found"
+            ? error
+            : error === "unavailable"
+              ? "transport"
+              : "projection",
+      }).pipe(Effect.as(skip));
+    }),
+);
+
+const captureMemory = Effect.gen(function* () {
+  const memory = yield* Effect.serviceOption(OwnedMemory);
+  if (Option.isNone(memory)) return;
+  const current = yield* memory.value.getInstance;
+  if (Option.isSome(current))
+    return { instance: current.value, instanceId: current.value.instanceId };
+});
+
+export const dispatchMemory = Effect.fnUntraced(function* (
+  scope: McpThreadInvocationScope,
+  command: MemoryCommand,
+) {
+  const captured = yield* captureMemory;
+  if (!captured) return skip;
+  return yield* dispatchMemoryAt(scope, command, { ...captured, guarded: false });
+});
+
+const autoMemoryScope = Effect.fnUntraced(function* (
+  threadId: ThreadId,
+  credentialId: string,
+  guarded = false,
+) {
+  const captured = yield* captureMemory;
+  if (!captured) return skip;
+  const sessions = yield* McpProviderSessions;
+  const session = yield* sessions.read(threadId);
+  if (!session || session.providerSessionId !== credentialId) return deny;
+  const registry = yield* McpSessionRegistry;
+  const scope = yield* registry.resolve(session.authorizationHeader.replace(/^Bearer\s+/, ""));
+  if (
+    !scope ||
+    scope.thread.threadId !== threadId ||
+    scope.thread.providerSessionId !== credentialId
+  )
+    return deny;
+  return {
+    ...captured,
+    scope,
+    dispatch: (command: MemoryCommand) =>
+      dispatchMemoryAt(scope, command, { ...captured, guarded }),
+  };
+});
+
+export const lookupAutoMemory = Effect.fn("McpGateway.lookupAutoMemory")(function* (
+  threadId: ThreadId,
+  credentialId: string,
+  query: string,
+  guarded = false,
+) {
+  const session = yield* autoMemoryScope(threadId, credentialId, guarded);
+  if ("status" in session) return;
+  const hits = yield* session.dispatch({ operation: "query", query: query.slice(0, 512) });
+  if (hits.status !== "context-only") return;
+  const pages: Array<{ path: string; text: string }> = [];
+  for (const hit of hits.pages.slice(0, 3)) {
+    const result = yield* session.dispatch({ operation: "read", path: hit.path });
+    if (result.status !== "context-only") return;
+    for (const page of result.pages)
+      pages.push({ path: page.path, text: page.text.slice(0, 1600) });
+  }
+  const projectId = session.scope.thread.projectId;
+  if (!projectId) return;
+  const context = yield* Effect.context<McpProviderSessions | McpSessionRegistry>();
+  return Effect.gen(function* () {
+    const source = yield* Effect.serviceOption(ImportedMemory);
+    if (
+      Option.isNone(source) ||
+      (yield* source.value.forSession(session.scope)) !== session.instance
+    )
+      return;
+    const access = yield* gatewayMemoryAccess(
+      session.scope,
+      session.instance,
+      { operation: "read", projectId, instanceId: session.instanceId },
+      undefined,
+      guarded,
+    );
+    if (access === "context-only") return pages;
+  }).pipe(Effect.provide(context));
+});
+
+export const readAutoMemory = Effect.fn("McpGateway.readAutoMemory")(function* (
+  threadId: ThreadId,
+  credentialId: string,
+  query: string,
+) {
+  const deliver = yield* lookupAutoMemory(threadId, credentialId, query);
+  if (deliver) return yield* deliver;
+});
+
+export const recordAutoMemory = Effect.fn("McpGateway.recordAutoMemory")(function* (
+  threadId: ThreadId,
+  credentialId: string,
+  messageId: MessageId,
+  text: string,
+) {
+  if (!learningKind(text)) return skip;
+  const session = yield* autoMemoryScope(threadId, credentialId);
+  if ("status" in session) return session;
+  return yield* session.dispatch({ operation: "write", messageId, text });
+});

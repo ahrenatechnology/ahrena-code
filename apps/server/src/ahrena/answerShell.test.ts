@@ -781,9 +781,9 @@ describe("#662 more programs that run the command their arguments name", () => {
   ])("needs the ask for %j", expectAll("needs-ask"));
 });
 
-describe("#662 the session's memory directory is not protected configuration", () => {
-  it("allows a write there, and not to the settings beside it", () => {
-    expect(judge("echo note >> ~/.claude/projects/p/memory/MEMORY.md")).toBe("allowed");
+describe("#662 memory directories are protected", () => {
+  it("protects memory and the settings beside it", () => {
+    expect(judge("echo note >> ~/.claude/projects/p/memory/MEMORY.md")).toBe("needs-ask");
     expect(judge("echo x > ~/.claude/settings.json")).toBe("needs-ask");
   });
 
@@ -791,8 +791,7 @@ describe("#662 the session's memory directory is not protected configuration", (
   const judgeCustom = (command: string) =>
     judgeAnswerShell(command, {
       ...OPTIONS,
-      memoryRoot: NodePath.join(custom, "projects"),
-      memoryProject: "p",
+      claudeConfigDirs: [custom],
     });
 
   it.each(["settings.json", "settings.local.json", "hooks/h.py", "CLAUDE.md", ".claude.json"])(
@@ -802,8 +801,8 @@ describe("#662 the session's memory directory is not protected configuration", (
     },
   );
 
-  it("allows the session's own memory folder of that directory", () => {
-    expect(judgeCustom(`echo note >> ${custom}/projects/p/memory/MEMORY.md`)).toBe("allowed");
+  it("protects memory in a custom directory", () => {
+    expect(judgeCustom(`echo note >> ${custom}/projects/p/memory/MEMORY.md`)).toBe("needs-ask");
   });
 });
 

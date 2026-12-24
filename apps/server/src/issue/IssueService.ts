@@ -250,6 +250,9 @@ export class IssueService extends Context.Service<
     ) => Effect.Effect<IssueCandidates, IssueError>;
     readonly create: (input: IssueCreateInput) => Effect.Effect<IssueCreateResult, IssueError>;
     readonly comment: (input: IssueCommentInput) => Effect.Effect<void, IssueError>;
+    readonly editComment: (
+      input: IssueRef & { readonly commentId: string; readonly body: string },
+    ) => Effect.Effect<void, IssueError>;
     readonly update: (input: IssueUpdateInput) => Effect.Effect<void, IssueError>;
     readonly setState: (input: IssueSetStateInput) => Effect.Effect<void, IssueError>;
     /** Puts labels on and takes them off, over the set read in the same call. */
@@ -884,6 +887,27 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  const editComment: IssueService["Service"]["editComment"] = (input) =>
+    requireWritable(input, "editComment").pipe(
+      Effect.flatMap((project) =>
+        project.api.editComment === undefined || !project.api.capabilities.editComments
+          ? Effect.fail(unsupported("editComment", "editing comments"))
+          : project.api
+              .editComment({
+                cwd: project.project.workspaceRoot,
+                host: project.host,
+                scope: project.scope,
+                key: input.key,
+                commentId: input.commentId,
+                body: input.body,
+              })
+              .pipe(
+                Effect.mapError(toIssueError("editComment")),
+                Effect.ensuring(invalidateDetail(project, input.key)),
+              ),
+      ),
+    );
+
   const update: IssueService["Service"]["update"] = (input) =>
     requireWritable(input, "update").pipe(
       Effect.flatMap((project) => {
@@ -1259,6 +1283,7 @@ const make = Effect.gen(function* () {
     candidates: interactive(traced("candidates", candidates)),
     create: interactive(traced("create", create)),
     comment: interactive(traced("comment", comment)),
+    editComment: interactive(traced("editComment", editComment)),
     update: interactive(traced("update", update)),
     setState: interactive(traced("setState", setState)),
     updateLabels: interactive(updateLabels),
