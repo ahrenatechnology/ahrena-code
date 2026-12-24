@@ -93,7 +93,6 @@ test("an HTML entity is not an issue reference", () => {
   assert.equal(evaluate({ changedFiles: [adapter], body }).errors.length, 1);
 });
 
-// The Actions runner also ends a line at a lone CR, ignores leading whitespace and reads `##[` anywhere.
 function workflowCommands(result) {
   const { stdout, stderr } = outputLines(result);
   return [...stdout, ...stderr]
