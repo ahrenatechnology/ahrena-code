@@ -21,6 +21,7 @@ import {
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_ANSWER_REFUSAL,
   AUTO_EXPORT_REFUSAL,
+  AUTO_GUARD_REFUSED_KIND,
   AUTO_RESTRICTED_WRITE_REFUSAL,
   AUTO_USER_FILES_INSTRUCTION,
   AUTO_READ_ONLY_ACCEPTED_EXAMPLES,
@@ -160,12 +161,101 @@ describe("Auto coordination tools", () => {
   );
 
   it("counts a tool of an external server, even one named like an app tool, as work", () => {
-    expect(isAutoSpecialistAction(item("mcp__slack__search"))).toBe(true);
+    expect(isAutoSpecialistAction(item("mcp__slack__create_channel"))).toBe(true);
     expect(isAutoSpecialistAction(item("mcp__linear__delegate_task"))).toBe(true);
-    expect(isAutoSpecialistAction(item("tool_call", { name: "mcp__slack__search" }))).toBe(true);
+    expect(isAutoSpecialistAction(item("tool_call", { name: "mcp__slack__create_channel" }))).toBe(
+      true,
+    );
     expect(isAutoSpecialistAction(item("tool_call", {}))).toBe(true);
     expect(isAutoSpecialistAction(item("brand_new_third_party_tool"))).toBe(true);
   });
+});
+
+describe("Auto consult turn, connector calls", () => {
+  const guardOf = (action: "consult" | "blocked", memoryRoot?: string) =>
+    autoAnswerGuardFor(
+      {
+        taskId: NodeId.make("task"),
+        kind: "status",
+        runtimeDecision: { requestId: MessageId.make("request"), action, context: "Consulted." },
+      },
+      "request",
+      CHECKOUT,
+      async () => false,
+      ATTACHMENTS,
+      SCRATCH_STATE,
+      { userFiles: true },
+      undefined,
+      undefined,
+      memoryRoot,
+    )!;
+  const reads = [
+    "mcp__claude_ai_Slack__slack_read_thread",
+    "mcp__claude_ai_Gmail__search_threads",
+    "mcp__linear__get_issue",
+    "mcp__slack__search",
+  ];
+  const others = [
+    "mcp__claude_ai_Slack__slack_send_message",
+    "mcp__linear__create_issue",
+    "mcp__linear__get_or_create_issue",
+    "mcp__warehouse__query",
+    "mcp__browser__fetch",
+    "mcp__vendor__frobnicate",
+  ];
+  const calls = (name: string): ReadonlyArray<[string, unknown]> => [
+    [name, {}],
+    ["mcp__ahrena-code__tool_call", { name, arguments: {} }],
+  ];
+
+  it.each(reads)("#694/AC-1 lets %s run and does not count it as work", async (name) => {
+    for (const [toolName, input] of calls(name)) {
+      expect(isAutoSpecialistAction(item(toolName, input)), toolName).toBe(false);
+      for (const action of ["consult", "blocked"] as const)
+        expect(await guardOf(action)(toolName, input), toolName).toBe(null);
+    }
+  });
+
+  it.each(others)("#694/AC-3 refuses %s before it runs and counts it as work", async (name) => {
+    for (const [toolName, input] of calls(name)) {
+      expect(isAutoSpecialistAction(item(toolName, input)), toolName).toBe(true);
+      for (const action of ["consult", "blocked"] as const)
+        expect(await guardOf(action)(toolName, input), toolName).toBe(
+          AUTO_RESTRICTED_WRITE_REFUSAL,
+        );
+    }
+  });
+
+  it("#694/AC-1 the guard and the post-turn check agree on a memory read", async () => {
+    const memoryRoot = NodePath.join(FIXTURE_HOME, ".claude", "projects");
+    const name = "mcp__ai-memory__memory_query";
+    for (const [toolName, input] of calls(name)) {
+      expect(isAutoSpecialistAction(item(toolName, input), { memoryRoot }), toolName).toBe(false);
+      expect(await guardOf("consult", memoryRoot)(toolName, input), toolName).toBe(null);
+    }
+  });
+
+  const failed = (toolNonExecutionKind?: string) =>
+    decodeItem({
+      ...item("task_status"),
+      type: "command_execution",
+      status: "failed",
+      input: "gh run list; gh release list",
+      output: AUTO_RESTRICTED_WRITE_REFUSAL,
+      exitCode: 1,
+      ...(toolNonExecutionKind === undefined ? {} : { toolNonExecutionKind }),
+    });
+
+  it("#694/AC-2 does not count a call the runtime's guard refused", () => {
+    expect(isAutoSpecialistAction(failed(AUTO_GUARD_REFUSED_KIND))).toBe(false);
+  });
+
+  it.each([undefined, "permission-rule", "user-rejected", "interrupted", "cancelled", "declined"])(
+    "#694/AC-2 counts a failed command of non-execution kind %s",
+    (kind) => {
+      expect(isAutoSpecialistAction(failed(kind))).toBe(true);
+    },
+  );
 });
 
 describe("Auto turn item provenance", () => {
