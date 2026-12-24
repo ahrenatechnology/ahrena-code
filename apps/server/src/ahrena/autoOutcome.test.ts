@@ -1681,6 +1681,61 @@ describe("Auto specialist action, files written for the user", () => {
   const written = (path: string) =>
     fileChange(NodePath.basename(path), [{ operation: "create", path }]);
 
+  it("#698/AC-2 denies unknown Claude write roots before execution and in recorded actions", async () => {
+    const options = { ...OPTIONS, claudeConfigDirs: null, requestedOperationalAction: true };
+    const barrier = makeAutoWebBarrier({
+      ...options,
+      personTexts: async () => [],
+      correlationId: "fixture",
+      report: () => {},
+    });
+    const guards = [
+      makeAutoAnswerGuard(SCRATCH, noChildren, options),
+      restrictedGuardOf("consult", SCRATCH, null),
+      restrictedGuardOf("blocked", SCRATCH, null),
+      barrier.guard(),
+    ];
+    const path = NodePath.join(FIXTURE_HOME, "Documents", "note.md");
+    const args = {
+      htmlPath: NodePath.join(FIXTURE_HOME, "Documents", "page.html"),
+      outputPath: NodePath.join(FIXTURE_HOME, "Downloads", "note.pdf"),
+      format: "pdf",
+    };
+    const exports = [
+      ["mcp__ahrena-code__html_export", args],
+      ["mcp__ahrena-code__tool_call", { name: "html_export", arguments: args }],
+    ] as const;
+    const calls = [
+      ["Write", { file_path: path }],
+      ["Edit", { file_path: path }],
+      ["MultiEdit", { file_path: path }],
+      ["NotebookEdit", { notebook_path: path }],
+      ...exports,
+    ] as const;
+    for (const guard of guards) {
+      for (const [name, input] of calls)
+        expect.soft(await guard(name, input), name).toBeTypeOf("string");
+      expect(await guard("mcp__slack__search", { query: "fixture" })).toBeNull();
+    }
+    const answer = { requestedOperationalAction: true };
+    for (const [name, input] of calls)
+      expect
+        .soft(isAutoSpecialistAction(claudeItem(name, input), { ...options, answer }), name)
+        .toBe(true);
+    expect.soft(isAutoSpecialistAction(written(path), { ...options, answer })).toBe(true);
+
+    const known = { ...OPTIONS, claudeConfigDirs: [NodePath.join(FIXTURE_HOME, "Account")] };
+    const guard = () => makeAutoAnswerGuard(SCRATCH, noChildren, known);
+    expect.soft(isAutoSpecialistAction(written(path), options)).toBe(true);
+    expect(isAutoSpecialistAction(written(path), known)).toBe(false);
+    for (const [name, input] of exports) {
+      expect.soft(isAutoSpecialistAction(claudeItem(name, input), options)).toBe(true);
+      expect(isAutoSpecialistAction(claudeItem(name, input), known)).toBe(false);
+      expect(await guard()(name, input)).toBeNull();
+    }
+    expect(await guard()("Write", { file_path: path })).toBeNull();
+  });
+
   // The same check runs under consult, blocked and administrative coordination.
   it("#494/AC-1 does not count a file change whose every path is in a write root", () => {
     expect(isAutoSpecialistAction(written(NodePath.join(SCRATCH, "report.html")), OPTIONS)).toBe(

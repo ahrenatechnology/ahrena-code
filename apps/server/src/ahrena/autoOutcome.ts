@@ -327,7 +327,11 @@ export function isAutoSpecialistAction(
   if (item.type === "file_change") {
     if (removesOrMovesFile(item)) return true;
     const edits = fileEdits(item);
-    if (edits === null) return true;
+    if (
+      edits === null ||
+      edits.some(({ path }) => privateCall("Write", { file_path: path }, options))
+    )
+      return true;
     const creditsCreate = autoOffersUserFiles(item.nativeItemRef.driver);
     return !writesOnlyUserFiles(edits, options, options.created ?? new Set(), creditsCreate);
   }
@@ -802,15 +806,17 @@ function privateCall(name: string, input: unknown, options: ReadOnlyShellOptions
   const fields = recordOf(input);
   const paths = writtenPaths(name, input);
   const exported = exportFields(name, input);
+  if (
+    options.claudeConfigDirs === null &&
+    (paths !== null ||
+      exported !== null ||
+      ["Read", "NotebookRead", "Grep", "Glob", "Bash", "Monitor"].includes(name))
+  )
+    return true;
   if (exported || paths)
     return (exported ? [exported.htmlPath, exported.outputPath] : (paths ?? [])).some((file_path) =>
       resultMayHoldMemory("Read", { file_path }, options),
     );
-  if (
-    options.claudeConfigDirs === null &&
-    ["Read", "NotebookRead", "Grep", "Glob", "Bash", "Monitor"].includes(name)
-  )
-    return true;
   return resultMayHoldMemory(name, fields, options);
 }
 
