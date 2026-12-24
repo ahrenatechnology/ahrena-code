@@ -2830,6 +2830,8 @@ const reportToolResult =
   async (hookInput) => {
     if (hookInput.hook_event_name === "PostToolUse")
       observer.toolResult(hookInput.tool_name, hookInput.tool_input, hookInput.tool_response);
+    if (hookInput.hook_event_name === "PostToolUseFailure")
+      observer.toolFailure(hookInput.tool_name, hookInput.tool_input, hookInput.error);
     return {};
   };
 
@@ -3174,7 +3176,10 @@ export function makeClaudeQueryOptions(input: {
     hooks: {
       ...(input.autoToolObserver === undefined
         ? {}
-        : { PostToolUse: [{ hooks: [reportToolResult(input.autoToolObserver)] }] }),
+        : {
+            PostToolUse: [{ hooks: [reportToolResult(input.autoToolObserver)] }],
+            PostToolUseFailure: [{ hooks: [reportToolResult(input.autoToolObserver)] }],
+          }),
       PreToolUse: [
         { matcher: "Bash", hooks: [denyCdBeforeGit] },
         ...(ghGuard === undefined ? [] : [{ matcher: "Bash", hooks: [denyGhApiUse(ghGuard)] }]),
@@ -16335,6 +16340,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   autoToolObserver: {
                     toolResult: (toolName: string, toolInput: unknown, toolResponse: unknown) =>
                       autoToolObserver?.toolResult(toolName, toolInput, toolResponse),
+                    toolFailure: (toolName: string, toolInput: unknown, error: string) =>
+                      autoToolObserver?.toolFailure(toolName, toolInput, error),
                     memoryRecall: (memories) => autoToolObserver?.memoryRecall(memories),
                   },
                 }

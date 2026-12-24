@@ -1422,6 +1422,17 @@ export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarri
     }
   };
 
+  // What a call read is held whether it then succeeded or failed.
+  const rememberRead = (toolName: string, toolInput: unknown, answered: unknown): void => {
+    const relayed = resolveAhrenaMcpToolName(toolName) === "tool_call";
+    const target = relayed ? relayedTool(toolInput) : toolName;
+    if (
+      typeof target === "string" &&
+      resultMayHoldMemory(target, recordOf(toolInput), options.memoryRoot)
+    )
+      resultTexts(answered).forEach(remember);
+  };
+
   return {
     guard: (inner) => async (toolName, toolInput) => {
       const verdict = inner === undefined ? null : await inner(toolName, toolInput);
@@ -1436,19 +1447,20 @@ export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarri
     observer: {
       toolResult: (toolName, toolInput, toolResponse) => {
         try {
-          const relayed = resolveAhrenaMcpToolName(toolName) === "tool_call";
-          const target = relayed ? relayedTool(toolInput) : toolName;
-          if (
-            typeof target === "string" &&
-            resultMayHoldMemory(target, recordOf(toolInput), options.memoryRoot)
-          )
-            resultTexts(toolResponse).forEach(remember);
+          rememberRead(toolName, toolInput, toolResponse);
           const { hits, redirects } = addressesFrom(toolName, toolInput, toolResponse);
           // Only these two sources and a person's messages store a spelling, never the call's input.
           for (const url of hits) keepSpelling(found, url);
           for (const url of redirects) keepSpelling(redirected, url);
         } catch {
           // A result that cannot be read grants nothing.
+        }
+      },
+      toolFailure: (toolName, toolInput, error) => {
+        try {
+          rememberRead(toolName, toolInput, error);
+        } catch {
+          // As above; a failed call grants nothing either way.
         }
       },
       memoryRecall: (memories) => {

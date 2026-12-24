@@ -725,9 +725,11 @@ export type AutoAnswerVerdict =
       readonly omitted?: ReadonlyArray<string>;
     };
 
-/** What Auto's web-fetch checks are told of a turn's tool results. Neither call throws. */
+/** What Auto's web-fetch checks are told of a turn's tool results. No call throws. */
 export interface AutoToolObserver {
   readonly toolResult: (toolName: string, toolInput: unknown, toolResponse: unknown) => void;
+  /** A call that failed: its error text may hold what it read, and grants no address. */
+  readonly toolFailure: (toolName: string, toolInput: unknown, error: string) => void;
   /** Memory files the provider put in context without a tool call. */
   readonly memoryRecall: (
     memories: ReadonlyArray<{ readonly path: string; readonly content?: string | undefined }>,

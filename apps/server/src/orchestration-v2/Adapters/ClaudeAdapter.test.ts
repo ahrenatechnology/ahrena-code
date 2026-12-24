@@ -799,6 +799,7 @@ describe("ClaudeAdapter GitHub tool steering", () => {
         ...supervised,
         autoToolObserver: {
           toolResult: (...call) => seen.push(call),
+          toolFailure: (...call) => seen.push(call),
           memoryRecall: () => {},
         },
       });
@@ -819,6 +820,37 @@ describe("ClaudeAdapter GitHub tool steering", () => {
       assert.deepEqual(verdict, {});
       assert.deepEqual(seen, [["WebFetch", { url: "https://example.com/" }, { code: 200 }]]);
       assert.isUndefined(queryOptions(supervised).hooks?.PostToolUse);
+    }),
+  );
+
+  it.effect("#690/AC-4 reports each failed tool call of an Auto session to the web record", () =>
+    Effect.gen(function* () {
+      const failures: unknown[] = [];
+      const opened = queryOptions({
+        ...supervised,
+        autoToolObserver: {
+          toolResult: () => assert.fail("a failed call is no result"),
+          toolFailure: (...call) => failures.push(call),
+          memoryRecall: () => {},
+        },
+      });
+      const hook = opened.hooks?.PostToolUseFailure?.[0]?.hooks[0];
+      assert.isDefined(hook);
+      const verdict = yield* Effect.promise(() =>
+        hook!(
+          {
+            hook_event_name: "PostToolUseFailure",
+            tool_name: "Bash",
+            tool_input: { command: "exit 1" },
+            error: "Exit code 1",
+          } as never,
+          undefined,
+          { signal: new AbortController().signal },
+        ),
+      );
+      assert.deepEqual(verdict, {});
+      assert.deepEqual(failures, [["Bash", { command: "exit 1" }, "Exit code 1"]]);
+      assert.isUndefined(queryOptions(supervised).hooks?.PostToolUseFailure);
     }),
   );
 
@@ -6464,14 +6496,21 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
         });
         yield* h.harness.session.startTurn({
           ...input,
-          autoAnswerGuard: async (_toolName, toolInput) => {
+          autoAnswerGuard: async (toolName, toolInput) => {
             const { command } = toolInput as { readonly command: string };
-            if (command === "gh run list") return "Refused.";
+            if (toolName === "WebFetch" || command === "gh run list") return "Refused.";
             return command === "rewritten" ? { updatedInput: {}, omitted: [] } : null;
           },
         });
       });
-      const preToolUse = (toolUseId: string, command: string) => {
+      const preToolUse = (
+        toolUseId: string,
+        command: string,
+        tool: { name: string; input: Record<string, string> } = {
+          name: "Bash",
+          input: { command },
+        },
+      ) => {
         const hooks = (h.claude.latestOptions()!.hooks?.PreToolUse ?? [])
           .filter((matcher) => matcher.matcher === undefined)
           .flatMap((matcher) => matcher.hooks);
@@ -6480,8 +6519,8 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
             hook(
               {
                 hook_event_name: "PreToolUse",
-                tool_name: "Bash",
-                tool_input: { command },
+                tool_name: tool.name,
+                tool_input: tool.input,
                 tool_use_id: toolUseId,
                 session_id: NATIVE_SESSION,
                 transcript_path: "/transcript.jsonl",
@@ -6508,7 +6547,11 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       yield* preToolUse("toolu_rewritten", "rewritten");
       yield* preToolUse("toolu_ran", "pnpm test");
       yield* preToolUse("toolu_unsettled", "gh run list");
+      const fetch = { name: "WebFetch", input: { url: "https://example.com/" } };
+      yield* preToolUse("toolu_fetch", "", fetch);
       yield* h.claude.emitAll([
+        F.assistantToolUse({ id: "toolu_fetch", ...fetch }),
+        F.toolResult({ toolUseId: "toolu_fetch", isError: true, content: "Refused." }),
         ...failedCall("toolu_denied"),
         ...failedCall("toolu_rewritten"),
         ...failedCall("toolu_ran"),
@@ -6516,6 +6559,7 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       ]);
       yield* h.awaitTerminal(1);
       assert.equal(kindOf("toolu_denied"), AUTO_GUARD_REFUSED_KIND);
+      assert.equal(kindOf("toolu_fetch"), AUTO_GUARD_REFUSED_KIND);
       assert.isUndefined(kindOf("toolu_rewritten"));
       assert.isUndefined(kindOf("toolu_ran"));
 

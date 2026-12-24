@@ -2956,6 +2956,19 @@ describe("Auto web-fetch checks", () => {
     });
   });
 
+  describe("web fetch after a failed call", () => {
+    it("#690/AC-10 grants no address a failed call named or was asked for", async () => {
+      const { barrier, fetch } = turn();
+      const named = "https://error.example/p";
+      const asked = "https://asked.example/p";
+      barrier.observer.toolFailure("Bash", { command: "exit 1" }, `Redirect URL: ${named}`);
+      barrier.observer.toolFailure("WebSearch", { query: "q" }, named);
+      barrier.observer.toolFailure("WebFetch", { url: asked }, `Redirect URL: ${named}`);
+      assert.isString(await fetch(named));
+      assert.isString(await fetch(asked));
+    });
+  });
+
   describe("web fetch and secrets or personal data", () => {
     // Built by concatenation so that no secret scanner reads them.
     const token = ["gh", "p_", "a1B2c3D4e5F6g7H8"].join("");
@@ -3242,6 +3255,19 @@ describe("Auto web-fetch checks", () => {
       assert.include(refusal, "repeats text of a memory file");
       assert.notInclude(refusal, "heron");
       assert.notInclude(JSON.stringify(t.reports), "heron");
+    });
+
+    it("#690/AC-4 refuses an excerpt a failed command printed, and repeats none", async () => {
+      const t = turn([], options);
+      t.barrier.observer.toolFailure(
+        "Bash",
+        { command: `cat ${note}; exit 1` },
+        `Exit code 1\n${excerpt}`,
+      );
+      const refusal = await t.fetch(leak);
+      assert.include(refusal, "repeats text of a memory file");
+      assert.notInclude(refusal?.toLowerCase(), "orchid");
+      assert.notInclude(JSON.stringify(t.reports).toLowerCase(), "orchid");
     });
 
     const board = "https://boards.example.com/team/platform-roadmap-2027";
