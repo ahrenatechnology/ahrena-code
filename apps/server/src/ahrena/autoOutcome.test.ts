@@ -334,6 +334,8 @@ describe("Auto consult turn, built-in reads", () => {
     search("Grep", { pattern: "billing" }),
     search("Grep", { pattern: "billing", path: "src", glob: "*.{ts,tsx}" }),
     search("Glob", { pattern: "**/*.ts" }),
+    search("Glob", { pattern: "**/*.md", path: "../elsewhere" }),
+    search("Grep", { pattern: "x", path: "../elsewhere", glob: "*.ts" }),
   ];
   const guarded: ReadonlyArray<Call> = [
     read("a secret file", () => NodePath.join(CHECKOUT, ".env")),
@@ -365,6 +367,9 @@ describe("Auto consult turn, built-in reads", () => {
     search("Glob", { pattern: "/etc/*" }),
     search("Glob", { pattern: "src/to-home/**" }),
     search("Glob", { pattern: "**/.config/*", path: "../elsewhere" }),
+    search("Glob", { pattern: "**/.e*", path: "../elsewhere" }),
+    search("Grep", { pattern: "x", path: "../elsewhere", glob: "[.]env" }),
+    search("Glob", { pattern: "**/*.config/*", path: "../elsewhere" }),
     search("Glob", {}),
   ];
 
@@ -386,6 +391,23 @@ describe("Auto consult turn, built-in reads", () => {
       ).toBe(true);
     });
   });
+
+  it.each(["consult", "blocked"] as const)(
+    "#701/AC-1 searches by extension from a folder that is no checkout on a %s turn",
+    async (action) => {
+      const cwd = NodePath.join(fixtureBase, "elsewhere");
+      const judged = async (name: string, input: unknown) => [
+        await restrictedGuardOf(action, cwd)(name, input),
+        isAutoSpecialistAction(claudeItem(name, input), { cwd }),
+      ];
+      expect(await judged("Glob", { pattern: "**/*.md" })).toEqual([null, false]);
+      expect(await judged("Grep", { pattern: "x", glob: "*.ts" })).toEqual([null, false]);
+      expect(await judged("Glob", { pattern: "**/.e*" })).toEqual([
+        AUTO_RESTRICTED_WRITE_REFUSAL,
+        true,
+      ]);
+    },
+  );
 
   it("#701/AC-1 reads a memory file only where the run was offered its memory folder", async () => {
     const input = { file_path: MEMORY_INDEX };
@@ -422,6 +444,15 @@ describe("Auto consult turn, query and fetch connector calls", () => {
     ["mcp__claude_ai_Notion__notion-fetch", { id: "page-1" }],
     ["mcp__docs__search_and_fetch", { term: "billing" }],
     ["mcp__bq__get_query_results", { jobId: "job-1" }],
+    ["mcp__db__query", { sql: "SELECT * FROM t WHERE action = 'delete'" }],
+    ["mcp__db__query", { sql: "SELECT update_time FROM t" }],
+    ["mcp__db__query", { sql: 'SELECT "set", `drop`, [delete] FROM t' }],
+    ["mcp__db__query", { sql: "SELECT replace(name, 'a', 'b') FROM t -- update later" }],
+    ["mcp__db__query", { sql: "WITH a AS (SELECT 'it''s; a set') SELECT * /* drop */ FROM a" }],
+    ["mcp__db__query", { query: "invoices to delete this month" }],
+    ["mcp__api__query", { method: "GET", body: "x" }],
+    ["mcp__fetch__fetch", { url: "https://example.com/a" }],
+    ["mcp__query__query", { sql: "SELECT 1" }],
   ];
   const writes: ReadonlyArray<readonly [string, unknown]> = [
     ["mcp__db__query", { sql: "DELETE FROM invoices" }],
@@ -441,6 +472,24 @@ describe("Auto consult turn, query and fetch connector calls", () => {
     ["mcp__docs__search_and_fetch", { method: "PUT" }],
     ["mcp__db__query_and_update", {}],
     ["mcp__web__fetch_and_delete", {}],
+    ["mcp__db__query", { sql: "SELECT 1 DELETE FROM invoices" }],
+    ["mcp__db__query", { sql: "BEGIN DELETE FROM invoices END" }],
+    ["mcp__db__query", { query: "MATCH (n) DETACH DELETE n" }],
+    ["mcp__db__query", { query: "MATCH (n) SET n.paid = true" }],
+    ["mcp__db__query", { query: "MATCH (n) REMOVE n.paid" }],
+    ["mcp__db__query", { query: "MATCH (a)--(b) DELETE a" }],
+    ["mcp__db__query", { sql: "IF 1 = 1 EXEC dbo.purge" }],
+    ["mcp__db__query", { sql: "SELECT 'open DELETE FROM invoices" }],
+    ["mcp__db__query", { sql: "SELECT 1 /* open DELETE FROM invoices" }],
+    ["mcp__db__query", { sql: "SELECT 'a\\' DELETE FROM invoices -- '" }],
+    ["mcp__db__query", { sql: "SELECT 1 /*! DELETE FROM invoices */" }],
+    ["mcp__db__query", { sql: "SELECT count(*) -- don't\nSELECT 1 DELETE FROM a -- '" }],
+    ["mcp__db__query", { sql: "SELECT 1 # don't\nSELECT 2 DELETE FROM a # '" }],
+    ["mcp__api__query", { method: "DELETE" }],
+    ["mcp__api__query", { request: { http_method: "POST" } }],
+    ["mcp__fetch__fetch", { url: "https://example.com/a", method: "POST" }],
+    ["mcp__query__query", { sql: "DELETE FROM invoices" }],
+    ["mcp__query_delete__query_delete", {}],
   ];
   const calls = (name: string, input: unknown): ReadonlyArray<readonly [string, unknown]> => [
     [name, input],
@@ -458,6 +507,21 @@ describe("Auto consult turn, query and fetch connector calls", () => {
           AUTO_ANSWER_REFUSAL,
         );
     }
+  });
+
+  it.each(["mcp__fetch__fetch", "mcp__query__query"])(
+    "#701/AC-3 keeps %s refused on an answer turn",
+    async (name) => {
+      for (const [toolName, toolInput] of calls(name, {}))
+        expect(await makeAutoAnswerGuard(CHECKOUT, async () => false)(toolName, toolInput)).toBe(
+          AUTO_ANSWER_REFUSAL,
+        );
+    },
+  );
+
+  it("#701/AC-3 judges a very long argument in linear time", () => {
+    for (const unit of ["'\\", '"', "/*", "-- ", "[", " ", "\n", "copy a", "SELECT ("])
+      isAutoSpecialistAction(item("mcp__db__query", { sql: unit.repeat(100_000) }));
   });
 
   it.each(writes)("#701/AC-3 refuses %s %j and counts it as work", async (name, input) => {
@@ -478,7 +542,14 @@ describe("Auto consult turn, Codex connector calls", () => {
       toolSource: { key: sourceKey, name: "Server", kind: "integration" },
     });
 
-  it.each(["slack.slack_read_thread", "linear.get_issue", "drive.list_files", "warehouse.query"])(
+  it.each([
+    "slack.slack_read_thread",
+    "linear.get_issue",
+    "drive.list_files",
+    "warehouse.query",
+    "fetch.fetch",
+    "query.query",
+  ])(
     "#701/AC-2 does not count the read %s",
     (name) => {
       expect(isAutoSpecialistAction(codexCall(name))).toBe(false);

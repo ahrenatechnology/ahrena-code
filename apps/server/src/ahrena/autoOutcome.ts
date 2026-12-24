@@ -743,7 +743,8 @@ function hasWriteVerb(tokens: ReadonlyArray<string>): boolean {
 // A tool is refused unless its verb, the first word left once the server's own words
 // (`claude_ai_Slack` -> claude, ai, slack) are dropped from the front, is a read and no later
 // word is a write. A server word later in the name is judged like any other word. `moreReads` are
-// verbs the caller also takes as reads, first or later.
+// verbs the caller also takes as reads, first or later; one of them may be the server's own word
+// when the whole name is (`mcp__fetch__fetch`).
 function isRefusedUnderAnswer(
   toolName: string,
   memoryRoot?: string,
@@ -758,7 +759,8 @@ function isRefusedUnderAnswer(
   const serverTokens = new Set(nameTokens(server));
   const toolTokens = nameTokens(tool.join("__"));
   const firstOwn = toolTokens.findIndex((token) => !serverTokens.has(token));
-  const [verb, ...rest] = firstOwn === -1 ? [] : toolTokens.slice(firstOwn);
+  const verbAt = firstOwn === -1 && moreReads.has(toolTokens[0] ?? "") ? 0 : firstOwn;
+  const [verb, ...rest] = verbAt === -1 ? [] : toolTokens.slice(verbAt);
   if (verb === undefined || !(READ_VERBS.has(verb) || moreReads.has(verb))) return true;
   return hasWriteVerb(rest.filter((word) => !moreReads.has(word)));
 }
@@ -1076,8 +1078,9 @@ export const AUTO_RESTRICTED_WRITE_REFUSAL =
 
 // The pre-tool guard of a consult, blocked or administrative turn: it refuses a file write the
 // shared check refuses, a shell command that is not read-only, a connector call that is not a read
-// and a built-in read of a protected place. Every other call passes, including `ahrena_thread_send` and `delegate_task`, which are the
-// real path; the post-turn check still judges those turns' other limits.
+// and a built-in read of a protected place. Every other call passes, including
+// `ahrena_thread_send` and `delegate_task`, which are the real path; the post-turn check still
+// judges those turns' other limits.
 function makeAutoRestrictedWriteGuard(
   cwd: string | null,
   options: Omit<WriteRootOptions, "cwd"> = {},

@@ -118,11 +118,16 @@ function makeJudge(options: BuiltinReadOptions) {
           const absolute = alternative.startsWith("/") || alternative.startsWith("~");
           const prefix = absolute ? literal || "/" : literal === "" ? base : `${base}/${literal}`;
           if (parts.includes("..") || (prefix !== base && !canSearch(prefix))) return false;
-          const rest = parts
-            .slice(firstWild === -1 ? parts.length : firstWild)
-            .map((part) => part.replace(/[*?[\]\\]/g, ""));
+          const tail = parts.slice(firstWild === -1 ? parts.length : firstWild);
+          const names = tail.map((part) => part.replace(/[*?[\]\\]/g, ""));
+          // A file pattern such as `*.md` asks for an extension, not for a hidden name; a folder
+          // pattern such as `*.config` can still name a hidden folder.
+          const hidden = tail.some((part, index) => {
+            const marks = index === tail.length - 1 ? /[[\]\\]/g : /[*?[\]\\]/g;
+            return part.replace(marks, "").startsWith(".");
+          });
           const inRoot = (spellings(prefix) ?? []).every((path) => rootOf(path) !== undefined);
-          return !hasSecretSegment(rest) && (inRoot || !rest.some((part) => part.startsWith(".")));
+          return !hasSecretSegment(names) && (inRoot || !hidden);
         })
     );
   };
