@@ -3486,7 +3486,6 @@ describe("storage cleanup reports and local file policies", () => {
         expect(yield* fs.exists(worktree)).toBe(outcome === "kept");
         // A full status walks the whole checkout; only a removable worktree pays for it.
         if (outcome === "kept") expect(statusCommands()).toBe(0);
-        // A removed worktree takes its merged branch along; a kept one keeps it.
         expect((yield* command(repo, ["branch", "--list", "feature"])).stdout === "").toBe(
           outcome === "removed",
         );
@@ -4063,8 +4062,14 @@ describe("automatic worktree cleanup", () => {
           yield* fixture.command(fixture.repo, ["worktree", "add", "-b", "gone", gone]);
           yield* fixture.fs.remove(gone, { recursive: true });
           fixture.setThreads([featureThread(fixture)]);
+          const git = yield* GitVcsDriver.GitVcsDriver;
+          const cachedRefs = git
+            .listRefs({ cwd: fixture.repo })
+            .pipe(Effect.map((result) => result.refs.map((ref) => ref.name)));
+          expect(yield* cachedRefs).toContain("feature");
           const report = yield* fixture.service.runNow;
           expect(report.counts).toMatchObject({ removed: 1, failed: 0 });
+          expect((yield* cachedRefs).includes("feature")).toBe(commit);
           const entries = yield* listed(fixture);
           expect(entries).not.toContain("refs/heads/feature");
           expect(entries).not.toContain("refs/heads/gone");

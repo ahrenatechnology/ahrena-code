@@ -1346,26 +1346,35 @@ const make = Effect.gen(function* () {
       });
   });
 
-  // Drops stale worktree entries, then the removed checkout's branch if Git calls it merged.
-  // `-d` refuses any other branch, and the default branch is never offered to it.
+  // Git would delete a default branch too once it is merged, so it is never offered to it.
   const releaseRemovedWorktree = Effect.fn("StorageCleanup.releaseRemovedWorktree")(
     function* (threadId: ThreadId, repository: string, branch: string | null) {
-      const run = (args: ReadonlyArray<string>) =>
-        git.execute({
-          operation: "StorageCleanup.releaseWorktree",
-          cwd: repository,
-          args,
-          allowNonZeroExit: true,
-        });
-      yield* run(["worktree", "prune"]);
+      yield* git.pruneWorktrees({ cwd: repository }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("storage cleanup could not prune worktree entries", {
+            threadId,
+            errorTag: error._tag,
+          }),
+        ),
+      );
       if (branch === null || branch === "main" || branch === "master") return;
-      if ((yield* run(["remote"])).stdout.trim() !== "") {
+      const remotes = yield* git.execute({
+        operation: "StorageCleanup.releaseWorktree",
+        cwd: repository,
+        args: ["remote"],
+        allowNonZeroExit: true,
+      });
+      if (remotes.stdout.trim() !== "") {
         const remote = yield* git.resolvePrimaryRemoteName(repository);
         if (branch === (yield* git.resolveDefaultBranchName(repository, remote))) return;
       }
-      const deleted = yield* run(["branch", "-d", "--", branch]);
-      if (deleted.exitCode !== 0)
-        yield* Effect.logDebug("storage cleanup kept the worktree branch", { threadId });
+      yield* git
+        .deleteLocalBranch({ cwd: repository, refName: branch })
+        .pipe(
+          Effect.catch(() =>
+            Effect.logDebug("storage cleanup kept the worktree branch", { threadId }),
+          ),
+        );
     },
     (effect, threadId) =>
       effect.pipe(
@@ -2524,7 +2533,7 @@ const make = Effect.gen(function* () {
             entries.push({ ...entry, outcome: "removed", reason: sentence(removalReason), bytes });
             yield* releaseRemovedWorktree(thread.id, repository, detached ? null : thread.branch);
             yield* gitManager.invalidateStatus(project.workspaceRoot);
-            // The stored path and branch stay so ProviderTurnStartService can recreate the checkout.
+            // Preserve branch/path so ProviderTurnStartService can recreate the checkout on resume.
             yield* Effect.logInfo("storage cleanup removed worktree", { threadId: thread.id });
           }),
         );
