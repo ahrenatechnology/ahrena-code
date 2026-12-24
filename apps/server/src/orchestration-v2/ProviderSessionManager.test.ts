@@ -4824,6 +4824,7 @@ it.effect.each([
   { enforced: true, answer: false, lookup: "failure" },
   { enforced: true, answer: false, lookup: "offline" },
   { enforced: true, answer: false, lookup: "timeout" },
+  { enforced: true, answer: false, lookup: "delivery-timeout" },
   { enforced: true, answer: false, lookup: "pages" },
 ])(
   "#430/AC-7 #430/AC-8 #698/AC-4 #698/AC-1 #232/AC-1 #650/AC-1 Auto checks memory and fetches (enforced: $enforced, answer: $answer, lookup: $lookup)",
@@ -4850,6 +4851,9 @@ it.effect.each([
       const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
       const calls: string[] = [];
       const querying = yield* Deferred.make<void>();
+      const delivering = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let readConfirmed = false;
       const recorded = yield* Deferred.make<void>();
       const text = answer
         ? "What does https://example.com/given say?"
@@ -5030,12 +5034,20 @@ it.effect.each([
           yield* Deferred.await(querying);
           yield* TestClock.adjust("1500 millis");
         }
+        if (lookup === "delivery-timeout") {
+          yield* Deferred.await(delivering);
+          yield* TestClock.adjust("1500 millis");
+          const beforeRelease = yield* Ref.get(started);
+          yield* Deferred.succeed(release, undefined);
+          assert.lengthOf(beforeRelease, 1);
+        }
         const exit = yield* Fiber.join(starting);
+        if (lookup === "delivery-timeout") assert.lengthOf(yield* Ref.get(started), 1);
         const hasPages =
           (enforced && lookup === "pages") || lookup === "shared" || lookup === "other-driver";
         assert.deepEqual(
           calls.filter((name) => name !== "memory_write_page"),
-          hasPages || lookup === "aba"
+          hasPages || lookup === "aba" || lookup === "delivery-timeout"
             ? ["memory_query", "memory_read_page"]
             : enforced && !["offline", "disabled"].includes(lookup)
               ? ["memory_query"]
@@ -5100,7 +5112,17 @@ it.effect.each([
             enforcesAutoAnswerGuard: enforced,
           }).pipe(
             Layer.provide(
-              Layer.succeed(ImportedMemory, { forSession: () => Effect.succeed(instance) }),
+              Layer.succeed(ImportedMemory, {
+                forSession: () =>
+                  Effect.gen(function* () {
+                    if (lookup === "delivery-timeout" && readConfirmed) {
+                      yield* Deferred.succeed(delivering, undefined);
+                      yield* Deferred.await(release);
+                    }
+                    if (calls.includes("memory_read_page")) readConfirmed = true;
+                    return instance;
+                  }),
+              }),
             ),
             Layer.provide(
               Layer.succeed(Memory.OwnedMemory, {

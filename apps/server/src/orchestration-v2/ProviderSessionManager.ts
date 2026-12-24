@@ -3467,7 +3467,11 @@ export const layerWithOptions = (
                     }
                     // The instance can be replaced while resolving instructions or checking the turn.
                     const pages = deliverMemory
-                      ? yield* deliverMemory.pipe(Effect.catchCause(() => Effect.undefined))
+                      ? yield* deliverMemory.pipe(
+                          Effect.timeoutOption("1500 millis"),
+                          Effect.map(Option.getOrUndefined),
+                          Effect.catchCause(() => Effect.undefined),
+                        )
                       : undefined;
                     const request = autoRequest
                       ? autoMemoryRequest(input.message.text, pages)
