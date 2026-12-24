@@ -713,16 +713,16 @@ export interface ProviderAdapterEnsureThreadInput {
 }
 
 /**
- * What an Auto pre-call guard decides for one tool call: nothing (null), a refusal reason, or an
- * approved send whose arguments the adapter must replace before it runs.
+ * What an Auto pre-call guard decides for one tool call: nothing (null), a refusal reason, or new
+ * arguments the adapter must put in place before it runs (an approved send, a web fetch).
  */
 export type AutoAnswerVerdict =
   | string
   | null
   | {
       readonly updatedInput: Record<string, unknown>;
-      /** The model's arguments left out of `updatedInput`. */
-      readonly omitted: ReadonlyArray<string>;
+      /** For an approved send, the model's arguments left out; absent for any other rewrite. */
+      readonly omitted?: ReadonlyArray<string>;
     };
 
 /** What Auto's web-fetch checks are told of a turn's tool results. Neither call throws. */

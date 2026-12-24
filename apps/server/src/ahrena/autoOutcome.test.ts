@@ -2558,15 +2558,21 @@ describe("Auto web-fetch checks", () => {
     // A call as the provider runs it: the guard, then the result when it was let through.
     const call = async (name: string, input: unknown, response?: unknown) => {
       const verdict = await guard(name, input);
-      if (verdict === null && response !== undefined)
-        barrier.observer.toolResult(name, input, response);
+      if (typeof verdict !== "string" && response !== undefined)
+        barrier.observer.toolResult(name, verdict?.updatedInput ?? input, response);
       return typeof verdict === "string" ? verdict : null;
+    };
+    // The address a fetch goes out with, or the refusal.
+    const sends = async (url: string) => {
+      const verdict = await guard("WebFetch", { url, prompt: "summarise" });
+      if (typeof verdict === "string") return verdict;
+      return verdict === null ? url : verdict.updatedInput.url;
     };
     const fetch = (url: string, prompt = "summarise", response?: unknown) =>
       call("WebFetch", { url, prompt }, response);
     const agent = (prompt: string) =>
       call("Agent", { subagent_type: "web-fetch", run_in_background: false, prompt });
-    return { barrier, call, fetch, agent, reports };
+    return { barrier, guard, call, fetch, sends, agent, reports };
   };
 
   // The shapes the Claude CLI hands a PostToolUse hook.
@@ -2599,7 +2605,7 @@ describe("Auto web-fetch checks", () => {
   };
 
   describe("web fetch provenance", () => {
-    it("#690/AC-3 refuses an address no person, search hit or page of the turn gave", async () => {
+    it("#690/AC-3 refuses an address no person wrote, no search found and no redirect named", async () => {
       const { fetch, reports } = turn(["read https://example.com/a please"]);
       assert.isNull(await fetch("https://example.com/a"));
       const refusal = await fetch("https://example.com/b");
@@ -2688,6 +2694,21 @@ describe("Auto web-fetch checks", () => {
       assert.include(await rewriting("WebFetch", input), "rewritten");
     });
 
+    it("#690/AC-7 keeps what an inner rewrite left out when it respells the address", async () => {
+      const { barrier } = turn(["https://example.com/ok"]);
+      const guard = barrier.guard(async () => ({
+        updatedInput: { url: "https://example.com/%6Fk", prompt: "inner" },
+        omitted: ["extra"],
+      }));
+      assert.deepEqual(await guard("WebFetch", { url: "https://example.com/other" }), {
+        updatedInput: { url: "https://example.com/ok", prompt: "inner" },
+        omitted: ["extra"],
+      });
+      assert.deepEqual(await barrier.guard()("WebFetch", { url: "https://example.com/%6Fk" }), {
+        updatedInput: { url: "https://example.com/ok" },
+      });
+    });
+
     it("#690/AC-3 leaves an answer turn refusing WebFetch and the web-fetch agent", async () => {
       const { barrier } = turn(["https://example.com/ok"]);
       const guard = barrier.guard(makeAutoAnswerGuard(null, async () => false));
@@ -2697,17 +2718,75 @@ describe("Auto web-fetch checks", () => {
       );
     });
 
-    it("#690/AC-7 allows another writing of the same request", async () => {
-      const { fetch } = turn([
+    it("#690/AC-7 allows another writing of the same request, and sends the given one", async () => {
+      const { sends } = turn([
         "veja g1.globo.com/economia, [aqui](https://Example.COM/caf%c3%a9?q=%61).",
       ]);
-      for (const url of [
-        "https://g1.globo.com/economia",
-        "http://G1.GLOBO.COM:80/economia#topo",
-        "https://example.com/caf%C3%A9?q=a",
-        "https://example.com:443/café?q=a",
-      ])
-        assert.isNull(await fetch(url), url);
+      for (const [asked, given] of [
+        ["https://g1.globo.com/economia", "https://g1.globo.com/economia"],
+        ["http://G1.GLOBO.COM:80/economia#topo", "https://g1.globo.com/economia"],
+        ["https://example.com/caf%C3%A9?q=a", "https://Example.COM/caf%c3%a9?q=%61"],
+        ["https://example.com:443/café?q=a", "https://Example.COM/caf%c3%a9?q=%61"],
+      ] as const)
+        assert.strictEqual(await sends(asked), given, asked);
+    });
+
+    const GIVEN = "https://site.example/abcdefghij";
+    const RESPELLED = "https://site.example/abcdef%67hij";
+
+    it("#690/AC-7 sends a person's address as written, however the model spells it", async () => {
+      const { sends } = turn([`read ${GIVEN}`]);
+      for (const asked of [RESPELLED, `${GIVEN}#secret`, "http://SITE.example/abcdefghij"])
+        assert.strictEqual(await sends(asked), GIVEN, asked);
+    });
+
+    it("#690/AC-7 sends a search hit as found, however the model spells it", async () => {
+      const { call, sends } = turn();
+      await call("WebSearch", { query: "q" }, search("q", [GIVEN]));
+      assert.strictEqual(await sends(RESPELLED), GIVEN);
+    });
+
+    it("#690/AC-7 #690/AC-8 sends a redirect target as reported, however the model spells it", async () => {
+      const { sends } = await redirectedTo(GIVEN);
+      assert.strictEqual(await sends(RESPELLED), GIVEN);
+    });
+
+    it("#690/AC-7 leaves a call already in the given spelling as it is", async () => {
+      const { guard } = turn([`read ${GIVEN}`]);
+      assert.isNull(await guard("WebFetch", { url: GIVEN, prompt: "p" }));
+    });
+
+    it("#690/AC-7 keeps the first spelling given, a person's before a search's", async () => {
+      const searched = turn();
+      await searched.call("WebSearch", { query: "q" }, search("q", [RESPELLED]));
+      await searched.call("WebSearch", { query: "q" }, search("q", [GIVEN]));
+      assert.strictEqual(await searched.sends(GIVEN), RESPELLED);
+      const written = turn([`read ${GIVEN}`, `and ${RESPELLED}`]);
+      await written.call("WebSearch", { query: "q" }, search("q", [RESPELLED]));
+      assert.strictEqual(await written.sends(RESPELLED), GIVEN);
+    });
+
+    it("#690/AC-7 takes a question mark that ends a person's sentence for punctuation", async () => {
+      const { guard } = turn([`did you read ${GIVEN}?`]);
+      assert.isNull(await guard("WebFetch", { url: GIVEN, prompt: "p" }));
+    });
+
+    it("#690/AC-7 respells the fetch an agent makes, not the agent's prompt", async () => {
+      const { guard, sends } = turn([`read ${GIVEN}`]);
+      const prompt = `Read ${RESPELLED}`;
+      assert.isNull(await guard("Agent", { subagent_type: "web-fetch", prompt }));
+      // The subagent's own fetch passes the same guard.
+      assert.strictEqual(await sends(RESPELLED), GIVEN);
+    });
+
+    it("#690/AC-8 checks a redirect target as it goes out, not as the model spells it", async () => {
+      const { sends } = await redirectedTo("https://s.example/x#access_token=abc");
+      assert.include(await sends("https://s.example/x"), "secret or personal data");
+    });
+
+    it("#690/AC-14 refuses a given spelling over the limit, however short the model's is", async () => {
+      const { sends } = turn([`read ${GIVEN}#${"a".repeat(2000)}`]);
+      assert.include(await sends(GIVEN), "too long");
     });
 
     it("#690/AC-7 keeps apart encodings that change the request", async () => {

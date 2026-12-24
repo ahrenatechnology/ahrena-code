@@ -79,7 +79,10 @@ and permission claims match what the protocol can enforce.
 
 Auto picks the URLs it fetches while the turn may hold private text, and a page can steer it. So an
 Auto fetch runs only for an address a person wrote, a search of the turn found or a fetch was
-redirected to. The decisions are in
+redirected to. An allowed fetch goes out in the spelling it was given in, not the model's: a page
+could ask for one address many times, each time percent-encoding other letters, and read private text
+from its log. Which of several given addresses the model opens, and how often, is still its choice, so
+a site can learn a little from that. The decisions are in
 [`autoOutcome.ts`](../../apps/server/src/ahrena/autoOutcome.ts).
 
 - Only a provider with a pre-tool hook (Claude) enforces this. Other providers' Auto turns are

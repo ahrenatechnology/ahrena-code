@@ -820,6 +820,40 @@ describe("ClaudeAdapter GitHub tool steering", () => {
     }),
   );
 
+  it.effect("#690/AC-7 rewrites a fetch with no permission decision and no draft note", () =>
+    Effect.gen(function* () {
+      const updatedInput = { url: "https://example.com/", prompt: "p" };
+      const opened = queryOptions({
+        ...supervised,
+        autoAnswerGuard: async () => ({ updatedInput }),
+      });
+      const [matcher] = (opened.hooks?.PreToolUse ?? []).filter((m) => m.matcher === undefined);
+      const verdict = yield* Effect.promise(() =>
+        matcher!.hooks[0]!(
+          {
+            hook_event_name: "PreToolUse",
+            tool_name: "WebFetch",
+            tool_input: { url: "https://example.com/%61", prompt: "p" },
+          } as never,
+          undefined,
+          { signal: new AbortController().signal },
+        ),
+      );
+      assert.deepEqual(verdict, {
+        hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput },
+      });
+    }),
+  );
+
+  it.effect("#690/AC-3 blocks the call when the Auto guard's hook fails", () =>
+    Effect.sync(() => {
+      const opened = queryOptions({ autoAnswerGuard: async () => null, permissionMode: "default" });
+      const guards = (opened.hooks?.PreToolUse ?? []).filter((m) => m.matcher === undefined);
+      assert.lengthOf(guards, 1);
+      assert.equal(guards[0]?.onFailure, "block");
+    }),
+  );
+
   it.effect("steers only reads where an Auto turn's guard passes Ahrena's tools", () =>
     Effect.gen(function* () {
       const opened = queryOptions({ ...supervised, autoAnswerGuard: async () => null });

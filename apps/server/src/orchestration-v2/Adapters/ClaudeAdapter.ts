@@ -911,8 +911,8 @@ export class ClaudeCodeRootRefusalError extends Schema.TaggedError<ClaudeCodeRoo
 }
 
 /**
- * The Claude Code process cannot block a call when a hook fails. An approval-required
- * thread needs that, so it does not start without it rather than start without the pull request gate.
+ * The Claude Code process cannot block a call when a hook fails. An approval-required thread (the
+ * pull request gate) and an Auto thread (its guard) need that, so they do not start without it.
  */
 export class ClaudeHookFailureBlockUnsupportedError extends Schema.TaggedError<ClaudeHookFailureBlockUnsupportedError>()(
   "ClaudeHookFailureBlockUnsupportedError",
@@ -921,7 +921,7 @@ export class ClaudeHookFailureBlockUnsupportedError extends Schema.TaggedError<C
   },
 ) {
   override get message(): string {
-    return "This thread asks before it creates or merges a pull request, and this version of Claude Code cannot enforce that check. Update Claude Code, then send the message again.";
+    return "This version of Claude Code cannot enforce a check this thread needs before a tool runs. Update Claude Code, then send the message again.";
   }
 }
 
@@ -2854,7 +2854,9 @@ const denyToolCallUnderAnswer =
       hookSpecificOutput: {
         hookEventName: "PreToolUse" as const,
         updatedInput: verdict.updatedInput,
-        additionalContext: autoSentDraftNote(verdict.omitted),
+        ...(verdict.omitted === undefined
+          ? {}
+          : { additionalContext: autoSentDraftNote(verdict.omitted) }),
       },
     };
   };
@@ -3168,7 +3170,13 @@ export function makeClaudeQueryOptions(input: {
         ...(ghGuard === undefined ? [] : [{ matcher: "Bash", hooks: [denyGhApiUse(ghGuard)] }]),
         ...(input.autoAnswerGuard === undefined
           ? []
-          : [{ hooks: [denyToolCallUnderAnswer(input.autoAnswerGuard)] }]),
+          : [
+              {
+                // The guard reads the store: a hook that fails must refuse the call, not let it run.
+                onFailure: "block" as const,
+                hooks: [denyToolCallUnderAnswer(input.autoAnswerGuard)],
+              },
+            ]),
         ...(input.pullRequestGate === undefined
           ? []
           : [
