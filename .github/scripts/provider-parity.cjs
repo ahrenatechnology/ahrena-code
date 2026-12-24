@@ -90,7 +90,11 @@ function evaluate({ changedFiles = [], commitMessages = [], title = "", body = "
 }
 
 function escapeData(value) {
-  return value.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+  return value
+    .replaceAll("%", "%25")
+    .replaceAll("##[", "##%5B")
+    .replaceAll("\r", "%0D")
+    .replaceAll("\n", "%0A");
 }
 
 function outputLines({ triggered, reasons, errors }) {

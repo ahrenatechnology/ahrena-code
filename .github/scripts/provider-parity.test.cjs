@@ -93,13 +93,13 @@ test("an HTML entity is not an issue reference", () => {
   assert.equal(evaluate({ changedFiles: [adapter], body }).errors.length, 1);
 });
 
-// The Actions runner also ends a line at a lone CR and ignores leading whitespace.
+// The Actions runner also ends a line at a lone CR, ignores leading whitespace and reads `##[` anywhere.
 function workflowCommands(result) {
   const { stdout, stderr } = outputLines(result);
   return [...stdout, ...stderr]
     .join("\n")
     .split(/\r\n?|\n/)
-    .filter((line) => line.trimStart().startsWith("::"));
+    .filter((line) => line.trimStart().startsWith("::") || /##\[/.test(line));
 }
 
 test("a lone CR in the body or a commit message emits no workflow command", () => {
@@ -120,4 +120,17 @@ test("line breaks and percent signs in a file name are escaped", () => {
   });
   assert.deepEqual(workflowCommands(result), []);
   assert.match(outputLines(result).stdout[0], /claude-100%25%0D%0A::warning::x\.ts/);
+});
+
+test("the legacy command form in a claim or a file name is not emitted", () => {
+  const result = evaluate({
+    changedFiles: ["apps/server/src/claude##[warning]x.ts"],
+    commitMessages: ["Claude only ##[warning]x"],
+    body: "## Providers\nCodex: not supported ##[warning]x.",
+  });
+  const { stdout, stderr } = outputLines(result);
+  assert.deepEqual(
+    [...stdout, ...stderr].filter((line) => line.includes("##[")),
+    [],
+  );
 });
