@@ -77,6 +77,7 @@ import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderR
 import * as PullRequestReview from "./pullRequest/PullRequestReview.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueLinkedSessions from "./issue/IssueLinkedSessions.ts";
+import * as AgentActionLog from "./agentActions/AgentActionLog.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as IssueStartDevelopment from "./issue/IssueStartDevelopment.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
@@ -288,6 +289,10 @@ import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe } from "@t3tools/tailscale";
+import * as ServerMemory from "./serverMemory.ts";
+import * as OwnedMemory from "./ahrena/OwnedMemory.ts";
+import * as OwnedMemoryRuntime from "./ahrena/OwnedMemoryRuntime.ts";
+import * as OwnedMemoryStorage from "./ahrena/OwnedMemoryStorage.ts";
 import * as ServerActivation from "./serverActivation.ts";
 import * as WorkflowDrafts from "./workflows/WorkflowDrafts.ts";
 
@@ -1088,7 +1093,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(PullRequestReview.layer.pipe(Layer.provideMerge(layerPullRequestService))),
   Layer.provide(layerIssueStartDevelopment),
   Layer.provide(layerThreadIssueService),
-  Layer.provide(layerIssueService),
+  // One instance, so every subscriber sees every row.
+  Layer.provide(AgentActionLog.layer.pipe(Layer.provideMerge(layerIssueService))),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
     ServerBrowser.layer.pipe(
@@ -1505,9 +1511,21 @@ const layerMakeServer = Layer.unwrap(
           Layer.provideMerge(McpClientOAuth.layer.pipe(Layer.provide(ServerSecretStore.layer))),
         ),
       ),
+      Layer.provideMerge(
+        ServerMemory.layer.pipe(
+          Layer.provide(McpProviderSessions.layer),
+          Layer.provide(ProjectionStoreV2.layer.pipe(Layer.provide(layerPersistence))),
+        ),
+      ),
       Layer.provideMerge(AgentMcpServers.layer.pipe(Layer.provide(layerServerSettings))),
       Layer.provideMerge(McpServerIcons.layer),
       Layer.provideMerge(McpSessionRegistry.layer.pipe(Layer.provide(layerServerEnvironment))),
+      Layer.provideMerge(
+        OwnedMemory.layer.pipe(
+          Layer.provide(OwnedMemoryStorage.layer),
+          Layer.provide(OwnedMemoryRuntime.layer),
+        ),
+      ),
       Layer.provide(layerActivation),
       Layer.provideMerge(
         RelayTracing.layerServerRelayBroker.pipe(Layer.provide(ManagedPolicy.layer)),

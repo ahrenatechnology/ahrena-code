@@ -26,6 +26,7 @@ const CAPABILITIES: IssueCapabilities = {
   create: true,
   edit: true,
   comment: true,
+  editComments: false,
   labels: true,
   assignees: true,
   // Source documents no REST route for reactions.
@@ -34,6 +35,7 @@ const CAPABILITIES: IssueCapabilities = {
   linkedPullRequests: true,
   events: true,
   search: true,
+  issueTypes: false,
 };
 
 const OPEN: IssueState = { category: "open", name: "Open" };
@@ -189,6 +191,7 @@ export const make = Effect.gen(function* () {
         return actor === null ? [] : [actor];
       }),
       labels: (issue.labels ?? []).map((name) => ({ name, color: null })),
+      issueType: null,
       commentCount: issue.comments ?? 0,
     };
   };

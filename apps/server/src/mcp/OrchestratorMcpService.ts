@@ -2160,7 +2160,7 @@ const make = Effect.gen(function* () {
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
 
   /**
-   * Where Auto's heavy task with no target runs: the person's default execution
+   * Where a heavy task with no target runs: the person's default execution
    * machine, or here, with the line that says so, when it does not answer.
    */
   const placeOnDefaultMachine = Effect.fn("OrchestratorMcpService.placeOnDefaultMachine")(
@@ -3473,7 +3473,7 @@ const make = Effect.gen(function* () {
         );
       }
       const placement =
-        auto && input.target === undefined && isHeavyTaskRole(input.role)
+        input.target === undefined && isHeavyTaskRole(input.role)
           ? yield* placeOnDefaultMachine(scope, input.clientRequestId)
           : {
               environmentId: PeerForwarding.remoteTarget(callerScope, input.target?.environmentId),
@@ -3490,9 +3490,10 @@ const make = Effect.gen(function* () {
           target: { ...input.target, environmentId },
         });
         const { taskId } = yield* holdingHandoff(
-          // Auto's other delegations wait on this one, so a silent machine is given up on.
-          // Both keys are idempotent, so a retry finds what already started there.
-          auto
+          // Auto's other delegations wait on this one, and an untargeted caller never chose the
+          // machine, so a silent one is given up on. Both keys are idempotent, so a retry finds
+          // what already started there.
+          auto || input.target === undefined
             ? delegation.pipe(
                 Effect.timeoutOrElse({
                   duration: Duration.millis(MAX_WAIT_TIMEOUT_MS),

@@ -132,14 +132,6 @@ describe("framework runtime binding", () => {
       );
       expect(await NodeFSP.readFile(autoExport, "utf8")).toBe(autoExportText(communication));
       expect(auto).toContain(autoExportText(communication));
-      const withoutMemoryFiles = await frameworkInstructions(
-        DEFAULT_FRAMEWORK_AGENT,
-        root,
-        "neutral",
-        { memoryFiles: false },
-      );
-      expect(withoutMemoryFiles).toContain("do not search the disk");
-      expect(auto).not.toContain("do not search the disk");
       expect(auto).toContain("delegate_task");
       expect(auto).toContain("handoff");
       expect(auto).toContain("at most eight");

@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./ownedMemoryBinary": "./src/ownedMemoryBinary.ts",
+    "./desktopOwnedMemory": "./src/desktopOwnedMemory.ts",
     "./brandEnvironment": "./src/brandEnvironment.ts",
     "./directoryEntries": "./src/directoryEntries.ts",
     "./read-aloud": "./src/readAloud.ts",

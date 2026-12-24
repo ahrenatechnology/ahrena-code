@@ -2,18 +2,13 @@
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { isForeignMemoryWrite } from "./autoMemory.ts";
+import type { ReadRootOptions } from "./readRoots.ts";
 import { resolveReal, segmentsOf } from "./readRoots.ts";
 
 // Files that run something later or grant access, and other projects' memory: a direct answer writes
 // one only when asked.
 
-export interface ProtectedPathOptions {
-  readonly cwd?: string | null | undefined;
-  readonly home?: string | undefined;
-  readonly memoryRoot?: string | undefined;
-  readonly memoryProject?: string | undefined;
-}
+export type ProtectedPathOptions = ReadRootOptions;
 
 export const expandHome = (word: string, home: string = NodeOS.homedir()): string =>
   word.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => home);
@@ -37,7 +32,8 @@ const HOME_FOLDERS = [
 ];
 
 // Directly in the Claude config directory, whatever its name: the one that holds the memory's root.
-const CONFIG_DIR_FILES = /^(settings[^/]*\.json$|hooks(\/|$)|claude\.md$|\.claude\.json$)/;
+const CONFIG_DIR_FILES =
+  /^(projects(\/|$)|settings[^/]*\.json$|hooks(\/|$)|claude\.md$|\.claude\.json$)/;
 
 function isProtected(
   path: string,
@@ -48,7 +44,10 @@ function isProtected(
   const names = segmentsOf(lower);
   const claude = names.some((name, index) => {
     const next = names[index + 1] ?? "";
-    return name === ".claude" && (next === "hooks" || /^settings.*\.json$/.test(next));
+    return (
+      name === ".claude" &&
+      (next === "projects" || next === "hooks" || /^settings.*\.json$/.test(next))
+    );
   });
   return (
     claude ||
@@ -75,15 +74,11 @@ export function namesProtectedPath(word: string, options: ProtectedPathOptions =
       ? `${options.cwd}/${expanded}`
       : expanded;
   const homes = [home, resolveReal(home) ?? home];
-  const config = options.memoryRoot === undefined ? [] : [NodePath.dirname(options.memoryRoot)];
+  const config = options.claudeConfigDirs ?? [];
   const configDirs = config.flatMap((dir) => [dir, resolveReal(dir) ?? dir]);
   // With no directory to start from, a relative path is judged by its name alone.
   const real = NodePath.isAbsolute(absolute) ? resolveReal(absolute) : null;
-  return (
-    [NodePath.normalize(absolute), real ?? absolute].some((path) =>
-      isProtected(path, homes, configDirs),
-    ) ||
-    (NodePath.isAbsolute(absolute) &&
-      isForeignMemoryWrite(options.memoryRoot, options.memoryProject, absolute))
+  return [NodePath.normalize(absolute), real ?? absolute].some((path) =>
+    isProtected(path, homes, configDirs),
   );
 }

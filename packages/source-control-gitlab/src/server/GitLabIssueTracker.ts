@@ -56,6 +56,8 @@ const CAPABILITIES: IssueCapabilities = {
   create: true,
   edit: true,
   comment: true,
+  editComments: false,
+  caseSensitiveLabels: true,
   labels: true,
   assignees: true,
   reactions: true,
@@ -63,6 +65,7 @@ const CAPABILITIES: IssueCapabilities = {
   linkedPullRequests: true,
   events: true,
   search: true,
+  issueTypes: false,
 };
 
 /**

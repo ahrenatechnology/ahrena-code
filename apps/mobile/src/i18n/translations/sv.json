@@ -5645,6 +5645,48 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Listade agentåtgärder",
+  "b12472695e39c81f": "Försökte lista agentåtgärder",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Verkställde ", ["count"], " agentåtgärd"],
+        "other": ["Verkställde ", ["count"], " agentåtgärder"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte verkställa ", ["count"], " agentåtgärd"],
+        "other": ["Försökte verkställa ", ["count"], " agentåtgärder"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ångrade ", ["count"], " agentåtgärd"],
+        "other": ["Ångrade ", ["count"], " agentåtgärder"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ångra ", ["count"], " agentåtgärd"],
+        "other": ["Försökte ångra ", ["count"], " agentåtgärder"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",
@@ -5682,6 +5724,26 @@
       {
         "one": ["Försökte ändra status för ", ["count"], " ärende"],
         "other": ["Försökte ändra status för ", ["count"], " ärenden"]
+      }
+    ]
+  ],
+  "d61326fbc464d383": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ändrade etiketter för ", ["count"], " ärende"],
+        "other": ["Ändrade etiketter för ", ["count"], " ärenden"]
+      }
+    ]
+  ],
+  "394ec6d58d12261b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ändra etiketter för ", ["count"], " ärende"],
+        "other": ["Försökte ändra etiketter för ", ["count"], " ärenden"]
       }
     ]
   ],
@@ -8805,6 +8867,20 @@
       }
     ]
   ],
+  "1d17e1cf6bed1cfc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Ändrade etiketter för ett ärende",
+        "declined": "Avböjde att ändra etiketter för ett ärende",
+        "failed": "Kunde inte ändra etiketter för ett ärende",
+        "inProgress": "Ändrar etiketter för ett ärende",
+        "other": "Ändrar etiketter för ett ärende",
+        "stopped": "Slutade ändra etiketter för ett ärende"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -10303,6 +10379,7 @@
   "751a7c7e9d81ed38": "Skapa ett ärende",
   "73d61ab5913c6ed3": "Kommentera ett ärende",
   "412acd7029956ab1": "Ändra status för ett ärende",
+  "a512fd5038bcb3da": "Ändra etiketter för ett ärende",
   "565e362437d7ca22": "Länka ett ärende",
   "05c2fd21900a554a": "Ta bort länk till ett ärende",
   "659c3e2a86becef7": "Kontrollera länkade ärenden",

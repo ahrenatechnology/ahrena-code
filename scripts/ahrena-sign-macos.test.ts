@@ -33,6 +33,12 @@ describe("signAppKeepingVpnEngine", () => {
     expect(ignore(`${app}/Contents/MacOS/vpn-helper-client`)).toBe(true);
   });
 
+  it("#696 preserves only the pinned helper paths", async () => {
+    const ignore = await ignoreSeenBySigner();
+    expect(ignore(`${app}/Contents/Resources/ai-memory/3.7.3/darwin-arm64/ai-memory`)).toBe(true);
+    expect(ignore(`${app}/Contents/Resources/other/ai-memory`)).toBe(false);
+  });
+
   it("still signs every other file", async () => {
     const ignore = await ignoreSeenBySigner();
     expect(ignore(`${app}/Contents/MacOS/Ahrena Code`)).toBe(false);

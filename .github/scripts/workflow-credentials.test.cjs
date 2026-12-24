@@ -448,3 +448,25 @@ test("the release guard demands both cdhash pins for a bundle that carries only 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("#696 gates promotion on isolated native memory checks", () => {
+  const smoke = releaseJobs["memory-smoke"];
+  assert.ok(smoke);
+  assert.doesNotMatch(smoke, /secrets\.|environment:|contents: write/);
+  assert.match(smoke, /persist-credentials: false/);
+  assert.match(smoke, /smoke-owned-memory/);
+  assert.match(releaseJobs.publish, /needs: .*memory-smoke/);
+  for (const job of [releaseJobs.macos, releaseJobs.desktop]) {
+    assert.match(job, /prepare-release-memory/);
+    assert.doesNotMatch(job, /smoke-owned-memory/);
+  }
+});
+test("#696 builds Windows ARM64 from pinned source in an isolated job", () => {
+  const build = releaseJobs["memory-arm"];
+  assert.ok(build);
+  assert.match(build, /windows-11-arm/);
+  assert.match(build, /persist-credentials: false/);
+  assert.doesNotMatch(build, /secrets\.|environment:|contents: write/);
+  assert.match(releaseJobs.desktop, /needs.memory-arm.outputs.digest/);
+  assert.match(releaseJobs["memory-smoke"], /windows-11-arm/);
+});

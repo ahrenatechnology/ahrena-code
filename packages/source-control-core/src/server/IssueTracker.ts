@@ -14,6 +14,7 @@ import type {
   IssueCreateResult,
   IssueEvent,
   IssueInvolvement,
+  IssueLabel,
   IssueListSort,
   IssueLinkedPullRequest,
   IssueListState,
@@ -111,6 +112,20 @@ export interface IssueTrackerApi {
   readonly kind: IssueTrackerKind;
   readonly capabilities: IssueCapabilities;
 
+  /** `capabilities` where a host this tracker also serves has less than the rest. */
+  readonly capabilitiesOn?: (host: string) => IssueCapabilities;
+
+  /**
+   * The repository's own label for each name, whatever its case, or null where it has none. For a
+   * tracker whose candidate list can be partial and whose write would create a missing label.
+   */
+  readonly findLabels?: (
+    input: IssueScopeTarget & { readonly names: ReadonlyArray<string> },
+  ) => Effect.Effect<ReadonlyArray<IssueLabel | null>, IssueTrackerError>;
+
+  /** `update` fails on a label name the scope lacks, so the tracker itself can be asked. */
+  readonly refusesUnknownLabels?: true;
+
   /** The signed-in account, which is what involvement filtering compares against. */
   readonly getViewer: (input: {
     readonly cwd: string;
@@ -128,6 +143,8 @@ export interface IssueTrackerApi {
         readonly labels?: ReadonlyArray<string> | undefined;
         /** The `login` of an assignee, as this tracker's own issues name them. */
         readonly assignee?: string | undefined;
+        /** Issue type names, any one of them. Only passed to a tracker with `issueTypes`. */
+        readonly issueTypes?: ReadonlyArray<string> | undefined;
         readonly sort: IssueListSort;
         /** A cursor this tracker handed back from an earlier page. Absent asks for the first. */
         readonly cursor?: string | undefined;
@@ -170,6 +187,14 @@ export interface IssueTrackerApi {
       readonly body: string;
       readonly audience?: IssueCommentAudience | undefined;
     },
+  ) => Effect.Effect<void, IssueTrackerError>;
+
+  /**
+   * Replaces the text of a comment on this issue, refusing one that belongs elsewhere. Only
+   * called when `capabilities.editComments` is true.
+   */
+  readonly editComment?: (
+    input: IssueTarget & { readonly commentId: string; readonly body: string },
   ) => Effect.Effect<void, IssueTrackerError>;
 
   /**

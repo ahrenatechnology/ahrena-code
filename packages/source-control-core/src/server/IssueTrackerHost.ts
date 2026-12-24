@@ -43,17 +43,22 @@ export function asIssueTrackerAccount(
     getIssueLink,
     create,
     comment,
+    editComment,
     update,
     setState,
     setReaction,
     listTemplates,
     listCandidates,
+    findLabels,
   } = api;
   // Every key is required here, so a method added to IssueTrackerApi fails to compile until it
   // is wrapped instead of silently running as the first account.
   const wrapped: { readonly [K in keyof IssueTrackerApi]-?: IssueTrackerApi[K] | undefined } = {
     kind: api.kind,
     capabilities: api.capabilities,
+    capabilitiesOn: api.capabilitiesOn,
+    refusesUnknownLabels: api.refusesUnknownLabels,
+    findLabels: findLabels && ((input) => as(findLabels(input))),
     getViewer: (input) => as(api.getViewer(input)),
     listIssues: (input) => as(api.listIssues(input)),
     getIssueSummaries: getIssueSummaries && ((input) => as(getIssueSummaries(input))),
@@ -62,6 +67,7 @@ export function asIssueTrackerAccount(
     getIssueLink: getIssueLink && ((input) => as(getIssueLink(input))),
     create: create && ((input) => as(create(input))),
     comment: comment && ((input) => as(comment(input))),
+    editComment: editComment && ((input) => as(editComment(input))),
     update: update && ((input) => as(update(input))),
     setState: setState && ((input) => as(setState(input))),
     setReaction: setReaction && ((input) => as(setReaction(input))),

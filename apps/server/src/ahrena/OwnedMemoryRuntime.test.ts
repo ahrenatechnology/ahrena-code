@@ -1,0 +1,315 @@
+import * as NodeEvents from "node:events";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
+import { it } from "@effect/vitest";
+import { expect, vi } from "vite-plus/test";
+import { ToolFailure } from "./OwnedMemoryRuntimeMcp.ts";
+import { connectorFor } from "./OwnedMemoryRuntimeConnector.ts";
+import { make, type Connector } from "./OwnedMemoryRuntime.ts";
+
+const input = {
+  directory: "/fixture/owned-memory",
+  host: "127.0.0.1",
+  token: Redacted.make("fixture"),
+  inheritEnvironment: false,
+} as const;
+
+function fixture(platform: NodeJS.Platform = "darwin") {
+  const child = Object.assign(new NodeEvents.EventEmitter(), { pid: 42, kill: vi.fn(() => true) });
+  const warn = vi.fn();
+  const spawn = vi.fn(() => child);
+  const binary = vi.fn(async () => "/private/ai-memory");
+  const client = { callTool: vi.fn(async () => "ok") };
+  const initialize = vi.fn(async () => client);
+  const connect = vi.fn(async () => ({ initialize }));
+  const start = (open: Connector = connect) =>
+    make({
+      platform,
+      binary,
+      spawn,
+      connect: open,
+      warn,
+      isAbsolute: (file) => file.startsWith("/"),
+    }).start(input);
+  return { child, warn, spawn, binary, client, initialize, connect, start };
+}
+
+it.effect("cancels pending verification without a late launch", () =>
+  Effect.gen(function* () {
+    const f = fixture();
+    const pending = Promise.withResolvers<string>();
+    f.binary.mockReturnValue(pending.promise);
+    const handle = f.start();
+    handle.requestStop();
+    pending.resolve("/private/ai-memory");
+    yield* Deferred.await(handle.exited);
+    expect(f.spawn).not.toHaveBeenCalled();
+  }),
+);
+
+it.effect("launches privately and waits for authenticated MCP on the proven connection", () =>
+  Effect.gen(function* () {
+    const f = fixture();
+    const pending = Promise.withResolvers<typeof f.client>();
+    const initializing = Promise.withResolvers<void>();
+    f.initialize.mockImplementation(() => {
+      initializing.resolve();
+      return pending.promise;
+    });
+    const handle = f.start();
+    yield* Effect.promise(() => Promise.resolve());
+    expect(f.spawn).toHaveBeenCalledWith(
+      "/private/ai-memory",
+      ["serve", "--transport", "http", "--bind", "127.0.0.1:0"],
+      {
+        env: {
+          AI_MEMORY_DATA_DIR: input.directory,
+          HOME: input.directory,
+          TMPDIR: input.directory,
+          AI_MEMORY_EMBEDDING_PROVIDER: "none",
+          AI_MEMORY_RERANKER: "",
+          AI_MEMORY_AUTH_TOKEN: Redacted.value(input.token),
+        },
+        cwd: input.directory,
+        stdio: "ignore",
+        windowsHide: true,
+        shell: false,
+      },
+    );
+    f.child.emit("spawn");
+    yield* Effect.promise(() => initializing.promise);
+    expect(f.connect).toHaveBeenCalledWith(42, expect.any(AbortSignal), expect.any(Function));
+    expect(f.initialize).toHaveBeenCalledWith({
+      path: "/mcp",
+      token: input.token,
+      redirect: "error",
+      proxy: false,
+    });
+    expect(Deferred.isDoneUnsafe(handle.ready)).toBe(false);
+    pending.resolve(f.client);
+    const instance = yield* Deferred.await(handle.ready);
+    expect(yield* instance.callTool("read", {})).toBe("ok");
+    f.client.callTool.mockRejectedValueOnce(new Error("sensitive"));
+    expect(yield* Effect.flip(Effect.asVoid(instance.callTool("read", {})))).toBe("unavailable");
+    f.child.emit("exit", 1, null);
+    expect(f.warn).not.toHaveBeenCalled();
+    expect(yield* Effect.flip(Effect.asVoid(instance.callTool("read", {})))).toBe("unavailable");
+  }),
+);
+
+it.effect(
+  "withholds authorization on uncertain ownership and waits for confirmed exit after escalation",
+  () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const f = fixture();
+        f.connect.mockRejectedValue(new Error("sensitive"));
+        const handle = f.start();
+        yield* Effect.promise(() => Promise.resolve());
+        f.child.emit("spawn");
+        expect(yield* Effect.flip(Deferred.await(handle.ready))).toBe("identity_uncertain");
+        expect(f.initialize).not.toHaveBeenCalled();
+        handle.requestStop();
+        f.child.emit("error", new Error("signal failed"));
+        vi.advanceTimersByTime(3000);
+        expect(f.child.kill.mock.calls).toEqual([["SIGTERM"], ["SIGKILL"]]);
+        expect(Deferred.isDoneUnsafe(handle.exited)).toBe(false);
+        f.child.emit("exit");
+        expect(Deferred.isDoneUnsafe(handle.exited)).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    }),
+);
+
+it.effect(
+  "local unauthenticated /healthz cannot replace authenticated MCP on a proven connection",
+  () =>
+    Effect.gen(function* () {
+      const f = fixture();
+      f.initialize.mockRejectedValue(new Error("sensitive"));
+      const handle = f.start();
+      yield* Effect.promise(() => Promise.resolve());
+      f.child.emit("spawn");
+      expect(yield* Effect.flip(Deferred.await(handle.ready))).toBe("start_failed");
+      expect(f.initialize).toHaveBeenCalledExactlyOnceWith({
+        path: "/mcp",
+        token: input.token,
+        proxy: false,
+        redirect: "error",
+      });
+      expect(f.child.kill).toHaveBeenCalledWith("SIGTERM");
+      f.child.emit("exit");
+    }),
+);
+
+it.effect("never spawns without a verified connector or with a PATH command", () =>
+  Effect.gen(function* () {
+    const f = fixture();
+    const deps = {
+      platform: "darwin" as const,
+      binary: f.binary,
+      warn: f.warn,
+      spawn: f.spawn,
+      isAbsolute: (file: string) => file.startsWith("/"),
+    };
+    const missing = make(deps).start(input);
+    expect(yield* Effect.flip(Deferred.await(missing.ready))).toBe("runtime_unavailable");
+    yield* Deferred.await(missing.exited);
+    f.binary.mockResolvedValue("ai-memory");
+    const relative = f.start();
+    expect(yield* Effect.flip(Deferred.await(relative.ready))).toBe("runtime_unavailable");
+    yield* Deferred.await(relative.exited);
+    expect(f.spawn).not.toHaveBeenCalled();
+  }),
+);
+
+it.effect("fails readiness on early exit code 1 and never authorizes a late proof", () =>
+  Effect.gen(function* () {
+    const f = fixture();
+    const pending = Promise.withResolvers<{ initialize: typeof f.initialize }>();
+    f.connect.mockReturnValue(pending.promise);
+    const handle = f.start();
+    yield* Effect.promise(() => Promise.resolve());
+    f.child.emit("spawn");
+    expect(f.connect).toHaveBeenCalledOnce();
+    expect(Deferred.isDoneUnsafe(handle.ready)).toBe(false);
+    expect(Deferred.isDoneUnsafe(handle.exited)).toBe(false);
+    f.child.emit("exit", 1, null);
+    expect(yield* Effect.flip(Deferred.await(handle.ready))).toBe("start_failed");
+    yield* Deferred.await(handle.exited);
+    pending.resolve({ initialize: f.initialize });
+    yield* Effect.promise(() => pending.promise);
+    expect(f.initialize).not.toHaveBeenCalled();
+    expect(Deferred.isDoneUnsafe(handle.exited)).toBe(true);
+    expect(f.warn).toHaveBeenCalledExactlyOnceWith({
+      operation: "OwnedMemoryRuntime.start",
+      stage: "before_ready",
+      exitCode: 1,
+    });
+  }),
+);
+
+it.effect("only carries classified tool failures while the runtime is live", () =>
+  Effect.gen(function* () {
+    const f = fixture();
+    const handle = f.start();
+    yield* Effect.promise(() => Promise.resolve());
+    f.child.emit("spawn");
+    const client = yield* Deferred.await(handle.ready);
+    for (const reason of [
+      "page_not_found",
+      "precondition_failed",
+      "query_scope_not_found",
+    ] as const) {
+      f.client.callTool.mockRejectedValueOnce(new ToolFailure({ reason }));
+      expect(yield* Effect.flip(Effect.asVoid(client.callTool("read", {})))).toBe(reason);
+    }
+    f.client.callTool.mockImplementationOnce(async () => {
+      handle.requestStop();
+      throw new ToolFailure({ reason: "query_scope_not_found" });
+    });
+    expect(yield* Effect.flip(Effect.asVoid(client.callTool("read", {})))).toBe("unavailable");
+    f.child.emit("exit");
+  }),
+);
+
+it.effect("reports only validated signals on early exit and ignores requested stops", () =>
+  Effect.gen(function* () {
+    for (const signal of ["SIGTERM", "private fixture detail"]) {
+      const f = fixture();
+      const handle = f.start();
+      yield* Effect.promise(() => Promise.resolve());
+      f.child.emit("exit", null, signal);
+      yield* Deferred.await(handle.exited);
+      expect(f.warn).toHaveBeenCalledExactlyOnceWith({
+        operation: "OwnedMemoryRuntime.start",
+        stage: "before_ready",
+        ...(signal === "SIGTERM" ? { signal: "SIGTERM" } : {}),
+      });
+    }
+    const stopped = fixture();
+    const handle = stopped.start();
+    yield* Effect.promise(() => Promise.resolve());
+    handle.requestStop();
+    stopped.child.emit("exit", null, "SIGTERM");
+    yield* Deferred.await(handle.exited);
+    expect(stopped.warn).not.toHaveBeenCalled();
+  }),
+);
+
+it.effect("keeps Windows profile and temp files inside owned storage", () =>
+  Effect.gen(function* () {
+    const f = fixture("win32");
+    const handle = f.start();
+    yield* Effect.promise(() => Promise.resolve());
+    expect(f.spawn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Array),
+      expect.objectContaining({
+        env: {
+          HOME: input.directory,
+          TMPDIR: input.directory,
+          TEMP: input.directory,
+          TMP: input.directory,
+          USERPROFILE: input.directory,
+          AI_MEMORY_DATA_DIR: input.directory,
+          AI_MEMORY_AUTH_TOKEN: Redacted.value(input.token),
+          AI_MEMORY_EMBEDDING_PROVIDER: "none",
+          AI_MEMORY_RERANKER: "",
+        },
+      }),
+    );
+    handle.requestStop();
+    f.child.emit("exit", 0, null);
+  }),
+);
+
+it.effect.each(["failure", "ambiguous"] as const)(
+  "warns once without native details on Windows verification %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const f = fixture("win32");
+      const connect = connectorFor("win32", (buffer) => {
+        if (mode === "failure") throw new Error("private fixture detail");
+        buffer.writeUInt32LE(2);
+        for (const offset of [4, 28]) {
+          buffer.writeUInt32LE(2, offset);
+          buffer.writeUInt32BE(0x7f000001, offset + 4);
+          buffer.writeUInt16BE(4300, offset + 8);
+          buffer.writeUInt32LE(f.child.pid, offset + 20);
+        }
+        return 0;
+      });
+      if (!connect) throw new Error("missing connector");
+      const handle = f.start(connect);
+      yield* Effect.promise(() => Promise.resolve());
+      f.child.emit("spawn");
+      expect(yield* Effect.flip(Deferred.await(handle.ready))).toBe("identity_uncertain");
+      f.child.emit("exit", null, "SIGTERM");
+      yield* Deferred.await(handle.exited);
+      expect(f.warn).toHaveBeenCalledExactlyOnceWith({
+        operation: "OwnedMemoryRuntime.verifyWindowsConnection",
+        category: "identity_uncertain",
+      });
+    }),
+);
+it.effect("silently cancels Windows verification before authentication", () =>
+  Effect.gen(function* () {
+    const f = fixture("win32");
+    const pending = Promise.withResolvers<{ initialize: typeof f.initialize }>();
+    f.connect.mockReturnValue(pending.promise);
+    const handle = f.start();
+    yield* Effect.promise(() => Promise.resolve());
+    f.child.emit("spawn");
+    handle.requestStop();
+    pending.resolve({ initialize: f.initialize });
+    yield* Effect.promise(() => pending.promise);
+    f.child.emit("exit", null, "SIGTERM");
+    yield* Deferred.await(handle.exited);
+    expect(f.initialize).not.toHaveBeenCalled();
+    expect(f.warn).not.toHaveBeenCalled();
+  }),
+);

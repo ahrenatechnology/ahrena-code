@@ -891,8 +891,17 @@ const makeLaptop = (
   hasRepository = true,
 ) =>
   Effect.gen(function* () {
-    const linking = kept ?? (yield* layerLinkingEnvironment(laptop).pipe(Layer.build));
     const layerDatabase = Layer.succeedContext(database);
+    const linking =
+      kept ??
+      (yield* layerLinkingEnvironment(laptop, ServerSecretStore.layer, layerDatabase).pipe(
+        Layer.build,
+      ));
+    // One settings service, as a server has: the orchestrator reads what the tools read.
+    const layerSettings = Layer.succeed(
+      ServerSettings.ServerSettingsService,
+      Context.get(linking, ServerSettings.ServerSettingsService),
+    );
     const layerOrchestrator = Layer.mergeAll(
       layerDatabase,
       ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
@@ -902,6 +911,7 @@ const makeLaptop = (
         {
           databaseLayer: layerDatabase,
           runEffectWorker: false,
+          serverSettings: layerSettings,
           continuationRequests: Layer.succeed(
             ProviderContinuationRequests.ProviderContinuationRequests,
             {
@@ -914,7 +924,7 @@ const makeLaptop = (
     );
     const layerThreads = ThreadManagement.layer.pipe(
       Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
-      Layer.provideMerge(Layer.merge(layerOrchestrator, ServerSettings.layerTest())),
+      Layer.provideMerge(Layer.merge(layerOrchestrator, layerSettings)),
     );
     const laptopProject: Project = {
       id: ProjectId.make("project:laptop"),
@@ -1743,8 +1753,8 @@ it.effect("a task's result is its own run's whole last reply, not a later run's"
       expect(result.isError, JSON.stringify(result.content)).toBe(false);
       const { taskId } = result.structuredContent as { taskId: NodeId };
       // The role reaches the thread there, as it does a child here.
-      expect(yield* Ref.get(thread.message)).toBe(
-        "Act as the review sub-agent for this task.\n\nReview the diff.",
+      expect(yield* Ref.get(thread.message)).toContain(
+        "Act as the review sub-agent for this task.\n\nReview the diff.\n\nRuntime placement (set by Ahrena for this task; not part of the handoff):\non the machine its delegator chose;",
       );
 
       // A reply longer than one read, then a later run's reply on the same thread.
@@ -3479,6 +3489,7 @@ it.effect.each(["research", "design", "general", undefined] as const)(
 
         expect(placed.childThreadId).not.toBeNull();
         expect(yield* Ref.get(thread.launched)).toBeNull();
+        expect(yield* briefHere(a, placed.childThreadId!)).not.toContain("Runtime placement");
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -3523,6 +3534,9 @@ it.effect(
 
         expect(placed.childThreadId).not.toBeNull();
         expect(placed.fallback).toBe(FALLBACK);
+        expect(yield* briefHere(a, placed.childThreadId!)).toContain(
+          "because the default execution machine did not answer",
+        );
         expect(yield* Ref.get(thread.launched)).toBeNull();
 
         // Auto relays the result at the completion wake, where it reads the task again.
@@ -3565,22 +3579,130 @@ it.effect("#644/AC-6 with no default machine Auto's task stays on this machine",
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("#644/AC-3 the default machine does not move another agent's task", () =>
+/** The first message of a child started on this machine. */
+const briefHere = (a: Effect.Success<ReturnType<typeof makeLaptop>>, childThreadId: ThreadId) =>
+  a.orchestrator
+    .getThreadProjection(childThreadId)
+    .pipe(Effect.map(({ messages }) => messages[0]!.text));
+
+/** A heavy delegation from a parent that is not Auto, with no target unless given. */
+const heavyDelegate = (
+  a: Effect.Success<ReturnType<typeof makeLaptop>>,
+  input: Record<string, unknown> = {},
+) =>
+  a.call("delegate_task", {
+    title: "Run the suite",
+    task: "Run the suite.",
+    role: "test",
+    mode: "async",
+    clientRequestId: "heavy-task",
+    ...input,
+  });
+
+it.effect("#747/AC-1 an untargeted heavy task from any agent runs on the default machine", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { thread, a } = yield* canonicalBox();
       yield* a.settings.updateSettings({ defaultExecutionEnvironmentId: box.environmentId });
 
+      const placed = placedOf(yield* heavyDelegate(a));
+
+      expect(placed.remoteChild?.environmentId).toBe(box.environmentId);
+      expect(placed.fallback).toBeUndefined();
+      expect(yield* Ref.get(thread.message)).toContain(
+        "Runtime placement (set by Ahrena for this task; not part of the handoff):\non the default execution machine.",
+      );
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each([
+  { named: "this machine", targetOf: () => ({ environmentId: laptop.environmentId }) },
+  { named: "only a project", targetOf: (projectId: ProjectId) => ({ projectId }) },
+])("#747/AC-2 a heavy task that names $named does not go to the default machine", ({ targetOf }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* canonicalBox();
+      yield* a.settings.updateSettings({ defaultExecutionEnvironmentId: box.environmentId });
+      const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
+
       const placed = placedOf(
-        yield* a.call("delegate_task", {
-          title: "Run the suite",
-          task: "Run the suite.",
-          role: "test",
-        }),
+        yield* heavyDelegate(a, { target: targetOf(parent.thread.projectId) }),
       );
 
-      expect(placed.childThreadId).not.toBeNull();
       expect(yield* Ref.get(thread.launched)).toBeNull();
+      expect(yield* briefHere(a, placed.childThreadId!)).toContain(
+        "Runtime placement (set by Ahrena for this task; not part of the handoff):\nnot on the default execution machine.",
+      );
+      // The link's own name for that machine, not its id.
+      expect(yield* briefHere(a, placed.childThreadId!)).toContain(
+        `Box (environmentId ${box.environmentId})`,
+      );
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#747/AC-3 a child sent elsewhere is told the default machine's link name", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* canonicalBox();
+      const spare = descriptorOf("environment-spare", "Spare");
+      // A second peer needs an HTTP server of its own.
+      const spareServer = yield* Layer.build(Layer.fresh(NodeHttpServer.layerTest));
+      const sparePeer = yield* servePeer(spare, boxToolkitLayer(yield* makeBoxThread)).pipe(
+        Effect.provide(spareServer),
+      );
+      yield* linkTo(a.links, sparePeer, "full-access");
+      yield* a.settings.updateSettings({ defaultExecutionEnvironmentId: spare.environmentId });
+
+      placedOf(yield* heavyDelegate(a, { target: { environmentId: box.environmentId } }));
+
+      expect(yield* Ref.get(thread.message)).toContain(
+        `Spare (environmentId ${spare.environmentId})`,
+      );
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#747/AC-1 a default machine that never answers the launch is given up on", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* canonicalBox();
+      yield* a.settings.updateSettings({ defaultExecutionEnvironmentId: box.environmentId });
+      const arrived = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<void>();
+      yield* Ref.set(
+        thread.afterLaunch,
+        Deferred.succeed(arrived, undefined).pipe(Effect.andThen(Deferred.await(answer))),
+      );
+      const hung = yield* heavyDelegate(a).pipe(Effect.forkChild);
+      yield* Deferred.await(arrived);
+
+      yield* TestClock.adjust(Duration.millis(MAX_WAIT_TIMEOUT_MS));
+
+      const refused = yield* Fiber.join(hung);
+      expect(refused.isError, JSON.stringify(refused)).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain("orchestration_error");
+      expect(JSON.stringify(refused.content)).toContain(
+        "The linked environment did not answer in time, and the task may already be running there.",
+      );
+      yield* Deferred.succeed(answer, undefined);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#747/AC-1 with no default machine another agent's heavy task stays here", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* canonicalBox();
+
+      const placed = placedOf(yield* heavyDelegate(a));
+
+      expect(placed.fallback).toBeUndefined();
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+      const brief = yield* briefHere(a, placed.childThreadId!);
+      expect(brief).toContain("because no default execution machine is configured");
+      expect(brief).toContain("dangerous-command lists) here.");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

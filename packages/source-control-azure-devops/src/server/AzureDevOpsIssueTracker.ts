@@ -44,6 +44,7 @@ const CAPABILITIES: IssueCapabilities = {
   create: true,
   edit: true,
   comment: true,
+  editComments: false,
   labels: true,
   assignees: true,
   // On comments only; a work item itself takes none, and `setReaction` says so.
@@ -53,6 +54,7 @@ const CAPABILITIES: IssueCapabilities = {
   linkedPullRequests: true,
   events: true,
   search: true,
+  issueTypes: false,
 };
 
 /**

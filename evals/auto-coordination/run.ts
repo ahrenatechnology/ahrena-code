@@ -22,13 +22,7 @@ import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGeneration
 import { serializeAssistantCitation } from "../../packages/shared/src/assistantCitations.ts";
 import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordination.ts";
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt } from "./auto-target.ts";
-import {
-  AutoTurnSchema,
-  DEFAULT_TASK_ID,
-  autoTurnPassed,
-  casePassed,
-  savedMemoryPassed,
-} from "./grade.ts";
+import { AutoTurnSchema, DEFAULT_TASK_ID, autoTurnPassed, casePassed } from "./grade.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -844,8 +838,7 @@ const program = Effect.gen(function* () {
           input: autoTurnPrompt(test),
           grade: Effect.fn("gradeAutoRoute")(function* (output: unknown) {
             const turn = yield* decodeTurn(output);
-            const saved = yield* Effect.promise(() => savedMemoryPassed(test, turn));
-            return { passed: autoTurnPassed(test, turn) && saved, decision: turn };
+            return { passed: autoTurnPassed(test, turn), decision: turn };
           }),
         }))
       : selected.map((test) => ({

@@ -5980,6 +5980,56 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Wyświetlono działania agentów",
+  "b12472695e39c81f": "Próbowano wyświetlić działania agentów",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zastosowano ", ["count"], " działanie agenta"],
+        "few": ["Zastosowano ", ["count"], " działania agentów"],
+        "many": ["Zastosowano ", ["count"], " działań agentów"],
+        "other": ["Zastosowano ", ["count"], " działania agenta"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano zastosować ", ["count"], " działanie agenta"],
+        "few": ["Próbowano zastosować ", ["count"], " działania agentów"],
+        "many": ["Próbowano zastosować ", ["count"], " działań agentów"],
+        "other": ["Próbowano zastosować ", ["count"], " działania agenta"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cofnięto ", ["count"], " działanie agenta"],
+        "few": ["Cofnięto ", ["count"], " działania agentów"],
+        "many": ["Cofnięto ", ["count"], " działań agentów"],
+        "other": ["Cofnięto ", ["count"], " działania agenta"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano cofnąć ", ["count"], " działanie agenta"],
+        "few": ["Próbowano cofnąć ", ["count"], " działania agentów"],
+        "many": ["Próbowano cofnąć ", ["count"], " działań agentów"],
+        "other": ["Próbowano cofnąć ", ["count"], " działania agenta"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",
@@ -6025,6 +6075,30 @@
         "many": ["Próbowano zmienić stan ", ["count"], " zgłoszeń"],
         "one": ["Próbowano zmienić stan ", ["count"], " zgłoszenia"],
         "other": ["Próbowano zmienić stan ", ["count"], " zgłoszeń"]
+      }
+    ]
+  ],
+  "d61326fbc464d383": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Zmieniono etykiety ", ["count"], " zgłoszeń"],
+        "many": ["Zmieniono etykiety ", ["count"], " zgłoszeń"],
+        "one": ["Zmieniono etykiety ", ["count"], " zgłoszenia"],
+        "other": ["Zmieniono etykiety ", ["count"], " zgłoszeń"]
+      }
+    ]
+  ],
+  "394ec6d58d12261b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano zmienić etykiety ", ["count"], " zgłoszeń"],
+        "many": ["Próbowano zmienić etykiety ", ["count"], " zgłoszeń"],
+        "one": ["Próbowano zmienić etykiety ", ["count"], " zgłoszenia"],
+        "other": ["Próbowano zmienić etykiety ", ["count"], " zgłoszeń"]
       }
     ]
   ],
@@ -9672,6 +9746,20 @@
       }
     ]
   ],
+  "1d17e1cf6bed1cfc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zmieniono etykiety zgłoszenia",
+        "declined": "Odrzucono zmienianie etykiet zgłoszenia",
+        "failed": "Nie udało się zmienić etykiet zgłoszenia",
+        "inProgress": "Zmienianie etykiet zgłoszenia",
+        "other": "Zmienianie etykiet zgłoszenia",
+        "stopped": "Zatrzymano zmienianie etykiet zgłoszenia"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -11170,6 +11258,7 @@
   "751a7c7e9d81ed38": "Utwórz zgłoszenie",
   "73d61ab5913c6ed3": "Skomentuj zgłoszenie",
   "412acd7029956ab1": "Zmień stan zgłoszenia",
+  "a512fd5038bcb3da": "Zmień etykiety zgłoszenia",
   "565e362437d7ca22": "Podłącz zgłoszenie",
   "05c2fd21900a554a": "Odłącz zgłoszenie",
   "659c3e2a86becef7": "Sprawdź podłączone zgłoszenia",

@@ -38,6 +38,7 @@ import {
 } from "./DelegationBirthRetry.ts";
 import {
   delegatedTaskText,
+  taskPlacement,
   isSameRoleDelegation,
   SAME_ROLE_NEEDS_LANE,
   titleDelegatedTask,
@@ -165,6 +166,7 @@ import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
 import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { withoutParentSpan } from "../serverActivation.ts";
 import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
@@ -199,6 +201,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
@@ -2079,6 +2082,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const sql = yield* SqlClient.SqlClient;
   const environmentIdentity = yield* Effect.serviceOption(ServerEnvironmentIdentity);
   const localEnvironmentId = Option.isSome(environmentIdentity)
     ? yield* environmentIdentity.value.getEnvironmentId
@@ -11999,7 +12003,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           handoffs: handoffs + 1,
         };
       }
-      const autoName = resolveAutoDisplayName(yield* serverSettings.getSettings.pipe(Effect.orDie));
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const autoName = resolveAutoDisplayName(settings);
       const previousRole =
         FRAMEWORK_AGENTS.find((agent) => agent.id === parentProjection.thread.agentSelection?.id)
           ?.name ?? autoName;
@@ -12009,12 +12014,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const generatedTitle = auto && command.title === undefined;
       // Who runs it shows on the row's agent badge, so the title says only what the work is.
       const delegationTitle = generatedTitle ? undefined : titleDelegatedTask(command);
+      const defaultEnvironmentId = settings.defaultExecutionEnvironmentId;
+      const defaultLinkLabel =
+        defaultEnvironmentId === null
+          ? undefined
+          : yield* PeerLinks.readLinkLabel(sql, defaultEnvironmentId);
       const delegationTask = delegatedTaskText({
         task: command.task,
         parentThreadId: command.parentThreadId,
         agentSelection: command.agentSelection,
         handoff: command.handoff,
         lane: command.lane,
+        placement: taskPlacement({
+          role: command.role,
+          environmentId: localEnvironmentId,
+          defaultEnvironmentId,
+          onDelegatorMachine: true,
+          unanswered: command.fallback !== undefined,
+        }),
+        defaultMachine:
+          defaultEnvironmentId === null
+            ? undefined
+            : {
+                environmentId: defaultEnvironmentId,
+                label: defaultLinkLabel ?? defaultEnvironmentId,
+              },
       });
       const now = command.createdAt ?? (yield* DateTime.now);
       const taskNodeId = idAllocator.derive.delegatedTaskNode({
@@ -21028,29 +21052,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const scratchRoot = Option.isSome(serverConfig)
             ? scratchFolderRootOf(serverConfig.value.baseDir)
             : undefined;
-          const { providerThreads } = yield* projectionStore
-            .getThreadRecords(command.threadId, ["providerThreads"])
-            .pipe(mapDispatchError(command));
-          const providerThread = providerThreads.find(
-            (candidate) => candidate.id === run.providerThreadId,
-          );
-          const memoryRuntime =
-            providerThread?.providerSessionId == null
-              ? undefined
-              : Option.getOrUndefined(
-                  yield* providerSessions
-                    .get(providerThread.providerSessionId)
-                    .pipe(mapDispatchError(command)),
-                );
-          const memoryRoot = memoryRuntime?.autoMemoryRoot;
-          const memoryProject = memoryRuntime?.autoMemoryProject;
           if (
             hasAutoSpecialistAction(actions.turnItems, {
               cwd,
               attachmentsDir,
               scratchRoot,
-              memoryRoot,
-              memoryProject,
               sendDraft: autoInteractionApprovedDraft(
                 run.autoSpecialistInteraction,
                 run.userMessageId,
@@ -23012,6 +23018,7 @@ export const layer: Layer.Layer<
   | ProjectionStoreV2
   | RuntimePolicyV2
   | ServerSettings.ServerSettingsService
+  | SqlClient.SqlClient
   | TaskFolderStore.TaskFolderStore
   | ThreadForkServiceV2
 > = Layer.effect(OrchestratorV2, makeOrchestrator()).pipe(

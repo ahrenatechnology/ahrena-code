@@ -433,7 +433,11 @@ export function createIssueEnvironmentAtoms<R, E>(
   const list = ({ environmentId, input }: IssueListTarget) =>
     listQuery({
       environmentId,
-      input: input.labels === undefined ? input : { ...input, labels: [...input.labels].sort() },
+      input: {
+        ...input,
+        ...(input.labels === undefined ? {} : { labels: [...input.labels].sort() }),
+        ...(input.issueTypes === undefined ? {} : { issueTypes: [...input.issueTypes].sort() }),
+      },
     });
   return {
     /** The threads an issue is linked to, reread when the server signals a link changed. */
@@ -526,6 +530,13 @@ export function createIssueEnvironmentAtoms<R, E>(
     setState: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:issues:set-state",
       tag: WS_METHODS.issuesSetState,
+      scheduler: commandScheduler,
+      concurrency: serialPerEnvironment,
+      onSuccess: refreshDetail,
+    }),
+    updateLabels: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:issues:update-labels",
+      tag: WS_METHODS.issuesUpdateLabels,
       scheduler: commandScheduler,
       concurrency: serialPerEnvironment,
       onSuccess: refreshDetail,

@@ -6,6 +6,9 @@ export interface T3McpToolPresentation {
 }
 
 export type T3McpToolSummaryAction =
+  | "list-agent-actions"
+  | "apply-agent-action"
+  | "undo-agent-action"
   | "capabilities"
   | "delegate"
   | "task-status"
@@ -79,6 +82,7 @@ export type T3McpToolSummaryAction =
   | "create-issue"
   | "comment-issue"
   | "set-issue-state"
+  | "update-issue-labels"
   | "link-issue"
   | "unlink-issue"
   | "list-thread-issues"
@@ -192,11 +196,21 @@ const T3_MCP_TOOL_DEFINITIONS = {
   list_issues: tool(["List", "Listing", "Listed", "issues"], "list-issues"),
   read_issue: tool(["Read", "Reading", "Read", "an issue"], "read-issue"),
   create_issue: tool(["File", "Filing", "Filed", "an issue"], "create-issue"),
+  agent_actions_list: tool(["List", "Listing", "Listed", "agent actions"], "list-agent-actions"),
+  agent_action_apply: tool(
+    ["Apply", "Applying", "Applied", "an agent action"],
+    "apply-agent-action",
+  ),
+  agent_action_undo: tool(["Undo", "Undoing", "Undid", "an agent action"], "undo-agent-action"),
   comment_on_issue: tool(
     ["Comment on", "Commenting on", "Commented on", "an issue"],
     "comment-issue",
   ),
   set_issue_state: tool(["Change", "Changing", "Changed", "an issue's state"], "set-issue-state"),
+  update_issue_labels: tool(
+    ["Change", "Changing", "Changed", "an issue's labels"],
+    "update-issue-labels",
+  ),
   link_issue: tool(["Link", "Linking", "Linked", "an issue"], "link-issue"),
   unlink_issue: tool(["Unlink", "Unlinking", "Unlinked", "an issue"], "unlink-issue"),
   list_thread_issues: tool(["Check", "Checking", "Checked", "linked issues"], "list-thread-issues"),

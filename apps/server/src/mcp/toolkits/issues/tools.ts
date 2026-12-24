@@ -151,6 +151,7 @@ export const IssueEntry = Schema.Struct({
   author: Schema.NullOr(Schema.String),
   assignees: Schema.Array(Schema.String),
   labels: Schema.Array(Schema.String),
+  issueType: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
   commentCount: Schema.Int,
 });
@@ -176,6 +177,7 @@ export const ReadIssueResult = Schema.Struct({
   author: Schema.NullOr(Schema.String),
   assignees: Schema.Array(Schema.String),
   labels: Schema.Array(Schema.String),
+  issueType: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   updatedAt: Schema.String,
   closedAt: Schema.NullOr(Schema.String),
@@ -210,6 +212,11 @@ export const CreateIssueResult = Schema.Struct({
 export type CreateIssueResult = typeof CreateIssueResult.Type;
 
 export const IssueWriteResult = Schema.Struct({ ...IssueIdentityAfterWrite });
+
+export const UpdateIssueLabelsResult = Schema.Struct({
+  ...IssueIdentityAfterWrite,
+  labels: Schema.Array(Schema.String),
+});
 
 export const ThreadIssueEntry = Schema.Struct({
   ...IssueIdentity,
@@ -253,6 +260,11 @@ const ListIssuesTool = Tool.make("list_issues", {
       TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
         description: "Free text the tracker matches itself.",
       }),
+    ),
+    issueTypes: Schema.optional(
+      Schema.Array(TrimmedNonEmptyString)
+        .check(Schema.isMaxLength(10))
+        .annotate({ description: "Issue type names; any one matches." }),
     ),
     limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
     cursors: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -348,6 +360,23 @@ const SetIssueStateTool = Tool.make("set_issue_state", {
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, true);
 
+const LabelNames = Schema.optional(
+  Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(50)),
+);
+
+const UpdateIssueLabelsTool = Tool.make("update_issue_labels", {
+  description: "Add or remove labels on an issue; its other labels stay.",
+  parameters: Schema.Struct({ ...IssueTargetInput.fields, add: LabelNames, remove: LabelNames }),
+  success: UpdateIssueLabelsResult,
+  failure: IssueToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Update issue labels")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true);
+
 const LinkIssueTool = Tool.make("link_issue", {
   description:
     "Link an issue to a thread so Ahrena Code shows it beside the thread. Link every issue you work on or file.",
@@ -394,6 +423,7 @@ export const IssuesToolkit = Toolkit.make(
   CreateIssueTool,
   CommentOnIssueTool,
   SetIssueStateTool,
+  UpdateIssueLabelsTool,
   LinkIssueTool,
   UnlinkIssueTool,
   ListThreadIssuesTool,

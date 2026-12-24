@@ -957,6 +957,7 @@ const measureGitLabLinkedIssueReads = Effect.fn("WireEfficiency.measureGitLabLin
               closedAt: null,
               assignees: [],
               labels: [],
+              issueType: null,
               commentCount: 0,
             }));
             socket.sendExitSuccess(request.id, encodeIssueSummaries(summaries));

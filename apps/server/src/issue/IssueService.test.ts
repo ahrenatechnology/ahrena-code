@@ -1,46 +1,15 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import {
-  EventId,
-  IssueTrackerAccountId,
-  IssueTrackerKind,
-  type IssueTrackerProjectBinding,
-  type RepositoryIdentity,
-  SourceControlProviderKind,
-  type OrchestrationProjectShell,
-  type ProjectId,
-} from "@t3tools/contracts";
+import * as Fiber from "effect/Fiber";
+import { IssueTrackerAccountId, IssueTrackerKind, type ProjectId } from "@t3tools/contracts";
 import {
   IssueTrackerError,
   type IssueTrackerApi,
   type StandaloneIssueTrackerApi,
-  type TrackerIssueDetail,
 } from "@t3tools/source-control-core/server/IssueTracker";
 import { IssueTrackerAccount } from "@t3tools/source-control-core/server/IssueTrackerHost";
-
-import * as ServerConfig from "../config.ts";
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
-import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
-import IssueTrackerBindingsMigration from "../persistence/Migrations/097_IssueTrackerBindings.ts";
-import IssueTrackerAdditionalScopesMigration from "../persistence/Migrations/103_IssueTrackerAdditionalScopes.ts";
-import IssueTrackerAccountsMigration from "../persistence/Migrations/109_IssueTrackerAccounts.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
-
-import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
-import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
-import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
-import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
-import * as IssueService from "./IssueService.ts";
-import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
+import { fakeTracker, issue, makeService, project } from "./IssueService.testkit.ts";
 
 const GITHUB = IssueTrackerKind.make("github");
 const LINEAR = IssueTrackerKind.make("linear");
@@ -84,217 +53,6 @@ function fakeStandaloneTracker(
     },
     probeCredential: () => Effect.succeed({ account: "julius", scopes: [] }),
   };
-}
-
-function project(input: {
-  readonly id: string;
-  readonly repository?: string;
-  readonly provider?: string;
-  readonly host?: string;
-}): OrchestrationProjectShell {
-  const host = input.host ?? "github.com";
-  return {
-    id: input.id as ProjectId,
-    title: input.id,
-    workspaceRoot: `/w/${input.id}`,
-    ...(input.repository
-      ? {
-          repositoryIdentity: {
-            canonicalKey: normalizeGitRemoteUrl(`https://${host}/${input.repository}.git`),
-            locator: {
-              source: "git-remote" as const,
-              remoteName: "origin",
-              remoteUrl: `https://${host}/${input.repository}.git`,
-            },
-            provider: SourceControlProviderKind.make(input.provider ?? "github"),
-            displayName: input.repository,
-          },
-        }
-      : {}),
-    defaultModelSelection: null,
-    scripts: [],
-    createdAt: "2026-07-01T00:00:00Z",
-    updatedAt: "2026-07-01T00:00:00Z",
-  };
-}
-
-function issue(key: string, updatedAt = "2026-07-02T00:00:00Z"): TrackerIssueDetail {
-  return {
-    key,
-    displayKey: `#${key}`,
-    title: `Issue ${key}`,
-    url: `https://github.com/acme/web/issues/${key}`,
-    author: null,
-    state: { category: "open", name: "open" },
-    createdAt: "2026-07-01T00:00:00Z",
-    updatedAt,
-    closedAt: null,
-    assignees: [],
-    labels: [],
-    commentCount: 0,
-    body: "",
-    viewer: "julius",
-    viewerPermissions: { setState: true, comment: true, edit: true, labels: true, assignees: true },
-    states: [],
-    comments: [],
-    commentsCursor: null,
-    events: [],
-    linkedPullRequests: [],
-  };
-}
-
-function fakeTracker(overrides: Partial<IssueTrackerApi> = {}): IssueTrackerApi {
-  return {
-    kind: GITHUB,
-    capabilities: {
-      create: true,
-      edit: true,
-      comment: true,
-      labels: true,
-      assignees: true,
-      reactions: false,
-      templates: false,
-      linkedPullRequests: true,
-      events: true,
-      search: true,
-    },
-    getViewer: () => Effect.succeed("julius"),
-    listIssues: () => Effect.succeed({ items: [], nextCursor: null }),
-    getIssue: (input) => Effect.succeed(issue(input.key)),
-    getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
-    comment: () => Effect.void,
-    update: () => Effect.void,
-    setState: () => Effect.void,
-    ...overrides,
-  };
-}
-
-function projectServiceLayer(projects: ReadonlyArray<OrchestrationProjectShell>) {
-  const seededIdentities = new Map<string, RepositoryIdentity | null>();
-  for (const project of projects) {
-    if (project.repositoryIdentity != null) {
-      seededIdentities.set(project.workspaceRoot, project.repositoryIdentity);
-    }
-  }
-  const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
-  const database = SqlitePersistence.layerMemory;
-  const workspacePaths = WorkspacePaths.layer.pipe(Layer.provide(NodeServices.layer));
-  const identityResolver = Layer.succeed(
-    RepositoryIdentityResolver.RepositoryIdentityResolver,
-    RepositoryIdentityResolver.RepositoryIdentityResolver.of({
-      resolve: (cwd) => Effect.succeed(seededIdentities.get(cwd) ?? null),
-    }),
-  );
-  const enrichmentLayer = ProjectEnrichmentService.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        identityResolver,
-        ProjectFaviconResolver.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              workspacePaths,
-              T3ProjectFileLoader.layer.pipe(Layer.provide(NodeServices.layer)),
-              NodeServices.layer,
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-  const projectDeps = Layer.mergeAll(
-    ProjectStore.layer,
-    enrichmentLayer,
-    ServerConfig.layerTest("/w", { prefix: "t3-issue-service-" }),
-    ServerSettings.layerTest(),
-    workspacePaths,
-  ).pipe(Layer.provideMerge(database), Layer.provideMerge(node));
-  const seeded = Layer.effectDiscard(
-    Effect.gen(function* () {
-      const store = yield* ProjectStore.ProjectStoreV2;
-      const enrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
-      for (const [index, project] of projects.entries()) {
-        yield* store
-          .apply({
-            sequence: index + 1,
-            eventId: EventId.make(`issue-fixture-project:${index + 1}`),
-            aggregateKind: "project",
-            aggregateId: project.id,
-            commandId: null,
-            causationEventId: null,
-            correlationId: null,
-            metadata: {},
-            type: "project.created",
-            occurredAt: project.createdAt,
-            payload: {
-              projectId: project.id,
-              title: project.title,
-              workspaceRoot: project.workspaceRoot,
-              defaultModelSelection: project.defaultModelSelection,
-              scripts: project.scripts,
-              createdAt: project.createdAt,
-              updatedAt: project.updatedAt,
-            },
-          })
-          .pipe(Effect.orDie);
-        if (project.repositoryIdentity != null) {
-          yield* enrichment.readRepositoryIdentity(project.workspaceRoot);
-        }
-      }
-    }),
-  );
-  return RuntimeLayer.layerProjectService.pipe(Layer.provide(seeded), Layer.provide(projectDeps));
-}
-
-function makeService(input: {
-  readonly projects: ReadonlyArray<OrchestrationProjectShell>;
-  readonly trackers: ReadonlyArray<IssueTrackerApi>;
-  readonly bindings?: Record<string, IssueTrackerProjectBinding>;
-  readonly unreadableBindings?: boolean;
-}) {
-  return Effect.gen(function* () {
-    const bindingsLayer = Layer.effect(
-      IssueTrackerBindings.IssueTrackerBindingsRepository,
-      Effect.gen(function* () {
-        if (!input.unreadableBindings) {
-          yield* IssueTrackerBindingsMigration;
-          yield* IssueTrackerAdditionalScopesMigration;
-          yield* IssueTrackerAccountsMigration;
-        }
-        const repo = yield* IssueTrackerBindings.IssueTrackerBindingsRepository;
-        for (const [id, binding] of Object.entries(input.bindings ?? {})) {
-          yield* repo.set({
-            projectId: id as ProjectId,
-            binding,
-            updatedAt: "2026-07-01T00:00:00Z",
-          });
-        }
-        return repo;
-      }),
-    ).pipe(
-      Layer.provide(IssueTrackerBindings.layer),
-      Layer.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
-    );
-    const serviceLayer = IssueService.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          bindingsLayer,
-          Layer.succeed(
-            IssueTrackerRegistry.IssueTrackerRegistry,
-            IssueTrackerRegistry.fromTrackers(input.trackers),
-          ),
-          projectServiceLayer(input.projects),
-          Layer.succeed(
-            RepositoryIdentityResolver.RepositoryIdentityResolver,
-            RepositoryIdentityResolver.RepositoryIdentityResolver.of({
-              resolve: () => Effect.succeed(null),
-            }),
-          ),
-        ),
-      ),
-    );
-    const services = yield* Layer.build(serviceLayer);
-    return Context.get(services, IssueService.IssueService);
-  });
 }
 
 describe("IssueService", () => {
@@ -596,6 +354,206 @@ describe("IssueService", () => {
       });
       expect(listed).toEqual(["acme/web"]);
       expect(through.entries.map((entry) => entry.key)).toEqual(["4"]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("IssueService labels and types", () => {
+  const ref = { projectId: "web" as ProjectId, tracker: GITHUB, scope: "acme/web", key: "42" };
+  const label = (name: string) => ({ name, color: null });
+
+  function labelled(initial: ReadonlyArray<string>, overrides: Partial<IssueTrackerApi> = {}) {
+    const stored = { names: initial };
+    const writes: Array<ReadonlyArray<string>> = [];
+    const api = fakeTracker({
+      getIssue: (input) =>
+        Effect.sync(() => ({ ...issue(input.key), labels: stored.names.map(label) })),
+      listCandidates: () =>
+        Effect.succeed({
+          labels: ["bug", "Docs", "urgent"].map((name) => ({ ...label(name), description: null })),
+          assignees: [],
+          truncated: false,
+        }),
+      update: (input) =>
+        Effect.sync(() => {
+          stored.names = input.labels ?? stored.names;
+          writes.push(stored.names);
+        }),
+      ...overrides,
+    });
+    return { api, stored, writes };
+  }
+
+  const serve = (api: IssueTrackerApi) =>
+    makeService({ projects: [project({ id: "web", repository: "acme/web" })], trackers: [api] });
+
+  it.effect("adds and removes labels over a fresh read, keeping the others (#755/AC-3)", () =>
+    Effect.gen(function* () {
+      const tracker = labelled(["bug"]);
+      const service = yield* serve(tracker.api);
+      yield* service.detail(ref);
+      // Someone else labels the issue after the detail was cached.
+      tracker.stored.names = ["bug", "triaged"];
+
+      const result = yield* service.updateLabels({ ...ref, add: ["docs"], remove: ["BUG"] });
+
+      expect(tracker.writes).toEqual([["triaged", "Docs"]]);
+      expect(result.labels.map((entry) => entry.name)).toEqual(["triaged", "Docs"]);
+      expect((yield* service.detail(ref)).labels.map((entry) => entry.name)).toEqual([
+        "triaged",
+        "Docs",
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps both of two label changes made at once (#755/AC-3)", () =>
+    Effect.gen(function* () {
+      const tracker = labelled(["bug"]);
+      const service = yield* serve(tracker.api);
+
+      yield* Effect.all(
+        [
+          service.updateLabels({ ...ref, add: ["Docs"], remove: [] }),
+          service.updateLabels({ ...ref, add: ["urgent"], remove: [] }),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      expect([...tracker.stored.names].sort()).toEqual(["Docs", "bug", "urgent"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("holds a whole-set label write until a label change in flight has written", () =>
+    Effect.gen(function* () {
+      const reading = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const tracker = labelled(["bug"], {
+        getIssue: (input) =>
+          Deferred.succeed(reading, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as({ ...issue(input.key), labels: [label("bug")] }),
+          ),
+      });
+      const service = yield* serve(tracker.api);
+      const change = yield* service
+        .updateLabels({ ...ref, add: ["Docs"], remove: [] })
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(reading);
+
+      const replace = yield* service
+        .update({ ...ref, labels: ["urgent"] })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      // An edit without labels does not wait; by its end the one above has written or queued.
+      yield* service.update({ ...ref, title: "Renamed" });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(change);
+      yield* Fiber.join(replace);
+
+      expect(tracker.writes).toEqual([["bug"], ["bug", "Docs"], ["urgent"]]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("writes nothing when the labels are already as asked", () =>
+    Effect.gen(function* () {
+      const tracker = labelled(["bug"]);
+      const service = yield* serve(tracker.api);
+
+      const result = yield* service.updateLabels({ ...ref, add: ["Bug"], remove: ["docs"] });
+
+      expect(result.labels.map((entry) => entry.name)).toEqual(["bug"]);
+      expect(tracker.writes).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses an unknown, ambiguous or empty label change before any write", () =>
+    Effect.gen(function* () {
+      const tracker = labelled(["bug"]);
+      const service = yield* serve(tracker.api);
+      const refusal = (add: string[], remove: string[]) =>
+        service.updateLabels({ ...ref, add, remove }).pipe(
+          Effect.flip,
+          Effect.map((error) => error.message),
+        );
+
+      expect(yield* refusal(["urgent", "nope"], [])).toContain('no label named "nope"');
+      expect(yield* refusal(["Docs"], ["docs"])).toContain('"Docs"');
+      expect(yield* refusal([], [])).toContain("Nothing to change.");
+      expect(tracker.writes).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("asks the tracker's own lookup, or trusts its refusal, over the candidate list", () =>
+    Effect.gen(function* () {
+      const looked = labelled([], {
+        findLabels: (input) =>
+          Effect.succeed(
+            input.names.map((name) => (name === "beyond" ? label("Beyond the first page") : null)),
+          ),
+      });
+      const found = yield* (yield* serve(looked.api)).updateLabels({
+        ...ref,
+        add: ["beyond"],
+        remove: [],
+      });
+      expect(found.labels.map((entry) => entry.name)).toEqual(["Beyond the first page"]);
+
+      const refusing = labelled([], {
+        refusesUnknownLabels: true,
+        update: () =>
+          Effect.fail(
+            new IssueTrackerError({
+              tracker: GITHUB,
+              operation: "update",
+              reason: "failed",
+              detail: "This team has no label nope.",
+            }),
+          ),
+      });
+      const refused = yield* (yield* serve(refusing.api))
+        .updateLabels({ ...ref, add: ["nope"], remove: [] })
+        .pipe(Effect.flip);
+      expect(refused.message).toContain("This team has no label nope.");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lists by issue type and refuses a tracker without types (#755/AC-2)", () =>
+    Effect.gen(function* () {
+      const asked: Array<ReadonlyArray<string> | undefined> = [];
+      const typed = fakeTracker();
+      const service = yield* makeService({
+        projects: [
+          project({ id: "web", repository: "acme/web" }),
+          project({ id: "forge", repository: "acme/web", provider: "forgejo", host: "code.test" }),
+        ],
+        trackers: [
+          fakeTracker({
+            capabilities: { ...typed.capabilities, issueTypes: true },
+            listIssues: (input) =>
+              Effect.sync(() => {
+                asked.push(input.issueTypes);
+                return { items: [{ ...issue("1"), issueType: "Bug" }], nextCursor: null };
+              }),
+          }),
+          fakeTracker({
+            kind: IssueTrackerKind.make("forgejo"),
+            listIssues: () => Effect.die("A tracker without types must not be listed by type."),
+          }),
+        ],
+      });
+
+      const result = yield* service.list({ state: "open", issueTypes: ["Bug", "Epic"] });
+
+      expect(asked).toEqual([["Bug", "Epic"]]);
+      expect(result.entries.map((entry) => [entry.projectId, entry.issueType])).toEqual([
+        ["web", "Bug"],
+      ]);
+      expect(result.errors).toEqual([
+        {
+          projectId: "forge",
+          projectTitle: "forge",
+          message: "This tracker has no issue types here, so it cannot filter by type.",
+        },
+      ]);
     }).pipe(Effect.scoped),
   );
 });

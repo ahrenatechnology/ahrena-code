@@ -5,6 +5,7 @@ import {
   filterAvailableSettingsSearchItems,
   getSettingsSearchTargetScope,
   isSettingsSearchScopeAvailable,
+  movedSettingsPath,
   searchSettings,
   settingsNavGroups,
   SETTINGS_NAV_LABELS,
@@ -79,6 +80,22 @@ describe("searchSettings", () => {
         to: "/settings/threads",
         scope: "environment-defaults",
       });
+    }
+  });
+
+  it("keeps old Browser links separate from environment memory navigation and search", () => {
+    expect(movedSettingsPath("/settings/integrations", "")).toBe("/settings/browser");
+    const paths = settingsNavGroups(false, false).flatMap((group) => group.paths);
+    expect(paths[paths.indexOf("/settings/connections") + 1]).toBe("/settings/services");
+    expect(paths).toContain("/settings/memory");
+    expect(searchSettings("memory").map((item) => item.to)).toContain("/settings/memory");
+    for (const query of ["memory", "restarts"]) {
+      expect
+        .soft(
+          searchSettings(query).map((item) => [item.to, item.targetId ?? item.id]),
+          query,
+        )
+        .toContainEqual(["/settings/services", "ahrena-memory"]);
     }
   });
 

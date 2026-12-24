@@ -5686,6 +5686,48 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Ações de agentes listadas",
+  "b12472695e39c81f": "Tentou listar ações de agentes",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Aplicou ", ["count"], " ação de agente"],
+        "other": ["Aplicou ", ["count"], " ações de agentes"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou aplicar ", ["count"], " ação de agente"],
+        "other": ["Tentou aplicar ", ["count"], " ações de agentes"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Desfez ", ["count"], " ação de agente"],
+        "other": ["Desfez ", ["count"], " ações de agentes"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou desfazer ", ["count"], " ação de agente"],
+        "other": ["Tentou desfazer ", ["count"], " ações de agentes"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",
@@ -5723,6 +5765,26 @@
       {
         "one": ["Tentou alterar o estado de ", ["count"], " issue"],
         "other": ["Tentou alterar o estado de ", ["count"], " issues"]
+      }
+    ]
+  ],
+  "d61326fbc464d383": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Alterou as labels de ", ["count"], " issue"],
+        "other": ["Alterou as labels de ", ["count"], " issues"]
+      }
+    ]
+  ],
+  "394ec6d58d12261b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou alterar as labels de ", ["count"], " issue"],
+        "other": ["Tentou alterar as labels de ", ["count"], " issues"]
       }
     ]
   ],
@@ -8872,6 +8934,20 @@
       }
     ]
   ],
+  "1d17e1cf6bed1cfc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Alterou as labels de uma issue",
+        "declined": "Recusou-se a alterar as labels de uma issue",
+        "failed": "Falha ao alterar as labels de uma issue",
+        "inProgress": "Alterando as labels de uma issue",
+        "other": "Alterando as labels de uma issue",
+        "stopped": "Parou de alterar as labels de uma issue"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -10370,6 +10446,7 @@
   "751a7c7e9d81ed38": "Abrir uma issue",
   "73d61ab5913c6ed3": "Comentar em uma issue",
   "412acd7029956ab1": "Alterar o estado de uma issue",
+  "a512fd5038bcb3da": "Alterar as labels de uma issue",
   "565e362437d7ca22": "Vincular uma issue",
   "05c2fd21900a554a": "Desvincular uma issue",
   "659c3e2a86becef7": "Verificar as issues vinculadas",

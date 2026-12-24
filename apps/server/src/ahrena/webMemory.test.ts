@@ -1,10 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The home folder the shell would expand.
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
 
-import { resultMayHoldMemory, resultTexts } from "./webMemory.ts";
+import { classifyMemoryResult, resultMayHoldMemory, resultTexts } from "./webMemory.ts";
 
 describe("web memory", () => {
   it("#690/AC-4 reads the text a tool answered with as JSON", () => {
@@ -15,18 +14,24 @@ describe("web memory", () => {
   });
 
   it("#690/AC-4 takes a read of a memory store, and no other read, for memory text", () => {
-    assert.isTrue(resultMayHoldMemory("mcp__ai-memory__memory_read_page", {}, undefined, null));
+    assert.isTrue(
+      resultMayHoldMemory(
+        "Read",
+        { file_path: "~/.claude/projects/a/note.md" },
+        { cwd: null, home },
+      ),
+    );
     assert.isFalse(
-      resultMayHoldMemory("Read", { file_path: "/tmp/notes.md" }, "/no/projects", null),
+      resultMayHoldMemory("Read", { file_path: "/tmp/notes.md" }, { cwd: null, home }),
     );
   });
 
-  const home = NodeOS.homedir();
+  const home = "/home/test";
   const account = NodePath.join(home, ".claude");
   const projects = NodePath.join(account, "projects");
-  const bash = (command: string) => resultMayHoldMemory("Bash", { command }, projects, null);
+  const bash = (command: string) => resultMayHoldMemory("Bash", { command }, { cwd: null, home });
   const grep = (input: Record<string, string>) =>
-    resultMayHoldMemory("Grep", { pattern: "x", ...input }, projects, null);
+    resultMayHoldMemory("Grep", { pattern: "x", ...input }, { cwd: null, home });
 
   it("#690/AC-4 takes a command that reaches the account's memory store for memory text", () => {
     for (const command of [
@@ -55,9 +60,80 @@ describe("web memory", () => {
       assert.isTrue(bash(command), command);
   });
 
+  it("#698/AC-2 recognizes Windows UNC stores and their ancestors in shell commands", () => {
+    const options = {
+      cwd: "C:/work",
+      home: "C:/home",
+      paths: NodePath.win32,
+      roots: [NodePath.win32.resolve("//Host/Share/Team/Account/projects")],
+      real: () => null,
+    };
+    for (const tool of ["Bash", "Monitor"]) {
+      for (const command of [
+        String.raw`cat '\\HOST\share\TEAM\account\projects\a\note.md'`,
+        "rg billing //HOST/share/TEAM",
+        "rg billing //HOST/share",
+        "cat '//HOST/share/team/ACCOUNT/history.jsonl'",
+      ])
+        assert.isTrue(classifyMemoryResult(tool, { command }, options), command);
+      assert.isFalse(
+        classifyMemoryResult(tool, { command: "rg billing //HOST/share/public" }, options),
+      );
+    }
+  });
+
+  it("#698/AC-2 keeps spaces in shell operands when checking private ancestors", () => {
+    const options = {
+      cwd: "C:/work",
+      home: "C:/home",
+      paths: NodePath.win32,
+      roots: [NodePath.win32.resolve("//Host/Share/Team Files/Account/projects")],
+      real: () => null,
+    };
+    for (const tool of ["Bash", "Monitor"]) {
+      for (const command of [
+        'rg billing "//HOST/share/Team Files"',
+        String.raw`C:\bin\RG.EXE billing '\\HOST\share\TEAM Files'`,
+        String.raw`grep.exe -R billing "\\HOST\share\team files"`,
+        String.raw`/bin/rg billing //HOST/share/Team\ Files`,
+      ]) {
+        assert.isTrue(classifyMemoryResult(tool, { command }, options), command);
+        const publicCommand = command.replace(/team/i, "Public");
+        assert.isFalse(
+          classifyMemoryResult(tool, { command: publicCommand }, options),
+          publicCommand,
+        );
+      }
+    }
+  });
+
+  it.each(["Team's Files", "Team's", "Team&Files", "Team(Ops)", "Team=Files"])(
+    "#698/AC-2 preserves literal punctuation in UNC ancestors named %s",
+    (folder) => {
+      const options = {
+        cwd: "C:/work",
+        home: "C:/home",
+        paths: NodePath.win32,
+        roots: [NodePath.win32.resolve(`//Host/Share/${folder}/Account/projects`)],
+        real: () => null,
+      };
+      for (const tool of ["Bash", "Monitor"]) {
+        for (const prefix of ["rg billing", "cat <"]) {
+          const command = `${prefix} "//HOST/share/${folder}"`;
+          assert.isTrue(classifyMemoryResult(tool, { command }, options), command);
+          const publicCommand = command.replace(/['&()=]/g, "");
+          assert.isFalse(
+            classifyMemoryResult(tool, { command: publicCommand }, options),
+            publicCommand,
+          );
+        }
+      }
+    },
+  );
+
   it("#690/AC-4 takes a Monitor's command as a shell command", () => {
     const command = `cat ${projects}/-w-repo/memory/note.md`;
-    assert.isTrue(resultMayHoldMemory("Monitor", { command }, projects, null));
+    assert.isTrue(resultMayHoldMemory("Monitor", { command }, { cwd: null, home }));
   });
 
   it("#690/AC-4 takes no project's own .claude folder or the word memory for memory text", () => {
@@ -126,8 +202,12 @@ describe("web memory", () => {
   });
 
   it("#713/AC-5 judges a Grep from the folder the search runs in", () => {
-    const grepFrom = (cwd: string | null, input: Record<string, string>, memoryRoot = projects) =>
-      resultMayHoldMemory("Grep", { pattern: "x", ...input }, memoryRoot, cwd);
+    const grepFrom = (cwd: string | null, input: Record<string, string>, configDir = account) =>
+      resultMayHoldMemory(
+        "Grep",
+        { pattern: "x", ...input },
+        { cwd, home, claudeConfigDirs: [configDir] },
+      );
     const code = NodePath.join(home, "code");
     const memory = NodePath.join(projects, "-w-repo", "memory");
 
@@ -144,6 +224,6 @@ describe("web memory", () => {
     for (const input of [{ path: "." }, { path: "../src" }, {}])
       assert.isFalse(grepFrom("/w/repo", input), JSON.stringify(input));
     // A session with no folder searches from the server's.
-    assert.isTrue(grepFrom(null, {}, NodePath.resolve("store", "projects")));
+    assert.isTrue(grepFrom(null, {}, NodePath.resolve("store")));
   });
 });

@@ -1,4 +1,3 @@
-import { canAccessMemoryFile } from "./autoMemory.ts";
 import type { ReadPolicy } from "./readRoots.ts";
 
 // The file readers the read-only shell check lists: ls, cat, head, tail and wc. Each has a
@@ -111,9 +110,7 @@ interface Reads {
 // stdin for a reader that falls back to it.
 function readsOnly(parsed: Parsed, policy: ReadPolicy, reads: Reads): boolean {
   const files = parsed.operands.filter((path) => path !== "-");
-  const readable = (path: string): boolean =>
-    policy.canRead(path) || canAccessMemoryFile(policy.memoryRoot, path);
-  if (!files.every(readable)) return false;
+  if (!files.every(policy.canRead)) return false;
   return parsed.operands.length > 0 || reads.stdinWithoutPath || policy.readsCwd;
 }
 

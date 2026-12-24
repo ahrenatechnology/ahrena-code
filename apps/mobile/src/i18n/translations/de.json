@@ -5674,6 +5674,48 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Agentenaktionen aufgelistet",
+  "b12472695e39c81f": "Versucht, Agentenaktionen aufzulisten",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Agentenaktion angewendet"],
+        "other": [["count"], " Agentenaktionen angewendet"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Agentenaktion anzuwenden"],
+        "other": ["Versucht, ", ["count"], " Agentenaktionen anzuwenden"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Agentenaktion rückgängig gemacht"],
+        "other": [["count"], " Agentenaktionen rückgängig gemacht"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Agentenaktion rückgängig zu machen"],
+        "other": ["Versucht, ", ["count"], " Agentenaktionen rückgängig zu machen"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",
@@ -5711,6 +5753,26 @@
       {
         "one": ["Versucht, den Status von ", ["count"], " Issue zu ändern"],
         "other": ["Versucht, den Status von ", ["count"], " Issues zu ändern"]
+      }
+    ]
+  ],
+  "d61326fbc464d383": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Labels von ", ["count"], " Issue geändert"],
+        "other": ["Labels von ", ["count"], " Issues geändert"]
+      }
+    ]
+  ],
+  "394ec6d58d12261b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, die Labels von ", ["count"], " Issue zu ändern"],
+        "other": ["Versucht, die Labels von ", ["count"], " Issues zu ändern"]
       }
     ]
   ],
@@ -8914,6 +8976,20 @@
       }
     ]
   ],
+  "1d17e1cf6bed1cfc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Labels eines Issues geändert",
+        "declined": "Ändern der Labels eines Issues abgelehnt",
+        "failed": "Labels eines Issues konnten nicht geändert werden",
+        "inProgress": "Labels eines Issues werden geändert",
+        "other": "Labels eines Issues werden geändert",
+        "stopped": "Ändern der Labels eines Issues abgebrochen"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -10412,6 +10488,7 @@
   "751a7c7e9d81ed38": "Ein Issue erstellen",
   "73d61ab5913c6ed3": "Ein Issue kommentieren",
   "412acd7029956ab1": "Status eines Issues ändern",
+  "a512fd5038bcb3da": "Labels eines Issues ändern",
   "565e362437d7ca22": "Ein Issue verknüpfen",
   "05c2fd21900a554a": "Verknüpfung eines Issues aufheben",
   "659c3e2a86becef7": "Verknüpfte Issues prüfen",

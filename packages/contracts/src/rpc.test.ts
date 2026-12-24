@@ -3,6 +3,8 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
+import { AuthSettingsWriteScope } from "./auth.ts";
+import { CLIENT_GUARDED_RPC_SCOPES } from "./clientRpcPermissions.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
@@ -79,4 +81,81 @@ describe("WebSocket RPC contracts", () => {
     expect(Exit.isSuccess(decode({ ...request, path: null }))).toBe(true);
     expect(Exit.isFailure(decode({ ...request, path: "/repo/.git/hooks" }))).toBe(true);
   });
+});
+
+describe("owned memory RPC contracts", () => {
+  it("#696 accepts explicit and legacy memory modes and rejects inconsistent input and status", () => {
+    const rpc = WsRpcGroup.requests.get(WS_METHODS.serverSetOwnedMemoryEnabled);
+    if (!rpc) throw new Error("Missing memory settings RPC");
+    const decode = Schema.decodeUnknownSync(rpc.payloadSchema);
+    const status = Schema.decodeUnknownSync(rpc.successSchema);
+    const details = { state: "unavailable", restartCount: 0, reason: null };
+    for (const value of [
+      { enabled: true },
+      { enabled: false },
+      { enabled: true, mode: "protected" },
+      { enabled: true, mode: "shared" },
+      { enabled: false, mode: "disabled" },
+    ]) {
+      expect(decode(value)).toEqual(value);
+      expect(status({ ...details, ...value })).toEqual({ ...details, ...value });
+    }
+    for (const value of [
+      { enabled: true, mode: "disabled" },
+      { enabled: false, mode: "protected" },
+      { enabled: false, mode: "shared" },
+      { enabled: true, mode: "unknown" },
+      { mode: "shared" },
+    ]) {
+      expect(() => decode(value)).toThrow();
+      expect(() => status({ ...details, ...value })).toThrow();
+    }
+  });
+
+  it("#696 keeps sharing out of generic settings patches", () => {
+    const rpc = WsRpcGroup.requests.get(WS_METHODS.serverUpdateSettings);
+    if (!rpc) throw new Error("Missing settings RPC");
+    const decode = Schema.decodeUnknownSync(rpc.payloadSchema);
+    expect(
+      decode({
+        patch: { ownedMemoryMode: "shared", ownedMemory: { enabled: true, mode: "shared" } },
+      }),
+    ).toEqual({ patch: {} });
+  });
+
+  it("#430/AC-6 guards both owned memory mutations with settings write access", () => {
+    expect(CLIENT_GUARDED_RPC_SCOPES).toMatchObject({
+      [WS_METHODS.serverSetOwnedMemoryEnabled]: AuthSettingsWriteScope,
+      [WS_METHODS.serverRestartOwnedMemory]: AuthSettingsWriteScope,
+    });
+  });
+
+  it.each([
+    ["server.getOwnedMemoryStatus", {}],
+    ["server.setOwnedMemoryEnabled", { enabled: false }],
+    ["server.restartOwnedMemory", {}],
+  ] as const)(
+    "#430/AC-6 %s accepts its public input and emits only public status",
+    (name, payload) => {
+      const rpc = WsRpcGroup.requests.get(name);
+      if (!rpc) throw new Error(`Missing RPC ${name}`);
+      const decode = Schema.decodeUnknownSync(rpc.payloadSchema);
+      expect(decode(payload)).toEqual(payload);
+      if ("enabled" in payload) {
+        expect(() => decode({ enabled: "false" })).toThrow();
+        expect(() => decode({})).toThrow();
+      }
+      const status = {
+        enabled: true,
+        state: "unavailable",
+        restartCount: 2,
+        reason: "start_failed",
+      };
+      const encode = Schema.encodeUnknownSync(rpc.successSchema);
+      expect(
+        encode({ ...status, token: "private", directory: "/private", instanceId: "internal" }),
+      ).toEqual(status);
+      expect(() => encode({ ...status, reason: "private runtime message" })).toThrow();
+    },
+  );
 });

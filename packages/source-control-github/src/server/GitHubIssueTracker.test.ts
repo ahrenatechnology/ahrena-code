@@ -23,6 +23,7 @@ const DETAIL_RESPONSE = JSON.stringify({
         __typename: "Issue",
         viewerCanSetStatus: true,
         status: null,
+        issueType: null,
         number: 42,
         title: "Composer loses focus",
         url: "https://github.com/acme/web/issues/42",
@@ -339,7 +340,12 @@ describe("GitHubIssueTracker", () => {
                   issue: missing ? null : { id: "I_42", ...issueState },
                 },
                 ...(operation === "IssueCommentScope"
-                  ? { node: { __typename: "IssueComment", issue: { id: "I_other" } } }
+                  ? {
+                      node: {
+                        __typename: "IssueComment",
+                        issue: { id: variables["commentId"] === "IC_own" ? "I_42" : "I_other" },
+                      },
+                    }
                   : {}),
               },
               ...(missing
@@ -354,6 +360,9 @@ describe("GitHubIssueTracker", () => {
                   }
                 : {}),
             };
+          } else if (operation === "UpdateIssueComment") {
+            writes.push([operation, variables]);
+            response = { data: { updateIssueComment: { issueComment: { id: "IC_own" } } } };
           } else {
             expect(["AddReaction", "RemoveReaction"]).toContain(operation);
             expect(variables).toEqual({ subjectId: "I_42", content: "THUMBS_UP" });
@@ -431,6 +440,12 @@ describe("GitHubIssueTracker", () => {
       yield* api.setState({ ...target, state: "Open" });
       yield* api.setReaction({ ...target, content: "thumbs-up", reacted: true });
       yield* api.setReaction({ ...target, content: "thumbs-up", reacted: false });
+      yield* api.editComment!({ ...target, commentId: "IC_own", body: "Rewritten" });
+      expect(
+        yield* Effect.flip(
+          api.editComment!({ ...target, commentId: "IC_other", body: "Do not rewrite" }),
+        ),
+      ).toMatchObject({ operation: "editComment", reason: "failed" });
 
       const pullRequest = { ...target, key: "50" };
       expect(
@@ -492,6 +507,7 @@ describe("GitHubIssueTracker", () => {
         ["PATCH", "https://api.github.com/repos/acme/web/issues/42", { state: "open" }],
         "AddReaction",
         "RemoveReaction",
+        ["UpdateIssueComment", { commentId: "IC_own", body: "Rewritten" }],
       ]);
     }),
   );
@@ -616,7 +632,7 @@ describe("GitHubIssueTracker", () => {
                 data: null,
                 errors: [{ message: "Field 'status' doesn't exist on type 'Issue'" }],
               }
-            : operation === "IssueDetail"
+            : operation === "IssueDetailTyped"
               ? detail
               : { data: { search: { pageInfo: page, nodes: [] } } };
         return Effect.succeed(
@@ -648,9 +664,9 @@ describe("GitHubIssueTracker", () => {
       expect(issue.key).toBe("42");
       expect(operations).toEqual([
         "IssueSearchWithStatus",
-        "IssueSearch",
+        "IssueSearchTyped",
         "IssueDetailWithStatus",
-        "IssueDetail",
+        "IssueDetailTyped",
       ]);
     }),
   );
@@ -676,6 +692,113 @@ describe("GitHubIssueTracker", () => {
       expect(seen[0]).toMatchObject({
         q: 'is:issue repo:acme/web is:open label:"needs \\"repro\\"" assignee:"theo" sort:created-desc',
       });
+    }),
+  );
+
+  it.effect("asks search for any of the issue types named and reads each one (#755/AC-2)", () =>
+    Effect.gen(function* () {
+      const queries: unknown[] = [];
+      const http = HttpClient.make((request) => {
+        if (request.body._tag !== "Uint8Array") return Effect.die("Expected a JSON request.");
+        const { variables } = decodeVariables(new TextDecoder().decode(request.body.body));
+        queries.push(variables["q"]);
+        const row = {
+          __typename: "Issue",
+          number: 7,
+          title: "Story",
+          url: "https://github.com/acme/web/issues/7",
+          state: "OPEN",
+          stateReason: null,
+          createdAt: "2026-07-01T00:00:00Z",
+          updatedAt: "2026-07-01T00:00:00Z",
+          closedAt: null,
+          author: null,
+          status: null,
+          issueType: { name: "User Story" },
+          assignees: { nodes: [] },
+          labels: { nodes: [] },
+          comments: { totalCount: 0 },
+        };
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(
+              JSON.stringify({
+                data: {
+                  search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [row] },
+                },
+              }),
+              { headers: { "content-type": "application/json" } },
+            ),
+          ),
+        );
+      });
+      const api = yield* GitHubIssueTracker.make.pipe(Effect.provide(transport(http)));
+      const input = {
+        cwd: "/w",
+        host: "github.com",
+        scope: "acme/web",
+        state: "open",
+        involvement: "all",
+        sort: "updated",
+        limit: 10,
+      } as const;
+
+      const page = yield* api.listIssues({ ...input, issueTypes: ["User Story", "Bug"] });
+
+      expect(page.items.map((item) => item.issueType)).toEqual(["User Story"]);
+      expect(queries).toEqual([
+        'is:issue repo:acme/web is:open type:"User Story","Bug" sort:updated-desc',
+      ]);
+
+      // `type:"issue"` and `type:"pr"` are GitHub's older kind qualifier and match everything.
+      const kind = yield* api.listIssues({ ...input, issueTypes: ["PR"] }).pipe(Effect.flip);
+      expect(kind.detail).toContain('"PR"');
+      const enterprise = yield* api
+        .listIssues({ ...input, host: "code.acme.test", issueTypes: ["Bug"] })
+        .pipe(Effect.flip);
+      expect(enterprise.detail).toContain("github.com");
+      expect(queries).toHaveLength(1);
+    }),
+  );
+
+  it.effect("finds a label past the first page whatever its case", () =>
+    Effect.gen(function* () {
+      const http = HttpClient.make((request) => {
+        if (request.body._tag !== "Uint8Array") return Effect.die("Expected a JSON request.");
+        const { variables } = decodeVariables(new TextDecoder().decode(request.body.body));
+        const first = variables["cursor"] == null;
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(
+              JSON.stringify({
+                data: {
+                  repository: {
+                    labels: {
+                      pageInfo: { hasNextPage: first, endCursor: first ? "next" : null },
+                      nodes: [
+                        first ? { name: "bug", color: "d73a4a" } : { name: "Docs", color: "0" },
+                      ],
+                    },
+                  },
+                },
+              }),
+              { headers: { "content-type": "application/json" } },
+            ),
+          ),
+        );
+      });
+      const api = yield* GitHubIssueTracker.make.pipe(Effect.provide(transport(http)));
+
+      const found = yield* api.findLabels!({
+        cwd: "/w",
+        host: "github.com",
+        scope: "acme/web",
+        names: ["docs", "nope"],
+      });
+
+      expect(found).toEqual([{ name: "Docs", color: "0" }, null]);
     }),
   );
 

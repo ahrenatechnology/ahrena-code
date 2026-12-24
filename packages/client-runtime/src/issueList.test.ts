@@ -36,6 +36,7 @@ function entry(overrides: Partial<IssueListEntry> & { key: string }): IssueListE
     closedAt: null,
     assignees: [],
     labels: [],
+    issueType: null,
     commentCount: 0,
     projectId: api,
     projectTitle: "api",

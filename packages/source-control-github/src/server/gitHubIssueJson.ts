@@ -122,6 +122,7 @@ type IssueStatusRead = NonNullable<Issues.IssueStatuses.Result["repository"]>;
 function toSummary(
   raw: Omit<Issues.IssueSearchSearchNodesIssue, "__typename"> & {
     readonly status?: Issues.PlanningStatusFields | null;
+    readonly issueType?: { readonly name: string } | null;
   },
 ): TrackerIssueSummary {
   return {
@@ -136,6 +137,7 @@ function toSummary(
     closedAt: trimmed(raw.closedAt),
     assignees: toActors(raw.assignees?.nodes),
     labels: toLabels(raw.labels?.nodes),
+    issueType: trimmed(raw.issueType?.name),
     commentCount: Math.max(0, raw.comments?.totalCount ?? 0),
   };
 }
@@ -299,7 +301,7 @@ interface GitHubIssueDetail extends TrackerIssueSummary {
 
 /** Null for a number that names no issue the viewer can see. */
 export function toIssueDetail(
-  { viewer: rawViewer, repository }: Issues.IssueDetail.Result,
+  { viewer: rawViewer, repository }: Issues.IssueDetail.Result | Issues.IssueDetailTyped.Result,
   statusRead: IssueStatusRead | null = null,
 ): GitHubIssueDetail | null {
   const raw = repository?.issue;
@@ -354,7 +356,10 @@ export function toIssueDetail(
 
 export function toIssueSearch({
   search,
-}: Issues.IssueSearch.Result | Issues.IssueSearchWithStatus.Result) {
+}:
+  | Issues.IssueSearch.Result
+  | Issues.IssueSearchTyped.Result
+  | Issues.IssueSearchWithStatus.Result) {
   return {
     items: (search.nodes ?? []).flatMap((node) =>
       node !== null && node.__typename === "Issue" ? [toSummary(node)] : [],

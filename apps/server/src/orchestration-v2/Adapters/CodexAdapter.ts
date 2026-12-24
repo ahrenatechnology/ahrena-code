@@ -9103,7 +9103,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   turnInput.appThread.agentSelection,
                   serverConfig.baseDir + "/ahrena",
                   autoPersona,
-                  { memoryFiles: false },
                 ),
             );
             const turnStartParams = yield* buildCodexTurnStartParams({

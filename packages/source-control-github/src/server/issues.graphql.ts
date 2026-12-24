@@ -1123,10 +1123,19 @@ export declare namespace IssueCollections {
   export type Result = typeof IssueCollections.result.Type
 }
 
+/** Represents the type of Issue. */
+export const IssueType = Schema.Struct({
+  /** The issue type's name. */
+  name: Schema.String
+})
+export interface IssueType extends Schema.Struct.Type<typeof IssueType.fields> {}
+
 /** An Issue is a place to discuss ideas, enhancements, tasks, and bugs for a project. */
 export const IssueSearchWithStatusSearchNodesIssue = Schema.Struct({
   __typename: Schema.Literal("Issue"),
   ...IssueRow.fields,
+  /** The issue type for this Issue */
+  issueType: Schema.NullOr(IssueType),
   /**
    * The status of this issue, or null when it has none or issue statuses aren't
    * available in the repository. Issue statuses are in preview and only available
@@ -1167,7 +1176,7 @@ export const IssueSearchWithStatus = GraphQL.query("IssueSearchWithStatus", {
       { name: "rows", body: "Int!" }
     ],
     selections: [
-      { name: "search", body: ["(query:$", "q", " type:ISSUE first:$", "rows", " after:$", "cursor", "){pageInfo{hasNextPage endCursor}nodes{__typename...on Issue{...IssueRow status{...PlanningStatusFields}assignees(first:20){nodes{login name avatarUrl}}labels(first:20){nodes{name color}}comments{totalCount}}}}"] }
+      { name: "search", body: ["(query:$", "q", " type:ISSUE first:$", "rows", " after:$", "cursor", "){pageInfo{hasNextPage endCursor}nodes{__typename...on Issue{...IssueRow issueType{name}status{...PlanningStatusFields}assignees(first:20){nodes{login name avatarUrl}}labels(first:20){nodes{name color}}comments{totalCount}}}}"] }
     ],
     fragments: [
       { name: "IssueRow", body: ["on Issue{number title url state stateReason createdAt updatedAt closedAt author{__typename login avatarUrl...on User{name}}}"] },
@@ -1199,6 +1208,8 @@ export interface PlanningStatusConnection extends Schema.Struct.Type<typeof Plan
 /** An Issue is a place to discuss ideas, enhancements, tasks, and bugs for a project. */
 export const IssueDetailWithStatusRepositoryIssueIssue = Schema.Struct({
   ...IssueDetailFields.fields,
+  /** The issue type for this Issue */
+  issueType: Schema.NullOr(IssueType),
   /**
    * Whether the viewer can set this issue's status. Issue statuses are in preview
    * and only available to accounts enrolled in the preview.
@@ -1239,7 +1250,7 @@ export const IssueDetailWithStatus = GraphQL.query("IssueDetailWithStatus", {
     ],
     selections: [
       { name: "viewer", body: ["{login}"] },
-      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){viewerPermission planningStatuses(first:50){nodes{...PlanningStatusFields}}issue(number:$", "number", "){...IssueDetailFields viewerCanSetStatus status{...PlanningStatusFields}}}"] }
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){viewerPermission planningStatuses(first:50){nodes{...PlanningStatusFields}}issue(number:$", "number", "){...IssueDetailFields issueType{name}viewerCanSetStatus status{...PlanningStatusFields}}}"] }
     ],
     fragments: [
       { name: "PlanningStatusFields", body: ["on PlanningStatus{id name category{key state stateReason}}"] },
@@ -1325,6 +1336,154 @@ export declare namespace IssueStatuses {
   export type Result = typeof IssueStatuses.result.Type
 }
 
+/** An Issue is a place to discuss ideas, enhancements, tasks, and bugs for a project. */
+export const IssueSearchTypedSearchNodesIssue = Schema.Struct({
+  __typename: Schema.Literal("Issue"),
+  ...IssueRow.fields,
+  /** The issue type for this Issue */
+  issueType: Schema.NullOr(IssueType),
+  /** A list of Users assigned to this object. */
+  assignees: NodesAssigneesUserConnection,
+  /** A list of labels associated with the object. */
+  labels: Schema.NullOr(NodesLabelsLabelConnection),
+  /** A list of comments associated with the Issue. */
+  comments: NodesCommentsIssueCommentConnection
+})
+export interface IssueSearchTypedSearchNodesIssue extends Schema.Struct.Type<typeof IssueSearchTypedSearchNodesIssue.fields> {}
+
+/**
+ * A list of results that matched against a search query. Regardless of the number
+ * of matches, a maximum of 1,000 results will be available across all types,
+ * potentially split across many pages.
+ */
+export const IssueSearchTypedSearchSearchResultItemConnection = Schema.Struct({
+  /** Information to aid in pagination. */
+  pageInfo: SearchPageInfoPageInfo,
+  /** A list of nodes. */
+  nodes: Schema.NullOr(Schema.Array(Schema.NullOr(Schema.Union([
+    IssueSearchTypedSearchNodesIssue,
+    SearchResultItemOther
+  ]))))
+})
+export interface IssueSearchTypedSearchSearchResultItemConnection extends Schema.Struct.Type<typeof IssueSearchTypedSearchSearchResultItemConnection.fields> {}
+
+/** `query IssueSearchTyped` */
+export const IssueSearchTyped = GraphQL.query("IssueSearchTyped", {
+  document: {
+    variables: [
+      { name: "q", body: "String!" },
+      { name: "cursor", body: "String" },
+      { name: "rows", body: "Int!" }
+    ],
+    selections: [
+      { name: "search", body: ["(query:$", "q", " type:ISSUE first:$", "rows", " after:$", "cursor", "){pageInfo{hasNextPage endCursor}nodes{__typename...on Issue{...IssueRow issueType{name}assignees(first:20){nodes{login name avatarUrl}}labels(first:20){nodes{name color}}comments{totalCount}}}}"] }
+    ],
+    fragments: [
+      { name: "IssueRow", body: ["on Issue{number title url state stateReason createdAt updatedAt closedAt author{__typename login avatarUrl...on User{name}}}"] }
+    ]
+  },
+  variables: {
+    q: Schema.String,
+    cursor: Schema.optional(Schema.NullOr(Schema.String)),
+    rows: Shared.Int
+  },
+  result: Schema.Struct({
+    /** Perform a search across resources, returning a maximum of 1,000 results. */
+    search: IssueSearchTypedSearchSearchResultItemConnection
+  })
+})
+export declare namespace IssueSearchTyped {
+  export type Variables = typeof IssueSearchTyped.variables.Type
+  export type Result = typeof IssueSearchTyped.result.Type
+}
+
+/** An Issue is a place to discuss ideas, enhancements, tasks, and bugs for a project. */
+export const IssueDetailTypedRepositoryIssueIssue = Schema.Struct({
+  ...IssueDetailFields.fields,
+  /** The issue type for this Issue */
+  issueType: Schema.NullOr(IssueType)
+})
+export interface IssueDetailTypedRepositoryIssueIssue extends Schema.Struct.Type<typeof IssueDetailTypedRepositoryIssueIssue.fields> {}
+
+/** A repository contains the content for a project. */
+export const IssueDetailTypedRepositoryRepository = Schema.Struct({
+  /** The users permission level on the repository. Will return null if authenticated as an GitHub App. */
+  viewerPermission: Schema.NullOr(GraphQL.enumLiterals(Shared.RepositoryPermission.literals)),
+  /** Returns a single issue from the current repository by number. */
+  issue: Schema.NullOr(IssueDetailTypedRepositoryIssueIssue)
+})
+export interface IssueDetailTypedRepositoryRepository extends Schema.Struct.Type<typeof IssueDetailTypedRepositoryRepository.fields> {}
+
+/** `query IssueDetailTyped` */
+export const IssueDetailTyped = GraphQL.query("IssueDetailTyped", {
+  document: {
+    variables: [
+      { name: "owner", body: "String!" },
+      { name: "name", body: "String!" },
+      { name: "number", body: "Int!" }
+    ],
+    selections: [
+      { name: "viewer", body: ["{login}"] },
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){viewerPermission issue(number:$", "number", "){...IssueDetailFields issueType{name}}}"] }
+    ],
+    fragments: [
+      { name: "IssueDetailFields", body: ["on Issue{...IssueRow assignees(first:100){pageInfo{hasNextPage endCursor}nodes{login name avatarUrl}}labels(first:100){pageInfo{hasNextPage endCursor}nodes{name color}}body viewerCanUpdate viewerCanClose viewerCanReopen...Reactions comments(last:100){totalCount pageInfo{hasPreviousPage startCursor}nodes{id author{__typename login avatarUrl}body createdAt url...Reactions}}closedByPullRequestsReferences(first:20 includeClosedPrs:true){pageInfo{hasNextPage endCursor}nodes{number title url state isDraft repository{nameWithOwner}}}timelineItems(last:100 itemTypes:[CLOSED_EVENT REOPENED_EVENT LABELED_EVENT UNLABELED_EVENT ASSIGNED_EVENT UNASSIGNED_EVENT RENAMED_TITLE_EVENT CROSS_REFERENCED_EVENT]){nodes{__typename...on ClosedEvent{id createdAt actor{__typename login avatarUrl}}...on ReopenedEvent{id createdAt actor{__typename login avatarUrl}}...on LabeledEvent{id createdAt actor{__typename login avatarUrl}label{name}}...on UnlabeledEvent{id createdAt actor{__typename login avatarUrl}label{name}}...on AssignedEvent{id createdAt actor{__typename login avatarUrl}assignee{__typename...on User{login name}...on Bot{login}}}...on UnassignedEvent{id createdAt actor{__typename login avatarUrl}assignee{__typename...on User{login name}...on Bot{login}}}...on RenamedTitleEvent{id createdAt actor{__typename login avatarUrl}currentTitle}...on CrossReferencedEvent{id createdAt actor{__typename login avatarUrl}source{__typename...on PullRequest{number title url state isDraft repository{nameWithOwner}}...on Issue{number url repository{nameWithOwner}}}}}}}"] },
+      { name: "IssueRow", body: ["on Issue{number title url state stateReason createdAt updatedAt closedAt author{__typename login avatarUrl...on User{name}}}"] },
+      { name: "Reactions", body: ["on Reactable{__typename reactionGroups{content viewerHasReacted reactors(first:10){totalCount nodes{__typename...on User{login}...on Bot{login}...on Organization{login}...on Mannequin{login}}}}}"] }
+    ]
+  },
+  variables: {
+    owner: Schema.String,
+    name: Schema.String,
+    number: Shared.Int
+  },
+  result: Schema.Struct({
+    /** The currently authenticated user. */
+    viewer: ViewerUser,
+    /** Lookup a given repository by the owner and repository name. */
+    repository: Schema.NullOr(IssueDetailTypedRepositoryRepository)
+  })
+})
+export declare namespace IssueDetailTyped {
+  export type Variables = typeof IssueDetailTyped.variables.Type
+  export type Result = typeof IssueDetailTyped.result.Type
+}
+
+/** A repository contains the content for a project. */
+export const IssueLabelNamesRepositoryRepository = Schema.Struct({
+  /** A list of labels associated with the repository. */
+  labels: Schema.NullOr(IssueDetailFieldsLabelsLabelConnection)
+})
+export interface IssueLabelNamesRepositoryRepository extends Schema.Struct.Type<typeof IssueLabelNamesRepositoryRepository.fields> {}
+
+/** `query IssueLabelNames` */
+export const IssueLabelNames = GraphQL.query("IssueLabelNames", {
+  document: {
+    variables: [
+      { name: "owner", body: "String!" },
+      { name: "name", body: "String!" },
+      { name: "cursor", body: "String" }
+    ],
+    selections: [
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){labels(first:100 after:$", "cursor", "){pageInfo{hasNextPage endCursor}nodes{name color}}}"] }
+    ],
+    fragments: []
+  },
+  variables: {
+    owner: Schema.String,
+    name: Schema.String,
+    cursor: Schema.optional(Schema.NullOr(Schema.String))
+  },
+  result: Schema.Struct({
+    /** Lookup a given repository by the owner and repository name. */
+    repository: Schema.NullOr(IssueLabelNamesRepositoryRepository)
+  })
+})
+export declare namespace IssueLabelNames {
+  export type Variables = typeof IssueLabelNames.variables.Type
+  export type Result = typeof IssueLabelNames.result.Type
+}
+
 /** Autogenerated return type of SetIssueStatus. */
 export const SetIssueStatusPayload = Schema.Struct({
   /** A unique identifier for the client performing the mutation. */
@@ -1362,4 +1521,4 @@ export declare namespace SetIssueStatus {
 }
 
 /** Every operation in issues.graphql. */
-export const IssuesGraphQLGroup = GraphQLGroup.make(IssueSearch, IssueDetail, IssueComments, IssueLinkMetadata, IssueNodeId, IssueCommentScope, IssueCandidates, IssueTemplates, IssueViewer, IssueCollections, IssueSearchWithStatus, IssueDetailWithStatus, IssueStatuses, SetIssueStatus)
+export const IssuesGraphQLGroup = GraphQLGroup.make(IssueSearch, IssueDetail, IssueComments, IssueLinkMetadata, IssueNodeId, IssueCommentScope, IssueCandidates, IssueTemplates, IssueViewer, IssueCollections, IssueSearchWithStatus, IssueDetailWithStatus, IssueStatuses, IssueSearchTyped, IssueDetailTyped, IssueLabelNames, SetIssueStatus)

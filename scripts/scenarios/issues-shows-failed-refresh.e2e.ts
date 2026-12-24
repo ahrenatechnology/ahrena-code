@@ -70,6 +70,7 @@ test(
           closedAt: null,
           assignees: [],
           labels: [],
+          issueType: null,
           commentCount: 0,
           writable: false,
           capabilities: {
@@ -83,6 +84,7 @@ test(
             linkedPullRequests: false,
             events: false,
             search: true,
+            issueTypes: false,
           },
           viewerPermissions: {
             setState: false,

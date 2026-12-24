@@ -1,3 +1,5 @@
+import { instanceClaudeConfigDirs } from "../ahrena/readRoots.ts";
+import { autoMemoryRequest } from "../ahrena/autoMemory.ts";
 import {
   autoAnswerGuardFor,
   autoOffersUserFiles,
@@ -10,6 +12,8 @@ import {
   AUTO_SPECIALIST_WORK_FAILURE_MESSAGE,
   hasAutoSpecialistAction,
   makeAutoWebBarrier,
+  makeAutoWebMemory,
+  type AutoWebBarrierOptions,
 } from "../ahrena/autoOutcome.ts";
 import { autoDecisionNote } from "../ahrena/autoCoordination.ts";
 import { personTextsOf } from "../ahrena/personTexts.ts";
@@ -27,6 +31,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
   type MessageId,
+  type ProjectId,
   AHRENA_AUTO_ID,
   type AutoSendDraft,
   isOrchestrationV2WorkActive,
@@ -412,6 +417,7 @@ export class ProviderSessionManagerV2 extends Context.Service<
 >()("ahrena-code/orchestration-v2/ProviderSessionManager/ProviderSessionManagerV2") {}
 
 interface LiveSessionEntry {
+  readonly launchProjectId: ProjectId | undefined;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
   /** Scope revocation to recorded credential ids so superseded sessions cannot revoke replacements opened before detach. */
@@ -590,6 +596,7 @@ export const layerWithOptions = (
           runId: RunId;
           messageId: MessageId;
           cwd: string | null;
+          claudeConfigDirs: ReadonlyArray<string> | null;
           restartContinuationOfRunId?: RunId;
         }
       >();
@@ -599,6 +606,16 @@ export const layerWithOptions = (
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+      const home = yield* HostProcess.HomeDirectory;
+      const autoClaudeConfigDirs = Option.isNone(serverSettings)
+        ? Effect.succeed([])
+        : serverSettings.value.getSettings.pipe(
+            Effect.map((settings) =>
+              instanceClaudeConfigDirs(Object.values(settings.providerInstances), home),
+            ),
+            // Without the configured homes no filesystem read can be cleared.
+            Effect.orElseSucceed(() => null),
+          );
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
@@ -662,14 +679,31 @@ export const layerWithOptions = (
         linkOrigin !== undefined && linkOriginIsFenced(linkOrigin)
           ? linkOrigin.sessionId
           : undefined;
+      // Compaction and resumption can see earlier context. URL grants remain turn-local.
+      const webMemory = new WeakMap<
+        ProviderAdapter.ProviderAdapterSessionRuntime,
+        Map<ThreadId, ReturnType<typeof makeAutoWebMemory>>
+      >();
       // The web-fetch checks every Auto turn carries on a provider that can enforce them, around the
       // answer guard when the turn has one.
       const autoTurnGuard = (
         runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
         input: { readonly threadId: ThreadId; readonly runId: string; readonly cwd: string | null },
         answerGuard: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"],
+        claudeConfigDirs: ReadonlyArray<string> | null,
+        memoryPages: AutoWebBarrierOptions["memoryPages"],
       ): Pick<ProviderAdapter.ProviderAdapterTurnInput, "autoAnswerGuard" | "autoToolObserver"> => {
         if (runtime.enforcesAutoAnswerGuard !== true) return {};
+        let threads = webMemory.get(runtime);
+        if (!threads) {
+          threads = new Map();
+          webMemory.set(runtime, threads);
+        }
+        let memory = threads.get(input.threadId);
+        if (!memory) {
+          memory = makeAutoWebMemory();
+          threads.set(input.threadId, memory);
+        }
         const barrier = makeAutoWebBarrier({
           personTexts: () => runPromise(personTextsOf(projectionStore, input.threadId)),
           cwd: input.cwd,
@@ -682,8 +716,10 @@ export const layerWithOptions = (
                 correlationId: input.runId,
               }),
             ),
-          memoryRoot: runtime.autoMemoryRoot,
-          memoryProject: runtime.autoMemoryProject,
+          memory,
+          memoryPages,
+          attachmentsDir,
+          claudeConfigDirs,
         });
         return { autoAnswerGuard: barrier.guard(answerGuard), autoToolObserver: barrier.observer };
       };
@@ -719,6 +755,7 @@ export const layerWithOptions = (
         >,
         messageId: ProviderAdapter.ProviderAdapterResumeTurnInput["messageId"],
       ) {
+        const claudeConfigDirs = yield* autoClaudeConfigDirs;
         const refused = (cause: unknown) =>
           new ProviderAdapter.ProviderAdapterTurnStartError({
             driver: runtime.driver,
@@ -742,19 +779,22 @@ export const layerWithOptions = (
           { userFiles: autoOffersUserFiles(runtime.driver) },
           spentSendApprovals,
           isOwnThreadOf(input.threadId),
-          runtime.autoMemoryRoot,
-          runtime.autoMemoryProject,
+          claudeConfigDirs,
           localEnvironmentId,
         );
         if (answerGuard !== undefined && runtime.enforcesAutoAnswerGuard !== true)
           return yield* refused(AUTO_ANSWER_GUARD_UNENFORCED);
         return {
           interaction,
-          guardFields: autoTurnGuard(
-            runtime,
-            { ...input, cwd: input.runtimePolicy.cwd },
-            answerGuard,
-          ),
+          claudeConfigDirs,
+          guardFields: (memoryPages?: AutoWebBarrierOptions["memoryPages"]) =>
+            autoTurnGuard(
+              runtime,
+              { ...input, cwd: input.runtimePolicy.cwd },
+              answerGuard,
+              claudeConfigDirs,
+              memoryPages,
+            ),
         };
       });
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -990,6 +1030,7 @@ export const layerWithOptions = (
       });
       const maxIdlePinMs = Math.max(0, options.maxIdlePinMs ?? DEFAULT_MAX_IDLE_PIN_MS);
       interface PreparedMcpCredential {
+        readonly projectId: ProjectId | undefined;
         readonly mcpCredentialId: string | undefined;
         readonly issued: boolean;
       }
@@ -1013,6 +1054,12 @@ export const layerWithOptions = (
       const isMcpCredentialReserved = (threadId: ThreadId, mcpCredentialId: string) =>
         (mcpCredentialReservations.get(mcpReservationKey(threadId, mcpCredentialId)) ?? 0) > 0;
       const mcpGateway = yield* Effect.serviceOption(McpGateway.McpGateway);
+      const importedMemory = yield* Effect.serviceOption(McpGateway.ImportedMemory);
+      const memoryContext = yield* Effect.context<
+        | McpProviderSessions.McpProviderSessions
+        | McpSessionRegistry.McpSessionRegistry
+        | ProjectionStore.ProjectionStoreV2
+      >();
       // Kept outside the session runtime, so what a turn read survives the idle release.
       const contextWindowDetails = Option.map(
         yield* Effect.serviceOption(ContextWindowDetailCache.ContextWindowDetailCache),
@@ -1115,6 +1162,7 @@ export const layerWithOptions = (
                 resolved !== undefined &&
                 resolved.thread.threadId === threadId &&
                 resolved.thread.providerInstanceId === providerInstanceId &&
+                resolved.thread.projectId === mcpProject?.id &&
                 resolved.capabilities.has("preview") === browserToolsAvailable &&
                 resolved.capabilities.has("device") === deviceToolsAvailable &&
                 // A failed capability read cannot tell that the live credential is wrong.
@@ -1148,7 +1196,11 @@ export const layerWithOptions = (
                     ),
                   ),
                 );
-                return { mcpCredentialId: existing.providerSessionId, issued: false };
+                return {
+                  projectId: mcpProject?.id,
+                  mcpCredentialId: existing.providerSessionId,
+                  issued: false,
+                };
               }
               dropMcpCredentialReservation(threadId, existing.providerSessionId);
             }
@@ -1163,6 +1215,7 @@ export const layerWithOptions = (
                 Effect.uninterruptible,
               );
             const credential = yield* mcpSessionRegistry.issue({
+              projectId: mcpProject?.id,
               threadId,
               providerInstanceId,
               browserToolsAvailable,
@@ -1188,8 +1241,25 @@ export const layerWithOptions = (
                 ),
             });
             reserveMcpCredential(threadId, credential.config.providerSessionId);
-            return { mcpCredentialId: credential.config.providerSessionId, issued: true };
+            return {
+              projectId: mcpProject?.id,
+              mcpCredentialId: credential.config.providerSessionId,
+              issued: true,
+            };
           }),
+        );
+      const bindMemorySource = (
+        credentialId: string,
+        runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        sameProject: boolean,
+      ) =>
+        mcpSessionRegistry.bindMemorySource(
+          credentialId,
+          // Claude's lossy cwd encoding cannot prove note ownership. Keep project decisions
+          // available without importing native notes, including on runtime reuse.
+          runtime.driver === PER_PROCESS_INSTRUCTION_DRIVER && !sameProject
+            ? undefined
+            : { kind: "absent" },
         );
       const clearMcpSession = (threadId: ThreadId, mcpCredentialId?: string) =>
         mcpCredentialId === undefined
@@ -2400,7 +2470,7 @@ export const layerWithOptions = (
               ...entry,
               attachedThreadIds: new Set([...entry.attachedThreadIds, input.threadId]),
             });
-            return [entry.runtime, updated] as const;
+            return [entry, updated] as const;
           }),
         );
 
@@ -2502,7 +2572,7 @@ export const layerWithOptions = (
           const attach = Effect.gen(function* () {
             const attached = yield* attachThread(input).pipe(
               // Record without interruption so cleanup undoes only this call's attachment.
-              Effect.tap((runtime) => Effect.sync(() => (attachedTo = runtime))),
+              Effect.tap((entry) => Effect.sync(() => (attachedTo = entry?.runtime))),
               Effect.uninterruptible,
             );
             if (attached !== undefined) {
@@ -2522,6 +2592,12 @@ export const layerWithOptions = (
                   updated.set(key, { ...entry, mcpCredentialIdByThread });
                   return [true, updated] as const;
                 });
+                if (recorded)
+                  yield* bindMemorySource(
+                    mcpCredentialId,
+                    attached.runtime,
+                    attached.launchProjectId === prepared.projectId,
+                  );
                 // Detached while preparing: its detach found no credential to end, so this does.
                 if (!recorded && Option.isSome(mcpGateway)) {
                   yield* mcpGateway.value.revokeCredential(mcpCredentialId);
@@ -3298,6 +3374,27 @@ export const layerWithOptions = (
                         cause: "Ahrena framework runtime is unavailable on this server.",
                       });
                     }
+                    const autoRequest =
+                      selection?.id === AHRENA_AUTO_ID &&
+                      !input.message.text.trimStart().startsWith("/");
+                    const memoryEntry =
+                      autoRequest && Option.isSome(importedMemory)
+                        ? (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId))
+                        : undefined;
+                    const credential = memoryEntry?.mcpCredentialIdByThread.get(input.threadId);
+                    const deliverMemory = credential
+                      ? yield* McpGateway.lookupAutoMemory(
+                          input.threadId,
+                          credential,
+                          input.message.text,
+                          runtime.enforcesAutoAnswerGuard === true,
+                        ).pipe(
+                          Effect.provide(memoryContext),
+                          Effect.timeoutOption("1500 millis"),
+                          Effect.map(Option.getOrUndefined),
+                          Effect.catchCause(() => Effect.undefined),
+                        )
+                      : undefined;
                     const persona = yield* autoPersona;
                     let instructions = yield* Effect.tryPromise({
                       try: () =>
@@ -3307,7 +3404,6 @@ export const layerWithOptions = (
                             ? frameworkConfig.value.stateDir + "/ahrena"
                             : "",
                           persona,
-                          { memoryFiles: runtime.autoMemoryRoot !== undefined },
                         ),
                       catch: (cause) =>
                         new ProviderAdapter.ProviderAdapterTurnStartError({
@@ -3320,32 +3416,25 @@ export const layerWithOptions = (
                         }),
                     });
                     let decisionNote: string | undefined;
-                    let autoWeb: ReturnType<typeof autoTurnGuard> = {};
+                    let claudeConfigDirs: ReadonlyArray<string> | null = null;
+                    let guardFields:
+                      | ((
+                          pages?: AutoWebBarrierOptions["memoryPages"],
+                        ) => ReturnType<typeof autoTurnGuard>)
+                      | undefined;
                     if (selection?.id === AHRENA_AUTO_ID) {
-                      const { interaction, guardFields } = yield* autoTurnChecks(
-                        runtime,
-                        input,
-                        input.message.messageId,
-                      );
-                      const decision = interaction?.runtimeDecision;
+                      const checks = yield* autoTurnChecks(runtime, input, input.message.messageId);
+                      claudeConfigDirs = checks.claudeConfigDirs;
+                      const decision = checks.interaction?.runtimeDecision;
                       if (decision?.requestId === input.message.messageId) {
                         decisionNote = autoDecisionNote(decision.context);
                         if (runtime.driver !== PER_PROCESS_INSTRUCTION_DRIVER)
                           instructions = `${instructions ?? ""}\n${decisionNote}`;
                       }
-                      autoWeb = guardFields;
+                      guardFields = checks.guardFields;
                     }
-                    const text = frameworkTurnText(
-                      runtime.driver,
-                      instructions,
-                      input.message.text,
-                      decisionNote,
-                    );
                     const autoKey = `${input.providerThread.id}:${input.runOrdinal}`;
-                    if (
-                      selection?.id === AHRENA_AUTO_ID &&
-                      !input.message.text.trimStart().startsWith("/")
-                    ) {
+                    if (autoRequest) {
                       const mcp = yield* mcpSessions.read(input.threadId);
                       if (!mcp?.capabilities?.has("orchestration"))
                         return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
@@ -3357,21 +3446,47 @@ export const layerWithOptions = (
                           cause:
                             "Ahrena Auto requires the environment's delegation tools. No generic fallback was started.",
                         });
+                      if (memoryEntry && credential) {
+                        yield* McpGateway.recordAutoMemory(
+                          input.threadId,
+                          credential,
+                          input.message.messageId,
+                          input.message.text,
+                        ).pipe(Effect.provide(memoryContext), Effect.forkIn(memoryEntry.scope));
+                      }
                       autoRuns.set(autoKey, {
                         threadId: input.threadId,
                         runId: input.runId,
                         messageId: input.message.messageId,
                         cwd: input.runtimePolicy.cwd ?? null,
+                        claudeConfigDirs,
                         ...(input.restartContinuationOfRunId
                           ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
                           : {}),
                       });
                     }
+                    // The instance can be replaced while resolving instructions or checking the turn.
+                    const pages = deliverMemory
+                      ? yield* deliverMemory.pipe(
+                          Effect.timeoutOption("1500 millis"),
+                          Effect.map(Option.getOrUndefined),
+                          Effect.catchCause(() => Effect.undefined),
+                        )
+                      : undefined;
+                    const request = autoRequest
+                      ? autoMemoryRequest(input.message.text, pages)
+                      : input.message.text;
+                    const text = frameworkTurnText(
+                      runtime.driver,
+                      instructions,
+                      request,
+                      decisionNote,
+                    );
                     return yield* runtime
                       .startTurn({
                         ...input,
                         agentFeedback,
-                        ...autoWeb,
+                        ...guardFields?.(pages),
                         ...(instructions === undefined
                           ? {}
                           : { frameworkInstructions: instructions }),
@@ -3406,13 +3521,14 @@ export const layerWithOptions = (
                       const key = `${input.providerThread.id}:${input.runOrdinal}`;
                       let autoWeb: ReturnType<typeof autoTurnGuard> = {};
                       if (input.appThread.agentSelection?.id === AHRENA_AUTO_ID) {
-                        autoWeb = (yield* autoTurnChecks(runtime, input, input.messageId))
-                          .guardFields;
+                        const checks = yield* autoTurnChecks(runtime, input, input.messageId);
+                        autoWeb = checks.guardFields();
                         autoRuns.set(key, {
                           threadId: input.threadId,
                           runId: input.runId,
                           messageId: input.messageId,
                           cwd: input.runtimePolicy.cwd ?? null,
+                          claudeConfigDirs: checks.claudeConfigDirs,
                           ...(input.restartContinuationOfRunId
                             ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
                             : {}),
@@ -3442,8 +3558,11 @@ export const layerWithOptions = (
                         input.appThread.agentSelection?.id === AHRENA_AUTO_ID
                           ? {
                               ...input,
-                              ...(yield* autoTurnChecks(runtime, input, input.message.messageId))
-                                .guardFields,
+                              ...(yield* autoTurnChecks(
+                                runtime,
+                                input,
+                                input.message.messageId,
+                              )).guardFields(),
                             }
                           : input;
                       return yield* runtime.compactThread!(turn).pipe(
@@ -3795,10 +3914,9 @@ export const layerWithOptions = (
                       if (
                         hasAutoSpecialistAction(actions.turnItems, {
                           cwd: auto.cwd,
+                          claudeConfigDirs: auto.claudeConfigDirs,
                           attachmentsDir,
                           scratchRoot,
-                          memoryRoot: entry.runtime.autoMemoryRoot,
-                          memoryProject: entry.runtime.autoMemoryProject,
                           sendDraft,
                           answer,
                           localEnvironmentId,
@@ -3860,10 +3978,9 @@ export const layerWithOptions = (
                         Effect.map(({ turnItems }) =>
                           hasAutoSpecialistAction(turnItems, {
                             cwd: auto.cwd,
+                            claudeConfigDirs: auto.claudeConfigDirs,
                             attachmentsDir,
                             scratchRoot,
-                            memoryRoot: entry.runtime.autoMemoryRoot,
-                            memoryProject: entry.runtime.autoMemoryProject,
                             sendDraft,
                             answer,
                             localEnvironmentId,
@@ -4346,6 +4463,8 @@ export const layerWithOptions = (
                     attributes: { provider: adapter.driver, operation: "open" },
                   }),
                 );
+              if (mcpCredentialId !== undefined)
+                yield* bindMemorySource(mcpCredentialId, runtime, true);
               const eventSubscribers = yield* Ref.make<ReadonlyMap<number, SessionSubscriber>>(
                 new Map(),
               );
@@ -4361,6 +4480,7 @@ export const layerWithOptions = (
                 runtime.providerSession.capabilities.sessions
                   .supportsMultipleProviderThreadsPerSession;
               const entry: LiveSessionEntry = {
+                launchProjectId: prepared.projectId,
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
                 mcpCredentialIdByThread:

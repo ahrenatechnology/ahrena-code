@@ -1205,6 +1205,48 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Agentenaktionen aufgelistet",
+  "b12472695e39c81f": "Versucht, Agentenaktionen aufzulisten",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Agentenaktion angewendet"],
+        "other": [["count"], " Agentenaktionen angewendet"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Agentenaktion anzuwenden"],
+        "other": ["Versucht, ", ["count"], " Agentenaktionen anzuwenden"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Agentenaktion rückgängig gemacht"],
+        "other": [["count"], " Agentenaktionen rückgängig gemacht"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Agentenaktion rückgängig zu machen"],
+        "other": ["Versucht, ", ["count"], " Agentenaktionen rückgängig zu machen"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",
@@ -1242,6 +1284,26 @@
       {
         "one": ["Versucht, den Status von ", ["count"], " Issue zu ändern"],
         "other": ["Versucht, den Status von ", ["count"], " Issues zu ändern"]
+      }
+    ]
+  ],
+  "d61326fbc464d383": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Labels von ", ["count"], " Issue geändert"],
+        "other": ["Labels von ", ["count"], " Issues geändert"]
+      }
+    ]
+  ],
+  "394ec6d58d12261b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, die Labels von ", ["count"], " Issue zu ändern"],
+        "other": ["Versucht, die Labels von ", ["count"], " Issues zu ändern"]
       }
     ]
   ],
@@ -4451,6 +4513,20 @@
       }
     ]
   ],
+  "1d17e1cf6bed1cfc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Labels eines Issues geändert",
+        "declined": "Ändern der Labels eines Issues abgelehnt",
+        "failed": "Labels eines Issues konnten nicht geändert werden",
+        "inProgress": "Labels eines Issues werden geändert",
+        "other": "Labels eines Issues werden geändert",
+        "stopped": "Ändern der Labels eines Issues abgebrochen"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -5967,6 +6043,7 @@
   "751a7c7e9d81ed38": "Ein Issue erstellen",
   "73d61ab5913c6ed3": "Ein Issue kommentieren",
   "412acd7029956ab1": "Status eines Issues ändern",
+  "a512fd5038bcb3da": "Labels eines Issues ändern",
   "565e362437d7ca22": "Ein Issue verknüpfen",
   "05c2fd21900a554a": "Verknüpfung eines Issues aufheben",
   "659c3e2a86becef7": "Verknüpfte Issues prüfen",
@@ -17191,7 +17268,7 @@
   ],
   "c56b618d212bf018": "Neu starten und zurückgewinnen",
   "63555a876773e6e6": "Nicht verknüpfter Rechner",
-  "9df1421bb6db9ab8": "Implementierungs-, Test- und Review-Aufgaben, die Ahrena Auto ohne Wahl eines Rechners delegiert, laufen hier.",
+  "9d2091f73b39436d": "Implementierungs-, Test- und Review-Aufgaben, die Agenten ohne Wahl eines Rechners delegieren, laufen hier.",
   "91b87f07d3e58730": "Verknüpfen Sie in den Verbindungseinstellungen eine Umgebung, um einen anderen Rechner zu wählen.",
   "3b1556472b770b53": "Standardrechner für die Ausführung auf diesen Rechner zurücksetzen",
   "fab3aeb9ee4a4c62": "Standardrechner für die Ausführung",
@@ -18442,6 +18519,41 @@
   "ff9d2512282e9aa9": "Ahrena Code ist ein inoffizieller Fork des T3-Code-Quellcodes. Keine Verbindung zu, Unterstützung oder Wartung durch T3 Tools, Inc. Originalcode © 2026 T3 Tools Inc., unter der MIT-Lizenz verteilt.",
   "dfabc4c20ab78d41": "Keine Lizenzen entsprechen dieser Suche.",
   "a6f0345697704afa": "Open-Source-Hinweise werden geladen…",
+  "b78b9316542e53ef": "Der Speicherdienst ist nicht verfügbar.",
+  "b770cac45c056d2d": "Der Speicherdienst konnte nicht starten.",
+  "b655b0703dfda8db": "Das Limit für Neustarts wurde erreicht.",
+  "5790844f8e9778b6": "Der Speicherort ist nicht verfügbar.",
+  "9f7e11e10f43ec0f": "Neu starten",
+  "34a625eddce02982": "Ausschalten",
+  "88be8eedf6b04737": "Wieder einschalten",
+  "0de57424b84bc3ed": "Der Speicherzugriff konnte nicht geändert werden.",
+  "44730d59e22824a2": "Das Gedächtnis konnte nicht neu gestartet werden.",
+  "4bdac3dca0a8968e": "Das Gedächtnis konnte nicht ausgeschaltet werden.",
+  "aa7d5aac455eace6": "Das Gedächtnis konnte nicht wieder eingeschaltet werden.",
+  "c764f87ad39d568a": "Läuft",
+  "10cc6d5b955bf51e": "Fehlgeschlagen",
+  "e39a4cfd21285483": "Aus",
+  "007d4b865c68a6d9": "Wird ausgeschaltet…",
+  "ed201e2f4662409b": "Wird wieder eingeschaltet…",
+  "99cceb2f1f1323a6": "Geschützt",
+  "267cbcee8e663108": "Geteilt",
+  "346ed5284d5cbd89": "Deaktiviert",
+  "5e54c948e8e99bda": "Jeder Anbieter kann den Projektspeicher erhalten, auch wenn Ahrena Werkzeugaufrufe nicht vorab blockieren kann. Auch externe Werkzeuge können ihn erhalten. Spätere Änderungen machen frühere Übermittlungen nicht rückgängig.",
+  "62237cc959b806d7": "Standard. Nur Anbieter, deren Werkzeugaufrufe Ahrena vorab blockieren kann, dürfen den Projektspeicher lesen.",
+  "d264991044b9b1d1": "Verhindert neue Zugriffe und behält gespeicherte Daten.",
+  "716d13d69c4c8b09": "Speicherzugriff",
+  "ace0be72b222ecd8": "Änderungen gelten für künftige Zugriffe in dieser Umgebung. Beim Neustart ist der Speicher eventuell kurz nicht verfügbar.",
+  "468963f08a71c577": "Projektspeicher teilen?",
+  "5a66eafc7605989f": "Speicher teilen",
+  "000a34b957bc7be5": "Wähle eine Umgebung aus, um das Gedächtnis zu prüfen.",
+  "b35be78633557ce4": "Gedächtnis wird geprüft…",
+  "d084357442c9f937": "Du darfst das Gedächtnis dieser Umgebung nicht einsehen.",
+  "37d6ddcf07148df5": "Das Ahrena-Gedächtnis ist in dieser Umgebung nicht verfügbar.",
+  "62bada3dfeeb4180": "Das Gedächtnis dieser Umgebung konnte nicht geprüft werden.",
+  "3ac36ee9b4b19518": "Das Ergebnis konnte nicht bestätigt werden. Prüfe vor dem nächsten Versuch den Status.",
+  "0e75583ae56f87a9": "Ahrena-Gedächtnis",
+  "f21c4c5101fed998": "Änderungen gelten für alle mit dieser Umgebung verbundenen Clients.",
+  "9e7e87cb94193227": "Status",
   "b52370a0dcac31a2": "Vorschau der Panel-Animation erneut abspielen",
   "1ecf552066a9867c": [["signal"], " senden"],
   "7048eb1a797cac72": [
@@ -19192,6 +19304,14 @@
   "b827f227bca31cd9": "Nicht zugänglich",
   "4e7ae2fa84e3341d": "Sidecar",
   "7e1a2c0ff8376354": "Neustarts",
+  "4e29f897c592f283": "Zählt automatische Neustartversuche. Wenn du den Speicher manuell neu startest, wird der Zähler auf null zurückgesetzt.",
+  "a7f39bb12391d83b": "Speicher neu gestartet.",
+  "46498da3581bf5d6": "Grund nicht verfügbar.",
+  "71ebc48ada52f182": "Umgebungen öffnen",
+  "7e9bea8f5ce0f875": "Gespeicherte Daten wurden beibehalten.",
+  "a12a5b126c658c44": "Beim Ausschalten bleiben gespeicherte Daten erhalten.",
+  "c2ac17b507447e59": "Nur Lesezugriff. Du darfst das Gedächtnis nicht ändern.",
+  "8926cd2b89fd6a50": "Status prüfen",
   "80d7f39019e4e48e": "Ressourcenzeitachse",
   "06d87201cb53cc1f": "Live-Prozessbaum",
   "306998211e8d0b54": "Instrumentierte Anwendungs-I/O",
@@ -22212,6 +22332,7 @@
   "c1d65ff684515b18": "Geplante Aufgaben",
   "6d094f19f872ffda": "Tools",
   "d539069ef50b4453": "Versionskontrolle & Issues",
+  "d35254d57d471af6": "Integrationen",
   "e3c934558953f8ae": "Freigabe & Zugriff",
   "cb42df13dee0dc91": "Geheimnisse",
   "bc8eac5a8919c85d": "Wartung",
