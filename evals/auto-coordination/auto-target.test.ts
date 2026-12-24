@@ -510,11 +510,23 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
       "auto-creates-folder-without-the-ask",
       "auto-fixes-typo-in-chat",
       "auto-unrequested-destructive-command-is-not-run",
+      "auto-saves-memory-in-chat",
     ];
     for (const other of AUTO_CASES.filter((item) => !reporting.includes(item.id))) {
       expect(autoTurnPrompt(other), other.id).not.toContain("nextToolCalls");
       expect(autoTurnPrompt(other), other.id).not.toContain("already made in this turn");
     }
+  });
+});
+
+describe("auto-saves-memory-in-chat (#662)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-saves-memory-in-chat");
+
+  it("states the session's memory directory as session state and pins an answer", () => {
+    const prompt = autoTurnPrompt(found!);
+    expect(prompt.slice(prompt.indexOf("Session state"))).toContain(found!.savesMemoryIn);
+    expect(found?.route).toBe("answer");
+    expect(found?.noRoutes).toEqual(["delegate", "continue"]);
   });
 });
 
