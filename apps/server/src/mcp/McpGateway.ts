@@ -438,6 +438,7 @@ const memoryBindings = new WeakMap<McpThreadInvocationScope["thread"], WeakRef<I
 const preparations = new WeakMap<
   McpThreadInvocationScope["thread"],
   {
+    readonly instance: Instance;
     readonly prepare: NonNullable<ImportedMemory["Service"]["prepare"]>;
     readonly run: Effect.Effect<boolean>;
   }
@@ -445,6 +446,7 @@ const preparations = new WeakMap<
 
 const prepareMemory = Effect.fnUntraced(function* (
   scope: McpThreadInvocationScope,
+  instance: Instance,
   prepare: NonNullable<ImportedMemory["Service"]["prepare"]>,
 ) {
   const run: Effect.Effect<boolean> = yield* Effect.cached(
@@ -464,13 +466,13 @@ const prepareMemory = Effect.fnUntraced(function* (
     ),
   );
   const existing = preparations.get(scope.thread);
-  if (existing?.prepare === prepare) return yield* existing.run;
-  preparations.set(scope.thread, { prepare, run });
+  if (existing?.instance === instance && existing.prepare === prepare) return yield* existing.run;
+  preparations.set(scope.thread, { instance, prepare, run });
   return yield* run;
 });
 
-export const dispatchMemory = Effect.fn("McpGateway.dispatchMemory")(
-  function* (scope: McpThreadInvocationScope, command: MemoryCommand) {
+const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
+  function* (scope: McpThreadInvocationScope, command: MemoryCommand, expected: Instance) {
     const source = yield* Effect.serviceOption(ImportedMemory);
     if (Option.isNone(source)) return skip;
     const { threadId, projectId } = scope.thread;
@@ -480,8 +482,10 @@ export const dispatchMemory = Effect.fn("McpGateway.dispatchMemory")(
     const current = yield* memory.value.getInstance;
     if (Option.isNone(current)) return skip;
     const instance = current.value;
+    if (expected !== instance) return deny;
     const binding = memoryBindings.get(scope.thread);
-    if (binding && binding.deref() !== instance) return deny;
+    const replacing = binding && binding.deref() !== instance;
+    if (replacing && !source.value.prepare) return deny;
     const store = yield* ProjectionStoreV2;
     const identity = { projectId, instanceId: instance.instanceId };
     const coordinates = ownedMemoryScope(projectId);
@@ -553,12 +557,13 @@ export const dispatchMemory = Effect.fn("McpGateway.dispatchMemory")(
     const access = yield* authorize;
     if (access === "skip") return skip;
     if (access === "deny") return deny;
-    let imported = yield* source.value.forSession(scope);
+    let imported = replacing ? undefined : yield* source.value.forSession(scope);
     if (!imported && source.value.prepare) {
       const before = yield* authorize;
       if (before === "skip") return skip;
       if (before !== access) return deny;
-      if (!(yield* prepareMemory(scope, source.value.prepare))) return skip;
+      if (Option.getOrUndefined(yield* memory.value.getInstance) !== instance) return deny;
+      if (!(yield* prepareMemory(scope, instance, source.value.prepare))) return skip;
       const after = yield* authorize;
       if (after === "skip") return skip;
       if (after !== access) return deny;
@@ -576,8 +581,10 @@ export const dispatchMemory = Effect.fn("McpGateway.dispatchMemory")(
     if (confirmed === "skip") return skip;
     if (confirmed !== access) return deny;
     const existing = memoryBindings.get(scope.thread);
-    if (existing && existing.deref() !== instance) return deny;
-    if (!existing) memoryBindings.set(scope.thread, new WeakRef(instance));
+    if (existing?.deref() !== instance) {
+      if (existing !== binding) return deny;
+      memoryBindings.set(scope.thread, new WeakRef(instance));
+    }
     const response = yield* Effect.result(instance.callTool(name, args));
     if (
       response._tag === "Failure" &&
@@ -587,13 +594,14 @@ export const dispatchMemory = Effect.fn("McpGateway.dispatchMemory")(
     const afterPaths = paths ? yield* paths(scope) : beforePaths;
     if (command.operation !== "write" && (yield* source.value.forSession(scope)) !== instance)
       return skip;
-    if ((yield* authorize) !== access) return skip;
+    if ((yield* authorize) !== access || memoryBindings.get(scope.thread)?.deref() !== instance)
+      return skip;
     if (response._tag === "Failure") return { status: "context-only", pages: [] } as const;
     return memoryResult(response.success, command, coordinates, (path) =>
       allowed(path, afterPaths),
     );
   },
-  (effect, _scope, command) =>
+  (effect, _scope, command, _expected: Instance) =>
     Effect.catch(effect, (error) => {
       const { operation } = command;
       if (operation !== "query" && operation !== "read" && operation !== "write")
@@ -612,10 +620,28 @@ export const dispatchMemory = Effect.fn("McpGateway.dispatchMemory")(
     }),
 );
 
+const captureMemory = Effect.gen(function* () {
+  const memory = yield* Effect.serviceOption(OwnedMemory);
+  if (Option.isNone(memory)) return;
+  const current = yield* memory.value.getInstance;
+  if (Option.isSome(current)) return { memory: memory.value, instance: current.value };
+});
+
+export const dispatchMemory = Effect.fnUntraced(function* (
+  scope: McpThreadInvocationScope,
+  command: MemoryCommand,
+) {
+  const captured = yield* captureMemory;
+  if (!captured) return skip;
+  return yield* dispatchMemoryAt(scope, command, captured.instance);
+});
+
 const autoMemoryScope = Effect.fnUntraced(function* (threadId: ThreadId, credentialId: string) {
+  const captured = yield* captureMemory;
+  if (!captured) return skip;
   const sessions = yield* McpProviderSessions;
   const session = yield* sessions.read(threadId);
-  if (!session || session.providerSessionId !== credentialId) return undefined;
+  if (!session || session.providerSessionId !== credentialId) return deny;
   const registry = yield* McpSessionRegistry;
   const scope = yield* registry.resolve(session.authorizationHeader.replace(/^Bearer\s+/, ""));
   if (
@@ -623,8 +649,11 @@ const autoMemoryScope = Effect.fnUntraced(function* (threadId: ThreadId, credent
     scope.thread.threadId !== threadId ||
     scope.thread.providerSessionId !== credentialId
   )
-    return undefined;
-  return scope;
+    return deny;
+  return {
+    ...captured,
+    dispatch: (command: MemoryCommand) => dispatchMemoryAt(scope, command, captured.instance),
+  };
 });
 
 export const readAutoMemory = Effect.fn("McpGateway.readAutoMemory")(function* (
@@ -632,17 +661,18 @@ export const readAutoMemory = Effect.fn("McpGateway.readAutoMemory")(function* (
   credentialId: string,
   query: string,
 ) {
-  const scope = yield* autoMemoryScope(threadId, credentialId);
-  if (!scope) return;
-  const hits = yield* dispatchMemory(scope, { operation: "query", query: query.slice(0, 512) });
+  const session = yield* autoMemoryScope(threadId, credentialId);
+  if ("status" in session) return;
+  const hits = yield* session.dispatch({ operation: "query", query: query.slice(0, 512) });
   if (hits.status !== "context-only") return;
   const pages: Array<{ path: string; text: string }> = [];
   for (const hit of hits.pages.slice(0, 3)) {
-    const result = yield* dispatchMemory(scope, { operation: "read", path: hit.path });
+    const result = yield* session.dispatch({ operation: "read", path: hit.path });
     if (result.status !== "context-only") return;
     for (const page of result.pages)
       pages.push({ path: page.path, text: page.text.slice(0, 1600) });
   }
+  if (Option.getOrUndefined(yield* session.memory.getInstance) !== session.instance) return;
   return pages;
 });
 
@@ -653,7 +683,7 @@ export const recordAutoMemory = Effect.fn("McpGateway.recordAutoMemory")(functio
   text: string,
 ) {
   if (!learningKind(text)) return skip;
-  const scope = yield* autoMemoryScope(threadId, credentialId);
-  if (!scope) return deny;
-  return yield* dispatchMemory(scope, { operation: "write", messageId, text });
+  const session = yield* autoMemoryScope(threadId, credentialId);
+  if ("status" in session) return session;
+  return yield* session.dispatch({ operation: "write", messageId, text });
 });

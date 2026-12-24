@@ -118,13 +118,15 @@ export function makeClaudeMemorySessions(deps: Dependencies): ClaudeMemorySessio
       binding: previous && { ...previous, paths: undefined },
     };
     bindings.set(scope.thread, attempt);
+    const initial = yield* deps.memory.getInstance;
+    if (Option.isNone(initial)) return;
     const source = yield* authorized(deps, scope);
     if (
       !source ||
+      source.instance !== initial.value ||
       bindings.get(scope.thread) !== attempt ||
       (previous &&
-        (previous.instance !== source.instance ||
-          previous.projectId !== source.projectId ||
+        (previous.projectId !== source.projectId ||
           previous.providerInstanceId !== source.providerInstanceId))
     )
       return;

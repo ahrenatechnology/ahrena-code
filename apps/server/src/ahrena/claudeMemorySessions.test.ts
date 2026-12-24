@@ -123,8 +123,8 @@ it.effect("#697/AC-9 binds only a completed import to the exact credential and r
     state.instance = { ...instance };
     assert.isUndefined(yield* forSession(scope));
     yield* adapter.prepare(scope, "create-only");
-    assert.isUndefined(yield* forSession(scope));
-    assert.equal(calls.length, 1);
+    assert.strictEqual(yield* forSession(scope), state.instance);
+    assert.equal(calls.length, 2);
   }),
 );
 
@@ -196,7 +196,10 @@ it.effect(
         else state.source = change;
         assert.isUndefined(yield* adapter.importedMemory.forSession(scope));
         yield* adapter.prepare(scope);
-        assert.isUndefined(yield* adapter.importedMemory.forSession(scope));
+        assert.strictEqual(
+          yield* adapter.importedMemory.forSession(scope),
+          change === "restart" ? state.instance : undefined,
+        );
         assert.deepEqual(calls, []);
       }
     }),
@@ -364,5 +367,26 @@ it.effect("#697/AC-9 discards a suspended path lookup superseded by prepare", ()
     yield* Deferred.succeed(resume, undefined);
     assert.equal((yield* Fiber.join(pending)).size, 0);
     assert.equal((yield* lookup(scope)).size, 1);
+  }),
+);
+
+it.effect("#697/AC-9 rejects a preparation spanning a runtime replacement", () =>
+  Effect.gen(function* () {
+    const { adapter, scope, state } = yield* fixture();
+    state.source = "absent";
+    const entered = yield* Deferred.make<void>();
+    const resume = yield* Deferred.make<void>();
+    state.onResolve = Deferred.succeed(entered, undefined).pipe(
+      Effect.andThen(Deferred.await(resume)),
+    );
+    const pending = yield* Effect.forkChild(adapter.prepare(scope));
+    yield* Deferred.await(entered);
+    state.onResolve = Effect.void;
+    state.instance = { ...state.instance };
+    yield* Deferred.succeed(resume, undefined);
+    yield* Fiber.join(pending);
+    assert.isUndefined(yield* adapter.importedMemory.forSession(scope));
+    yield* adapter.prepare(scope);
+    assert.strictEqual(yield* adapter.importedMemory.forSession(scope), state.instance);
   }),
 );
