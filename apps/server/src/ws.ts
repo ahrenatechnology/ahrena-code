@@ -324,6 +324,7 @@ import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestReview from "./pullRequest/PullRequestReview.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
+import * as AgentActionLog from "./agentActions/AgentActionLog.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as IssueStartDevelopment from "./issue/IssueStartDevelopment.ts";
 import { makeStartDevelopmentHandler } from "./issue/startDevelopmentRpc.ts";
@@ -3423,6 +3424,7 @@ export const layerWsRpc = (
         const pullRequests = yield* PullRequestService.PullRequestService;
         const pullRequestReview = yield* PullRequestReview.PullRequestReview;
         const issues = yield* IssueService.IssueService;
+        const agentActions = yield* AgentActionLog.AgentActionLog;
         const threadIssues = yield* ThreadIssueService.ThreadIssueService;
         const startDevelopment = yield* makeStartDevelopmentHandler({
           startup: yield* ServerRuntimeStartup.ServerRuntimeStartup,
@@ -3664,6 +3666,12 @@ export const layerWsRpc = (
         });
 
         const handlers = RemainingWsRpcGroup.of({
+          [WS_METHODS.agentActionsList]: (input) => agentActions.list(input),
+          [WS_METHODS.agentActionsApply]: (input) => agentActions.apply(input.id),
+          [WS_METHODS.agentActionsDismiss]: (input) => agentActions.dismiss(input.id),
+          [WS_METHODS.agentActionsRestore]: (input) => agentActions.restore(input.id),
+          [WS_METHODS.agentActionsUndo]: (input) => agentActions.undo(input.id),
+          [WS_METHODS.agentActionsSubscribe]: () => agentActions.subscribe(),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -5289,6 +5297,7 @@ export const layer = Layer.unwrap(
     const pullRequests = yield* PullRequestService.PullRequestService;
     const pullRequestReview = yield* PullRequestReview.PullRequestReview;
     const issues = yield* IssueService.IssueService;
+    const agentActions = yield* AgentActionLog.AgentActionLog;
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueStartDevelopment = yield* IssueStartDevelopment.IssueStartDevelopment;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
@@ -5333,7 +5342,10 @@ export const layer = Layer.unwrap(
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
               Layer.provide(Layer.succeed(PullRequestReview.PullRequestReview, pullRequestReview)),
-              Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
+              Layer.provide([
+                Layer.succeed(IssueService.IssueService, issues),
+                Layer.succeed(AgentActionLog.AgentActionLog, agentActions),
+              ]),
               Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
               Layer.provide(
                 Layer.succeed(IssueStartDevelopment.IssueStartDevelopment, issueStartDevelopment),

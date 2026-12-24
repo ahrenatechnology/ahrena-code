@@ -1200,6 +1200,48 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Se listaron acciones de agentes",
+  "b12472695e39c81f": "Se intentó listar acciones de agentes",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se aplicó ", ["count"], " acción de agente"],
+        "other": ["Se aplicaron ", ["count"], " acciones de agentes"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se intentó aplicar ", ["count"], " acción de agente"],
+        "other": ["Se intentó aplicar ", ["count"], " acciones de agentes"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se deshizo ", ["count"], " acción de agente"],
+        "other": ["Se deshicieron ", ["count"], " acciones de agentes"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se intentó deshacer ", ["count"], " acción de agente"],
+        "other": ["Se intentó deshacer ", ["count"], " acciones de agentes"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",

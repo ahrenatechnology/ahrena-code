@@ -51,6 +51,8 @@ const CAPABILITIES: IssueCapabilities = {
   create: true,
   edit: true,
   comment: true,
+  editComments: false,
+  caseSensitiveLabels: true,
   labels: true,
   assignees: true,
   reactions: true,

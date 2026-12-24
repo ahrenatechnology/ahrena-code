@@ -5674,6 +5674,48 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Agentenaktionen aufgelistet",
+  "b12472695e39c81f": "Versucht, Agentenaktionen aufzulisten",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Agentenaktion angewendet"],
+        "other": [["count"], " Agentenaktionen angewendet"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Agentenaktion anzuwenden"],
+        "other": ["Versucht, ", ["count"], " Agentenaktionen anzuwenden"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Agentenaktion rückgängig gemacht"],
+        "other": [["count"], " Agentenaktionen rückgängig gemacht"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Agentenaktion rückgängig zu machen"],
+        "other": ["Versucht, ", ["count"], " Agentenaktionen rückgängig zu machen"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",

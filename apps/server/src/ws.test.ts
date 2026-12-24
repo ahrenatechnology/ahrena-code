@@ -39,6 +39,7 @@ import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
+import * as AgentActionLog from "./agentActions/AgentActionLog.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as IssueStartDevelopment from "./issue/IssueStartDevelopment.ts";
 import * as PullRequestReview from "./pullRequest/PullRequestReview.ts";
@@ -4919,6 +4920,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
   Layer.mock(PullRequestService.PullRequestService)({ pollsChecks: () => false }),
   Layer.mock(IssueService.IssueService)({}),
+  Layer.mock(AgentActionLog.AgentActionLog)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(IssueStartDevelopment.IssueStartDevelopment)({}),
   Layer.mock(PullRequestReview.PullRequestReview)({}),

@@ -340,7 +340,12 @@ describe("GitHubIssueTracker", () => {
                   issue: missing ? null : { id: "I_42", ...issueState },
                 },
                 ...(operation === "IssueCommentScope"
-                  ? { node: { __typename: "IssueComment", issue: { id: "I_other" } } }
+                  ? {
+                      node: {
+                        __typename: "IssueComment",
+                        issue: { id: variables["commentId"] === "IC_own" ? "I_42" : "I_other" },
+                      },
+                    }
                   : {}),
               },
               ...(missing
@@ -355,6 +360,9 @@ describe("GitHubIssueTracker", () => {
                   }
                 : {}),
             };
+          } else if (operation === "UpdateIssueComment") {
+            writes.push([operation, variables]);
+            response = { data: { updateIssueComment: { issueComment: { id: "IC_own" } } } };
           } else {
             expect(["AddReaction", "RemoveReaction"]).toContain(operation);
             expect(variables).toEqual({ subjectId: "I_42", content: "THUMBS_UP" });
@@ -432,6 +440,12 @@ describe("GitHubIssueTracker", () => {
       yield* api.setState({ ...target, state: "Open" });
       yield* api.setReaction({ ...target, content: "thumbs-up", reacted: true });
       yield* api.setReaction({ ...target, content: "thumbs-up", reacted: false });
+      yield* api.editComment!({ ...target, commentId: "IC_own", body: "Rewritten" });
+      expect(
+        yield* Effect.flip(
+          api.editComment!({ ...target, commentId: "IC_other", body: "Do not rewrite" }),
+        ),
+      ).toMatchObject({ operation: "editComment", reason: "failed" });
 
       const pullRequest = { ...target, key: "50" };
       expect(
@@ -493,6 +507,7 @@ describe("GitHubIssueTracker", () => {
         ["PATCH", "https://api.github.com/repos/acme/web/issues/42", { state: "open" }],
         "AddReaction",
         "RemoveReaction",
+        ["UpdateIssueComment", { commentId: "IC_own", body: "Rewritten" }],
       ]);
     }),
   );

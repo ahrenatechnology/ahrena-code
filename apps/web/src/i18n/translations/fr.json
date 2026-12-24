@@ -1205,6 +1205,48 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Actions d’agents listées",
+  "b12472695e39c81f": "Tentative de listage des actions d’agents",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Application de ", ["count"], " action d’agent"],
+        "other": ["Application de ", ["count"], " actions d’agents"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d’application de ", ["count"], " action d’agent"],
+        "other": ["Tentative d’application de ", ["count"], " actions d’agents"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Annulation de ", ["count"], " action d’agent"],
+        "other": ["Annulation de ", ["count"], " actions d’agents"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d’annulation de ", ["count"], " action d’agent"],
+        "other": ["Tentative d’annulation de ", ["count"], " actions d’agents"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",

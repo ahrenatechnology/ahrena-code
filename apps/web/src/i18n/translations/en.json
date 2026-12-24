@@ -1170,6 +1170,48 @@
       }
     ]
   ],
+  "af5ff695b1ca3813": "Listed agent actions",
+  "b12472695e39c81f": "Tried to list agent actions",
+  "dc5645a504445a17": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Applied ", ["count"], " agent action"],
+        "other": ["Applied ", ["count"], " agent actions"]
+      }
+    ]
+  ],
+  "a84abec20775248b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to apply ", ["count"], " agent action"],
+        "other": ["Tried to apply ", ["count"], " agent actions"]
+      }
+    ]
+  ],
+  "03cef9b9f03b62ae": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Undid ", ["count"], " agent action"],
+        "other": ["Undid ", ["count"], " agent actions"]
+      }
+    ]
+  ],
+  "46390e4ca937ecd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to undo ", ["count"], " agent action"],
+        "other": ["Tried to undo ", ["count"], " agent actions"]
+      }
+    ]
+  ],
   "3f367090db4eda5f": [
     [
       "count",
