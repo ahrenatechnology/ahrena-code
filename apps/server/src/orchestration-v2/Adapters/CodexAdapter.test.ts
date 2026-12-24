@@ -5,6 +5,7 @@ import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudge
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { recordCodexSteers } from "./CodexSteerReceipts.ts";
+import { isAutoSpecialistAction } from "../../ahrena/autoOutcome.ts";
 import {
   makeProviderTextDeltaCoalescer,
   type ProviderTextDeltaUpdate,
@@ -6683,6 +6684,76 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
       assert.include(stored, "connect-src https://api.weather.test");
       assert.isBelow(stored.indexOf("Content-Security-Policy"), stored.indexOf("<script>"));
       assert.isFalse(yield* hasPendingBackgroundWork);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  // Runs one turn that makes these connector calls and judges each recorded item.
+  const judgeConnectorCalls = (
+    scenario: string,
+    calls: ReadonlyArray<readonly [server: string, tool: string, args: Record<string, string>]>,
+  ) =>
+    Effect.gen(function* () {
+      const { harness, thread } = yield* openCodexHarness({
+        scenario,
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              for (const [server, tool, args] of calls)
+                yield* controller.emitItem({
+                  phase: "completed",
+                  threadId,
+                  turnId,
+                  item: {
+                    type: "mcpToolCall",
+                    id: tool,
+                    server,
+                    tool,
+                    status: "completed",
+                    arguments: args,
+                    result: { content: [{ type: "text", text: "ok" }] },
+                  },
+                });
+              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+            }),
+        },
+      });
+      yield* thread.turn("Use the connectors.");
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.nativeItemRef?.nativeId === calls.at(-1)?.[1],
+      );
+      return harness
+        .eventsOf("turn_item.updated")
+        .flatMap(({ turnItem }) =>
+          turnItem.type === "dynamic_tool"
+            ? [[turnItem.toolName, isAutoSpecialistAction(turnItem)]]
+            : [],
+        );
+    });
+
+  it.effect("#701/AC-2 records a connector call the Auto check can tell read from write", () =>
+    Effect.gen(function* () {
+      const judged = yield* judgeConnectorCalls("codex-auto-connector-calls", [
+        ["slack", "slack_read_thread", {}],
+        ["slack", "slack_send_message", {}],
+      ]);
+      assert.deepEqual(judged, [
+        ["slack.slack_read_thread", false],
+        ["slack.slack_send_message", true],
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#701/AC-2 counts a connector query or fetch as work", () =>
+    Effect.gen(function* () {
+      const judged = yield* judgeConnectorCalls("codex-auto-query-fetch", [
+        ["db", "query", { sql: "SELECT 1" }],
+        ["web", "fetch", { url: "https://example.com/a" }],
+      ]);
+      assert.deepEqual(judged, [
+        ["db.query", true],
+        ["web.fetch", true],
+      ]);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
