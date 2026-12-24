@@ -81,7 +81,9 @@ it.effect("#697/AC-9 reopens and conditionally edits existing pages in isolated 
       );
     yield* run(scope);
     const reopened = { ...scope, instanceId: "two" };
-    yield* run(reopened);
+    const unchanged = yield* run(reopened);
+    assert.ok(Option.isSome(unchanged));
+    assert.deepEqual([...unchanged.value.paths], [writes[0]?.path]);
     assert.equal(writes.length, 1);
     assert.equal(writes[0]?.expected_page_id, id);
     assert.ok(!("create_only" in writes[0]!));
@@ -392,6 +394,7 @@ it.effect(
       pages.set(first[0], second[1]);
       const blocked = yield* run(scope, a.root);
       assert.ok(Option.isSome(blocked) && !blocked.value.ready);
+      assert.equal(blocked.value.paths.size, 0);
       assert.equal(pages.get(first[0]), second[1]);
     }),
 );

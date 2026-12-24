@@ -26,14 +26,15 @@ interface Dependencies {
 type Binding = ClaudeMemorySource & {
   readonly providerInstanceId: McpThreadInvocationScope["thread"]["providerInstanceId"];
   readonly instance: Instance;
-  ready: boolean;
+  paths: ReadonlySet<string> | undefined;
 };
 interface ClaudeMemorySessions {
   readonly prepare: (
     scope: McpThreadInvocationScope,
     mode?: Parameters<typeof syncClaudeMemory>[3],
   ) => Effect.Effect<void>;
-  readonly importedMemory: ImportedMemory["Service"];
+  readonly importedMemory: ImportedMemory["Service"] &
+    Required<Pick<ImportedMemory["Service"], "importedPaths">>;
 }
 
 const authorized = Effect.fnUntraced(function* (
@@ -90,11 +91,14 @@ const authorized = Effect.fnUntraced(function* (
 });
 
 export function makeClaudeMemorySessions(deps: Dependencies): ClaudeMemorySessions {
-  const bindings = new WeakMap<McpThreadInvocationScope["thread"], Binding>();
+  const bindings = new WeakMap<
+    McpThreadInvocationScope["thread"],
+    { binding: Binding | undefined }
+  >();
   const current = Effect.fnUntraced(function* (scope: McpThreadInvocationScope, binding: Binding) {
     const source = yield* authorized(deps, scope);
     if (
-      bindings.get(scope.thread) !== binding ||
+      bindings.get(scope.thread)?.binding !== binding ||
       source?.instance !== binding.instance ||
       source.projectId !== binding.projectId ||
       source.providerInstanceId !== binding.providerInstanceId ||
@@ -108,22 +112,26 @@ export function makeClaudeMemorySessions(deps: Dependencies): ClaudeMemorySessio
     scope: McpThreadInvocationScope,
     mode: Parameters<typeof syncClaudeMemory>[3] = "refresh",
   ) {
-    const previous = bindings.get(scope.thread);
-    if (previous) previous.ready = false;
+    const previous = bindings.get(scope.thread)?.binding;
+    // Invalidate any in-flight lookup before the first wait, even if preparation fails.
+    const attempt: { binding: Binding | undefined } = {
+      binding: previous && { ...previous, paths: undefined },
+    };
+    bindings.set(scope.thread, attempt);
     const source = yield* authorized(deps, scope);
     if (
       !source ||
-      bindings.get(scope.thread) !== previous ||
+      bindings.get(scope.thread) !== attempt ||
       (previous &&
         (previous.instance !== source.instance ||
           previous.projectId !== source.projectId ||
           previous.providerInstanceId !== source.providerInstanceId))
     )
       return;
-    const binding = { ...source, ready: false };
-    bindings.set(scope.thread, binding);
+    const binding: Binding = { ...source, paths: undefined };
+    attempt.binding = binding;
     if (source.kind === "absent") {
-      binding.ready = true;
+      binding.paths = new Set();
       return;
     }
     const result = yield* syncClaudeMemory(
@@ -136,18 +144,27 @@ export function makeClaudeMemorySessions(deps: Dependencies): ClaudeMemorySessio
       source.directory,
       mode,
     );
-    binding.ready = Option.isSome(result) && result.value.ready;
+    if (Option.isSome(result) && result.value.ready) binding.paths = result.value.paths;
   });
-  const importedMemory: ImportedMemory["Service"] = {
+  const validated = Effect.fnUntraced(function* (scope: McpThreadInvocationScope) {
+    const binding = bindings.get(scope.thread)?.binding;
+    if (!binding?.paths) return;
+    const active = yield* current(scope, binding);
+    if (Option.isNone(active)) {
+      binding.paths = undefined;
+      return;
+    }
+    if (bindings.get(scope.thread)?.binding === binding && binding.paths) return binding;
+  });
+  const importedMemory: ClaudeMemorySessions["importedMemory"] = {
+    importedPaths: Effect.fn("ClaudeMemory.importedPaths")(function* (
+      scope: McpThreadInvocationScope,
+    ) {
+      const binding = yield* validated(scope);
+      return new Set(binding?.paths);
+    }),
     forSession: Effect.fn("ClaudeMemory.forSession")(function* (scope: McpThreadInvocationScope) {
-      const binding = bindings.get(scope.thread);
-      if (!binding?.ready) return;
-      const active = yield* current(scope, binding);
-      if (Option.isNone(active)) {
-        binding.ready = false;
-        return;
-      }
-      return binding.ready ? active.value : undefined;
+      return (yield* validated(scope))?.instance;
     }),
   };
   return { prepare, importedMemory };

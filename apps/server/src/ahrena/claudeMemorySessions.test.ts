@@ -3,6 +3,8 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { assert, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -33,12 +35,14 @@ const fixture = Effect.fnUntraced(function* (provider = "codex") {
     },
   };
   const calls: string[] = [];
+  const paths: string[] = [];
   const resolutions: McpThreadInvocationScope[] = [];
   const instance: Instance = {
     instanceId: "runtime",
     callTool: (name, args) =>
       Effect.suspend(() => {
         calls.push(name);
+        paths.push(String(args.path));
         state.activeAtWrite = state.active;
         if (state.revokeOnWrite) state.active = false;
         if (state.fail && calls.length > 1) return Effect.fail("unavailable" as const);
@@ -59,6 +63,8 @@ const fixture = Effect.fnUntraced(function* (provider = "codex") {
     instance,
     projectId,
     active: true,
+    directory,
+    onResolve: Effect.void,
     source: "claude" as "claude" | "absent" | "unknown" | "error",
     resolutions: 0,
     revokeAt: 0,
@@ -88,17 +94,18 @@ const fixture = Effect.fnUntraced(function* (provider = "codex") {
       Effect.gen(function* () {
         assert.strictEqual(threadId, scope.thread.threadId);
         resolutions.push(invocation);
+        yield* state.onResolve;
         if (++state.resolutions === state.revokeAt) state.active = false;
         if (state.source === "unknown") return undefined;
         if (state.source === "error") return yield* Effect.fail("unavailable" as const);
         if (state.source === "absent")
           return { kind: "absent" as const, projectId: state.projectId };
-        return { kind: "claude" as const, projectId: state.projectId, directory };
+        return { kind: "claude" as const, projectId: state.projectId, directory: state.directory };
       }),
   });
   const write = (content: string, name = "MEMORY.md") =>
     Effect.promise(() => NodeFS.promises.writeFile(NodePath.join(directory, name), content));
-  return { adapter, scope, state, instance, calls, write, directory, resolutions };
+  return { adapter, scope, state, instance, calls, write, directory, resolutions, paths };
 });
 
 it.effect("#697/AC-9 binds only a completed import to the exact credential and runtime", () =>
@@ -146,6 +153,7 @@ it.effect("#697/AC-9 withholds partial imports and rechecks revocation between p
       state.revokeOnWrite = mode === "revoked";
       yield* adapter.prepare(scope, "create-only");
       assert.isUndefined(yield* adapter.importedMemory.forSession(scope));
+      assert.equal((yield* adapter.importedMemory.importedPaths(scope)).size, 0);
       if (mode === "revoked") assert.equal(calls.length, 1);
       if (mode === "missing") assert.equal(calls.length, 0);
     }
@@ -281,55 +289,80 @@ it.effect(
     }),
 );
 
-it.effect(
-  "#697/AC-9 lets an authenticated Codex session read a Claude decision in the same project",
-  () =>
-    Effect.gen(function* () {
-      const claude = yield* fixture("claude-a");
-      const codex = yield* fixture();
-      let stored: Readonly<Record<string, unknown>> | undefined;
-      const shared: Instance = {
-        instanceId: "shared",
-        callTool: (name, args) =>
-          Effect.sync(() => {
-            if (name === "memory_write_page") stored = args;
-            else {
-              assert.equal(name, "memory_read_page");
-              assert.equal(args.project, stored?.project);
-              assert.equal(args.workspace, stored?.workspace);
-              assert.equal(args.path, stored?.path);
-            }
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: JSON.stringify({
-                    path: args.path,
-                    page_id: "01960000-0000-7000-8000-000000000001",
-                    body: stored?.body,
-                    truncated: false,
-                  }),
-                },
-              ],
-            };
-          }),
-      };
-      claude.state.instance = shared;
-      codex.state.instance = shared;
-      codex.state.source = "absent";
-      yield* claude.write("Shared decision");
-      yield* claude.adapter.prepare(claude.scope, "create-only");
-      assert.match(String(stored?.path), /^imports\/claude\/[a-f0-9]{64}\.md$/);
-      assert.include(String(stored?.body), '"sourceId":');
-      assert.notInclude(String(stored?.body), "claude-a");
-      yield* codex.adapter.prepare(codex.scope);
-      const reader = yield* codex.adapter.importedMemory.forSession(codex.scope);
-      assert.strictEqual(reader, shared);
-      const page = yield* reader!.callTool("memory_read_page", {
-        ...ownedMemoryScope(codex.state.projectId),
-        path: stored?.path,
-        include_related: false,
-      });
-      assert.include(JSON.stringify(page), "Shared decision");
-    }),
+it.effect("#697/AC-9 exposes only current MCP paths and never shares the binding set", () =>
+  Effect.gen(function* () {
+    const { adapter, scope, write, paths } = yield* fixture("claude-a");
+    const lookup = adapter.importedMemory.importedPaths;
+    assert.equal((yield* lookup(scope)).size, 0);
+    yield* write("[Linked](note.md)");
+    yield* write("Decision", "note.md");
+    yield* adapter.prepare(scope, "create-only");
+    const initial = yield* lookup(scope);
+    assert.equal(initial.size, 2);
+    assert.deepEqual([...initial], paths);
+    for (const path of initial) assert.match(path, /^imports\/claude\/[a-f0-9]{64}\.md$/);
+    if (initial instanceof Set) {
+      initial.clear();
+      initial.add("imports/claude/legacy.md");
+    }
+    assert.deepEqual([...(yield* lookup(scope))], paths);
+    assert.equal((yield* lookup({ ...scope, thread: { ...scope.thread } })).size, 0);
+    yield* write("Unlinked");
+    yield* adapter.prepare(scope, "create-only");
+    assert.deepEqual([...(yield* lookup(scope))], [paths[0]]);
+  }),
+);
+
+it.effect("#697/AC-9 revalidates paths and keeps native-only sessions free of Claude grants", () =>
+  Effect.gen(function* () {
+    for (const change of [
+      "absent",
+      "unknown",
+      "error",
+      "restart",
+      "revoke",
+      "project",
+      "directory",
+    ] as const) {
+      const { adapter, scope, state, write, instance } = yield* fixture("claude-a");
+      const lookup = adapter.importedMemory.importedPaths;
+      yield* write("Decision");
+      yield* adapter.prepare(scope, "create-only");
+      assert.equal((yield* lookup(scope)).size, 1);
+      if (change === "restart") state.instance = { ...instance };
+      else if (change === "revoke") state.revokeAt = state.resolutions + 1;
+      else if (change === "project") state.projectId = ProjectId.make("other");
+      else if (change === "directory") state.directory += "-other";
+      else state.source = change;
+      assert.equal((yield* lookup(scope)).size, 0);
+      assert.isUndefined(yield* adapter.importedMemory.forSession(scope));
+      if (change === "absent") {
+        yield* adapter.prepare(scope);
+        assert.strictEqual(yield* adapter.importedMemory.forSession(scope), instance);
+        assert.equal((yield* lookup(scope)).size, 0);
+      }
+    }
+  }),
+);
+
+it.effect("#697/AC-9 discards a suspended path lookup superseded by prepare", () =>
+  Effect.gen(function* () {
+    const { adapter, scope, state, write } = yield* fixture("claude-a");
+    yield* write("Decision");
+    yield* adapter.prepare(scope, "create-only");
+    const lookup = adapter.importedMemory.importedPaths;
+    assert.equal((yield* lookup(scope)).size, 1);
+    const entered = yield* Deferred.make<void>();
+    const resume = yield* Deferred.make<void>();
+    state.onResolve = Deferred.succeed(entered, undefined).pipe(
+      Effect.andThen(Deferred.await(resume)),
+    );
+    const pending = yield* Effect.forkChild(lookup(scope));
+    yield* Deferred.await(entered);
+    state.onResolve = Effect.void;
+    yield* adapter.prepare(scope, "create-only");
+    yield* Deferred.succeed(resume, undefined);
+    assert.equal((yield* Fiber.join(pending)).size, 0);
+    assert.equal((yield* lookup(scope)).size, 1);
+  }),
 );

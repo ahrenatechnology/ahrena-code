@@ -117,6 +117,7 @@ const sync = Effect.fn("ClaudeMemory.sync")(function* (
     operation: "source",
     correlationId,
   }));
+  const paths = new Set<string>();
   if (source.complete) {
     // The importer has verified the resolved index path against realpath.
     const root = NodePath.resolve(directory);
@@ -140,6 +141,7 @@ const sync = Effect.fn("ClaudeMemory.sync")(function* (
         mode,
       );
       if (operation) failures.push({ operation, correlationId: NodeCrypto.randomUUID() });
+      else paths.add(path);
     }
   }
   for (const { operation, correlationId } of failures) {
@@ -150,7 +152,9 @@ const sync = Effect.fn("ClaudeMemory.sync")(function* (
     });
   }
   yield* check;
-  return { failures, ready: source.complete && failures.length === 0 };
+  const ready = source.complete && failures.length === 0;
+  if (!ready) paths.clear();
+  return { failures, ready, paths };
 });
 
 export function syncClaudeMemory(
@@ -159,7 +163,11 @@ export function syncClaudeMemory(
   directory: string,
   mode: Mode = "refresh",
 ): Effect.Effect<
-  Option.Option<{ readonly failures: readonly Failure[]; readonly ready: boolean }>
+  Option.Option<{
+    readonly failures: readonly Failure[];
+    readonly ready: boolean;
+    readonly paths: ReadonlySet<string>;
+  }>
 > {
   return Effect.option(sync(service, owner, directory, mode));
 }
