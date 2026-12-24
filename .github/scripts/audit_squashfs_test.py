@@ -19,7 +19,7 @@ FEED = b"""<oval_definitions xmlns="http://oval.mitre.org/XMLSchema/oval-definit
 <reference source="CVE" ref_id="CVE-2026-150695"/></metadata>
 <criteria><criterion test_ref="t1" comment="squashfs-tools source package in noble, might be affected and may need fixing."/></criteria>
 </definition></definitions>
-<tests><l:dpkginfo_test id="t1"><l:object object_ref="o1"/></l:dpkginfo_test></tests>
+<tests><l:dpkginfo_test id="t1" check="at least one"><l:object object_ref="o1"/></l:dpkginfo_test></tests>
 <objects><l:dpkginfo_object id="o1"><l:name var_ref="v1"/></l:dpkginfo_object></objects>
 <states></states>
 <variables><constant_variable id="v1"><value>squashfs-tools</value></constant_variable></variables>
@@ -45,6 +45,35 @@ class AuditTests(unittest.TestCase):
             compare.assert_called_once_with("1:4.6.1-1build1", "1:4.6.1-1build2")
             compare.return_value = True
             self.evaluate(FIXED)
+
+    def test_each_package_test_requires_positive_check_and_existence(self) -> None:
+        data = FIXED.replace(b"</criteria>", b'<criterion test_ref="t2"/></criteria>').replace(
+            b"</tests>",
+            b'<l:dpkginfo_test id="t2" ATTRS><l:object object_ref="o1"/>'
+            b'<l:state state_ref="s1"/></l:dpkginfo_test></tests>',
+        )
+        positive = b'check="at least one"'
+        with patch.object(audit, "at_least", autospec=True, return_value=True):
+            self.evaluate(data.replace(b"ATTRS", positive))
+            self.evaluate(data.replace(b"ATTRS", positive + b' check_existence="at_least_one_exists"'))
+            for attrs in (
+                b'', b'check="none satisfy"', b'check="unknown"',
+                positive + b' check_existence="none_exist"',
+                positive + b' check_existence="unknown"',
+            ):
+                with self.subTest(attrs=attrs), self.assertRaises(audit.Blocked):
+                    self.evaluate(data.replace(b"ATTRS", attrs))
+
+    def test_unrelated_package_check_does_not_block_fixed_extractor(self) -> None:
+        data = FIXED.replace(b"</criteria>", b'<criterion test_ref="t2"/></criteria>').replace(
+            b"</tests>",
+            b'<l:dpkginfo_test id="t2" check="none satisfy" check_existence="none_exist">'
+            b'<l:object object_ref="o2"/></l:dpkginfo_test></tests>',
+        ).replace(
+            b"</objects>", b'<l:dpkginfo_object id="o2"><l:name>other</l:name></l:dpkginfo_object></objects>',
+        )
+        with patch.object(audit, "at_least", autospec=True, return_value=True):
+            self.evaluate(data)
 
     def test_incomplete_stale_or_wrong_release_blocks(self) -> None:
         for bad in (b"", FIXED[:-20], FIXED.replace(b"noble", b"jammy"),

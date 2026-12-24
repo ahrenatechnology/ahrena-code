@@ -214,6 +214,10 @@ def matches_package(test: ET.Element, nodes: dict[str, ET.Element]) -> bool:
 
 
 def fixed_for(test: ET.Element, nodes: dict[str, ET.Element], installed: str) -> bool:
+    if test.get("check") != "at least one":
+        return False
+    if test.get("check_existence", "at_least_one_exists") != "at_least_one_exists":
+        return False
     states = test.findall(LINUX + "state")
     if not states:
         return False
