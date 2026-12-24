@@ -84,6 +84,7 @@ function toSummary(issue: Issue, target: IssueScopeTarget): TrackerIssueSummary 
     assignees: issue.assignees.flatMap(({ actor }) => Json.toActor(actor, target.host) ?? []),
     labels: issue.labels.map(({ name, color }) => ({ name, color })),
     // Listings carry no comment count.
+    issueType: null,
     commentCount: 0,
   };
 }
@@ -209,6 +210,7 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitCafeApi.GitCafeApi> 
         linkedPullRequests: false,
         events: false,
         search: true,
+        issueTypes: false,
       },
 
       getViewer: (input) =>

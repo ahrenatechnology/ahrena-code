@@ -175,6 +175,7 @@ function toSummary(raw: typeof RawIssueSchema.Type): TrackerIssueSummary {
     closedAt: trimmed(raw.closed_at),
     assignees: (raw.assignees ?? []).flatMap((user) => toActor(user) ?? []),
     labels: toLabels(raw.labels),
+    issueType: null,
     commentCount: Math.max(0, raw.user_notes_count ?? 0),
   };
 }

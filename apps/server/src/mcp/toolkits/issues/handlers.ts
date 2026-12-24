@@ -169,6 +169,7 @@ const make = Effect.gen(function* () {
           projectId,
           state: input.state ?? "open",
           ...(input.query === undefined ? {} : { query: input.query }),
+          ...(input.issueTypes === undefined ? {} : { issueTypes: input.issueTypes }),
           ...(input.limit === undefined ? {} : { limit: input.limit }),
           ...(input.cursors === undefined ? {} : { cursors: input.cursors }),
         });
@@ -186,6 +187,7 @@ const make = Effect.gen(function* () {
             author: entry.author?.login ?? null,
             assignees: entry.assignees.map((actor) => actor.login),
             labels: entry.labels.map((label) => label.name),
+            issueType: entry.issueType,
             updatedAt: entry.updatedAt,
             commentCount: entry.commentCount,
           })),
@@ -213,6 +215,7 @@ const make = Effect.gen(function* () {
           author: detail.author?.login ?? null,
           assignees: detail.assignees.map((actor) => actor.login),
           labels: detail.labels.map((label) => label.name),
+          issueType: detail.issueType,
           createdAt: detail.createdAt,
           updatedAt: detail.updatedAt,
           closedAt: detail.closedAt,
@@ -267,6 +270,17 @@ const make = Effect.gen(function* () {
           state: input.state,
         });
         return identityOf(target);
+      }),
+    ),
+    update_issue_labels: McpToolAccess.writesWithCapability((input) =>
+      Effect.gen(function* () {
+        const target = yield* resolveTarget(input);
+        const { labels } = yield* issues.updateLabels({
+          ...refOf(target),
+          add: input.add ?? [],
+          remove: input.remove ?? [],
+        });
+        return { ...identityOf(target), labels: labels.map((label) => label.name) };
       }),
     ),
     link_issue: writesThread((input) =>

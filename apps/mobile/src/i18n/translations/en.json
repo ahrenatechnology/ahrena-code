@@ -5632,6 +5632,26 @@
       }
     ]
   ],
+  "d61326fbc464d383": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Changed the labels of ", ["count"], " issue"],
+        "other": ["Changed the labels of ", ["count"], " issues"]
+      }
+    ]
+  ],
+  "394ec6d58d12261b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to change the labels of ", ["count"], " issue"],
+        "other": ["Tried to change the labels of ", ["count"], " issues"]
+      }
+    ]
+  ],
   "20f346f2c784002c": [
     [
       "count",
@@ -8713,6 +8733,20 @@
       }
     ]
   ],
+  "1d17e1cf6bed1cfc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Changed an issue's labels",
+        "declined": "Declined to change an issue's labels",
+        "failed": "Failed to change an issue's labels",
+        "inProgress": "Changing an issue's labels",
+        "other": "Changing an issue's labels",
+        "stopped": "Stopped changing an issue's labels"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -10211,6 +10245,7 @@
   "751a7c7e9d81ed38": "File an issue",
   "73d61ab5913c6ed3": "Comment on an issue",
   "412acd7029956ab1": "Change an issue's state",
+  "a512fd5038bcb3da": "Change an issue's labels",
   "565e362437d7ca22": "Link an issue",
   "05c2fd21900a554a": "Unlink an issue",
   "659c3e2a86becef7": "Check linked issues",

@@ -41,6 +41,9 @@ import {
   type IssueTrackerProjectBinding,
   issueTrackerBindingScopes,
   type IssueUpdateInput,
+  type IssueLabel,
+  type UpdateIssueLabelsInput,
+  type UpdateIssueLabelsResult,
   type OrchestrationProjectShell,
   type ProjectId,
 } from "@t3tools/contracts";
@@ -55,6 +58,7 @@ import {
   type TrackerIssueLink,
 } from "@t3tools/source-control-core/server/IssueTracker";
 import { asIssueTrackerAccount } from "@t3tools/source-control-core/server/IssueTrackerHost";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { parseUrl } from "@t3tools/shared/url";
 
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
@@ -210,6 +214,20 @@ const readOnly = (operation: string) =>
 const unsupported = (operation: string, what: string) =>
   new IssueOperationError({ operation, detail: `This tracker does not support ${what}.` });
 
+const refuseLabels = (detail: string) =>
+  new IssueOperationError({ operation: "updateLabels", detail });
+
+const capabilitiesOf = ({ api, host }: SupportedProject) =>
+  api.capabilitiesOn?.(host) ?? api.capabilities;
+
+/** The label a name means: spelled exactly, else the first that differs only in case. */
+function labelNamed(labels: ReadonlyArray<IssueLabel>, name: string): IssueLabel | undefined {
+  return (
+    labels.find((label) => label.name === name) ??
+    labels.find((label) => label.name.toLowerCase() === name.toLowerCase())
+  );
+}
+
 export class IssueService extends Context.Service<
   IssueService,
   {
@@ -230,6 +248,10 @@ export class IssueService extends Context.Service<
     readonly comment: (input: IssueCommentInput) => Effect.Effect<void, IssueError>;
     readonly update: (input: IssueUpdateInput) => Effect.Effect<void, IssueError>;
     readonly setState: (input: IssueSetStateInput) => Effect.Effect<void, IssueError>;
+    /** Puts labels on and takes them off, over the set read in the same call. */
+    readonly updateLabels: (
+      input: UpdateIssueLabelsInput,
+    ) => Effect.Effect<UpdateIssueLabelsResult, IssueError>;
     readonly react: (input: IssueReactionInput) => Effect.Effect<void, IssueError>;
     /**
      * The tracker and container a project's own issues live in: the bound `scope` when named, else
@@ -268,6 +290,8 @@ const make = Effect.gen(function* () {
     capacity: DETAIL_CACHE_CAPACITY,
     timeToLive: (exit) => (Exit.isSuccess(exit) ? DETAIL_CACHE_TTL : Duration.zero),
   });
+  // Two label writes to one issue would each write over the set the other had read.
+  const labelWrites = yield* KeyedLock.make<string>();
   /** After a write, the next read must see it. */
   const invalidateDetail = (project: ProjectTrackerBinding, key: string) =>
     Cache.invalidate(details, new DetailRead(detailCacheKey(project, key), Effect.never));
@@ -523,7 +547,7 @@ const make = Effect.gen(function* () {
               tracker: project.tracker,
               host: project.host,
               projectCount: 1,
-              capabilities: project.api.capabilities,
+              capabilities: capabilitiesOf(project),
               configured: true,
               detail: null,
             }
@@ -552,6 +576,25 @@ const make = Effect.gen(function* () {
           // A continuation names the scopes it wants; one not named has nothing to add.
           if (continuing !== undefined && continuing[key] === undefined) return;
           const cursor = continuing?.[key];
+          // A fork or a multi-team binding reads several scopes; a failure names its own.
+          const failed = (message: string) => {
+            const forked = supported.some(
+              (other) => other.project.id === project.project.id && other.scope !== project.scope,
+            );
+            errors.push({
+              projectId: project.project.id,
+              projectTitle: forked
+                ? `${project.project.title} (${project.scope})`
+                : project.project.title,
+              message,
+            });
+          };
+          const issueTypes = input.issueTypes?.length ? input.issueTypes : undefined;
+          // Listing everything would pass for a filtered answer.
+          if (issueTypes !== undefined && !capabilitiesOf(project).issueTypes) {
+            failed("This tracker has no issue types here, so it cannot filter by type.");
+            return;
+          }
           const filter: Effect.Effect<IssueInvolvementFilter, IssueTrackerError> =
             involvement === "all"
               ? Effect.succeed({ involvement })
@@ -570,6 +613,7 @@ const make = Effect.gen(function* () {
                 query: input.query,
                 labels: input.labels,
                 assignee: input.assignee,
+                issueTypes,
                 sort,
                 cursor,
                 refresh: input.refresh,
@@ -580,17 +624,7 @@ const make = Effect.gen(function* () {
           if (page._tag === "Failure") {
             if (cursor !== undefined) nextCursors[key] = cursor;
             recordFailure(project, page.failure);
-            // A fork or a multi-team binding reads several scopes; the failure names its own.
-            const forked = supported.some(
-              (other) => other.project.id === project.project.id && other.scope !== project.scope,
-            );
-            errors.push({
-              projectId: project.project.id,
-              projectTitle: forked
-                ? `${project.project.title} (${project.scope})`
-                : project.project.title,
-              message: trackerDetail(page.failure),
-            });
+            failed(trackerDetail(page.failure));
             return;
           }
           usable.add(project.host);
@@ -662,7 +696,7 @@ const make = Effect.gen(function* () {
     projectId: project.project.id,
     projectTitle: project.project.title,
     writable: project.writable,
-    capabilities: project.api.capabilities,
+    capabilities: capabilitiesOf(project),
   });
 
   const summaries = Effect.fn("IssueService.summaries")(function* (input: IssueSummariesInput) {
@@ -830,7 +864,7 @@ const make = Effect.gen(function* () {
           return Effect.fail(unsupported("update", "labels"));
         if (input.assignees !== undefined && !capabilities.assignees)
           return Effect.fail(unsupported("update", "assignees"));
-        return project.api
+        const write = project.api
           .update({
             cwd: project.project.workspaceRoot,
             host: project.host,
@@ -845,6 +879,10 @@ const make = Effect.gen(function* () {
             Effect.mapError(toIssueError("update")),
             Effect.ensuring(invalidateDetail(project, input.key)),
           );
+        // A whole label set must not land between `updateLabels`' read and its write.
+        return input.labels === undefined
+          ? write
+          : labelWrites.withLock(detailCacheKey(project, input.key), write);
       }),
     );
 
@@ -867,6 +905,104 @@ const make = Effect.gen(function* () {
           );
       }),
     );
+
+  /**
+   * The labels the issue does not have yet, spelled as they are to be written. Checked before any write, since a
+   * tracker may create a label it is handed.
+   */
+  const labelsToAdd = Effect.fn("IssueService.labelsToAdd")(function* (
+    project: SupportedProject,
+    names: ReadonlyArray<string>,
+  ) {
+    const { api } = project;
+    const target = {
+      cwd: project.project.workspaceRoot,
+      host: project.host,
+      scope: project.scope,
+    };
+    if (names.length === 0 || api.refusesUnknownLabels === true) {
+      return names.map((name): IssueLabel => ({ name, color: null }));
+    }
+    let found: ReadonlyArray<IssueLabel | null | undefined>;
+    let partial = false;
+    if (api.findLabels !== undefined) {
+      found = yield* api
+        .findLabels({ ...target, names })
+        .pipe(Effect.mapError(toIssueError("updateLabels")));
+    } else if (api.listCandidates !== undefined) {
+      const candidates = yield* api
+        .listCandidates(target)
+        .pipe(Effect.mapError(toIssueError("updateLabels")));
+      found = names.map((name) => labelNamed(candidates.labels, name));
+      partial = candidates.truncated;
+    } else {
+      return yield* unsupported("updateLabels", "checking that a label exists");
+    }
+    const labels: IssueLabel[] = [];
+    for (const [index, name] of names.entries()) {
+      const label = found[index];
+      if (label == null) {
+        return yield* refuseLabels(
+          partial
+            ? `"${name}" is not among the labels the tracker listed, which may not be all of them. Nothing was changed; labels are never created here.`
+            : `This repository has no label named "${name}". Nothing was changed; labels are never created here.`,
+        );
+      }
+      labels.push(label);
+    }
+    return labels;
+  });
+
+  const updateLabels: IssueService["Service"]["updateLabels"] = Effect.fn(
+    "IssueService.updateLabels",
+  )(function* (input) {
+    const project = yield* requireWritable(input, "updateLabels");
+    const { api } = project;
+    const write = api.update;
+    if (write === undefined || !api.capabilities.labels) {
+      return yield* unsupported("updateLabels", "labels");
+    }
+    if (input.add.length === 0 && input.remove.length === 0) {
+      return yield* refuseLabels("Nothing to change.");
+    }
+    const removed = new Set(input.remove.map((name) => name.toLowerCase()));
+    const both = input.add.find((name) => removed.has(name.toLowerCase()));
+    if (both !== undefined) {
+      return yield* refuseLabels(`"${both}" is in both add and remove.`);
+    }
+    const target = {
+      cwd: project.project.workspaceRoot,
+      host: project.host,
+      scope: project.scope,
+      key: input.key,
+    };
+    return yield* labelWrites.withLock(
+      detailCacheKey(project, input.key),
+      Effect.gen(function* () {
+        // Past the detail cache: a label added elsewhere since would be written off.
+        const current = (yield* api
+          .getIssue(target)
+          .pipe(Effect.mapError(toIssueError("updateLabels")))).labels;
+        const taken = new Set(input.remove.map((name) => labelNamed(current, name)?.name));
+        const kept = current.filter((label) => !taken.has(label.name));
+        const wanted = new Map(
+          input.add
+            .filter((name) => labelNamed(kept, name) === undefined)
+            .map((name) => [name.toLowerCase(), name]),
+        );
+        const added = yield* labelsToAdd(project, [...wanted.values()]);
+        if (added.length === 0 && kept.length === current.length) return { labels: current };
+        yield* write({
+          ...target,
+          labels: [...kept, ...added].map((label) => label.name),
+        }).pipe(
+          Effect.mapError(toIssueError("updateLabels")),
+          Effect.ensuring(invalidateDetail(project, input.key)),
+        );
+        return { labels: [...kept, ...added] };
+      }),
+    );
+  });
 
   const react: IssueService["Service"]["react"] = (input) =>
     requireWritable(input, "react").pipe(
@@ -1087,6 +1223,7 @@ const make = Effect.gen(function* () {
     comment: interactive(traced("comment", comment)),
     update: interactive(traced("update", update)),
     setState: interactive(traced("setState", setState)),
+    updateLabels: interactive(updateLabels),
     react: interactive(traced("react", react)),
     projectScope,
     resolveUrl,

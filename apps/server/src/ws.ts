@@ -3667,6 +3667,7 @@ export const layerWsRpc = (
           [WS_METHODS.issuesComment]: (input) => issues.comment(input),
           [WS_METHODS.issuesUpdate]: (input) => issues.update(input),
           [WS_METHODS.issuesSetState]: (input) => issues.setState(input),
+          [WS_METHODS.issuesUpdateLabels]: (input) => issues.updateLabels(input),
           [WS_METHODS.issuesReact]: (input) => issues.react(input),
           [WS_METHODS.issueTrackersList]: () => issueTrackers.list,
           [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),

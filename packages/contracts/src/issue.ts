@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -137,6 +138,10 @@ export const IssueSummary = Schema.Struct({
   closedAt: Schema.NullOr(IsoDateTime),
   assignees: Schema.Array(IssueActor),
   labels: Schema.Array(IssueLabel),
+  /** The tracker's own name for the kind of issue. Null without one, and from an older server. */
+  issueType: Schema.NullOr(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   commentCount: NonNegativeInt,
 });
 export type IssueSummary = typeof IssueSummary.Type;
@@ -250,6 +255,8 @@ export const IssueCapabilities = Schema.Struct({
   search: Schema.Boolean,
   /** Some issues keep internal notes apart from customer replies; see `commentAudiences`. */
   internalComments: Schema.optional(Schema.Boolean),
+  /** Issues carry a type and a listing can be narrowed by it. False from an older server. */
+  issueTypes: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type IssueCapabilities = typeof IssueCapabilities.Type;
 
@@ -349,6 +356,15 @@ export const IssueListInput = Schema.Struct({
       Schema.isMaxLength(20),
     ),
   ),
+  /**
+   * Issue type names; an issue needs any one of them. An older server ignores this, so ask only
+   * where `capabilities.issueTypes` is true.
+   */
+  issueTypes: Schema.optional(
+    Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).check(
+      Schema.isMaxLength(10),
+    ),
+  ),
   /** An assignee's `login`, as an issue of that tracker names them. */
   assignee: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(320))),
   /** Absent means `updated`. */
@@ -436,6 +452,24 @@ export const IssueUpdateInput = Schema.Struct({
   assignees: Schema.optional(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(25))),
 });
 export type IssueUpdateInput = typeof IssueUpdateInput.Type;
+
+const IssueLabelNames = Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).check(
+  Schema.isMaxLength(50),
+);
+
+/** Labels to put on an issue and take off it; the ones it has and neither names stay. */
+export const UpdateIssueLabelsInput = Schema.Struct({
+  ...IssueRef.fields,
+  add: IssueLabelNames,
+  remove: IssueLabelNames,
+});
+export type UpdateIssueLabelsInput = typeof UpdateIssueLabelsInput.Type;
+
+export const UpdateIssueLabelsResult = Schema.Struct({
+  /** Every label the issue has after the change. */
+  labels: Schema.Array(IssueLabel),
+});
+export type UpdateIssueLabelsResult = typeof UpdateIssueLabelsResult.Type;
 
 /** Moves the issue to one of the states the tracker declared in `capabilities.states`. */
 export const IssueSetStateInput = Schema.Struct({

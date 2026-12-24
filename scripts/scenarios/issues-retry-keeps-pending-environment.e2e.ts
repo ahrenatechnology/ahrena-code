@@ -50,6 +50,7 @@ test(
                 closedAt: null,
                 assignees: [],
                 labels: [],
+                issueType: null,
                 commentCount: 0,
               },
             ],

@@ -82,7 +82,7 @@ const writes = (command: string, tool: string, how: string, args: GhArguments): 
 const prStatus: GhArguments = { target: "pr" };
 const issueStatus: GhArguments = { target: "issue", needsTarget: true };
 
-/* A command with no row runs: no tool does its job, as with `gh run` and `gh issue edit`. */
+/* A command with no row runs: no tool does its job, as with `gh run`. */
 export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
   reads(
     "pr view",
@@ -211,6 +211,11 @@ export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
     'with `url: {issueUrl}` and `state: "Open"`, or an open state `read_issue` lists',
     issueStatus,
   ),
+  writes("issue edit", "update_issue_labels", "with `url: {issueUrl}`, `add` and `remove`", {
+    target: "issue",
+    needsTarget: true,
+    values: { "--add-label": anyValue, "--remove-label": anyValue },
+  }),
 ];
 
 /*

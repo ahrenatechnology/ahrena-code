@@ -1240,6 +1240,26 @@
       }
     ]
   ],
+  "d61326fbc464d383": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cambió las etiquetas de ", ["count"], " issue"],
+        "other": ["Cambió las etiquetas de ", ["count"], " issues"]
+      }
+    ]
+  ],
+  "394ec6d58d12261b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó cambiar las etiquetas de ", ["count"], " issue"],
+        "other": ["Intentó cambiar las etiquetas de ", ["count"], " issues"]
+      }
+    ]
+  ],
   "20f346f2c784002c": [
     [
       "count",
@@ -4394,6 +4414,20 @@
       }
     ]
   ],
+  "1d17e1cf6bed1cfc": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Cambió las etiquetas de una issue",
+        "declined": "Se rechazó cambiar las etiquetas de una issue",
+        "failed": "No se pudieron cambiar las etiquetas de una issue",
+        "inProgress": "Cambiando las etiquetas de una issue",
+        "other": "Cambiando las etiquetas de una issue",
+        "stopped": "Se dejó de cambiar las etiquetas de una issue"
+      }
+    ]
+  ],
   "347c1830c64f4364": [
     [
       "status",
@@ -5910,6 +5944,7 @@
   "751a7c7e9d81ed38": "Abrir una issue",
   "73d61ab5913c6ed3": "Comentar en una issue",
   "412acd7029956ab1": "Cambiar el estado de una issue",
+  "a512fd5038bcb3da": "Cambiar las etiquetas de una issue",
   "565e362437d7ca22": "Vincular una issue",
   "05c2fd21900a554a": "Desvincular una issue",
   "659c3e2a86becef7": "Comprobar las issues vinculadas",

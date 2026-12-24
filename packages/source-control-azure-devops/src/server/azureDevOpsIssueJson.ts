@@ -206,6 +206,7 @@ function toWorkItem(raw: typeof WorkItem.Type, closed: ClosedStates): AzureDevOp
     closedAt: trimmed(fields["Microsoft.VSTS.Common.ClosedDate"]),
     assignees: assignee === null ? [] : [assignee],
     labels: toLabels(fields["System.Tags"]),
+    issueType: null,
     commentCount: Math.max(0, fields["System.CommentCount"] ?? 0),
     body: fields[bodyField] ?? "",
     bodyField,
