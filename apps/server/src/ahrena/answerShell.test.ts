@@ -225,6 +225,8 @@ describe("#662 outward-facing commands need the ask", () => {
     "git push origin feat/x:main",
     "git push origin HEAD:refs/heads/main",
     "git push origin release",
+    "git push origin trunk",
+    "git push origin develop",
     "git push --all origin",
     "git push --tags origin",
     "git push https://example.com/o/r.git feat/x",
@@ -505,8 +507,25 @@ describe("#662 git pushes, settings and options that execute or discard", () => 
     "git push -n origin main",
     "git checkout feat/other",
     "cd /somewhere && git checkout main",
+    "cd /somewhere && git checkout master",
+    "cd /somewhere && git checkout trunk",
+    "cd /somewhere && git checkout develop",
     "git fetch origin main",
   ])("allows %j", expectAll("allowed"));
+
+  // The word may be a path whose changes the checkout would discard.
+  it.each([
+    ["infra", "deploy"],
+    ["docs", "release/notes.md"],
+    ["infra", "staging"],
+    ["infra", "production"],
+    ["infra", "prod"],
+    ["infra", "release"],
+    ["infra", "gh-pages"],
+  ])("needs the ask for a checkout in the unreadable %s of %s", (directory, word) => {
+    expect(NodeFS.existsSync(NodePath.join(REPO, directory))).toBe(false);
+    expect(judge(`cd ${directory} && git checkout ${word}`)).toBe("needs-ask");
+  });
 });
 
 describe("#662 a prefix does not hide the program", () => {

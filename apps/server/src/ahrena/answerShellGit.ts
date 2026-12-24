@@ -40,11 +40,15 @@ const DISCARDING = new Set(
 // Those whose first operand is itself a subcommand.
 const NESTED = new Set(["stash", "reflog", "worktree", "remote", "submodule"]);
 
-const PROTECTED_BRANCHES = new Set(
-  "main master trunk develop gh-pages production prod staging deploy release".split(" "),
-);
-const isProtectedBranch = (name: string): boolean =>
-  PROTECTED_BRANCHES.has(name) || name.startsWith("release/");
+// The names `checkout` may take for a branch unseen. A name added here is allowed without an ask.
+const TRUNK_BRANCHES = new Set("main master trunk develop".split(" "));
+// The targets a push asks for. A name added here is held.
+const PUSH_PROTECTED = new Set([
+  ...TRUNK_BRANCHES,
+  ..."gh-pages production prod staging deploy release".split(" "),
+]);
+const isPushProtected = (name: string): boolean =>
+  PUSH_PROTECTED.has(name) || name.startsWith("release/");
 
 // Pushing a version tag starts a release.
 const VERSION = /^v?\d+(\.\d+)+/;
@@ -108,7 +112,7 @@ function gitPush(args: Words, directory: string | null): ShellVerdict {
         target === "HEAD" ||
         target === "@" ||
         target.startsWith("refs/") ||
-        isProtectedBranch(target) ||
+        isPushProtected(target) ||
         target === recorded
       );
     }),
@@ -172,7 +176,7 @@ function gitConfig(args: Words, context: Context): ShellVerdict {
 }
 
 // `git checkout <word>` switches to a branch or discards a path, and only the directory can tell. Where
-// it cannot be read, only a protected branch name is taken for a branch.
+// it cannot be read, only a trunk branch name is taken for a branch.
 function gitCheckout(args: Words, directory: string | null): ShellVerdict {
   if (
     hasShortFlag(args, /[fpB]/) ||
@@ -190,7 +194,7 @@ function gitCheckout(args: Words, directory: string | null): ShellVerdict {
     operands.some(({ text }) =>
       readable
         ? NodeFS.existsSync(NodePath.resolve(directory, text))
-        : text !== "-" && !isProtectedBranch(text),
+        : text !== "-" && !TRUNK_BRANCHES.has(text),
     ),
   );
 }
