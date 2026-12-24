@@ -69,10 +69,6 @@ anything.
 - [16 · Performance regression checks](./internals/16_performance-regressions.md)
 - [17 · Scripts](./internals/17_scripts.md)
 
-### Decision records
-
-- [ADR-001 · Unrestricted web fetch in Auto answer turns](./adr/ADR-001-unrestricted-web-fetch-in-auto-answer-turns.md)
-
 ### Runbooks
 
 - [00 · Development and local builds](./operations/00_development.md)
