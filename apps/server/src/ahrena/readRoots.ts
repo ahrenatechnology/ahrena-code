@@ -127,7 +127,7 @@ export function realRoot(logical: string): Root | null {
 // The top level of the git work tree the working directory is in is the root. A directory that is in
 // no work tree has none, so a folder of repositories exposes none of them; and a top level that holds
 // the home (the home itself, one of its ancestors or `/`) would put the whole home inside the root.
-function checkoutRoot(cwd: string | null | undefined, home: string): Root | null {
+export function checkoutRoot(cwd: string | null | undefined, home: string): Root | null {
   if (typeof cwd !== "string" || !NodePath.isAbsolute(cwd)) return null;
   const root = realRoot(cwd);
   if (root === null) return null;

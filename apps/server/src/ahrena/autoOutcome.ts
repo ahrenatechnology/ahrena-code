@@ -19,6 +19,7 @@ import {
   type ReadOnlyShellOptions,
 } from "./readOnlyShell.ts";
 import { judgeExport, makeWritePolicy, pathExists, type WriteRootOptions } from "./writeRoots.ts";
+import { isProtectedBuiltinRead } from "./builtinReads.ts";
 
 export const specialistTaskActive = (threadId: ThreadId): string =>
   `This specialist task is already active in ${threadId}. Continue it or reuse its original clientRequestId.`;
@@ -177,6 +178,7 @@ function fileEdits(item: OrchestrationV2TurnItem): ReadonlyArray<FileEdit> | nul
 // check the path. Any other driver's `create` is its own or its model's word, so that item is work.
 // In place otherwise: `edit` (Claude, ACP) and `update` (Codex). A delete, move or copy is work.
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
+const CODEX_DRIVER = ProviderDriverKind.make("codex");
 const CREATING_OPERATIONS = new Set(["create"]);
 const EDITING_OPERATIONS = new Set(["edit", "update", "modify"]);
 
@@ -266,8 +268,14 @@ export function isAutoSpecialistAction(
     return !writesOnlyUserFiles(edits, options, options.created ?? new Set(), creditsCreate);
   }
   if (item.type !== "dynamic_tool") return item.type === "web_search";
-  if (item.toolName == null || isMemoryCall(item.toolName, item.input)) return true;
-  if (refusedConnectorCall(item.toolName, item.input) === false) return false;
+  if (item.toolName == null) return true;
+  const connectorName = codexConnectorName(item) ?? item.toolName;
+  if (isMemoryCall(connectorName, item.input)) return true;
+  if (item.nativeItemRef.driver === CLAUDE_DRIVER) {
+    const protectedRead = isProtectedBuiltinRead(item.toolName, item.input, options);
+    if (protectedRead !== null) return protectedRead;
+  }
+  if (refusedConnectorCall(connectorName, item.input) === false) return false;
   if (options.sendDraft !== undefined && isOutboundMessageCall(item.toolName, item.input)) {
     const sends = options.sends ?? { count: 0 };
     // Only the Claude driver's pre-call hook puts the stored text in the call, so a send from any
@@ -292,6 +300,16 @@ export function isAutoSpecialistAction(
   if (resolveAhrenaMcpToolName(item.toolName) === "tool_call")
     return !isProxiedCoordinationTool(item.input);
   return !isCoordinationTool(item.toolName);
+}
+
+// Codex records a connector call as `server.tool`; this is its `mcp__server__tool` form. Its dynamic
+// tools are dotted too and are told apart by the `mcp:` source only a connector item carries.
+function codexConnectorName(item: OrchestrationV2TurnItem): string | null {
+  if (item.type !== "dynamic_tool" || item.nativeItemRef?.driver !== CODEX_DRIVER) return null;
+  if (item.toolSource?.key.startsWith("mcp:") !== true) return null;
+  const [server = "", ...rest] = (item.toolName ?? "").split(".");
+  const tool = rest.join(".");
+  return server === "" || tool === "" || server.includes("__") ? null : `mcp__${server}__${tool}`;
 }
 
 // Judges a call of a connector, an MCP server that is not one of this app's own, made directly or
@@ -976,7 +994,11 @@ export function makeAutoAnswerGuard(
   const checkWrite = makeUserFileWriteCheck(cwd, writeRoots);
   const shell = { cwd };
   return async (toolName, toolInput) => {
-    if (isMemoryCall(toolName, toolInput)) return refusal;
+    if (
+      isMemoryCall(toolName, toolInput) ||
+      isProtectedBuiltinRead(toolName, toolInput, { ...writeRoots, cwd })
+    )
+      return refusal;
     if (isOutboundMessageCall(toolName, toolInput)) {
       if (sendDraft === undefined || spent.has(requestId)) return AUTO_SEND_REFUSAL;
       const send = draftSendInput(toolName, toolInput, sendDraft);
@@ -1003,10 +1025,9 @@ export function makeAutoAnswerGuard(
 export const AUTO_RESTRICTED_WRITE_REFUSAL =
   "Refused: this turn may read (shell lookups included) and create a new text file for the user in the places its instructions list; it may not replace or edit another file, run a command that writes, or send. Do not try the same effect through the shell or another tool. If the user asked for it, route it with ahrena_thread_send to the task's specialist or delegate_task, only where those instructions allow it. Say in one line what was not done and why, then the path forward this turn can take, such as creating a new file in one of those places; never ask the user to send another message for it.";
 
-// The pre-tool guard of a consult, blocked or administrative turn: it refuses a file write the
-// shared check refuses, a shell command that is not read-only and a connector call that is not a
-// read. Every other call passes, including `ahrena_thread_send` and `delegate_task`, which are the
-// real path; the post-turn check still judges those turns' other limits.
+// The pre-tool guard of a consult, blocked or administrative turn: refuses a refused file write, a
+// non-read-only shell or connector call and a built-in read of a protected place. The rest passes,
+// `ahrena_thread_send` and `delegate_task` included; the post-turn check judges the other limits.
 function makeAutoRestrictedWriteGuard(
   cwd: string | null,
   options: Omit<WriteRootOptions, "cwd"> = {},
@@ -1016,7 +1037,11 @@ function makeAutoRestrictedWriteGuard(
     if (isMemoryCall(toolName, toolInput)) return AUTO_RESTRICTED_WRITE_REFUSAL;
     if (toolName === "Bash" && !isReadOnlyShellCommand(recordOf(toolInput).command, { cwd }))
       return AUTO_RESTRICTED_WRITE_REFUSAL;
-    if (refusedConnectorCall(toolName, toolInput)) return AUTO_RESTRICTED_WRITE_REFUSAL;
+    if (
+      refusedConnectorCall(toolName, toolInput) ||
+      isProtectedBuiltinRead(toolName, toolInput, { ...options, cwd })
+    )
+      return AUTO_RESTRICTED_WRITE_REFUSAL;
     const verdict = checkWrite(toolName, toolInput);
     return typeof verdict === "string"
       ? verdict
