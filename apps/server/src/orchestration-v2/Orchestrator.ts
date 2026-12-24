@@ -1,3 +1,4 @@
+import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { ServerConfig } from "../config.ts";
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
@@ -2078,6 +2079,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const environmentIdentity = yield* Effect.serviceOption(ServerEnvironmentIdentity);
+  const localEnvironmentId = Option.isSome(environmentIdentity)
+    ? yield* environmentIdentity.value.getEnvironmentId
+    : undefined;
   const runtimePolicy = yield* RuntimePolicyV2;
   // Dispatch records the checkpoint root. ProviderTurnStartService discovers the live folders after commit.
   const resolveCheckpointCwd = (thread: OrchestrationV2AppThread, modelSelection: ModelSelection) =>
@@ -21051,6 +21056,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 run.userMessageId,
               ),
               answer: autoInteractionAnswer(run.autoSpecialistInteraction, run.userMessageId),
+              localEnvironmentId,
             })
           )
             return yield* new OrchestratorDispatchError({

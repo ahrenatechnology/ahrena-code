@@ -42,6 +42,7 @@ import * as Schema from "effect/Schema";
 import * as AutoCoordinationService from "./AutoCoordinationService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -142,6 +143,14 @@ const makeTestLayer = (
     ),
   );
 const layerTest = makeTestLayer();
+const RECEIPT_ENVIRONMENT_ID = EnvironmentId.make("receipt-environment");
+const layerReceiptTest = makeTestLayer().pipe(
+  Layer.provide(
+    Layer.succeed(ServerEnvironmentIdentity, {
+      getEnvironmentId: Effect.succeed(RECEIPT_ENVIRONMENT_ID),
+    }),
+  ),
+);
 const layerNamedAutoTest = makeTestLayer(
   undefined,
   ServerSettings.layerTest({ responseStreamingMode: "turn", autoDisplayName: "Ari" }).pipe(
@@ -3840,11 +3849,17 @@ it.effect.each([
   "stopped",
   "coordination-after-workspace-preparation",
   "coordination-after-provider-command",
+  "coordination-after-answer-delegate-here",
+  "coordination-after-answer-delegate-elsewhere",
 ] as const)(
   "Ahrena Auto records a durable $0 receipt without duplicating its specialist",
   (scenario) =>
     Effect.gen(function* () {
+      const answerDelegation =
+        scenario === "coordination-after-answer-delegate-here" ||
+        scenario === "coordination-after-answer-delegate-elsewhere";
       const kind =
+        answerDelegation ||
         scenario === "coordination-after-workspace-preparation" ||
         scenario === "coordination-after-provider-command"
           ? ("coordination" as const)
@@ -4006,6 +4021,82 @@ it.effect.each([
           );
           return;
         }
+        if (answerDelegation) {
+          yield* projections.apply({
+            id: EventId.make("receipt:answer"),
+            type: "run.updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              ...run,
+              autoSpecialistInteraction: {
+                taskId: task.id,
+                kind: "status",
+                runtimeDecision: {
+                  requestId: run.userMessageId,
+                  action: "answer",
+                  context: DIRECT_ANSWER_CONTEXT,
+                },
+              },
+            },
+          });
+          yield* projections.apply({
+            id: EventId.make("receipt:delegate-call"),
+            type: "turn-item.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              id: TurnItemId.make("receipt:delegate-call"),
+              threadId,
+              runId: run.id,
+              nodeId: run.rootNodeId,
+              providerThreadId: run.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: {
+                driver: ProviderDriverKind.make("claudeAgent"),
+                nativeId: "delegate-call",
+                strength: "strong",
+              },
+              parentItemId: null,
+              ordinal: 20,
+              status: "completed",
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "dynamic_tool",
+              toolName: "mcp__ahrena-code__delegate_task",
+              input: {
+                task: "Investigate the API",
+                environmentId:
+                  scenario === "coordination-after-answer-delegate-here"
+                    ? RECEIPT_ENVIRONMENT_ID
+                    : "another-environment",
+              },
+            },
+          });
+          const receipt = orchestrator.dispatch({
+            type: "auto.specialist.observe",
+            commandId: CommandId.make("receipt:after-delegate"),
+            threadId,
+            runId: run.id,
+            taskId: task.id,
+            completeCoordination: true,
+          });
+          if (scenario === "coordination-after-answer-delegate-elsewhere") {
+            const refused = yield* Effect.flip(receipt);
+            assert.include(
+              String(refused.cause),
+              "Specialist actions cannot be completed as coordination",
+            );
+            return;
+          }
+          yield* receipt;
+          const answered = yield* projections.getRun(threadId, run.id);
+          assert.equal(answered?.autoSpecialistInteraction?.resolution, "coordination");
+          return;
+        }
         if (kind === "stopped") {
           yield* orchestrator.dispatch({
             type: "thread.stop",
@@ -4062,7 +4153,7 @@ it.effect.each([
           ),
         ),
       );
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerReceiptTest)),
 );
 
 it.effect.each([
