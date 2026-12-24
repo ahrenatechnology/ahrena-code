@@ -1653,6 +1653,8 @@ export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarri
 
   return {
     guard: (inner) => async (toolName, toolInput) => {
+      if (inner === undefined && privateCall(toolName, toolInput, options))
+        return AUTO_ANSWER_REFUSAL;
       const verdict = inner === undefined ? null : await inner(toolName, toolInput);
       if (typeof verdict === "string") return verdict;
       const input = verdict?.updatedInput ?? toolInput;

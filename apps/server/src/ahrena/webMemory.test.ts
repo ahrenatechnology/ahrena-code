@@ -3,7 +3,7 @@ import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
 
-import { resultMayHoldMemory, resultTexts } from "./webMemory.ts";
+import { classifyMemoryResult, resultMayHoldMemory, resultTexts } from "./webMemory.ts";
 
 describe("web memory", () => {
   it("#690/AC-4 reads the text a tool answered with as JSON", () => {
@@ -58,6 +58,28 @@ describe("web memory", () => {
       'cat "$STORE/memory/a.md"',
     ])
       assert.isTrue(bash(command), command);
+  });
+
+  it("#698/AC-2 recognizes Windows UNC stores and their ancestors in shell commands", () => {
+    const options = {
+      cwd: "C:/work",
+      home: "C:/home",
+      paths: NodePath.win32,
+      roots: [NodePath.win32.resolve("//Host/Share/Team/Account/projects")],
+      real: () => null,
+    };
+    for (const tool of ["Bash", "Monitor"]) {
+      for (const command of [
+        String.raw`cat '\\HOST\share\TEAM\account\projects\a\note.md'`,
+        "rg billing //HOST/share/TEAM",
+        "rg billing //HOST/share",
+        "cat '//HOST/share/team/ACCOUNT/history.jsonl'",
+      ])
+        assert.isTrue(classifyMemoryResult(tool, { command }, options), command);
+      assert.isFalse(
+        classifyMemoryResult(tool, { command: "rg billing //HOST/share/public" }, options),
+      );
+    }
   });
 
   it("#690/AC-4 takes a Monitor's command as a shell command", () => {

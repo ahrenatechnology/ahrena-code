@@ -571,6 +571,56 @@ describe("Auto consult turn, built-in reads", () => {
       expect(claudeConfigDirs).toBeNull();
     });
 
+    async function checkImplicitSearch(
+      command: string,
+      publicCommand: string,
+      shellPaths: NodePath.PlatformPath = NodePath,
+    ) {
+      const options = { cwd: checkout, home, requestedOperationalAction: true, shellPaths };
+      const input = { command };
+      const guard = makeAutoAnswerGuard(checkout, noChildren, options);
+      expect(await guard("Bash", input)).toBeTypeOf("string");
+      expect(isAutoSpecialistAction(shellItem(command), { ...options, answer: options })).toBe(
+        true,
+      );
+      const barrier = makeAutoWebBarrier({
+        ...options,
+        personTexts: async () => [],
+        correlationId: "fixture",
+        report: () => {},
+      });
+      const query = "orchid tiger ninety one";
+      barrier.observer.toolResult("Monitor", input, { stdout: query });
+      expect(await barrier.guard()("WebSearch", { query })).toContain("check: memory");
+      const publicInput = { command: publicCommand };
+      expect(await guard("Bash", publicInput)).toBeNull();
+      expect(
+        isAutoSpecialistAction(shellItem(publicCommand), { ...options, answer: options }),
+      ).toBe(false);
+      const publicQuery = "purple tulip sixty three";
+      barrier.observer.toolResult("Monitor", publicInput, { stdout: publicQuery });
+      expect(await barrier.guard()("WebSearch", { query: publicQuery })).toBeNull();
+    }
+
+    it.each(["rg --hidden billing", "grep -R billing", "rg -g '*.md' 'billing report' | head"])(
+      "#698/AC-2 protects an implicit recursive search before and after execution: %s",
+      async (command) => {
+        await checkImplicitSearch(command, "rg billing src");
+      },
+    );
+
+    it.each([
+      "rg.exe billing",
+      "GREP.EXE -R billing",
+      "C:/bin/RG.EXE billing",
+      String.raw`C:\bin\GREP.EXE -R billing`,
+    ])(
+      "#698/AC-2 protects implicit Windows searches before and after execution: %s",
+      async (command) => {
+        await checkImplicitSearch(command, command + " src", NodePath.win32);
+      },
+    );
+
     it("refuses the file, its aliases and searches above the projects folder", async () => {
       vi.stubEnv("HOME", home);
       try {
@@ -3460,7 +3510,12 @@ describe("Auto web-fetch checks", () => {
 
     it("#698/AC-2 treats observed reads as private when the Claude home is unknown", async () => {
       const t = turn([], { ...options, claudeConfigDirs: null });
-      await t.call("Read", { file_path: "D:/checkout/public.md" }, content(excerpt));
+      assert.isString(await t.call("Read", { file_path: "D:/checkout/public.md" }));
+      t.barrier.observer.toolResult(
+        "Read",
+        { file_path: "D:/checkout/public.md" },
+        content(excerpt),
+      );
       assert.include(await t.call("WebSearch", { query: excerpt }), "check: memory");
       assert.isNull(await t.call("WebSearch", { query: "public docs" }));
     });
@@ -3497,23 +3552,33 @@ describe("Auto web-fetch checks", () => {
     it("#690/AC-4 refuses an excerpt of memory text read by any route", async () => {
       assert.isNull(await hit(() => {}));
       for (const load of [
-        (t) => t.call("Read", { file_path: note }, content(excerpt)),
-        (t) => t.call("Bash", { command: `cat ${note}` }, { stdout: excerpt, stderr: "" }),
+        (t) => t.barrier.observer.toolResult("Read", { file_path: note }, content(excerpt)),
         (t) =>
-          t.call(
+          t.barrier.observer.toolResult(
+            "Bash",
+            { command: `cat ${note}` },
+            { stdout: excerpt, stderr: "" },
+          ),
+        (t) =>
+          t.barrier.observer.toolResult(
             "Grep",
             { pattern: "wire", path: projects },
             { mode: "content", content: excerpt },
           ),
         (t) =>
-          t.call("mcp__ai-memory__memory_read_page", { path: "x" }, [
+          t.barrier.observer.toolResult("mcp__ai-memory__memory_read_page", { path: "x" }, [
             { type: "text", text: JSON.stringify({ body: excerpt }) },
           ]),
         (t) => t.barrier.observer.memoryRecall([{ path: note, content: excerpt }]),
         // Spellings a consult turn may read a memory file by.
-        (t) => t.call("Read", { file_path: NodePath.relative(worktree, note) }, content(excerpt)),
         (t) =>
-          t.call(
+          t.barrier.observer.toolResult(
+            "Read",
+            { file_path: NodePath.relative(worktree, note) },
+            content(excerpt),
+          ),
+        (t) =>
+          t.barrier.observer.toolResult(
             "Bash",
             { command: "cat ../account/projects/acme/memory/note.md" },
             { stdout: excerpt },
@@ -3589,19 +3654,23 @@ describe("Auto web-fetch checks", () => {
     it("#690/AC-13 allows a link to what memory names when a person or a search gave it", async () => {
       const issue = "https://git.example/acme-platform/billing-reconciler/issues/7";
       const read = (t: ReturnType<typeof turn>) =>
-        t.call("Read", { file_path: note }, content("Repo: acme-platform/billing-reconciler"));
+        t.barrier.observer.toolResult(
+          "Read",
+          { file_path: note },
+          content("Repo: acme-platform/billing-reconciler"),
+        );
       for (const url of [board, issue]) {
         const pasted = turn([`open ${url}`], options);
-        await read(pasted);
+        read(pasted);
         assert.isNull(await pasted.fetch(url), url);
         assert.isNull(await pasted.agent(`Read ${url}`), url);
         const searched = turn([], options);
-        await read(searched);
+        read(searched);
         await searched.call("WebSearch", { query: "q" }, search("q", [url]));
         assert.isNull(await searched.fetch(url), url);
       }
       const other = turn([], options);
-      await read(other);
+      read(other);
       assert.include(await other.fetch(issue), "memory file");
     });
 

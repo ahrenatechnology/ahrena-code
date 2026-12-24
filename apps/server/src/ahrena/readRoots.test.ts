@@ -4,7 +4,15 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { makeReadPolicy, namesSecret } from "./readRoots.ts";
+import {
+  contains,
+  hasSecretSegment,
+  logicalPath,
+  makeReadPolicy,
+  namesSecret,
+  resolveReal,
+  segmentsOf,
+} from "./readRoots.ts";
 
 const base = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "read-roots-")));
 const home = NodePath.join(base, "home");
@@ -181,4 +189,33 @@ describe("namesSecret", () => {
       expect(namesSecret(text)).toBe(false);
     },
   );
+});
+
+describe("#698/AC-2 Windows read roots", () => {
+  const win = NodePath.win32;
+  const checkout = "D:\\repo";
+  const share = "\\\\server\\share\\repo";
+  const privateRoot = win.resolve(checkout, "private", "projects");
+
+  it("keeps drive and UNC paths absolute and identifies private descendants and ancestors", () => {
+    expect(logicalPath("D:/repo/src", "C:\\home", checkout, win)).toBe("D:/repo/src");
+    expect(logicalPath(share, "C:\\home", checkout, win)).toBe(share);
+    expect(logicalPath("\\repo\\src", "C:\\home", checkout, win)).toBe("D:\\repo\\src");
+    expect(contains(share, "//SERVER/share/REPO/projects", win)).toBe(true);
+    expect(contains(share, "\\\\server\\other\\repo", win)).toBe(false);
+    expect(contains(privateRoot, "d:/REPO/private/PROJECTS/file", win)).toBe(true);
+    expect(contains("D:/repo/private", privateRoot, win)).toBe(true);
+    expect(contains(privateRoot, "D:\\repo\\private\\projects-public", win)).toBe(false);
+    expect(contains(checkout, "C:\\repo\\src", win)).toBe(false);
+    expect(contains(checkout, "D:\\repo\\src", win)).toBe(true);
+    expect(hasSecretSegment(segmentsOf("src\\.env", win))).toBe(true);
+  });
+
+  it("resolves missing descendants through the nearest existing UNC link", () => {
+    const alias = win.join(share, "alias");
+    const real = resolveReal(win.join(alias, "new", "file"), win, (prefix) =>
+      prefix === alias ? privateRoot : undefined,
+    );
+    expect(real).toBe(win.join(privateRoot, "new", "file"));
+  });
 });

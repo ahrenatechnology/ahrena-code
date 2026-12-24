@@ -3848,9 +3848,9 @@ it.effect(
 );
 
 const AUTO_MEMORY_FIXTURE = {
-  index: "/fixture/legacy/acme-app/memory/MEMORY.md",
-  transcript: "/fixture/legacy/acme-app/session-1.jsonl",
-  otherIndex: "/fixture/legacy/other-app/memory/MEMORY.md",
+  index: "~/.claude/projects/acme-app/memory/MEMORY.md",
+  transcript: "~/.claude/projects/acme-app/session-1.jsonl",
+  otherIndex: "~/.claude/projects/other-app/memory/MEMORY.md",
 };
 
 it.effect.each([
@@ -4807,12 +4807,35 @@ it.effect.each([
   }),
 );
 
-it.effect.each([false, true])(
-  "#232/AC-1 #650/AC-1 starts an answer-guarded Auto turn only with an enforced guard, which checks its fetches (enforced: %s)",
-  (enforced) =>
+it.effect.each([
+  { enforced: false, answer: true },
+  { enforced: true, answer: true },
+  { enforced: false, answer: false },
+  { enforced: true, answer: false },
+])(
+  "#698/AC-1 #232/AC-1 #650/AC-1 Auto checks memory and fetches (enforced: $enforced, answer: $answer)",
+  ({ enforced, answer }) =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
       const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+      const calls: string[] = [];
+      const ready = Effect.succeed<Memory.OwnedMemoryStatus>({
+        enabled: true,
+        state: "ready",
+        reason: null,
+        restartCount: 0,
+      });
+      const instance: Memory.Instance = {
+        instanceId: "fixture",
+        callTool: (name) =>
+          Effect.sync(() => {
+            calls.push(name);
+            const page = { path: "learnings/a.md", body: "private orchard instructions" };
+            const data =
+              name === "memory_query" ? { hits: [{ path: page.path, snippet: "orchard" }] } : page;
+            return { content: [{ type: "text", text: JSON.stringify(data) }] };
+          }),
+      };
       yield* Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -4821,7 +4844,12 @@ it.effect.each([false, true])(
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("auto-answer-unenforced-start");
         const messageId = MessageId.make("auto-answer-unenforced-start-message");
-        const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+        const created = yield* makeThreadCreatedEvent({
+          idAllocator,
+          threadId,
+          now,
+          projectId: ProjectId.make("auto-memory"),
+        });
         yield* eventSink.write({
           events: [
             {
@@ -4871,15 +4899,17 @@ it.effect.each([false, true])(
                 completedAt: null,
                 checkpointId: null,
                 contextHandoffId: null,
-                autoSpecialistInteraction: {
-                  taskId: NodeId.make("accepted-task"),
-                  kind: "status",
-                  runtimeDecision: {
-                    requestId: messageId,
-                    action: "answer" as const,
-                    context: "Runtime consulted the task state.",
-                  },
-                },
+                autoSpecialistInteraction: answer
+                  ? {
+                      taskId: NodeId.make("accepted-task"),
+                      kind: "status",
+                      runtimeDecision: {
+                        requestId: messageId,
+                        action: "answer" as const,
+                        context: "Runtime consulted the task state.",
+                      },
+                    }
+                  : undefined,
               },
             },
           ],
@@ -4905,13 +4935,29 @@ it.effect.each([false, true])(
             runtimePolicy,
           }),
         );
-        if (!enforced) {
+        assert.deepEqual(calls, enforced ? ["memory_query", "memory_read_page"] : []);
+        if (!enforced && answer) {
           assert.isTrue(Exit.isFailure(exit));
           assert.include(JSON.stringify(exit), AUTO_ANSWER_GUARD_UNENFORCED);
           assert.deepEqual(yield* Ref.get(started), []);
           return;
         }
         assert.isTrue(Exit.isSuccess(exit), JSON.stringify(exit));
+        const startedTurn = (yield* Ref.get(started))[0]!;
+        assert.equal(startedTurn.message.text.includes("private orchard instructions"), enforced);
+        if (!answer) {
+          if (!enforced)
+            assert.equal(startedTurn.message.text, "What does https://example.com/given say?");
+          else
+            assert.isString(
+              yield* Effect.promise(() =>
+                startedTurn.autoAnswerGuard!("WebSearch", {
+                  query: "private orchard instructions",
+                }),
+              ),
+            );
+          return;
+        }
         yield* eventSink.write({
           events: [
             {
@@ -4952,8 +4998,20 @@ it.effect.each([false, true])(
           layerTest({
             state,
             started,
+            serverSettingsLayer: ServerSettings.layerTest(),
             enforcesAutoAnswerGuard: enforced,
           }).pipe(
+            Layer.provide(
+              Layer.succeed(ImportedMemory, { forSession: () => Effect.succeed(instance) }),
+            ),
+            Layer.provide(
+              Layer.succeed(Memory.OwnedMemory, {
+                getInstance: Effect.succeedSome(instance),
+                getStatus: ready,
+                setEnabled: () => ready,
+                restart: ready,
+              }),
+            ),
             Layer.provideMerge(
               ServerConfig.layerTest("/workspace", { prefix: "auto-answer-unenforced-" }).pipe(
                 Layer.provide(NodeServices.layer),

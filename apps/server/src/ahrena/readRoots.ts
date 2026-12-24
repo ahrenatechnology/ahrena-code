@@ -71,11 +71,21 @@ export const hasSecretSegment = (segments: ReadonlyArray<string>): boolean =>
 export const namesSecret = (text: string): boolean =>
   hasSecretSegment(text.split(/[/:]/).filter((segment) => segment !== ""));
 
-export const contains = (root: string, path: string): boolean =>
-  path === root || path.startsWith(root === "/" ? "/" : `${root}/`);
+export function contains(
+  root: string,
+  path: string,
+  paths: NodePath.PlatformPath = NodePath,
+): boolean {
+  if (paths.sep === "/") return path === root || path.startsWith(root === "/" ? "/" : root + "/");
+  const relative = paths.relative(root, path);
+  return relative !== ".." && !relative.startsWith(".." + paths.sep) && !paths.isAbsolute(relative);
+}
 
-export const segmentsOf = (path: string): ReadonlyArray<string> =>
-  path.split("/").filter((segment) => segment !== "");
+export const segmentsOf = (
+  path: string,
+  paths: NodePath.PlatformPath = NodePath,
+): ReadonlyArray<string> =>
+  path.split(paths.sep === "\\" ? /[\\/]/ : "/").filter((segment) => segment !== "");
 
 export function isMissing(error: unknown): boolean {
   const code = typeof error === "object" && error !== null ? Reflect.get(error, "code") : undefined;
@@ -91,24 +101,31 @@ function exists(path: string): boolean {
   }
 }
 
+function realPrefix(prefix: string): string | null | undefined {
+  try {
+    return NodeFS.realpathSync.native(prefix);
+  } catch (error) {
+    return isMissing(error) && !exists(prefix) ? undefined : null;
+  }
+}
+
 // The real path of `path`, resolving the nearest existing ancestor and appending the rest; null when
 // it cannot be resolved (a dangling link, a loop, a `..` past what exists). The native `realpath` is
 // used because the JS one folds `link/..` lexically before it follows the link.
-export function resolveReal(path: string): string | null {
-  const parts = path.split("/");
+export function resolveReal(
+  path: string,
+  paths: NodePath.PlatformPath = NodePath,
+  lookup = realPrefix,
+): string | null {
   const tail: Array<string> = [];
-  for (let end = parts.length; end > 0; end -= 1) {
-    const prefix = parts.slice(0, end).join("/") || "/";
-    try {
-      return NodePath.join(NodeFS.realpathSync.native(prefix), ...tail);
-    } catch (error) {
-      if (!isMissing(error) || exists(prefix)) return null;
-    }
-    const last = parts[end - 1] ?? "";
-    if (last === "..") return null;
+  for (let prefix = path; ; prefix = paths.dirname(prefix)) {
+    const real = lookup(prefix);
+    if (real === null) return null;
+    if (real !== undefined) return paths.join(real, ...tail);
+    const last = paths.basename(prefix);
+    if (last === ".." || paths.dirname(prefix) === prefix) return null;
     if (last !== "" && last !== ".") tail.unshift(last);
   }
-  return null;
 }
 
 // The nearest of `path` and its ancestors that holds a `.git` entry (a directory, or a file in a
@@ -141,23 +158,43 @@ export function checkoutRoot(cwd: string | null | undefined, home: string): Root
   if (contains(top, homeReal)) return null;
   // The logical top drops as many trailing segments of the working directory as the real one does.
   const dropped = segmentsOf(root.real).length - segmentsOf(top).length;
-  const kept = segmentsOf(cwd).slice(0, Math.max(0, segmentsOf(cwd).length - dropped));
-  return { logical: `/${kept.join("/")}`, real: top };
+  let logical = cwd;
+  for (let i = 0; i < dropped; i++) logical = NodePath.dirname(logical);
+  return { logical, real: top };
 }
 
 // The segments of `path` below `root`, or all of them when it is not under it.
 export function belowRoot(path: string, root: string): ReadonlyArray<string> {
-  return contains(root, path) ? segmentsOf(path.slice(root.length)) : segmentsOf(path);
+  const segments = segmentsOf(path);
+  const prefix = segmentsOf(root);
+  return prefix.every((part, index) =>
+    NodePath.sep === "\\"
+      ? part.toLowerCase() === segments[index]?.toLowerCase()
+      : part === segments[index],
+  )
+    ? segments.slice(prefix.length)
+    : segments;
 }
 
 // The absolute path a word names before any link is resolved, or null when it names none: `~` and
 // `~/x` stand for the home, `~user` is another account's home, a relative word needs the checkout.
-export function logicalPath(word: string, home: string, cwd: string | null): string | null {
+export function logicalPath(
+  word: string,
+  home: string,
+  cwd: string | null,
+  paths: NodePath.PlatformPath = NodePath,
+): string | null {
   if (word === "" || word.includes("\0")) return null;
-  if (word === "~" || word.startsWith("~/")) return `${home}${word.slice(1)}`;
+  if (word === "~" || word.startsWith("~/") || word.startsWith("~" + paths.sep))
+    return home + word.slice(1);
   if (word.startsWith("~")) return null;
-  if (word.startsWith("/")) return word;
-  return cwd === null ? null : `${cwd}/${word}`;
+  if (paths.isAbsolute(word)) {
+    if (paths.sep === "\\" && paths.parse(word).root.length === 1)
+      return cwd === null ? null : paths.resolve(cwd, word);
+    return word;
+  }
+  if (paths.sep === "\\" && paths.parse(word).root) return null;
+  return cwd === null ? null : cwd + paths.sep + word;
 }
 
 export function instanceClaudeConfigDirs(

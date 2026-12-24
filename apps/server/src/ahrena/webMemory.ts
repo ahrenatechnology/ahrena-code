@@ -1,7 +1,8 @@
-// Classify observed results only. Paths never grant a read or supply memory content.
+// The pre-call guard and the result observer share this judgement. Paths never authorize memory.
 // oxlint-disable effecttsgo/node-builtin-import -- Synchronous path checks inside a tool hook.
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { parseShellCommands } from "./readOnlyShell.ts";
 import {
   checkoutRoot,
   contains,
@@ -32,29 +33,40 @@ const HOME_WORD = String.raw`(?<=^|[\s(<>:;&|]|[\w-]=)(?:~(?=$|[/\s;&|)<>])|~[a-
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Quotes and doubled separators change nothing a shell or a path reads.
-const plainPath = (text: string): string =>
+const plainPath = (text: string, paths: NodePath.PlatformPath): string =>
   text
     .replace(/["']/g, "")
     .replace(/\\/g, "/")
-    .replace(/\/(?:\.?\/)+/g, "/");
+    .replace(/\/(?:\.?\/)+/g, (slashes, offset: number, line: string) =>
+      paths.sep === "\\" &&
+      slashes === "//" &&
+      (offset === 0 || /[\s=;&|()<>]/.test(line.charAt(offset - 1)))
+        ? "//"
+        : "/",
+    );
 
 // A command, path or glob with the home folder written out, and whether it reaches the store.
-function reachOfMemory(root: string, text: string, homePath: string) {
-  const account = NodePath.basename(root) === "projects" ? NodePath.dirname(root) : root;
-  const name = escaped(NodePath.basename(account));
-  const home = plainPath(homePath);
-  const spelled = plainPath(text)
+function reachOfMemory(root: string, text: string, homePath: string, paths: NodePath.PlatformPath) {
+  const flags = paths.sep === "\\" ? "i" : "";
+  const account = new RegExp("^projects$", flags).test(paths.basename(root))
+    ? paths.dirname(root)
+    : root;
+  const name = escaped(paths.basename(account));
+  const home = plainPath(homePath, paths);
+  const spelled = plainPath(text, paths)
     // The account's folder may sit in a home other than the server's.
-    .replace(new RegExp(`(?:${HOME_WORD})/${name}(?![\\w.-])`, "g"), () => plainPath(account))
+    .replace(new RegExp(`(?:${HOME_WORD})/${name}(?![\\w.-])`, "g" + flags), () =>
+      plainPath(account, paths),
+    )
     .replace(new RegExp(HOME_WORD, "g"), () => home);
   const folders = [account, root];
   const named = folders.some((folder) =>
-    new RegExp(`${escaped(plainPath(folder))}(?![\\w.-])`).test(spelled),
+    new RegExp(`${escaped(plainPath(folder, paths))}(?![\\w.-])`, flags).test(spelled),
   );
   // The home folder itself holds the store.
-  const wholeHome = new RegExp(`(?<![^\\s=(<>:;&|])${escaped(home)}/?(?![^\\s;&|)<>])`);
+  const wholeHome = new RegExp(`(?<![^\\s=(<>:;&|])${escaped(home)}/?(?![^\\s;&|)<>])`, flags);
   // A glob over the home's hidden folders, such as `~/.cl*`.
-  const hiddenGlob = new RegExp(`${escaped(home)}/\\.[\\w-]*[*?[{]`);
+  const hiddenGlob = new RegExp(`${escaped(home)}/\\.[\\w-]*[*?[{]`, flags);
   return {
     spelled,
     reaches:
@@ -65,33 +77,103 @@ function reachOfMemory(root: string, text: string, homePath: string) {
   };
 }
 
+// With no explicit search root, the pattern is not a path. Unknown options can consume
+// operands, so only clear a search when its path is unambiguous.
+function searchesWorkingDirectory(line: string, paths: NodePath.PlatformPath): boolean {
+  // Bash consumes unquoted backslashes. Check both shell escapes and Windows separators.
+  return (
+    searchesFromCwd(line, paths) ||
+    (paths.sep === "\\" &&
+      line.includes("\\") &&
+      searchesFromCwd(line.replaceAll("\\", "/"), paths))
+  );
+}
+
+function searchesFromCwd(line: string, paths: NodePath.PlatformPath): boolean {
+  const commands = parseShellCommands(line);
+  if (!commands) return true;
+  return commands.some(({ words }) => {
+    const programs = words.map(({ text }) => {
+      const name = paths.basename(text);
+      return paths.sep === "\\" ? name.toLowerCase().replace(/\.exe$/, "") : name;
+    });
+    const at = programs.findIndex((name) => /^(?:ls|find|rg|[ef]?grep|fd)$/.test(name));
+    if (at < 0) return false;
+    const program = programs[at];
+    const args = words.slice(at + 1);
+    if (program === "find") return !args.length || args[0]!.text.startsWith("-");
+    let operands = 0;
+    for (const { text, dynamic } of args) {
+      if (dynamic) return true;
+      if (/^(?:-[riRnlHFvw]+|--hidden|--recursive|--files|--no-ignore)$/.test(text)) continue;
+      if (text.startsWith("-")) return true;
+      operands++;
+    }
+    return operands <= (program === "ls" ? 0 : 1);
+  });
+}
+
 /** Results can contain private text even on failure or on a turn without an answer guard. */
 export function resultMayHoldMemory(
   toolName: string,
   input: Readonly<Record<string, unknown>>,
-  options: ReadRootOptions,
+  options: ReadRootOptions & { readonly shellPaths?: NodePath.PlatformPath },
 ): boolean {
   if (!["Read", "NotebookRead", "Bash", "Monitor", "Grep", "Glob"].includes(toolName)) return false;
-  const { file_path, notebook_path, path, glob, command } = input;
   const home = options.home ?? NodeOS.homedir();
   const cwd = options.cwd ?? process.cwd();
   const roots = privateReadRoots(options, home, checkoutRoot(cwd, home));
+  return classifyMemoryResult(toolName, input, {
+    home,
+    cwd,
+    roots,
+    paths: NodePath,
+    shellPaths: options.shellPaths ?? NodePath,
+    real: resolveReal,
+  });
+}
+
+export function classifyMemoryResult(
+  toolName: string,
+  input: Readonly<Record<string, unknown>>,
+  {
+    home,
+    cwd,
+    roots,
+    paths,
+    shellPaths = paths,
+    real,
+  }: {
+    readonly home: string;
+    readonly cwd: string;
+    readonly roots: readonly string[];
+    readonly paths: NodePath.PlatformPath;
+    readonly shellPaths?: NodePath.PlatformPath;
+    readonly real: (path: string) => string | null;
+  },
+): boolean {
+  const { file_path, notebook_path, path, glob, command } = input;
   const reachesStore = (word: string, recursive: boolean) => {
-    const logical = logicalPath(word, home, cwd);
+    const logical = logicalPath(word, home, cwd, paths);
+    if (/(?:^|\/)\.claude\/projects(?:\/|$)/i.test(plainPath(word, paths))) return true;
     if (logical === null) return false;
-    return [NodePath.resolve(logical), resolveReal(logical)].some(
+    return [paths.resolve(logical), real(logical)].some(
       (candidate) =>
         candidate !== null &&
-        roots.some((root) => contains(root, candidate) || (recursive && contains(candidate, root))),
+        roots.some(
+          (root) =>
+            contains(root, candidate, paths) || (recursive && contains(candidate, root, paths)),
+        ),
     );
   };
   if (toolName === "Read" || toolName === "NotebookRead")
     return reachesStore(String(file_path ?? notebook_path ?? ""), false);
   if (toolName === "Bash" || toolName === "Monitor") {
     const line = String(command).replace(/\\\n/g, " ");
+    if (reachesStore(cwd, true) && searchesWorkingDirectory(line, shellPaths)) return true;
     const words = new Set<string>();
     for (const root of roots) {
-      const { spelled, reaches } = reachOfMemory(root, line, home);
+      const { spelled, reaches } = reachOfMemory(root, line, home, paths);
       if (reaches) return true;
       for (const word of spelled.split(/[\s;&|()<>=]+/)) {
         if (word === "" || word.startsWith("-")) continue;
@@ -105,9 +187,9 @@ export function resultMayHoldMemory(
     reachesStore(searched, true) ||
     roots.some(
       (root) =>
-        reachOfMemory(root, String(glob ?? input.pattern ?? ""), home).reaches ||
-        reachOfMemory(root, searched, home).reaches ||
-        reachOfMemory(root, NodePath.resolve(cwd, searched), home).reaches,
+        reachOfMemory(root, String(glob ?? input.pattern ?? ""), home, paths).reaches ||
+        reachOfMemory(root, searched, home, paths).reaches ||
+        reachOfMemory(root, paths.resolve(cwd, searched), home, paths).reaches,
     )
   );
 }
