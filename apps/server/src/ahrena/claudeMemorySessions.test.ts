@@ -11,7 +11,7 @@ import type { Instance } from "./OwnedMemory.ts";
 import { ownedMemoryScope } from "./ownedMemoryScope.ts";
 import { makeClaudeMemorySessions } from "./claudeMemorySessions.ts";
 
-const fixture = Effect.fnUntraced(function* () {
+const fixture = Effect.fnUntraced(function* (provider = "codex") {
   const directory = yield* Effect.acquireRelease(
     Effect.promise(async () =>
       NodeFS.promises.realpath(await NodeFS.promises.mkdtemp(NodePath.resolve(".claude-session-"))),
@@ -28,7 +28,7 @@ const fixture = Effect.fnUntraced(function* () {
     thread: {
       threadId: ThreadId.make("thread"),
       providerSessionId: "session",
-      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerInstanceId: ProviderInstanceId.make(provider),
       projectId,
     },
   };
@@ -278,5 +278,58 @@ it.effect(
       assert.strictEqual(yield* adapter.importedMemory.forSession(request), instance);
       assert.isNotEmpty(resolutions);
       for (const resolved of resolutions) assert.strictEqual(resolved, request);
+    }),
+);
+
+it.effect(
+  "#697/AC-9 lets an authenticated Codex session read a Claude decision in the same project",
+  () =>
+    Effect.gen(function* () {
+      const claude = yield* fixture("claude-a");
+      const codex = yield* fixture();
+      let stored: Readonly<Record<string, unknown>> | undefined;
+      const shared: Instance = {
+        instanceId: "shared",
+        callTool: (name, args) =>
+          Effect.sync(() => {
+            if (name === "memory_write_page") stored = args;
+            else {
+              assert.equal(name, "memory_read_page");
+              assert.equal(args.project, stored?.project);
+              assert.equal(args.workspace, stored?.workspace);
+              assert.equal(args.path, stored?.path);
+            }
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    path: args.path,
+                    page_id: "01960000-0000-7000-8000-000000000001",
+                    body: stored?.body,
+                    truncated: false,
+                  }),
+                },
+              ],
+            };
+          }),
+      };
+      claude.state.instance = shared;
+      codex.state.instance = shared;
+      codex.state.source = "absent";
+      yield* claude.write("Shared decision");
+      yield* claude.adapter.prepare(claude.scope, "create-only");
+      assert.match(String(stored?.path), /^imports\/claude\/[a-f0-9]{64}\.md$/);
+      assert.include(String(stored?.body), '"sourceId":');
+      assert.notInclude(String(stored?.body), "claude-a");
+      yield* codex.adapter.prepare(codex.scope);
+      const reader = yield* codex.adapter.importedMemory.forSession(codex.scope);
+      assert.strictEqual(reader, shared);
+      const page = yield* reader!.callTool("memory_read_page", {
+        ...ownedMemoryScope(codex.state.projectId),
+        path: stored?.path,
+        include_related: false,
+      });
+      assert.include(JSON.stringify(page), "Shared decision");
     }),
 );

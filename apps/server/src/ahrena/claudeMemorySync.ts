@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Stable local source identity and opaque diagnostics.
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
+import type { ProviderInstanceId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -9,7 +10,7 @@ import type { Instance, OwnedMemory } from "./OwnedMemory.ts";
 import { importClaudeMemory, type ClaudeMemoryImport } from "./claudeMemoryImport.ts";
 import { ownedMemoryScope } from "./ownedMemoryScope.ts";
 
-const encodeHeader = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const maxChars = 64_000;
 const envelope = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -28,6 +29,7 @@ const decodeRead = Schema.decodeUnknownOption(
     }),
   ),
 );
+type SyncOwner = ClaudeMemoryImport["owner"] & { readonly providerInstanceId: ProviderInstanceId };
 type Service = Pick<OwnedMemory["Service"], "getInstance">;
 type Target = ReturnType<typeof ownedMemoryScope> & { readonly path: string };
 type Mode = "create-only" | "refresh";
@@ -95,11 +97,13 @@ const syncPage = Effect.fnUntraced(function* (
 
 const sync = Effect.fn("ClaudeMemory.sync")(function* (
   service: Service,
-  owner: ClaudeMemoryImport["owner"],
+  owner: SyncOwner,
   directory: string,
   mode: Mode,
 ) {
-  const { instanceId, projectId } = owner;
+  const { instanceId, projectId, providerInstanceId } = owner;
+  if (!providerInstanceId || providerInstanceId.trim() !== providerInstanceId)
+    return yield* Effect.fail("revoked" as const);
   const current = yield* service.getInstance;
   if (Option.isNone(current) || current.value.instanceId !== instanceId)
     return yield* Effect.fail("revoked" as const);
@@ -114,10 +118,21 @@ const sync = Effect.fn("ClaudeMemory.sync")(function* (
     correlationId,
   }));
   if (source.complete) {
+    // The importer has verified the resolved index path against realpath.
+    const root = NodePath.resolve(directory);
+    const sourceId = NodeCrypto.hash(
+      "sha256",
+      encodeJson([projectId, providerInstanceId, root]),
+      "hex",
+    );
     for (const entry of source.entries.values()) {
-      const relative = NodePath.relative(directory, entry.sourcePath).split(NodePath.sep).join("/");
-      const path = "imports/claude/" + NodeCrypto.hash("sha256", relative, "hex") + ".md";
-      const header = encodeHeader({ source: "claude", path: relative, rank: entry.rank }) + "\n\n";
+      const relative = NodePath.relative(root, entry.sourcePath).split(NodePath.sep).join("/");
+      const path =
+        "imports/claude/" +
+        NodeCrypto.hash("sha256", encodeJson([sourceId, relative]), "hex") +
+        ".md";
+      const header =
+        encodeJson({ source: "claude", sourceId, path: relative, rank: entry.rank }) + "\n\n";
       const operation = yield* syncPage(
         call,
         { ...scope, path },
@@ -140,7 +155,7 @@ const sync = Effect.fn("ClaudeMemory.sync")(function* (
 
 export function syncClaudeMemory(
   service: Service,
-  owner: ClaudeMemoryImport["owner"],
+  owner: SyncOwner,
   directory: string,
   mode: Mode = "refresh",
 ): Effect.Effect<

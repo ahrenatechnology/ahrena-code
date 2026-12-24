@@ -24,6 +24,7 @@ interface Dependencies {
   ) => Effect.Effect<ClaudeMemorySource | undefined, "unavailable">;
 }
 type Binding = ClaudeMemorySource & {
+  readonly providerInstanceId: McpThreadInvocationScope["thread"]["providerInstanceId"];
   readonly instance: Instance;
   ready: boolean;
 };
@@ -85,7 +86,7 @@ const authorized = Effect.fnUntraced(function* (
   )
     return;
   if (!(yield* deps.registry.isActive(scope))) return;
-  return { ...source, instance: current.value };
+  return { ...source, providerInstanceId: session.providerInstanceId, instance: current.value };
 });
 
 export function makeClaudeMemorySessions(deps: Dependencies): ClaudeMemorySessions {
@@ -96,6 +97,7 @@ export function makeClaudeMemorySessions(deps: Dependencies): ClaudeMemorySessio
       bindings.get(scope.thread) !== binding ||
       source?.instance !== binding.instance ||
       source.projectId !== binding.projectId ||
+      source.providerInstanceId !== binding.providerInstanceId ||
       source.kind !== binding.kind ||
       source.directory !== binding.directory
     )
@@ -113,7 +115,9 @@ export function makeClaudeMemorySessions(deps: Dependencies): ClaudeMemorySessio
       !source ||
       bindings.get(scope.thread) !== previous ||
       (previous &&
-        (previous.instance !== source.instance || previous.projectId !== source.projectId))
+        (previous.instance !== source.instance ||
+          previous.projectId !== source.projectId ||
+          previous.providerInstanceId !== source.providerInstanceId))
     )
       return;
     const binding = { ...source, ready: false };
@@ -124,7 +128,11 @@ export function makeClaudeMemorySessions(deps: Dependencies): ClaudeMemorySessio
     }
     const result = yield* syncClaudeMemory(
       { getInstance: current(scope, binding) },
-      { instanceId: source.instance.instanceId, projectId: source.projectId },
+      {
+        instanceId: source.instance.instanceId,
+        projectId: source.projectId,
+        providerInstanceId: source.providerInstanceId,
+      },
       source.directory,
       mode,
     );
