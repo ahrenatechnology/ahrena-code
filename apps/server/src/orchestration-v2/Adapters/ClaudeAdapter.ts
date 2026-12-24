@@ -235,7 +235,11 @@ import {
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
 import { claudeProjectFolder, isMemoryEntryPath } from "../../ahrena/autoMemory.ts";
-import { relayedTool, autoSentDraftNote } from "../../ahrena/autoOutcome.ts";
+import {
+  AUTO_GUARD_REFUSED_KIND,
+  relayedTool,
+  autoSentDraftNote,
+} from "../../ahrena/autoOutcome.ts";
 import { frameworkInstructions } from "../../ahrena/frameworkRuntime.ts";
 import { resolveReal } from "../../ahrena/readRoots.ts";
 import * as ServerConfig from "../../config.ts";
@@ -2834,14 +2838,18 @@ const reportToolResult =
 // PreToolUse in the session, including a subagent started in an earlier turn: it fails closed, and
 // exempting a call by `agent_id` would open a write path during an answer turn.
 const denyToolCallUnderAnswer =
-  (guard: NonNullable<ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"]>): HookCallback =>
+  (
+    guard: NonNullable<ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"]>,
+    onDenial?: (toolUseId: string) => void,
+  ): HookCallback =>
   async (hookInput) => {
     const verdict =
       hookInput.hook_event_name === "PreToolUse"
         ? await guard(hookInput.tool_name, hookInput.tool_input)
         : null;
     if (verdict === null) return {};
-    if (typeof verdict === "string")
+    if (typeof verdict === "string") {
+      if (hookInput.hook_event_name === "PreToolUse") onDenial?.(hookInput.tool_use_id);
       return {
         hookSpecificOutput: {
           hookEventName: "PreToolUse" as const,
@@ -2849,6 +2857,7 @@ const denyToolCallUnderAnswer =
           permissionDecisionReason: verdict,
         },
       };
+    }
     // No permission decision: the rewritten call goes through the session's own permission flow.
     return {
       hookSpecificOutput: {
@@ -2954,6 +2963,7 @@ export function makeClaudeQueryOptions(input: {
   readonly pullRequestGate?: ClaudePullRequestGate;
   readonly githubToolGuard?: ProviderAdapter.ProviderAdapterGitHubToolGuard;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
+  readonly onAutoGuardDenial?: (toolUseId: string) => void;
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
@@ -3174,7 +3184,7 @@ export function makeClaudeQueryOptions(input: {
               {
                 // The guard reads the store: a hook that fails must refuse the call, not let it run.
                 onFailure: "block" as const,
-                hooks: [denyToolCallUnderAnswer(input.autoAnswerGuard)],
+                hooks: [denyToolCallUnderAnswer(input.autoAnswerGuard, input.onAutoGuardDenial)],
               },
             ]),
         ...(input.pullRequestGate === undefined
@@ -7494,6 +7504,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             readonly maxTokens: number | null;
           }
         >();
+        // Calls this turn's guard refused and whose result has not settled yet.
+        const guardDeniedToolUseIds = new Set<string>();
         const queryPolicyForTurn = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterTurnInput,
         ) {
@@ -11071,6 +11083,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             input.message,
             input.toolResult.tool_use_id,
           );
+          // The CLI reports a hook denial and a permission-rule one alike, so the guard's own
+          // record says which calls it refused.
+          const guardRefused =
+            guardDeniedToolUseIds.delete(input.toolResult.tool_use_id) &&
+            isClaudeToolResultError(input.toolResult);
+          const recordedNonExecutionKind = guardRefused
+            ? AUTO_GUARD_REFUSED_KIND
+            : toolNonExecutionKind;
           // Stop denial metadata distinguishes cancelled work from a real error
           // that happens to arrive after the turn was interrupted.
           const stopped =
@@ -11100,7 +11120,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       ? "interrupted"
                       : "failed"
                     : "completed",
-              ...(toolNonExecutionKind === undefined ? {} : { toolNonExecutionKind }),
+              ...(recordedNonExecutionKind === undefined
+                ? {}
+                : { toolNonExecutionKind: recordedNonExecutionKind }),
               startedAt: toolCall.startedAt,
               updatedAt: input.completedAt,
               presentation: toolCall.presentation,
@@ -16299,6 +16321,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   allowDangerouslySkipPermissions: queryPolicy.allowDangerouslySkipPermissions,
                 }),
             canUseTool,
+            onAutoGuardDenial: (toolUseId: string) => guardDeniedToolUseIds.add(toolUseId),
             ...(pullRequestGate === undefined ? {} : { pullRequestGate }),
             ...(githubToolGuard === undefined ? {} : { githubToolGuard }),
             onUserDialog,
@@ -16635,6 +16658,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 reason: "previous_turn_active",
               });
             }
+            guardDeniedToolUseIds.clear();
             autoAnswerGuard = turnInput.autoAnswerGuard;
             autoToolObserver = turnInput.autoToolObserver;
             yield* Ref.update(lastTurnRouteByNativeThread, (current) => {

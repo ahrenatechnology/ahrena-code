@@ -45,6 +45,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  DEFAULT_FRAMEWORK_AGENT,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -130,6 +131,7 @@ import {
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
 import { executableTempRoot } from "../../testUtils/executableTempRoot.ts";
+import { AUTO_GUARD_REFUSED_KIND } from "../../ahrena/autoOutcome.ts";
 
 const layerAdapterTest = AdapterHarness.testLayer();
 
@@ -6450,6 +6452,78 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       );
       assert.equal(replies.at(-1)?.text, "First paragraph.\n\nSecond paragraph.");
       assert.equal(replies.at(-1)?.status, "completed");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#694/AC-2 marks only a call the Auto guard refused as refused before it ran", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const startAutoTurn = Effect.fnUntraced(function* (text: string) {
+        const input = yield* h.buildTurnInput(text, {
+          appThread: { agentSelection: DEFAULT_FRAMEWORK_AGENT },
+        });
+        yield* h.harness.session.startTurn({
+          ...input,
+          autoAnswerGuard: async (_toolName, toolInput) => {
+            const { command } = toolInput as { readonly command: string };
+            if (command === "gh run list") return "Refused.";
+            return command === "rewritten" ? { updatedInput: {}, omitted: [] } : null;
+          },
+        });
+      });
+      const preToolUse = (toolUseId: string, command: string) => {
+        const hooks = (h.claude.latestOptions()!.hooks?.PreToolUse ?? [])
+          .filter((matcher) => matcher.matcher === undefined)
+          .flatMap((matcher) => matcher.hooks);
+        return Effect.forEach(hooks, (hook) =>
+          Effect.promise((signal) =>
+            hook(
+              {
+                hook_event_name: "PreToolUse",
+                tool_name: "Bash",
+                tool_input: { command },
+                tool_use_id: toolUseId,
+                session_id: NATIVE_SESSION,
+                transcript_path: "/transcript.jsonl",
+                cwd: "/workspace",
+              },
+              toolUseId,
+              { signal },
+            ),
+          ),
+        );
+      };
+      const failedCall = (id: string) => [
+        F.assistantToolUse({ id, name: "Bash", input: { command: "gh run list" } }),
+        F.toolResult({ toolUseId: id, isError: true, content: "Refused." }),
+      ];
+      const kindOf = (id: string) => {
+        const found = h.harness.turnItems().findLast((i) => i.nativeItemRef?.nativeId === id);
+        assert.equal(found?.status, "failed", id);
+        return found?.toolNonExecutionKind;
+      };
+
+      yield* startAutoTurn("Report the status.");
+      yield* preToolUse("toolu_denied", "gh run list");
+      yield* preToolUse("toolu_rewritten", "rewritten");
+      yield* preToolUse("toolu_ran", "pnpm test");
+      yield* preToolUse("toolu_unsettled", "gh run list");
+      yield* h.claude.emitAll([
+        ...failedCall("toolu_denied"),
+        ...failedCall("toolu_rewritten"),
+        ...failedCall("toolu_ran"),
+        F.result({ result: "Done" }),
+      ]);
+      yield* h.awaitTerminal(1);
+      assert.equal(kindOf("toolu_denied"), AUTO_GUARD_REFUSED_KIND);
+      assert.isUndefined(kindOf("toolu_rewritten"));
+      assert.isUndefined(kindOf("toolu_ran"));
+
+      // A refusal whose result never arrived is forgotten with its turn.
+      yield* startAutoTurn("Report it again.");
+      yield* h.claude.emitAll([...failedCall("toolu_unsettled"), F.result({ result: "Done" })]);
+      yield* h.awaitTerminal(2);
+      assert.isUndefined(kindOf("toolu_unsettled"));
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 

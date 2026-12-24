@@ -9,6 +9,8 @@ import { assert, it } from "@effect/vitest";
 import {
   AUTO_ANSWER_GUARD_UNENFORCED,
   AUTO_SPECIALIST_WORK_FAILURE_MESSAGE,
+  AUTO_GUARD_REFUSED_KIND,
+  AUTO_RESTRICTED_WRITE_REFUSAL,
 } from "../ahrena/autoOutcome.ts";
 import {
   EnvironmentId,
@@ -3596,7 +3598,43 @@ it.effect.each([
     interaction: "status",
     resolution: "coordination",
     activity: true,
-    toolName: "mcp__slack__search",
+    toolName: "mcp__slack__create_channel",
+  },
+  {
+    name: "#694/AC-1 consult turn that read a connector is accepted (run 1184)",
+    accepted: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    toolName: "mcp__claude_ai_Slack__slack_read_thread",
+  },
+  {
+    name: "#694/AC-2 consult turn that also had a command refused is accepted (run 1183)",
+    accepted: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    toolName: "mcp__claude_ai_Slack__slack_read_thread",
+    refusedCommand: "gh run list -R o/r; gh release list -R o/r",
+  },
+  {
+    name: "#694/AC-3 consult turn that sent through a connector is rejected as specialist work",
+    accepted: false,
+    workMessage: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    toolName: "mcp__claude_ai_Slack__slack_send_message",
+  },
+  {
+    name: "#694/AC-2 consult turn whose command ran, failed and printed the refusal is rejected as specialist work",
+    accepted: false,
+    workMessage: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+    command: "pnpm test",
+    failedOutput: AUTO_RESTRICTED_WRITE_REFUSAL,
   },
   {
     name: "#606/AC-3 resumed answer turn that records a requested send reaches only the user's threads",
@@ -3808,10 +3846,55 @@ it.effect.each([
                   : "toolName" in scenario
                     ? { type: "dynamic_tool" as const, toolName: scenario.toolName, input: {} }
                     : "command" in scenario
-                      ? { type: "command_execution" as const, input: scenario.command, exitCode: 0 }
+                      ? {
+                          type: "command_execution" as const,
+                          input: scenario.command,
+                          ...("failedOutput" in scenario
+                            ? {
+                                status: "failed" as const,
+                                output: scenario.failedOutput,
+                                exitCode: 1,
+                              }
+                            : { exitCode: 0 }),
+                        }
                       : "fileSearch" in scenario
                         ? { type: "file_search" as const, query: "billing" }
                         : { type: "file_change" as const, fileName: "billing.ts" }),
+              },
+            },
+          ],
+        });
+      }
+      if ("refusedCommand" in scenario) {
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "turn-item.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make("refused-action"),
+                threadId,
+                runId,
+                nodeId: null,
+                providerThreadId: providerThread.id,
+                providerTurnId: null,
+                nativeItemRef: {
+                  driver: CODEX_DRIVER,
+                  nativeId: "refused-action",
+                  strength: "strong",
+                },
+                parentItemId: null,
+                ordinal: 2,
+                status: "failed",
+                title: null,
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                type: "command_execution",
+                input: scenario.refusedCommand,
+                toolNonExecutionKind: AUTO_GUARD_REFUSED_KIND,
               },
             },
           ],
