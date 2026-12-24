@@ -35,7 +35,8 @@ const view = (
     })),
     threads: visible.slice(0, TOP_THREADS).map(({ paths, ...thread }) => ({
       ...thread,
-      ...(paths.length === 0 ? {} : { paths: paths.slice(0, TOP_PATHS) }),
+      // A path can name the login, as in `/repos/{owner}/{repo}/collaborators/{login}`.
+      ...(named && paths.length > 0 ? { paths: paths.slice(0, TOP_PATHS) } : {}),
     })),
     ...(hidden === 0 ? {} : { otherThreadsHidden: hidden }),
     unattributed: report.unattributed,

@@ -3,6 +3,7 @@ import * as Clock from "effect/Clock";
 import * as Equal from "effect/Equal";
 import * as Hash from "effect/Hash";
 import { PullRequestOperationError, PullRequestUnavailableError } from "@t3tools/contracts";
+import type { SourceControlRestReadError } from "@t3tools/source-control-core/server/driver";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Hex from "effect/encoding/Hex";
@@ -27,6 +28,8 @@ import { forkParked } from "../serverActivation.ts";
 
 const CONCURRENT_READS = 512;
 const ENTRY_TTL_MILLIS = 60_000;
+/** The longest a revalidated entry stays fresh, and so how long a scope revision must be held. */
+const MAX_TTL_MILLIS = 10 * 60_000;
 // Entry filenames are the URI-encoded `<storeId>:<key>`; the scope revisions file has
 // no store id. Effect before 4.1 wrote `<storeId><key>`, still pruned here.
 const STORE_ID = "pr-v2";
@@ -43,6 +46,41 @@ const revisionCodec = Schema.fromJsonString(
     Schema.Struct({ revision: Schema.String, expiresAt: Schema.Finite }),
   ),
 );
+const revalidatedCodec = Schema.fromJsonString(
+  Schema.Struct({
+    payload: Schema.String,
+    etag: Schema.NullOr(Schema.String),
+    expiresAt: Schema.Finite,
+    revision: Schema.String,
+  }),
+);
+
+export interface Revalidation<E> {
+  readonly key: string;
+  readonly scopes: ReadonlyArray<string>;
+  /** How long `payload` answers without asking again; at most ten minutes. */
+  readonly timeToLive: (payload: string) => Duration.Duration;
+  /** `payload` is null when the host said the stored one, named by `etag`, is unchanged. */
+  readonly lookup: (
+    etag: string | null,
+  ) => Effect.Effect<{ readonly payload: string | null; readonly etag: string | null }, E>;
+}
+
+class Flight<E> implements Equal.Equal {
+  readonly id: string;
+  readonly run: Effect.Effect<string, E>;
+  constructor(id: string, run: Effect.Effect<string, E>) {
+    this.id = id;
+    this.run = run;
+  }
+  [Equal.symbol](that: unknown): boolean {
+    return that instanceof Flight && that.id === this.id;
+  }
+  [Hash.symbol](): number {
+    return Hash.string(this.id);
+  }
+}
+
 class Read extends Persistable.Class<{
   payload: {
     key: string;
@@ -83,6 +121,13 @@ export class PullRequestReadCache extends Context.Service<
       scopes?: ReadonlyArray<string>,
     ) => Effect.Effect<string, ReadError>;
     readonly invalidate: (scope: string) => Effect.Effect<void>;
+    /**
+     * `get` with a time to live of its own, for answers the host can revalidate by ETag: an
+     * expired entry is sent back as `etag`, and concurrent reads of one key share one lookup.
+     */
+    readonly revalidated: (
+      input: Revalidation<SourceControlRestReadError>,
+    ) => Effect.Effect<string, SourceControlRestReadError>;
   }
 >()("ahrena-code/pullRequest/PullRequestReadCache") {}
 
@@ -149,9 +194,66 @@ export const make = Effect.gen(function* () {
     }),
     { capacity: CONCURRENT_READS, timeToLive: () => Duration.zero },
   );
+  const flights = yield* Cache.makeWith(
+    (flight: Flight<SourceControlRestReadError>) => flight.run,
+    { capacity: CONCURRENT_READS, timeToLive: () => Duration.zero },
+  );
+  const currentRevision = (scopes: ReadonlyArray<string>) =>
+    revisionWrites.withPermits(1)(
+      Effect.map(Cache.get(revisions, undefined), (current) => {
+        const now = clock.currentTimeMillisUnsafe();
+        return scopes
+          .map((scope) => {
+            const value = current[scope];
+            return value !== undefined && value.expiresAt > now ? value.revision : "";
+          })
+          .join(":");
+      }),
+    );
   // A cache entry keeps the fiber that filled it, whose lazy stack frames would keep the caller's
   // data (e.g. a whole sync sweep) alive until eviction.
   return PullRequestReadCache.of({
+    revalidated: Effect.fn("PullRequestReadCache.revalidated")(function* (input) {
+      const uncached = input.lookup(null).pipe(Effect.map(({ payload }) => payload ?? ""));
+      if (!enabled) return yield* uncached;
+      return yield* Effect.gen(function* () {
+        const revision = yield* currentRevision(input.scopes);
+        const storeKey = `${STORE_ID}:${yield* digest(`revalidated\0${input.key}`)}`;
+        const run = Effect.gen(function* () {
+          const raw = yield* backing.get(storeKey).pipe(Effect.orElseSucceed(() => undefined));
+          const stored =
+            raw === undefined ? Option.none() : Schema.decodeOption(revalidatedCodec)(raw);
+          const usable = Option.filter(stored, (entry) => entry.revision === revision);
+          if (Option.isSome(usable) && usable.value.expiresAt > clock.currentTimeMillisUnsafe()) {
+            return usable.value.payload;
+          }
+          // An invalidated entry is not revalidated: the write may not have moved its ETag yet.
+          const previous = Option.getOrNull(usable);
+          const answer = yield* input.lookup(previous?.etag ?? null);
+          const payload = answer.payload ?? previous?.payload ?? "";
+          const entry = {
+            payload,
+            etag: answer.etag ?? previous?.etag ?? null,
+            expiresAt:
+              clock.currentTimeMillisUnsafe() +
+              Math.min(MAX_TTL_MILLIS, Duration.toMillis(input.timeToLive(payload))),
+            revision,
+          };
+          yield* Schema.encodeEffect(revalidatedCodec)(entry).pipe(
+            Effect.flatMap((encoded) => backing.set(storeKey, encoded)),
+            Effect.ignore,
+          );
+          return payload;
+        });
+        return yield* Cache.get(flights, new Flight(`${storeKey}:${revision}`, run));
+      }).pipe(
+        Effect.catchTags({
+          KeyValueStoreError: () => uncached,
+          SchemaError: () => uncached,
+        }),
+        lock.withPermits(1),
+      );
+    }, detachStackFrame),
     get: Effect.fn("PullRequestReadCache.get")(function* (key, lookup, scopes = []) {
       if (!enabled) return yield* lookup;
       const read = yield* Effect.cached(lookup);
@@ -199,7 +301,7 @@ export const make = Effect.gen(function* () {
         const next = Object.fromEntries(
           Object.entries(current).filter(([, value]) => value.expiresAt > now),
         );
-        next[scope] = { revision: yield* random.uuidV4(), expiresAt: now + ENTRY_TTL_MILLIS };
+        next[scope] = { revision: yield* random.uuidV4(), expiresAt: now + MAX_TTL_MILLIS };
         const encoded = yield* Schema.encodeEffect(revisionCodec)(next);
         yield* backing.set("revisions", encoded);
         yield* Cache.set(revisions, undefined, next);
@@ -251,7 +353,15 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
+    const fileSystem = yield* FileSystem.FileSystem;
     const directory = path.join(config.providerStatusCacheDir, "pull-requests");
+    // Entries hold answers from private repositories in plain text; keep them owner-only.
+    yield* fileSystem.makeDirectory(directory, { recursive: true }).pipe(
+      Effect.andThen(fileSystem.chmod(directory, 0o700)),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not restrict PR cache directory permissions.", { cause }),
+      ),
+    );
     return Layer.effect(PullRequestReadCache, make).pipe(
       Layer.provide(
         // Memoize cleanup acquisition with the store; Layer.tap runs per consumer.

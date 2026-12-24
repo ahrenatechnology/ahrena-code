@@ -33,7 +33,8 @@ const report: SourceControlUsageReport = {
     requests: 2,
     points: threadId === other ? 9 : 1,
     tools: [{ tool: "pull_request_read", requests: 2, points: threadId === other ? 9 : 1 }],
-    paths: [],
+    // `github_api_read` paths can name the login.
+    paths: ["/repos/acme/web/collaborators/work/permission"],
   })),
   unattributed: { requests: 4, points: 2 },
 };
@@ -119,13 +120,16 @@ it.effect.each([
   ["an outside OAuth client", outsideClient(false), false],
   ["a linked environment", outsideClient(true), false],
   ["a caller of no known kind", { ...scope(["pull-requests"]), thread: undefined }, false],
-] as const)("names each credential's source, and its login only to %s", ([, caller, named]) =>
-  Effect.gen(function* () {
-    const { balances } = (yield* quotaFor(caller)) as typeof GitHubQuotaResult.Type;
-    expect(balances.map((balance) => balance.source)).toEqual(["gh", "gh", "gh"]);
-    expect(balances.map((balance) => "login" in balance)).toEqual([named, named, named]);
-    expect(JSON.stringify(balances).includes("work")).toBe(named);
-  }),
+] as const)(
+  "names each credential's source, and its login and read paths only to %s",
+  ([, caller, named]) =>
+    Effect.gen(function* () {
+      const result = (yield* quotaFor(caller)) as typeof GitHubQuotaResult.Type;
+      const { balances } = result;
+      expect(balances.map((balance) => balance.source)).toEqual(["gh", "gh", "gh"]);
+      expect(balances.map((balance) => "login" in balance)).toEqual([named, named, named]);
+      expect(JSON.stringify(result).includes("work")).toBe(named);
+    }),
 );
 
 it.effect("says when nothing has been observed", () =>

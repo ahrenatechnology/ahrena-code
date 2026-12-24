@@ -23,6 +23,7 @@ import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueServic
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as RepositoryScope from "../../repositoryScope.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -56,6 +57,17 @@ export const IssueTargetInput = Schema.Struct({
   ),
 });
 export type IssueTargetInput = typeof IssueTargetInput.Type;
+
+const repositoryInput = (description: string) =>
+  Schema.optional(
+    TrimmedNonEmptyString.check(RepositoryScope.isGitHubRepositoryName).annotate({ description }),
+  );
+
+/** `IssueTargetInput` for the tools that act on the issue itself, not on a thread's link to it. */
+const IssueRepositoryTargetInput = Schema.Struct({
+  ...IssueTargetInput.fields,
+  repository: repositoryInput("GitHub owner/name key is in. Default: the project's."),
+});
 
 const ThreadTargetInput = Schema.Struct({
   threadId: Schema.optional(
@@ -128,6 +140,7 @@ export const IssueToolError = Schema.Union([
   IssueThreadNotFoundError,
   IssueProjectNotFoundError,
   IssueLinkFailedError,
+  RepositoryScope.RepositoryWriteRefusedError,
 ]);
 export type IssueToolError = typeof IssueToolError.Type;
 
@@ -248,6 +261,7 @@ const ListIssuesTool = Tool.make("list_issues", {
     projectId: Schema.optional(
       ProjectId.annotate({ description: "Defaults to this thread's project." }),
     ),
+    repository: repositoryInput("Another GitHub repository to list, as owner/name."),
     state: Schema.optional(IssueListState.annotate({ description: "Defaults to open." })),
     query: Schema.optional(
       TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
@@ -270,7 +284,7 @@ const ListIssuesTool = Tool.make("list_issues", {
 const ReadIssueTool = Tool.make("read_issue", {
   description:
     "Read an issue: body, state, labels, assignees, recent comments and linked pull requests. Pass its url, or its key.",
-  parameters: IssueTargetInput,
+  parameters: IssueRepositoryTargetInput,
   success: ReadIssueResult,
   failure: IssueToolError,
   dependencies,
@@ -292,6 +306,7 @@ const CreateIssueTool = Tool.make("create_issue", {
         description: "A bound team or repository, such as OPS. Defaults to the project's first.",
       }),
     ),
+    repository: repositoryInput("GitHub owner/name, within this thread's project. Replaces scope."),
     title: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
     body: Schema.optional(Schema.String.check(Schema.isMaxLength(65_536))),
     labels: Schema.optional(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(50))),
@@ -311,7 +326,7 @@ const CommentOnIssueTool = Tool.make("comment_on_issue", {
   description:
     "Post a comment on an issue. On a Jira Service Management issue it is an internal note the customer never sees unless audience is public. Never resend a refused internal note as public.",
   parameters: Schema.Struct({
-    ...IssueTargetInput.fields,
+    ...IssueRepositoryTargetInput.fields,
     body: Schema.String.check(Schema.isNonEmpty()).check(Schema.isMaxLength(65_536)),
     audience: Schema.optional(
       IssueCommentAudience.annotate({
@@ -333,7 +348,7 @@ const CommentOnIssueTool = Tool.make("comment_on_issue", {
 const SetIssueStateTool = Tool.make("set_issue_state", {
   description: "Move an issue to one of its states. read_issue lists them under states.",
   parameters: Schema.Struct({
-    ...IssueTargetInput.fields,
+    ...IssueRepositoryTargetInput.fields,
     state: TrimmedNonEmptyString.annotate({
       description: "A state name from read_issue's states.",
     }),

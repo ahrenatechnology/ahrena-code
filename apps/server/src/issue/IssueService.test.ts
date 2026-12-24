@@ -439,6 +439,33 @@ describe("IssueService", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("reads a named GitHub repository from a project that is a checkout of none", () =>
+    Effect.gen(function* () {
+      const listed: Array<string> = [];
+      const service = yield* makeService({
+        projects: [project({ id: "plain" })],
+        trackers: [
+          fakeTracker({
+            listIssues: (input) =>
+              Effect.sync(() => {
+                listed.push(input.scope);
+                return { items: [], nextCursor: null };
+              }),
+          }),
+        ],
+      });
+      const projectId = "plain" as ProjectId;
+      yield* service.list({
+        projectId,
+        repository: { host: "github.com", scope: "octo/hello" },
+        state: "open",
+      });
+      expect(listed).toEqual(["octo/hello"]);
+      const ref = { projectId, tracker: GITHUB, host: "github.com", scope: "octo/hello", key: "5" };
+      expect(yield* service.detail(ref)).toMatchObject({ key: "5", writable: false });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("shares one tracker read of an issue until a write or an explicit refresh", () =>
     Effect.gen(function* () {
       let reads = 0;

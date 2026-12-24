@@ -2648,6 +2648,26 @@
       }
     ]
   ],
+  "f2fbb5a367dfcbbd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leu do GitHub ", ["count"], " vez"],
+        "other": ["Leu do GitHub ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "de7351b52e333fee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou ler do GitHub ", ["count"], " vez"],
+        "other": ["Tentou ler do GitHub ", ["count"], " vezes"]
+      }
+    ]
+  ],
   "9eda63067b2c880e": [
     [
       "count",

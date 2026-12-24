@@ -6717,6 +6717,26 @@
       }
     ]
   ],
+  "f2fbb5a367dfcbbd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHubから", ["count"], " 回読み取りました"],
+        "other": ["GitHubから", ["count"], " 回読み取りました"]
+      }
+    ]
+  ],
+  "de7351b52e333fee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHubからの読み取りを ", ["count"], " 回試みました"],
+        "other": ["GitHubからの読み取りを ", ["count"], " 回試みました"]
+      }
+    ]
+  ],
   "9eda63067b2c880e": [
     [
       "count",

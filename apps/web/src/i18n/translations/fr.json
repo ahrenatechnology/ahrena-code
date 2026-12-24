@@ -2663,6 +2663,26 @@
       }
     ]
   ],
+  "f2fbb5a367dfcbbd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Lecture depuis GitHub ", ["count"], " fois"],
+        "other": ["Lecture depuis GitHub ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "de7351b52e333fee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de lecture depuis GitHub ", ["count"], " fois"],
+        "other": ["Tentative de lecture depuis GitHub ", ["count"], " fois"]
+      }
+    ]
+  ],
   "9eda63067b2c880e": [
     [
       "count",

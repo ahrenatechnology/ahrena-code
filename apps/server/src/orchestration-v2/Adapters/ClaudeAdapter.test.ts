@@ -101,6 +101,7 @@ import { GitHubToolkit } from "../../mcp/toolkits/github/tools.ts";
 import { IssuesToolkit } from "../../mcp/toolkits/issues/tools.ts";
 import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
 import { PullRequestsToolkit } from "../../mcp/toolkits/pullRequests/tools.ts";
+import { RepositoryToolkit } from "../../mcp/toolkits/repository/tools.ts";
 import { ToolSearchToolkit } from "../../mcp/toolkits/toolSearch/tools.ts";
 import * as McpToolExposure from "../../mcp/McpToolExposure.ts";
 import { WorkflowToolkit } from "../../mcp/toolkits/workflow/tools.ts";
@@ -1295,6 +1296,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       previewControls: PreviewControlsToolkit,
       project: ProjectToolkit,
       pullRequests: PullRequestsToolkit,
+      repository: RepositoryToolkit,
       terminal: TerminalToolkit,
       theme: ThemeToolkit,
       thread: ThreadToolkit,

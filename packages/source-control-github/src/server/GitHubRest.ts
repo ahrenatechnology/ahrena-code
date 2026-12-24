@@ -163,6 +163,7 @@ export const make = Effect.gen(function* () {
               : yield* collectUint8StreamText({
                   stream: response.stream,
                   maxBytes: input.maxResponseBytes,
+                  dropCutCharacter: true,
                 }).pipe(
                   Effect.catchIf(
                     (error) => error.reason._tag === "EmptyBodyError",

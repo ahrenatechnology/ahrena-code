@@ -16,6 +16,16 @@ export const decodeUtf8 = (
   invalidUtf8: !NodeBuffer.isUtf8(bytes),
 });
 
+/** `bytes` as text without the character its end cuts in two, or as `decodeUtf8` reads it. */
+const decodeCutUtf8 = (bytes: Uint8Array): ReturnType<typeof decodeUtf8> => {
+  try {
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    return { text: decoder.decode(bytes, { stream: true }), invalidUtf8: false };
+  } catch {
+    return decodeUtf8(bytes);
+  }
+};
+
 interface CollectState {
   chunks: Uint8Array[];
   readonly bytes: number;
@@ -68,11 +78,15 @@ export const collectUint8StreamChunks = <E>(input: CollectUint8StreamInput<E>) =
 };
 
 export const collectUint8StreamText = <E>(
-  input: CollectUint8StreamInput<E> & { readonly truncatedMarker?: string | null | undefined },
+  input: CollectUint8StreamInput<E> & {
+    readonly truncatedMarker?: string | null | undefined;
+    readonly dropCutCharacter?: boolean | undefined;
+  },
 ): Effect.Effect<CollectedUint8StreamText, E> =>
   collectUint8StreamChunks(input).pipe(
     Effect.map(({ chunks, bytes, truncated }) => {
-      const decoded = decodeUtf8(Buffer.concat(chunks, bytes));
+      const decode = truncated && input.dropCutCharacter ? decodeCutUtf8 : decodeUtf8;
+      const decoded = decode(Buffer.concat(chunks, bytes));
       const marker = input.truncatedMarker ?? "";
       return {
         text: truncated ? decoded.text + marker : decoded.text,

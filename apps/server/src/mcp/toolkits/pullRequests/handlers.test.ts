@@ -54,6 +54,7 @@ import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import * as GitHubReadsTestkit from "../../../githubReads/GitHubReads.testkit.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import * as PullRequestsHandlers from "./handlers.ts";
 import { PullRequestsToolkit } from "./tools.ts";
@@ -315,6 +316,7 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       }),
     ),
     NodeServices.layer,
+    GitHubReadsTestkit.layerNoGitHub,
     ServerSettings.layerTest({}, options.managedPolicy),
     Layer.succeed(
       ThreadManagement.ThreadManagementService,
@@ -774,6 +776,178 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
             ["project-fork", 3],
           ]);
         }),
+    );
+  });
+
+  describe("repository input", () => {
+    it.effect("refuses a write outside the thread's project before asking the host", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            pullRequests: {
+              summary: () => Effect.die("the host was asked"),
+              comment: () => Effect.die("the host was written to"),
+            },
+          });
+          const result = yield* harness
+            .call("pull_request_respond", { repository: "evil/elsewhere", number: 1, body: "hi" })
+            .pipe(Effect.flip);
+          expect(result).toMatchObject({
+            _tag: "RepositoryWriteRefusedError",
+            repository: "evil/elsewhere",
+            allowed: ["github.com/t3tools/t3code"],
+          });
+        }),
+      ),
+    );
+
+    it.effect("reads a named repository from a thread whose project has none", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const asked: Array<PullRequestRef> = [];
+          const harness = yield* makeHarness({
+            project: makeProject(null),
+            pullRequests: {
+              checkLogs: (input) =>
+                Effect.sync(() => {
+                  asked.push(input);
+                  return [];
+                }),
+            },
+          });
+          yield* harness.call("ci_logs", { repository: "Octo/Hello", number: 3 });
+          expect(asked).toMatchObject([
+            { host: "github.com", repository: "octo/hello", number: 3 },
+          ]);
+        }),
+      ),
+    );
+
+    it.effect("does not answer a named repository with the branch's pull request", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            thread: {
+              ...makeThread([]),
+              branchPullRequest: {
+                projectId: PROJECT_ID,
+                repository: "t3tools/t3code",
+                number: 42,
+                url: "https://github.com/t3tools/t3code/pull/42",
+              },
+            },
+          });
+          const result = yield* harness
+            .call("ci_logs", { repository: "octo/hello" })
+            .pipe(Effect.flip);
+          expect(result).toMatchObject({ _tag: "PullRequestTargetIncompleteError" });
+        }),
+      ),
+    );
+
+    it.effect("lists the named repository, not the thread's", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const asked: Array<PullRequestListInput> = [];
+          const harness = yield* makeHarness({
+            pullRequests: {
+              list: (input) =>
+                Effect.sync(() => {
+                  asked.push(input);
+                  return {
+                    viewers: {},
+                    providers: [],
+                    entries: [],
+                    errors: [],
+                    truncated: false,
+                    nextCursors: {},
+                  };
+                }),
+            },
+          });
+          yield* harness.call("pull_request_list", { repository: "Octo/Hello" });
+          expect(asked).toMatchObject([
+            { repository: { host: "github.com", repository: "Octo/Hello" } },
+          ]);
+        }),
+      ),
+    );
+  });
+
+  describe("pull_request_diff", () => {
+    const fileDiff = (path: string, lines: number) =>
+      `diff --git a/${path} b/${path}\n${`+${"y".repeat(698)}\n`.repeat(lines)}`;
+
+    it.effect("pages a long diff until the host has no more", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const first = fileDiff("src/a.ts", 200);
+          const second = fileDiff("src/b.ts", 1);
+          const harness = yield* makeHarness({
+            pullRequests: {
+              diff: (input) =>
+                Effect.succeed(
+                  input.cursor === undefined
+                    ? { patch: first, truncated: false, nextCursor: "2" }
+                    : { patch: second, truncated: false, nextCursor: null },
+                ),
+            },
+          });
+          let text = "";
+          let cursor: string | undefined;
+          for (let calls = 0; calls < 10; calls++) {
+            const page = yield* harness.call("pull_request_diff", {
+              number: 3,
+              ...(cursor === undefined ? {} : { cursor }),
+            });
+            expect(page.diff.length).toBeLessThanOrEqual(60_000);
+            text += page.diff;
+            if (page.nextCursor === null) break;
+            cursor = page.nextCursor;
+          }
+          expect(text).toBe(first + second);
+        }),
+      ),
+    );
+
+    it.effect("answers a path with its files alone, reading a withheld file by name", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const wanted = fileDiff("src/a.ts", 1);
+          const harness = yield* makeHarness({
+            pullRequests: {
+              diff: (input) =>
+                Effect.succeed(
+                  input.path === undefined
+                    ? {
+                        patch: wanted + fileDiff("docs/b.md", 1),
+                        truncated: true,
+                        nextCursor: null,
+                        omittedFileStats: [{ path: "src/big.lock", additions: 9, deletions: 0 }],
+                      }
+                    : {
+                        patch: fileDiff(input.path, 2),
+                        truncated: false,
+                        nextCursor: null,
+                      },
+                ),
+            },
+          });
+          expect(yield* harness.call("pull_request_diff", { number: 3 })).toMatchObject({
+            omitted: ["src/big.lock"],
+            truncated: true,
+          });
+          expect(
+            (yield* harness.call("pull_request_diff", { number: 3, path: "src/a.ts" })).diff,
+          ).toBe(wanted);
+          expect(
+            yield* harness.call("pull_request_diff", { number: 3, path: "src" }),
+          ).toMatchObject({ omitted: ["src/big.lock"], truncated: true });
+          expect(
+            yield* harness.call("pull_request_diff", { number: 3, path: "src/big.lock" }),
+          ).toMatchObject({ diff: fileDiff("src/big.lock", 2), omitted: [], truncated: false });
+        }),
+      ),
     );
   });
 

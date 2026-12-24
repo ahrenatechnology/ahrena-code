@@ -213,7 +213,12 @@ const unsupported = (operation: string, what: string) =>
 export class IssueService extends Context.Service<
   IssueService,
   {
-    readonly list: (input: IssueListInput) => Effect.Effect<IssueListResult, IssueError>;
+    readonly list: (
+      input: IssueListInput & {
+        /** Lists this GitHub repository alone, which need not be one of the project's. */
+        readonly repository?: { readonly host: string; readonly scope: string } | undefined;
+      },
+    ) => Effect.Effect<IssueListResult, IssueError>;
     readonly summaries: (
       input: IssueSummariesInput,
     ) => Effect.Effect<ReadonlyArray<IssueSummary>, IssueError>;
@@ -258,6 +263,8 @@ export class IssueService extends Context.Service<
     >;
   }
 >()("ahrena-code/issue/IssueService") {}
+
+const GITHUB = IssueTrackerKind.make("github");
 
 const make = Effect.gen(function* () {
   const registry = yield* IssueTrackerRegistry.IssueTrackerRegistry;
@@ -455,6 +462,23 @@ const make = Effect.gen(function* () {
           );
           const served = own ?? onHost[0];
           if (served === undefined) {
+            // A named GitHub repository is readable from a project that is a checkout of none.
+            if (ref.tracker === GITHUB && host === "github.com" && api !== null) {
+              const project = yield* projects
+                .getShell(ref.projectId)
+                .pipe(Effect.orElseSucceed(Option.none));
+              if (Option.isSome(project)) {
+                return {
+                  project: project.value,
+                  api,
+                  accountId: null,
+                  tracker: ref.tracker,
+                  host,
+                  scope,
+                  writable: false,
+                };
+              }
+            }
             return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
           }
           return { ...served, scope, writable: own !== undefined };
@@ -473,10 +497,25 @@ const make = Effect.gen(function* () {
   const list: IssueService["Service"]["list"] = Effect.fn("IssueService.list")(function* (input) {
     // Trackers name every host so a client narrowed to one can switch to another; only the
     // narrowed host's scopes are read.
-    const { supported, unimplemented } = yield* listProjects({
-      projectId: input.projectId,
-      excludeProjectIds: input.excludeProjectIds,
-    });
+    const { supported, unimplemented } =
+      input.repository !== undefined && input.projectId !== undefined
+        ? {
+            supported: [
+              yield* requireProject({
+                ...input.repository,
+                projectId: input.projectId,
+                tracker: GITHUB,
+              }),
+            ],
+            unimplemented: new Map<
+              string,
+              { tracker: IssueTrackerKind; projectIds: Set<ProjectId> }
+            >(),
+          }
+        : yield* listProjects({
+            projectId: input.projectId,
+            excludeProjectIds: input.excludeProjectIds,
+          });
     const host = input.host?.trim().toLowerCase();
     const limit = input.limit ?? DEFAULT_LIST_LIMIT;
     // Worktrees of one repository are separate projects, and every repository of an Azure
