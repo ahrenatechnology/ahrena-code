@@ -486,6 +486,12 @@ function requiredChecksOf(baseRef: PendingPullRequestNode["baseRef"]) {
   for (const context of baseRef?.refUpdateRule?.requiredStatusCheckContexts ?? []) {
     if (context !== null) names.add(context);
   }
+  const classic = baseRef?.branchProtectionRule;
+  if (classic?.requiresStatusChecks === true) {
+    for (const context of classic.requiredStatusCheckContexts ?? []) {
+      if (context !== null) names.add(context);
+    }
+  }
   let complete = baseRef?.rules != null && !baseRef.rules.pageInfo.hasNextPage;
   for (const rule of baseRef?.rules?.nodes ?? []) {
     if (rule === null || UNNAMED_CHECK_RULES.has(rule.type)) complete = false;

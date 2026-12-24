@@ -546,9 +546,14 @@ query IssuePullRequests($owner: String!, $name: String!, $number: Int!) {
           reviewRequests(first: 1) {
             totalCount
           }
-          # What the base branch requires: rulesets show in `rules`, classic protection in
-          # `refUpdateRule`, both readable without administration rights.
+          # What the base branch requires: rulesets show in `rules`. Classic protection shows in
+          # `refUpdateRule` as far as it binds the viewer, and in `branchProtectionRule`, which
+          # also answers an administrator it does not bind and is null for everyone else.
           baseRef {
+            branchProtectionRule {
+              requiresStatusChecks
+              requiredStatusCheckContexts
+            }
             refUpdateRule {
               requiredStatusCheckContexts
             }

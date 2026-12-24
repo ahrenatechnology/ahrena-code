@@ -1368,6 +1368,15 @@ export const ReviewRequestConnection = Schema.Struct({
 })
 export interface ReviewRequestConnection extends Schema.Struct.Type<typeof ReviewRequestConnection.fields> {}
 
+/** A branch protection rule. */
+export const BranchProtectionRule = Schema.Struct({
+  /** Are status checks required to update matching branches. */
+  requiresStatusChecks: Schema.Boolean,
+  /** List of required status check contexts that must pass for commits to be accepted to matching branches. */
+  requiredStatusCheckContexts: Schema.NullOr(Schema.Array(Schema.NullOr(Schema.String)))
+})
+export interface BranchProtectionRule extends Schema.Struct.Type<typeof BranchProtectionRule.fields> {}
+
 /** Branch protection rules that are enforced on the viewer. */
 export const RefUpdateRule = Schema.Struct({
   /** List of required status check contexts that must pass for commits to be accepted to matching branches. */
@@ -1422,6 +1431,8 @@ export interface RepositoryRuleConnection extends Schema.Struct.Type<typeof Repo
 
 /** Represents a Git reference. */
 export const Ref = Schema.Struct({
+  /** Branch protection rules for this ref */
+  branchProtectionRule: Schema.NullOr(BranchProtectionRule),
   /** Branch protection rules that are viewable by non-admins */
   refUpdateRule: Schema.NullOr(RefUpdateRule),
   /** A list of rules from active Repository and Organization rulesets that apply to this ref. */
@@ -1590,7 +1601,7 @@ export const IssuePullRequests = GraphQL.query("IssuePullRequests", {
       { name: "number", body: "Int!" }
     ],
     selections: [
-      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){issue(number:$", "number", "){closedByPullRequestsReferences(first:10 includeClosedPrs:false){pageInfo{hasNextPage}nodes{number url state isDraft updatedAt mergeable reviewDecision repository{nameWithOwner}reviewRequests(first:1){totalCount}baseRef{refUpdateRule{requiredStatusCheckContexts}rules(first:50){pageInfo{hasNextPage}nodes{type parameters{__typename...on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}}commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){pageInfo{hasNextPage}nodes{__typename...on CheckRun{name status conclusion completedAt checkSuite{workflowRun{event runNumber workflow{id name}}}}...on StatusContext{context state}}}}}}}}}}}"] }
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){issue(number:$", "number", "){closedByPullRequestsReferences(first:10 includeClosedPrs:false){pageInfo{hasNextPage}nodes{number url state isDraft updatedAt mergeable reviewDecision repository{nameWithOwner}reviewRequests(first:1){totalCount}baseRef{branchProtectionRule{requiresStatusChecks requiredStatusCheckContexts}refUpdateRule{requiredStatusCheckContexts}rules(first:50){pageInfo{hasNextPage}nodes{type parameters{__typename...on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}}commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){pageInfo{hasNextPage}nodes{__typename...on CheckRun{name status conclusion completedAt checkSuite{workflowRun{event runNumber workflow{id name}}}}...on StatusContext{context state}}}}}}}}}}}"] }
     ],
     fragments: []
   },

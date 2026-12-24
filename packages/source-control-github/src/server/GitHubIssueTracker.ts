@@ -24,7 +24,7 @@ import * as GitHubRest from "./GitHubRest.ts";
 import { readIssueTemplates } from "./gitHubIssueTemplates.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
-import { IssuesGraphQLGroup } from "./issues.graphql.ts";
+import { IssuePullRequests, IssuesGraphQLGroup } from "./issues.graphql.ts";
 import { AddReaction, RemoveReaction } from "./pullRequestMutations.graphql.ts";
 import { gitHubReactionContent } from "./gitHubPullRequestJson.ts";
 import {
@@ -66,6 +66,29 @@ const statusesRefused = (error: IssueTrackerError) =>
   (error.cause.githubErrors ?? []).some((message) =>
     /planningStatus|viewerCanSetStatus|\bstatus\b/i.test(message),
   );
+
+const decodePullRequestsRead = Schema.decodeUnknownEffect(IssuePullRequests.result);
+
+/** The path is relative to the issue's own slice of the batched read. */
+const isRefusedProtectionRule = ({ path, type }: GraphQLClientError.GraphQLError) =>
+  type === "FORBIDDEN" &&
+  path?.length === 7 &&
+  path[0] === "repository" &&
+  path[1] === "issue" &&
+  path[2] === "closedByPullRequestsReferences" &&
+  path[3] === "nodes" &&
+  typeof path[4] === "number" &&
+  path[5] === "baseRef" &&
+  path[6] === "branchProtectionRule";
+
+const isRefusedProtectionRulesOnly = <E>(
+  error: E,
+): error is E &
+  GraphQLClientError.GraphQLClientError & { readonly reason: GraphQLClientError.ResponseError } =>
+  GraphQLClientError.isGraphQLClientError(error) &&
+  error.reason._tag === "ResponseError" &&
+  error.reason.status === 200 &&
+  error.reason.errors.every(isRefusedProtectionRule);
 
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/;
 
@@ -285,6 +308,10 @@ export const make = Effect.gen(function* () {
           issue({ scope: input.scope, key }, operation).pipe(
             Effect.flatMap(({ owner, name, number }) =>
               GraphQLResolver.request({ owner, name, number }, pullRequestsResolver).pipe(
+                // A refused rule answers null, and the rest of the row stands.
+                Effect.catchIf(isRefusedProtectionRulesOnly, (error) =>
+                  decodePullRequestsRead(error.reason.data).pipe(Effect.mapError(() => error)),
+                ),
                 graphql(input.host, operation),
               ),
             ),

@@ -958,7 +958,10 @@ body:
 /** Answers every alias of one batched read; `node` null is an issue GitHub cannot find. */
 const forbidden = Symbol("forbidden");
 
-function pendencyTracker(node: (number: number) => unknown) {
+function pendencyTracker(
+  node: (number: number) => unknown,
+  refusedField: (number: number) => ReadonlyArray<string | number> | null = () => null,
+) {
   const queries: string[] = [];
   const http = HttpClient.make((request) => {
     if (request.body._tag !== "Uint8Array") return Effect.die("Expected a GraphQL JSON request.");
@@ -971,6 +974,14 @@ function pendencyTracker(node: (number: number) => unknown) {
       if (prefix === undefined) continue;
       const found = node(Number(value));
       data[`${prefix}repository`] = { issue: found };
+      const refused = refusedField(Number(value));
+      if (refused !== null) {
+        errors.push({
+          type: "FORBIDDEN",
+          path: [`${prefix}repository`, "issue", ...refused],
+          message: "Resource not accessible by personal access token",
+        });
+      }
       if (found === forbidden) {
         data[`${prefix}repository`] = { issue: null };
         errors.push({
@@ -1017,6 +1028,7 @@ const linked = (number: number, facts: Record<string, unknown> = {}) => ({
 /** A base branch whose ruleset and classic protection require the named checks. */
 const protectedBy = (ruleset: string[] = [], classic: string[] = [], hasNextPage = false) => ({
   refUpdateRule: { requiredStatusCheckContexts: classic },
+  branchProtectionRule: null,
   rules: {
     pageInfo: { hasNextPage },
     nodes: [
@@ -1189,6 +1201,50 @@ describe("GitHubIssueTracker linked pull requests", () => {
       expect(read?.pullRequests.map((pullRequest) => pullRequest.checks)).toEqual(
         cases.map(([, , checks]) => checks),
       );
+    }),
+  );
+
+  it.effect("#754 reads a classic required check that does not bind the viewer as failing", () =>
+    Effect.gen(function* () {
+      const baseRef = {
+        ...protectedBy(),
+        branchProtectionRule: {
+          requiresStatusChecks: true,
+          requiredStatusCheckContexts: ["Check"],
+        },
+      };
+      const test = pendencyTracker(() => ({
+        closedByPullRequestsReferences: {
+          pageInfo: { hasNextPage: false },
+          nodes: [linked(1, { baseRef, commits: rollup("FAILURE", [run("Check", "FAILURE")]) })],
+        },
+      }));
+      const api = yield* test.api;
+      const [read] = yield* api.getIssuePullRequests!({ ...target, keys: ["1"] });
+      expect(read?.pullRequests.map((pullRequest) => pullRequest.checks)).toEqual(["failing"]);
+    }),
+  );
+
+  it.effect("#754 keeps the row when GitHub refuses the branch protection rule", () =>
+    Effect.gen(function* () {
+      const test = pendencyTracker(
+        () => ({
+          closedByPullRequestsReferences: {
+            pageInfo: { hasNextPage: false },
+            nodes: [linked(1)],
+          },
+        }),
+        (number) =>
+          number === 2
+            ? ["closedByPullRequestsReferences", "nodes", 0, "baseRef", "branchProtectionRule"]
+            : null,
+      );
+      const api = yield* test.api;
+      const read = yield* api.getIssuePullRequests!({ ...target, keys: ["1", "2"] });
+      expect(read.map((entry) => [entry.key, entry.pullRequests.length])).toEqual([
+        ["1", 1],
+        ["2", 1],
+      ]);
     }),
   );
 
