@@ -549,12 +549,9 @@ describe("Auto consult turn, Codex connector calls", () => {
     "warehouse.query",
     "fetch.fetch",
     "query.query",
-  ])(
-    "#701/AC-2 does not count the read %s",
-    (name) => {
-      expect(isAutoSpecialistAction(codexCall(name))).toBe(false);
-    },
-  );
+  ])("#701/AC-2 does not count the read %s", (name) => {
+    expect(isAutoSpecialistAction(codexCall(name))).toBe(false);
+  });
 
   it.each([
     "slack.slack_send_message",
