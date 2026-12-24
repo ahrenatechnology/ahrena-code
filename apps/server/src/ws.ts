@@ -2472,7 +2472,8 @@ export const layerServerConfigWsRpc = (options: {
             deferOpenDiscovery: false,
           }).pipe(withServerSettingsWireError),
         [WS_METHODS.serverGetOwnedMemoryStatus]: () => ownedMemory.getStatus,
-        [WS_METHODS.serverSetOwnedMemoryEnabled]: ({ enabled }) => ownedMemory.setEnabled(enabled),
+        [WS_METHODS.serverSetOwnedMemoryEnabled]: ({ enabled, mode }) =>
+          ownedMemory.setEnabled(enabled, mode ?? (enabled ? "protected" : "disabled")),
         [WS_METHODS.serverRestartOwnedMemory]: () => ownedMemory.restart,
         [WS_METHODS.serverGetSettings]: (_input) =>
           Effect.map(serverSettings.getSettings, (settings) =>

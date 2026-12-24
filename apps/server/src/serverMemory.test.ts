@@ -21,7 +21,7 @@ import * as NetAddress from "effect/net/NetAddress";
 import * as TestClock from "effect/testing/TestClock";
 import * as Memory from "./ahrena/OwnedMemory.ts";
 import { ServerEnvironment } from "./environment/ServerEnvironment.ts";
-import { dispatchMemory, ImportedMemory } from "./mcp/McpGateway.ts";
+import { dispatchMemory, ImportedMemory, lookupAutoMemory } from "./mcp/McpGateway.ts";
 import * as Registry from "./mcp/McpSessionRegistry.ts";
 import * as Projections from "./orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "./persistence/Sqlite.ts";
@@ -53,7 +53,7 @@ const services = (calls: string[]) =>
           Layer.provide(
             Layer.succeed(Memory.Storage, {
               directory: "/fixture",
-              load: Effect.succeed(true),
+              load: Effect.succeed("shared" as const),
               save: () => Effect.void,
             }),
           ),
@@ -71,6 +71,12 @@ const services = (calls: string[]) =>
                         ? Effect.fail("page_not_found" as const)
                         : Effect.sync(() => {
                             calls.push(name);
+                            if (name === "memory_query") {
+                              const hits = [{ path: "learnings/test.md", snippet: "fixture" }];
+                              return {
+                                content: [{ type: "text", text: JSON.stringify({ hits }) }],
+                              };
+                            }
                             return {
                               content: [
                                 {
@@ -200,7 +206,7 @@ it.effect("#696 skips conflicting sources and unavailable memory without dispatc
     yield* bind;
     yield* memory.setEnabled(false);
     expect((yield* dispatch).status).toBe("skip");
-    yield* memory.setEnabled(true);
+    yield* memory.setEnabled(true, "shared");
     yield* TestClock.adjust(0);
     expect(Option.isSome(yield* memory.getInstance)).toBe(true);
     yield* registry.bindMemorySource(scope.thread.providerSessionId, undefined);
@@ -209,7 +215,27 @@ it.effect("#696 skips conflicting sources and unavailable memory without dispatc
   }).pipe(Effect.provide(services(calls)));
 });
 
-it.effect("#696 imports the credential-bound Claude source once before dispatch", () => {
+it.effect(
+  "#698/AC-1 #430/AC-8 withholds Auto pages when the source is invalidated before delivery",
+  () => {
+    const calls: string[] = [];
+    return Effect.gen(function* () {
+      const { scope, registry, memory, bind } = yield* fixture();
+      yield* bind;
+      const instance = Option.getOrThrow(yield* memory.getInstance);
+      const { threadId, providerSessionId } = scope.thread;
+      const deliver = yield* lookupAutoMemory(threadId, providerSessionId, "fixture");
+      assert.isDefined(deliver);
+      expect(calls).toEqual(["memory_query", "memory_read_page"]);
+      yield* registry.bindMemorySource(providerSessionId, undefined);
+      expect(yield* registry.isActive(scope)).toBe(true);
+      expect(Option.getOrThrow(yield* memory.getInstance)).toBe(instance);
+      expect(yield* deliver).toBeUndefined();
+    }).pipe(Effect.provide(services(calls)));
+  },
+);
+
+it.effect("#430/AC-8 never imports legacy Claude notes on shared dispatch", () => {
   const calls: string[] = [];
   return Effect.gen(function* () {
     const { scope, registry, dispatch } = yield* fixture();
@@ -221,6 +247,6 @@ it.effect("#696 imports the credential-bound Claude source once before dispatch"
     yield* registry.bindMemorySource(scope.thread.providerSessionId, { kind: "claude", directory });
     expect((yield* dispatch).status).toBe("context-only");
     expect((yield* dispatch).status).toBe("context-only");
-    expect(calls).toEqual(["memory_write_page", "memory_read_page", "memory_read_page"]);
+    expect(calls).toEqual(["memory_read_page", "memory_read_page"]);
   }).pipe(Effect.provide(Layer.merge(services(calls), NodeFileSystem.layer)), Effect.scoped);
 });

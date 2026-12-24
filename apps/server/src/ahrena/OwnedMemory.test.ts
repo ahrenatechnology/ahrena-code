@@ -106,6 +106,7 @@ it.effect("isolates launches, rotates credentials and stops on shutdown", () =>
       yield* drain;
       assert.deepStrictEqual(yield* service.getStatus, {
         enabled: true,
+        mode: "protected",
         state: "ready",
         reason: null,
         restartCount: 0,
@@ -145,6 +146,7 @@ it.effect("bounds crash recovery and allows manual recovery", () =>
       yield* TestClock.adjust("10 seconds");
       assert.deepStrictEqual(yield* service.getStatus, {
         enabled: true,
+        mode: "protected",
         state: "unavailable",
         reason: "restart_limit",
         restartCount: 3,
@@ -234,6 +236,7 @@ it.effect("contains adapter defects and times out stalled readiness", () =>
         yield* TestClock.adjust("31 seconds");
         assert.deepStrictEqual(yield* service.getStatus, {
           enabled: true,
+          mode: "protected",
           state: "unavailable",
           reason: "start_failed",
           restartCount: 0,
@@ -251,6 +254,7 @@ it.effect("refuses an unverified listener before authenticated readiness", () =>
       yield* drain;
       assert.deepStrictEqual(yield* service.getStatus, {
         enabled: true,
+        mode: "protected",
         state: "unavailable",
         reason: "start_failed",
         restartCount: 0,
@@ -307,7 +311,8 @@ it.effect("interrupts a pending load on shutdown and a cancelled save before ret
       const writer = yield* Effect.forkChild(service.setEnabled(false));
       yield* Deferred.await(saving);
       yield* Fiber.interrupt(writer);
-      assert.strictEqual((yield* service.getStatus).state, "ready");
+      assert.strictEqual((yield* service.getStatus).state, "unavailable");
+      assert.isTrue(Option.isNone(yield* service.getInstance));
       yield* service.restart;
       yield* drain;
       assert.strictEqual(f.launches.length, 2);
@@ -484,7 +489,7 @@ it.effect.each(["pending", "failed"] as const)(
     }),
 );
 
-it.effect.each(["disable", "exit", "timeout"] as const)(
+it.effect.each(["disable", "share", "exit", "timeout"] as const)(
   "ends stalled tool calls on %s before adapter cleanup finishes",
   (event) =>
     Effect.gen(function* () {
@@ -520,14 +525,18 @@ it.effect.each(["disable", "exit", "timeout"] as const)(
           client.callTool("read", {}).pipe(Effect.asVoid, Effect.flip),
         );
         yield* Deferred.await(entered);
-        const disable =
-          event === "disable" ? yield* Effect.forkChild(service.setEnabled(false)) : undefined;
+        const change =
+          event === "disable" || event === "share"
+            ? yield* Effect.forkChild(
+                service.setEnabled(event === "share", event === "share" ? "shared" : "disabled"),
+              )
+            : undefined;
         if (event === "exit") yield* Deferred.succeed(exited, undefined);
         yield* TestClock.adjust(event === "timeout" ? "31 seconds" : "1 second");
         const completed = pending.pollUnsafe() !== undefined;
         yield* Deferred.succeed(exited, undefined);
         yield* Deferred.succeed(respond, "old");
-        if (disable) yield* Fiber.join(disable);
+        if (change) yield* Fiber.join(change);
         assert.isTrue(completed);
         assert.strictEqual(yield* Fiber.join(pending), "unavailable");
       }).pipe(Effect.provide(f.build(adapter)));
@@ -641,4 +650,88 @@ it.effect.each(["page_not_found", "query_scope_not_found"] as const)(
         );
       }).pipe(Effect.provide(f.build(adapter)));
     }),
+);
+
+it.effect(
+  "revokes access before saving, rotates sessions and defaults legacy enable to protected",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      const saving = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let shared = false;
+      const store = Memory.Storage.of({
+        ...f.storage,
+        load: Effect.sync(() => (shared ? ("shared" as const) : true)),
+        save: (_, mode) =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(saving, undefined);
+            yield* Deferred.await(release);
+            shared = mode === "shared";
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Memory.OwnedMemory;
+        yield* drain;
+        const first = Option.getOrThrow(yield* service.getInstance);
+        const change = yield* Effect.forkChild(service.setEnabled(true, "shared"));
+        yield* drain;
+        assert.isTrue(Deferred.isDoneUnsafe(saving));
+        assert.isTrue(Option.isNone(yield* service.getInstance));
+        assert.strictEqual((yield* service.getStatus).mode, "protected");
+        assert.strictEqual(
+          yield* Effect.flip(Effect.asVoid(first.callTool("read", {}))),
+          "unavailable",
+        );
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(change);
+        yield* drain;
+        assert.strictEqual((yield* service.getStatus).mode, "shared");
+        const second = Option.getOrThrow(yield* service.getInstance);
+        assert.notStrictEqual(first.instanceId, second.instanceId);
+        yield* service.restart;
+        yield* drain;
+        assert.strictEqual((yield* service.getStatus).mode, "shared");
+        const original = Option.getOrThrow(yield* service.getInstance);
+        yield* service.setEnabled(true);
+        assert.strictEqual((yield* service.getStatus).mode, "protected");
+        yield* service.setEnabled(true, "shared");
+        yield* drain;
+        assert.notStrictEqual(Option.getOrThrow(yield* service.getInstance), original);
+        assert.strictEqual(
+          yield* Effect.flip(Effect.asVoid(original.callTool("read", {}))),
+          "unavailable",
+        );
+        assert.strictEqual((yield* service.setEnabled(false)).mode, "disabled");
+      }).pipe(Effect.provide(f.build(undefined, store)));
+    }),
+);
+
+it.effect("fails closed on a failed downgrade and refuses inconsistent enable requests", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    yield* Effect.gen(function* () {
+      const service = yield* Memory.OwnedMemory;
+      yield* drain;
+      const first = Option.getOrThrow(yield* service.getInstance);
+      assert.strictEqual((yield* service.setEnabled(false, "shared")).state, "ready");
+      assert.strictEqual(
+        (yield* service.setEnabled(true, "protected")).reason,
+        "storage_unavailable",
+      );
+      assert.isTrue(Option.isNone(yield* service.getInstance));
+      assert.strictEqual(
+        yield* Effect.flip(Effect.asVoid(first.callTool("read", {}))),
+        "unavailable",
+      );
+    }).pipe(
+      Effect.provide(
+        f.build(undefined, {
+          ...f.storage,
+          load: Effect.succeed("shared" as const),
+          save: () => Effect.fail("storage_unavailable"),
+        }),
+      ),
+    );
+  }),
 );

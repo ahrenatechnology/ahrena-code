@@ -2418,7 +2418,7 @@ it.effect.each([
         Layer.provide(
           Layer.succeed(Memory.Storage, {
             directory: "/fixture/owned-memory",
-            load: Effect.succeed(true),
+            load: Effect.succeed("shared" as const),
             save: () => Effect.void,
           }),
         ),
@@ -2884,7 +2884,7 @@ it.effect.each([
         yield* memory.setEnabled(false);
         assert.equal(yield* check, "skip");
         assert.deepEqual(yield* dispatch(query), { status: "skip" });
-        yield* memory.setEnabled(true);
+        yield* memory.setEnabled(true, "shared");
         yield* TestClock.adjust(0);
         const current = yield* memory.getInstance;
         assert.equal(
@@ -4808,6 +4808,15 @@ it.effect.each([
 );
 
 it.effect.each([
+  { enforced: false, answer: false, lookup: "shared" },
+  { enforced: true, answer: false, lookup: "shared" },
+  { enforced: false, answer: true, lookup: "shared" },
+  { enforced: true, answer: false, lookup: "disabled" },
+  { enforced: false, answer: false, lookup: "starting" },
+  { enforced: false, answer: false, lookup: "aba" },
+  { enforced: false, answer: false, lookup: "status-change" },
+  { enforced: false, answer: false, lookup: "other-driver" },
+  { enforced: false, answer: false, lookup: "inconsistent" },
   { enforced: false, answer: true, lookup: "pages" },
   { enforced: true, answer: true, lookup: "pages" },
   { enforced: false, answer: false, lookup: "pages" },
@@ -4817,13 +4826,26 @@ it.effect.each([
   { enforced: true, answer: false, lookup: "timeout" },
   { enforced: true, answer: false, lookup: "pages" },
 ])(
-  "#698/AC-4 #698/AC-1 #232/AC-1 #650/AC-1 Auto checks memory and fetches (enforced: $enforced, answer: $answer, lookup: $lookup)",
+  "#430/AC-7 #430/AC-8 #698/AC-4 #698/AC-1 #232/AC-1 #650/AC-1 Auto checks memory and fetches (enforced: $enforced, answer: $answer, lookup: $lookup)",
   ({ enforced: firstGuard, answer, lookup }) => {
-    const share = !answer && lookup === "pages";
+    const shared = [
+      "shared",
+      "aba",
+      "starting",
+      "status-change",
+      "other-driver",
+      "inconsistent",
+    ].includes(lookup);
+    const share = !answer && (lookup === "pages" || lookup === "shared");
     const page = { path: "learnings/a.md", body: "private orchard instructions" };
     const runTurn = Effect.fnUntraced(function* (followUp: boolean) {
       const enforced = followUp ? !firstGuard : firstGuard;
-      const driver = enforced ? CLAUDE_DRIVER : CODEX_DRIVER;
+      const driver =
+        lookup === "other-driver"
+          ? ProviderDriverKind.make("cursor")
+          : enforced
+            ? CLAUDE_DRIVER
+            : CODEX_DRIVER;
       const state = yield* Ref.make(emptyState);
       const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
       const calls: string[] = [];
@@ -4834,11 +4856,21 @@ it.effect.each([
         : share && !followUp
           ? "Decision: keep the orchard"
           : "What was decided?";
-      const ready = Effect.succeed<Memory.OwnedMemoryStatus>({
-        enabled: true,
-        state: "ready",
+      const status = {
+        ...(shared
+          ? { mode: "shared" as const }
+          : lookup === "disabled"
+            ? { mode: "disabled" as const }
+            : {}),
+        enabled: lookup !== "disabled" && lookup !== "inconsistent",
+        state: lookup === "starting" ? "starting" : "ready",
         reason: null,
         restartCount: 0,
+      } as const;
+      let replaced = false;
+      const ready = Effect.sync(() => {
+        if (lookup === "status-change") replaced = true;
+        return status;
       });
       const instance: Memory.Instance = {
         instanceId: "fixture",
@@ -4862,6 +4894,7 @@ it.effect.each([
             if (name === "memory_query" && lookup === "failure")
               return yield* Effect.die("private failure");
 
+            if (lookup === "aba" && name === "memory_read_page") replaced = true;
             const data =
               name === "memory_query"
                 ? { hits: lookup === "empty" ? [] : [{ path: page.path, snippet: "orchard" }] }
@@ -4869,6 +4902,7 @@ it.effect.each([
             return { content: [{ type: "text", text: JSON.stringify(data) }] };
           }),
       };
+      const replacement = { ...instance };
       yield* Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -4997,12 +5031,13 @@ it.effect.each([
           yield* TestClock.adjust("1500 millis");
         }
         const exit = yield* Fiber.join(starting);
-        const hasPages = enforced && lookup === "pages";
+        const hasPages =
+          (enforced && lookup === "pages") || lookup === "shared" || lookup === "other-driver";
         assert.deepEqual(
           calls.filter((name) => name !== "memory_write_page"),
-          hasPages
+          hasPages || lookup === "aba"
             ? ["memory_query", "memory_read_page"]
-            : enforced && lookup !== "offline"
+            : enforced && !["offline", "disabled"].includes(lookup)
               ? ["memory_query"]
               : [],
         );
@@ -5033,7 +5068,8 @@ it.effect.each([
           assert.equal(page.body, text);
         }
         if (!answer) {
-          if (hasPages)
+          if (!enforced) assert.isUndefined(startedTurn.autoAnswerGuard);
+          if (hasPages && enforced)
             assert.isString(
               yield* Effect.promise(() =>
                 startedTurn.autoAnswerGuard!("WebSearch", {
@@ -5069,7 +5105,9 @@ it.effect.each([
             Layer.provide(
               Layer.succeed(Memory.OwnedMemory, {
                 getInstance:
-                  lookup === "offline" ? Effect.succeedNone : Effect.succeedSome(instance),
+                  lookup === "offline"
+                    ? Effect.succeedNone
+                    : Effect.sync(() => Option.some(replaced ? replacement : instance)),
                 getStatus: ready,
                 setEnabled: () => ready,
                 restart: ready,

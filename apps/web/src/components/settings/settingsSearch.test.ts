@@ -87,6 +87,8 @@ describe("searchSettings", () => {
     expect(movedSettingsPath("/settings/integrations", "")).toBe("/settings/browser");
     const paths = settingsNavGroups(false, false).flatMap((group) => group.paths);
     expect(paths[paths.indexOf("/settings/connections") + 1]).toBe("/settings/services");
+    expect(paths).toContain("/settings/memory");
+    expect(searchSettings("memory").map((item) => item.to)).toContain("/settings/memory");
     for (const query of ["memory", "restarts"]) {
       expect
         .soft(

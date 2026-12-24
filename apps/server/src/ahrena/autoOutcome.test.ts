@@ -295,6 +295,7 @@ const claudeItem = (toolName: string, input: unknown) =>
 describe("Auto consult turn, built-in reads", () => {
   const PROJECTS = NodePath.join(FIXTURE_HOME, ".claude", "projects");
   const MEMORY_INDEX = NodePath.join(PROJECTS, "acme", "memory", "MEMORY.md");
+  const PREFERENCE = NodePath.join(NodePath.dirname(ATTACHMENTS), "owned-memory-enabled");
   const OWNED = NodePath.join(NodePath.dirname(ATTACHMENTS), "owned-memory", "page.md");
   const TRANSCRIPT = NodePath.join(PROJECTS, "acme", "session.jsonl");
   const HOSTS = NodePath.join(FIXTURE_HOME, ".config", "gh", "hosts.yml");
@@ -310,6 +311,7 @@ describe("Auto consult turn, built-in reads", () => {
       NodePath.join(ATTACHMENTS, "shot.txt"),
       MEMORY_INDEX,
       OWNED,
+      PREFERENCE,
       TRANSCRIPT,
       HOSTS,
       PLAIN,
@@ -357,6 +359,7 @@ describe("Auto consult turn, built-in reads", () => {
     read("a .git file", () => ".git/config"),
     read("a transcript", () => TRANSCRIPT),
     read("a private Claude memory file", () => MEMORY_INDEX),
+    read("#430/AC-8 the owned memory preference", () => PREFERENCE),
     read("an owned memory file", () => OWNED),
     read("a link to owned memory", () => "src/page"),
     read("a home configuration", () => "~/.config/gh/hosts.yml"),

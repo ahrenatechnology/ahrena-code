@@ -754,7 +754,6 @@ export const layerWithOptions = (
           "threadId" | "runId" | "providerThread" | "runtimePolicy"
         >,
         messageId: ProviderAdapter.ProviderAdapterResumeTurnInput["messageId"],
-        memoryPages?: AutoWebBarrierOptions["memoryPages"],
       ) {
         const claudeConfigDirs = yield* autoClaudeConfigDirs;
         const refused = (cause: unknown) =>
@@ -788,13 +787,14 @@ export const layerWithOptions = (
         return {
           interaction,
           claudeConfigDirs,
-          guardFields: autoTurnGuard(
-            runtime,
-            { ...input, cwd: input.runtimePolicy.cwd },
-            answerGuard,
-            claudeConfigDirs,
-            memoryPages,
-          ),
+          guardFields: (memoryPages?: AutoWebBarrierOptions["memoryPages"]) =>
+            autoTurnGuard(
+              runtime,
+              { ...input, cwd: input.runtimePolicy.cwd },
+              answerGuard,
+              claudeConfigDirs,
+              memoryPages,
+            ),
         };
       });
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -3382,20 +3382,19 @@ export const layerWithOptions = (
                         ? (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId))
                         : undefined;
                     const credential = memoryEntry?.mcpCredentialIdByThread.get(input.threadId);
-                    // Only the server records verified user statements. Pages require a pre-tool guard.
-                    const pages =
-                      credential && runtime.enforcesAutoAnswerGuard === true
-                        ? yield* McpGateway.readAutoMemory(
-                            input.threadId,
-                            credential,
-                            input.message.text,
-                          ).pipe(
-                            Effect.provide(memoryContext),
-                            Effect.timeoutOption("1500 millis"),
-                            Effect.map(Option.getOrUndefined),
-                            Effect.catchCause(() => Effect.undefined),
-                          )
-                        : undefined;
+                    const deliverMemory = credential
+                      ? yield* McpGateway.lookupAutoMemory(
+                          input.threadId,
+                          credential,
+                          input.message.text,
+                          runtime.enforcesAutoAnswerGuard === true,
+                        ).pipe(
+                          Effect.provide(memoryContext),
+                          Effect.timeoutOption("1500 millis"),
+                          Effect.map(Option.getOrUndefined),
+                          Effect.catchCause(() => Effect.undefined),
+                        )
+                      : undefined;
                     const persona = yield* autoPersona;
                     let instructions = yield* Effect.tryPromise({
                       try: () =>
@@ -3418,14 +3417,13 @@ export const layerWithOptions = (
                     });
                     let decisionNote: string | undefined;
                     let claudeConfigDirs: ReadonlyArray<string> | null = null;
-                    let autoWeb: ReturnType<typeof autoTurnGuard> = {};
+                    let guardFields:
+                      | ((
+                          pages?: AutoWebBarrierOptions["memoryPages"],
+                        ) => ReturnType<typeof autoTurnGuard>)
+                      | undefined;
                     if (selection?.id === AHRENA_AUTO_ID) {
-                      const checks = yield* autoTurnChecks(
-                        runtime,
-                        input,
-                        input.message.messageId,
-                        pages,
-                      );
+                      const checks = yield* autoTurnChecks(runtime, input, input.message.messageId);
                       claudeConfigDirs = checks.claudeConfigDirs;
                       const decision = checks.interaction?.runtimeDecision;
                       if (decision?.requestId === input.message.messageId) {
@@ -3433,17 +3431,8 @@ export const layerWithOptions = (
                         if (runtime.driver !== PER_PROCESS_INSTRUCTION_DRIVER)
                           instructions = `${instructions ?? ""}\n${decisionNote}`;
                       }
-                      autoWeb = checks.guardFields;
+                      guardFields = checks.guardFields;
                     }
-                    const request = autoRequest
-                      ? autoMemoryRequest(input.message.text, pages)
-                      : input.message.text;
-                    const text = frameworkTurnText(
-                      runtime.driver,
-                      instructions,
-                      request,
-                      decisionNote,
-                    );
                     const autoKey = `${input.providerThread.id}:${input.runOrdinal}`;
                     if (autoRequest) {
                       const mcp = yield* mcpSessions.read(input.threadId);
@@ -3476,11 +3465,24 @@ export const layerWithOptions = (
                           : {}),
                       });
                     }
+                    // The instance can be replaced while resolving instructions or checking the turn.
+                    const pages = deliverMemory
+                      ? yield* deliverMemory.pipe(Effect.catchCause(() => Effect.undefined))
+                      : undefined;
+                    const request = autoRequest
+                      ? autoMemoryRequest(input.message.text, pages)
+                      : input.message.text;
+                    const text = frameworkTurnText(
+                      runtime.driver,
+                      instructions,
+                      request,
+                      decisionNote,
+                    );
                     return yield* runtime
                       .startTurn({
                         ...input,
                         agentFeedback,
-                        ...autoWeb,
+                        ...guardFields?.(pages),
                         ...(instructions === undefined
                           ? {}
                           : { frameworkInstructions: instructions }),
@@ -3516,7 +3518,7 @@ export const layerWithOptions = (
                       let autoWeb: ReturnType<typeof autoTurnGuard> = {};
                       if (input.appThread.agentSelection?.id === AHRENA_AUTO_ID) {
                         const checks = yield* autoTurnChecks(runtime, input, input.messageId);
-                        autoWeb = checks.guardFields;
+                        autoWeb = checks.guardFields();
                         autoRuns.set(key, {
                           threadId: input.threadId,
                           runId: input.runId,
@@ -3552,8 +3554,11 @@ export const layerWithOptions = (
                         input.appThread.agentSelection?.id === AHRENA_AUTO_ID
                           ? {
                               ...input,
-                              ...(yield* autoTurnChecks(runtime, input, input.message.messageId))
-                                .guardFields,
+                              ...(yield* autoTurnChecks(
+                                runtime,
+                                input,
+                                input.message.messageId,
+                              )).guardFields(),
                             }
                           : input;
                       return yield* runtime.compactThread!(turn).pipe(

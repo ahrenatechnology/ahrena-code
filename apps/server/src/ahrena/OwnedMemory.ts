@@ -1,3 +1,4 @@
+import type { OwnedMemoryMode } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Fiber from "effect/Fiber";
 import * as Semaphore from "effect/Semaphore";
@@ -12,6 +13,7 @@ import * as Option from "effect/Option";
 import * as ServerActivation from "../serverActivation.ts";
 
 export interface OwnedMemoryStatus {
+  readonly mode?: OwnedMemoryMode;
   readonly enabled: boolean;
   readonly state: "disabled" | "starting" | "ready" | "restarting" | "unavailable";
   readonly restartCount: number;
@@ -58,12 +60,20 @@ export class Runtime extends Context.Service<
   }
 >()("ahrena-code/ahrena/OwnedMemory/Runtime") {}
 
+type Preference = boolean | OwnedMemoryMode;
+
+const modeOf = (value: Preference): OwnedMemoryMode =>
+  typeof value === "boolean" ? (value ? "protected" : "disabled") : value;
+
 export class Storage extends Context.Service<
   Storage,
   {
     readonly directory: string;
-    readonly load: Effect.Effect<boolean, "storage_unavailable">;
-    readonly save: (enabled: boolean) => Effect.Effect<void, "storage_unavailable">;
+    readonly load: Effect.Effect<Preference, "storage_unavailable">;
+    readonly save: (
+      enabled: boolean,
+      mode?: OwnedMemoryMode,
+    ) => Effect.Effect<void, "storage_unavailable">;
   }
 >()("ahrena-code/ahrena/OwnedMemory/Storage") {}
 
@@ -72,7 +82,10 @@ export class OwnedMemory extends Context.Service<
   {
     readonly getInstance: Effect.Effect<Option.Option<Instance>>;
     readonly getStatus: Effect.Effect<OwnedMemoryStatus>;
-    readonly setEnabled: (enabled: boolean) => Effect.Effect<OwnedMemoryStatus>;
+    readonly setEnabled: (
+      enabled: boolean,
+      mode?: OwnedMemoryMode,
+    ) => Effect.Effect<OwnedMemoryStatus>;
     readonly restart: Effect.Effect<OwnedMemoryStatus>;
   }
 >()("ahrena-code/ahrena/OwnedMemory") {}
@@ -83,7 +96,8 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   let closed = false;
   const lock = yield* Semaphore.make(1);
-  let status: OwnedMemoryStatus = {
+  let status: OwnedMemoryStatus & { readonly mode: OwnedMemoryMode } = {
+    mode: "protected",
     enabled: true,
     state: "starting",
     restartCount: 0,
@@ -220,33 +234,33 @@ const make = Effect.gen(function* () {
     }
   });
   const applyPreference = Effect.fnUntraced(function* (
-    next: Result.Result<boolean, "storage_unavailable">,
+    stopped: boolean,
+    next: Result.Result<Preference, "storage_unavailable">,
   ) {
-    instance = undefined;
-    status = { ...status, state: "restarting", reason: null };
-    const stopped = yield* stop();
     if (Result.isFailure(next)) {
       status = { ...status, state: "unavailable", reason: "storage_unavailable" };
       return status;
     }
+    const mode = modeOf(next.success);
     status = {
-      enabled: next.success,
-      state: next.success ? "starting" : "disabled",
+      mode,
+      enabled: mode !== "disabled",
+      state: mode === "disabled" ? "disabled" : "starting",
       restartCount: 0,
       reason: null,
     };
     if (!stopped || closed) {
       status = { ...status, state: "unavailable", reason: "start_failed" };
-    } else if (next.success) {
+    } else if (status.enabled) {
       worker = yield* Effect.forkDetach(supervise());
     }
     return status;
   });
   // A cancelled OS call can still commit. Keep its place until cleanup finishes,
   // but only wait on the fiber handle so timeouts and shutdown never join that cleanup.
-  let pending: Fiber.Fiber<boolean, "storage_unavailable"> | undefined;
+  let pending: Fiber.Fiber<Preference, "storage_unavailable"> | undefined;
   const runStorage = Effect.fnUntraced(function* (
-    preference: Effect.Effect<boolean, "storage_unavailable">,
+    preference: Effect.Effect<Preference, "storage_unavailable">,
   ) {
     if (pending) yield* Fiber.await(pending);
     return yield* Effect.acquireUseRelease(
@@ -263,32 +277,43 @@ const make = Effect.gen(function* () {
         }),
     );
   });
-  const replace = Effect.fnUntraced(function* (
-    preference: Effect.Effect<boolean, "storage_unavailable">,
-  ) {
-    const next = yield* runStorage(preference).pipe(
-      Effect.timeoutOrElse({
-        duration: "5 seconds",
-        orElse: () => Effect.fail("storage_unavailable" as const),
+  const replace = Effect.fnUntraced(
+    function* (preference: Effect.Effect<Preference, "storage_unavailable">) {
+      status = { ...status, state: "restarting", reason: null };
+      const stopped = yield* stop();
+      const next = yield* runStorage(preference).pipe(
+        Effect.timeoutOrElse({
+          duration: "5 seconds",
+          orElse: () => Effect.fail("storage_unavailable" as const),
+        }),
+        Effect.interruptible,
+        Effect.catchDefect(() => Effect.fail("storage_unavailable" as const)),
+        Effect.result,
+      );
+      if (Result.isSuccess(next)) pending = undefined;
+      return yield* Effect.uninterruptible(applyPreference(stopped, next));
+    },
+    Effect.onInterrupt(() =>
+      Effect.sync(() => {
+        status = { ...status, state: "unavailable", reason: "storage_unavailable" };
       }),
-      Effect.interruptible,
-      Effect.catchDefect(() => Effect.fail("storage_unavailable" as const)),
-      Effect.result,
-    );
-    if (Result.isSuccess(next)) pending = undefined;
-    return yield* Effect.uninterruptible(applyPreference(next));
-  });
+    ),
+  );
   const restart = replace(storage.load).pipe(lock.withPermits(1));
   yield* ServerActivation.forkParked(restart);
-  const setEnabled = Effect.fn("OwnedMemory.setEnabled")(function* (enabled: boolean) {
+  const setEnabled = Effect.fn("OwnedMemory.setEnabled")(function* (
+    enabled: boolean,
+    mode: OwnedMemoryMode = modeOf(enabled),
+  ) {
+    if (enabled !== (mode !== "disabled")) return status;
     if (
       !pending &&
-      status.enabled === enabled &&
+      status.mode === mode &&
       status.state !== "unavailable" &&
       status.state !== "starting"
     )
       return status;
-    return yield* replace(storage.save(enabled).pipe(Effect.as(enabled)));
+    return yield* replace(Effect.suspend(() => storage.save(enabled, mode)).pipe(Effect.as(mode)));
   }, lock.withPermits(1));
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {

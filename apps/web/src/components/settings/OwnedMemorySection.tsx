@@ -7,6 +7,7 @@ import {
   EnvironmentAuthorizationError,
   type EnvironmentId,
   type OwnedMemoryStatus,
+  type OwnedMemoryMode,
 } from "@t3tools/contracts";
 import { Cause, Effect, Option, Schema } from "effect";
 import { AtomRegistry } from "effect/reactivity";
@@ -18,6 +19,16 @@ import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
+import { Radio, RadioGroup } from "../ui/radio-group";
 import { Button } from "../ui/button";
 import { observeMemory, type MemoryControls } from "./ServicesSettingsPanel.logic";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -38,6 +49,7 @@ const mutations = {
 };
 type Mutation = keyof typeof mutations;
 const rejections = {
+  mode: msg("Could not change memory access."),
   restart: msg("Could not restart memory."),
   disable: msg("Could not turn off memory."),
   enable: msg("Could not turn memory back on."),
@@ -55,18 +67,107 @@ const statuses = {
 
 export type OwnedMemoryView =
   | { state: "noEnvironment" | "loading" | "denied" }
-  | { state: "readFailed"; rejected?: { action: Mutation }; refresh: () => void }
+  | { state: "readFailed"; rejected?: { action: Mutation | "mode" }; refresh: () => void }
   | { state: "unsupported" | "unknown"; refresh: () => void }
   | {
       state: keyof typeof statuses;
       restartCount: number | null;
       enabled?: boolean;
+      mode?: OwnedMemoryMode;
+      saveMode?: (mode: OwnedMemoryMode, confirmed?: boolean) => "confirm" | undefined;
       restarted?: boolean;
       reason?: Reason | null;
-      rejected?: { action: Mutation; reason?: Reason | null };
+      rejected?: { action: Mutation | "mode"; reason?: Reason | null };
       actions: Partial<Record<Mutation, () => void>>;
       refresh: () => void;
     };
+
+const modeLabels = {
+  protected: msg({ context: "Ahrena memory" })`Protected`,
+  shared: msg({ context: "Ahrena memory" })`Shared`,
+  disabled: msg({ context: "Ahrena memory" })`Disabled`,
+};
+
+function MemoryAccess({
+  mode,
+  save,
+}: {
+  mode: OwnedMemoryMode;
+  save?: (next: OwnedMemoryMode, confirmed?: boolean) => "confirm" | undefined;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const [choice, choose] = useState(mode);
+  const [confirming, confirm] = useState(false);
+  const warning = gt`Any provider may receive project memory, even when Ahrena cannot block tool calls in advance. External tools may receive it too. Changing access later cannot undo previous disclosures.`;
+  const descriptions = {
+    protected: gt`Default. Only providers whose tool calls Ahrena can block in advance may read project memory.`,
+    shared: warning,
+    disabled: gt`Blocks new access and keeps saved data.`,
+  };
+  const title = gt`Memory access`;
+  if (!save) return <SettingsRow title={title} control={m(modeLabels[mode])} />;
+  return (
+    <div className="space-y-3 px-4 py-3 text-sm">
+      <SettingsRow title={title} control={m(modeLabels[mode])} />
+      <RadioGroup
+        aria-label={title}
+        value={choice}
+        onValueChange={(value) => {
+          if (value === "protected" || value === "shared" || value === "disabled") choose(value);
+        }}
+      >
+        {(["protected", "shared", "disabled"] as const).map((level) => (
+          <label key={level} className="flex cursor-pointer items-start gap-3">
+            <Radio
+              value={level}
+              aria-label={m(modeLabels[level])}
+              aria-describedby={`memory-${level}`}
+            />
+            <span>
+              {m(modeLabels[level])}
+              <span id={`memory-${level}`} className="block text-xs text-muted-foreground">
+                {descriptions[level]}
+              </span>
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
+      <p className="text-xs text-muted-foreground">{gt`Changes affect future access in this environment. Memory may be briefly unavailable during restart.`}</p>
+      <Button
+        size="sm"
+        ref={restoreFocus}
+        disabled={choice === mode}
+        onClick={() => {
+          if (save(choice) === "confirm") confirm(true);
+        }}
+      >{gt`Save`}</Button>
+      <AlertDialog
+        open={confirming}
+        onOpenChange={(open) => {
+          confirm(open);
+          if (!open) choose(mode);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{gt`Share project memory?`}</AlertDialogTitle>
+            <AlertDialogDescription>{warning}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" />}>{gt`Cancel`}</AlertDialogClose>
+            <Button
+              onClick={() => {
+                confirm(false);
+                save("shared", true);
+              }}
+            >{gt`Share memory`}</Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </div>
+  );
+}
 
 function restoreFocus(button: HTMLButtonElement | null) {
   if (!button) return;
@@ -103,7 +204,7 @@ export function OwnedMemorySection({ view }: { view: OwnedMemoryView }): React.J
   const off =
     confirmed?.enabled === false || view.state === "disabled" || view.state === "enabling";
   const choices: Mutation[] = off ? ["enable"] : ["restart", "disable"];
-  const readOnly = confirmed && !choices.some((action) => confirmed.actions[action]);
+  const readOnly = confirmed && !busy && !choices.some((action) => confirmed.actions[action]);
   const message = {
     noEnvironment: gt`Select an environment to check memory.`,
     loading: gt`Checking memory…`,
@@ -157,6 +258,13 @@ export function OwnedMemorySection({ view }: { view: OwnedMemoryView }): React.J
               </span>
             }
           />
+          {view.mode ? (
+            <MemoryAccess
+              key={view.mode}
+              mode={view.mode}
+              {...(view.saveMode && { save: view.saveMode })}
+            />
+          ) : null}
           {view.restarted && view.state === "ready" ? (
             <p role="status" className="px-4 py-2 text-sm">{gt`Memory restarted.`}</p>
           ) : null}
@@ -309,6 +417,11 @@ function EnvironmentMemory({
     mutationStatus(await setEnabled({ environmentId, input: { enabled: true } })),
   );
 
+  const setMode = useStableCallback(async (mode: OwnedMemoryMode) =>
+    mutationStatus(
+      await setEnabled({ environmentId, input: { enabled: mode !== "disabled", mode } }),
+    ),
+  );
   const controls: MemorySource = denied
     ? "denied"
     : !connected
@@ -317,6 +430,7 @@ function EnvironmentMemory({
         ? "loading"
         : {
             read,
+            ...(canToggle && { setMode }),
             actions: { ...(canRestart && { restart }), ...(canToggle && { disable, enable }) },
           };
   return <OwnedMemoryState environmentId={environmentId} controls={controls} />;
@@ -344,6 +458,7 @@ export function OwnedMemoryState({
 function ObservedMemory({ controls }: { controls: MemoryControls }) {
   const {
     read,
+    setMode,
     actions: { restart, disable, enable },
   } = controls;
   const [result, setResult] = useState<{ source: MemoryControls; view: OwnedMemoryView }>();
@@ -351,6 +466,7 @@ function ObservedMemory({ controls }: { controls: MemoryControls }) {
   useLayoutEffect(() => {
     const source = {
       read,
+      ...(setMode && { setMode }),
       actions: {
         ...(restart && { restart }),
         ...(disable && { disable }),
@@ -358,10 +474,11 @@ function ObservedMemory({ controls }: { controls: MemoryControls }) {
       },
     };
     return observeMemory(source, (view) => setResult({ source, view }));
-  }, [read, restart, disable, enable]);
+  }, [read, restart, disable, enable, setMode]);
   const previous = result?.source;
   const matches =
     previous?.read === read &&
+    previous.setMode === setMode &&
     previous.actions.restart === restart &&
     previous.actions.disable === disable &&
     previous.actions.enable === enable;

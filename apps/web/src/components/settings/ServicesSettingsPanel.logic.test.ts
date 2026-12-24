@@ -3,7 +3,7 @@ import type { OwnedMemoryView } from "./OwnedMemorySection";
 
 import { expect, it, vi } from "vite-plus/test";
 
-import { observeMemory } from "./ServicesSettingsPanel.logic";
+import { observeMemory, type MemoryControls } from "./ServicesSettingsPanel.logic";
 
 const ready = {
   state: "ready",
@@ -142,6 +142,88 @@ it("#699 allows only activation when a failed stop leaves memory disabled", asyn
     if (!view || !("actions" in view)) throw new Error("Missing status");
     expect(Object.keys(view.actions)).toEqual(enable ? ["enable"] : []);
     expect(view).toMatchObject({ state: "unavailable", enabled: false, reason: "start_failed" });
+    stop();
+  }
+});
+
+it("#699 requires explicit confirmation, never promotes legacy servers and ignores stale choices", async () => {
+  const setMode = vi.fn(async () => ({ ...ready, mode: "shared" as const }));
+  const show = vi.fn<(view: OwnedMemoryView) => void>();
+  const current = () => {
+    const view = show.mock.lastCall?.[0];
+    if (!view || !("actions" in view)) throw new Error("Missing status");
+    return view;
+  };
+  for (const enabled of [true, false]) {
+    const stop = observeMemory(
+      { read: async () => ({ ...ready, enabled }), actions: {}, setMode },
+      show,
+    );
+    await Promise.resolve();
+    expect(current().mode).toBe(enabled ? "protected" : "disabled");
+    expect(current().saveMode).toBeUndefined();
+    stop();
+  }
+  const controls: MemoryControls = {
+    read: async () => ({ ...ready, mode: "protected" }),
+    actions: {},
+    setMode,
+  };
+  const stop = observeMemory(controls, show);
+  await Promise.resolve();
+  const save = current().saveMode;
+  expect(save?.("shared")).toBe("confirm");
+  expect(setMode).not.toHaveBeenCalled();
+  stop();
+  save?.("shared", true);
+  expect(setMode).not.toHaveBeenCalled();
+  const dispose = observeMemory(controls, show);
+  await Promise.resolve();
+  const apply = current().saveMode;
+  apply?.("protected");
+  expect(setMode).not.toHaveBeenCalled();
+  apply?.("shared", true);
+  apply?.("shared", true);
+  expect(setMode).toHaveBeenCalledExactlyOnceWith("shared");
+  expect(current().state).toBe("restarting");
+  await Promise.resolve();
+  expect(current().mode).toBe("shared");
+  dispose();
+});
+
+it("#699 turns off and reactivates in protected mode without sending a mode to legacy servers", async () => {
+  for (const modern of [false, true]) {
+    const disabled = {
+      ...ready,
+      enabled: false,
+      state: "disabled" as const,
+      ...(modern && { mode: "disabled" as const }),
+    };
+    const enable = vi.fn(async () => ready);
+    const disable = vi.fn(async () => disabled);
+    const setMode = vi.fn(async (mode: "protected" | "shared" | "disabled") =>
+      mode === "disabled" ? disabled : { ...ready, mode },
+    );
+    const show = vi.fn<(view: OwnedMemoryView) => void>();
+    const stop = observeMemory(
+      {
+        read: async () => ({ ...ready, ...(modern && { mode: "shared" as const }) }),
+        actions: { enable, disable },
+        setMode,
+      },
+      show,
+    );
+    await Promise.resolve();
+    for (const action of ["disable", "enable"] as const) {
+      const view = show.mock.lastCall?.[0];
+      if (!view || !("actions" in view)) throw new Error("Missing controls");
+      view.actions[action]?.();
+      await Promise.resolve();
+    }
+    expect(setMode.mock.calls).toEqual(modern ? [["disabled"], ["protected"]] : []);
+    expect(enable).toHaveBeenCalledTimes(modern ? 0 : 1);
+    expect(disable).toHaveBeenCalledTimes(modern ? 0 : 1);
+    expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "protected" }));
     stop();
   }
 });

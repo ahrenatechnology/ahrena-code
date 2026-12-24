@@ -834,7 +834,7 @@ const buildMemory = (start: () => Memory.Instance) =>
       Layer.provide(
         Layer.succeed(Memory.Storage, {
           directory: "/fixture",
-          load: Effect.succeed(true),
+          load: Effect.succeed("shared" as const),
           save: () => Effect.void,
         }),
       ),
@@ -996,7 +996,7 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
     };
     const memory = yield* buildMemory(() => instance);
     yield* TestClock.adjust(0);
-    const imported = Option.getOrThrow(yield* Context.get(memory, Memory.OwnedMemory).getInstance);
+    const owned = Context.get(memory, Memory.OwnedMemory);
     const base = yield* McpSessionRegistry.McpSessionRegistry;
     const dispatch = (command: Parameters<typeof McpGateway.dispatchMemory>[1], target = scope) =>
       McpGateway.dispatchMemory(target, command).pipe(
@@ -1006,12 +1006,23 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
         }),
         Effect.provide(memory),
         Effect.provideService(McpGateway.ImportedMemory, {
-          forSession: () => Effect.succeed(imported),
+          forSession: () => Effect.map(owned.getInstance, Option.getOrUndefined),
         }),
         Effect.provide(Logger.layer([Logger.make(({ message }) => void logs.push(message))])),
       );
     const query = () => dispatch({ operation: "query", query: "local" });
     const write = () => dispatch({ operation: "write", messageId, text });
+    yield* owned.setEnabled(false);
+    assert.deepEqual(yield* query(), { status: "skip" });
+    assert.deepEqual(yield* write(), { status: "skip" });
+    assert.isFalse(written);
+    yield* owned.setEnabled(true, "protected");
+    yield* TestClock.adjust(0);
+    assert.deepEqual(yield* query(), { status: "skip" });
+    assert.deepEqual(yield* dispatch({ operation: "read", path }), { status: "skip" });
+    assert.equal(reads, 0);
+    yield* owned.setEnabled(true, "shared");
+    yield* TestClock.adjust(0);
     assert.deepEqual(yield* query(), { status: "context-only", pages: [] });
     assert.deepEqual(logs, []);
     assert.deepEqual(
@@ -1101,7 +1112,11 @@ it.effect("#697/AC-9 reauthorizes only fresh auto reads on the replacement runti
     let prepared: Memory.Instance | undefined;
     let attempts = 0;
     const base = yield* McpSessionRegistry.McpSessionRegistry;
-    const lookup = McpGateway.readAutoMemory(threadA, scope.thread.providerSessionId, "local").pipe(
+    const prepareLookup = McpGateway.lookupAutoMemory(
+      threadA,
+      scope.thread.providerSessionId,
+      "local",
+    ).pipe(
       Effect.provideService(McpSessionRegistry.McpSessionRegistry, {
         ...base,
         resolve: () => Effect.succeed(scope),
@@ -1134,6 +1149,10 @@ it.effect("#697/AC-9 reauthorizes only fresh auto reads on the replacement runti
           }),
       }),
     );
+    const lookup = Effect.gen(function* () {
+      const deliver = yield* prepareLookup;
+      if (deliver) return yield* deliver;
+    });
     assert.deepEqual(yield* lookup, []);
     fail = true;
     assert.isUndefined(yield* lookup);
@@ -1142,10 +1161,11 @@ it.effect("#697/AC-9 reauthorizes only fresh auto reads on the replacement runti
     pause = true;
     const pending = yield* Effect.forkChild(lookup);
     yield* Deferred.await(entered);
-    yield* owned.setEnabled(false);
+    yield* owned.setEnabled(true, "protected");
+    yield* TestClock.adjust(0);
     assert.isUndefined(yield* lookup);
     body = "second";
-    yield* owned.setEnabled(true);
+    yield* owned.setEnabled(true, "shared");
     yield* TestClock.adjust(0);
     pause = false;
     assert.deepEqual(yield* lookup, [{ path, text: "second" }]);
@@ -1170,5 +1190,14 @@ it.effect("#697/AC-9 reauthorizes only fresh auto reads on the replacement runti
     assert.isUndefined(yield* Fiber.join(stale));
     assert.deepEqual(yield* lookup, [{ path, text: "fresh" }]);
     assert.equal(attempts, 5);
+    const deliver = yield* prepareLookup;
+    assert.isDefined(deliver);
+    yield* owned.setEnabled(true, "protected");
+    yield* TestClock.adjust(0);
+    body = "replacement";
+    yield* owned.setEnabled(true, "shared");
+    yield* TestClock.adjust(0);
+    assert.isUndefined(yield* deliver);
+    assert.deepEqual(yield* lookup, [{ path, text: "replacement" }]);
   }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
 );

@@ -31,7 +31,9 @@ export const layer = Layer.effect(
         )
           return;
         const source = yield* registry.resolveMemorySource(scope);
-        return source?.projectId === thread.projectId ? source : undefined;
+        if (source?.projectId !== thread.projectId) return;
+        // A credential proves project access, not ownership of a legacy Claude directory.
+        return { kind: "absent" as const, projectId: thread.projectId };
       }),
     });
     return ImportedMemory.of({ ...sessions.importedMemory, prepare: sessions.prepare });

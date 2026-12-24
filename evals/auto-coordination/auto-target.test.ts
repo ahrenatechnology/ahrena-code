@@ -72,6 +72,14 @@ describe("autoSystemPrompt", () => {
 });
 
 describe("autoTurnPrompt", () => {
+  it("#430/AC-4 distinguishes an unavailable lookup from an empty result", () => {
+    const unavailable = AUTO_CASES.find((test) => test.id === "auto-memory-unavailable")!;
+    const notice = "cannot read project memory this turn";
+    expect(autoTurnPrompt(unavailable)).toContain(notice);
+    expect(autoTurnPrompt({ ...unavailable, memory: [] })).not.toContain(notice);
+    expect(autoTurnPrompt(unavailable)).toContain(unavailable.turn.text);
+  });
+
   it("#698 supplies memory only on the current request in both transition orders", () => {
     const withPages = { ...baseCase, memory: ["Answer reviews inline."] };
     const prompt = autoSystemPrompt();

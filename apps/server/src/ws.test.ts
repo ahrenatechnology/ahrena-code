@@ -114,6 +114,7 @@ import { assert, expect, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
   AuthEnvironmentScope,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   AuthSessionId,
@@ -193,7 +194,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { Headers, HttpRouter, HttpServer } from "effect/http";
+import { Headers, HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
 import * as Context from "effect/Context";
 import * as Path from "effect/Path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -6297,6 +6298,7 @@ const makeOwnedMemoryClient = Effect.fn("test.makeOwnedMemoryClient")(function* 
 ) {
   let status: OwnedMemory.OwnedMemoryStatus = {
     enabled: true,
+    mode: "protected",
     state: "unavailable",
     restartCount: 1,
     reason: "start_failed",
@@ -6314,10 +6316,12 @@ const makeOwnedMemoryClient = Effect.fn("test.makeOwnedMemoryClient")(function* 
         };
         return status;
       }),
-      setEnabled: (enabled) =>
+      setEnabled: (enabled, mode) =>
         Effect.sync(() => {
+          assert.isDefined(mode);
           status = {
             enabled,
+            mode,
             state: enabled ? "starting" : "disabled",
             restartCount: 0,
             reason: null,
@@ -6347,6 +6351,7 @@ it.effect("#430/AC-3 given an unavailable runtime, restarting reports the new at
     const client = yield* makeOwnedMemoryClient([AuthSettingsWriteScope]);
     expect(yield* client[WS_METHODS.serverRestartOwnedMemory]({})).toEqual({
       enabled: true,
+      mode: "protected",
       state: "restarting",
       restartCount: 2,
       reason: null,
@@ -6361,6 +6366,7 @@ it.effect(
       const client = yield* makeOwnedMemoryClient([AuthOrchestrationReadScope]);
       expect(yield* client[WS_METHODS.serverGetOwnedMemoryStatus]({})).toEqual({
         enabled: true,
+        mode: "protected",
         state: "unavailable",
         restartCount: 1,
         reason: "start_failed",
@@ -6376,11 +6382,30 @@ it.effect(
       for (const enabled of [false, true]) {
         expect(yield* client[WS_METHODS.serverSetOwnedMemoryEnabled]({ enabled })).toEqual({
           enabled,
+          mode: enabled ? "protected" : "disabled",
           state: enabled ? "starting" : "disabled",
           restartCount: 0,
           reason: null,
         });
       }
+    }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.effect(
+  "#696 only an explicit settings choice can share memory and legacy enable restores protection",
+  () =>
+    Effect.gen(function* () {
+      const client = yield* makeOwnedMemoryClient([
+        AuthSettingsWriteScope,
+        AuthOrchestrationReadScope,
+      ]);
+      const set = client[WS_METHODS.serverSetOwnedMemoryEnabled];
+      for (const mode of ["protected", "disabled", "shared"] as const) {
+        const enabled = mode !== "disabled";
+        expect(yield* set({ enabled, mode })).toMatchObject({ enabled, mode });
+        expect((yield* client[WS_METHODS.serverGetOwnedMemoryStatus]({})).mode).toBe(mode);
+      }
+      expect((yield* set({ enabled: true })).mode).toBe("protected");
     }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
 );
 
@@ -6391,7 +6416,13 @@ it.effect(
       const reader = yield* makeOwnedMemoryClient([AuthOrchestrationReadScope]);
       const denied = { _tag: "EnvironmentAuthorizationError" };
       const guest = yield* makeOwnedMemoryClient([]);
-      for (const client of [reader, guest]) {
+      const operator = yield* makeOwnedMemoryClient([AuthOrchestrationOperateScope]);
+      for (const client of [reader, guest, operator]) {
+        expect(
+          yield* Effect.flip(
+            client[WS_METHODS.serverSetOwnedMemoryEnabled]({ enabled: true, mode: "shared" }),
+          ),
+        ).toMatchObject(denied);
         expect(yield* Effect.flip(client[WS_METHODS.serverRestartOwnedMemory]({}))).toMatchObject(
           denied,
         );
@@ -6407,4 +6438,23 @@ it.effect(
         );
       }
     }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.effect("#696 full-access MCP automation cannot enter the memory settings RPC session", () =>
+  Effect.gen(function* () {
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const session = yield* auth.issueMcpClientSession({
+      access: "full-access",
+      peerLink: false,
+      label: "fixture",
+      client: { deviceType: "desktop" },
+    });
+    const request = HttpServerRequest.fromWeb(
+      new Request("http://localhost/ws", {
+        headers: { authorization: `Bearer ${session.token}` },
+      }),
+    );
+    const rejected = yield* Effect.flip(auth.authenticateWebSocketUpgrade(request, "rpc"));
+    expect(rejected._tag).toBe("ServerAuthInvalidCredentialError");
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
 );

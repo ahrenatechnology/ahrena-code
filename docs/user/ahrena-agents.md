@@ -20,7 +20,13 @@ Auto uses the current local server, provider instance and model. Independent tas
 
 ### Project memory in Auto
 
-With project memory enabled, Auto can read private project notes on Claude Code. Other providers, including Codex, do not receive those notes because Ahrena Code cannot yet check all their tool calls before they run. A correction, decision or piece of feedback you state explicitly can still be saved even when Auto cannot read notes on that provider.
+Open **Settings → Memory** on web or desktop and select the environment. **Settings → Integrations** opens the same controls. The setting applies to all clients of that server. Each project keeps its own notes.
+
+- **Protected** is the default. Auto can read notes only with providers whose tool calls Ahrena can block before execution. With other providers, Auto can still save an explicit correction, decision or piece of feedback.
+- **Shared** lets any selected provider receive project memory, even when Ahrena cannot block tool calls in advance. External tools may receive it too. Select **Save** and confirm **Share memory** to allow this. Cancel to keep the current setting.
+- **Disabled** blocks new reads and writes and keeps saved notes. **Turn back on** restores Protected access.
+
+Changes affect future access only. Switching back cannot recall information already sent. Changing access restarts the service, so memory may briefly be unavailable. Check the reported status before trying again after an interruption. Older servers only support turning memory off and back on.
 
 If Auto cannot read project memory, it is instructed to let you know briefly and continue with the conversation. That notice says nothing about whether a note was saved. A search that finds no matching notes produces no warning.
 

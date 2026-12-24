@@ -1240,8 +1240,20 @@ const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, 
   error: Schema.Union([PeerLinkRequestError, EnvironmentAuthorizationError]),
 });
 
-export const OwnedMemoryStatus = Schema.Struct({
+export const OwnedMemoryMode = Schema.Literals(["protected", "shared", "disabled"]);
+export type OwnedMemoryMode = typeof OwnedMemoryMode.Type;
+
+const ownedMemorySettings = Schema.Struct({
   enabled: Schema.Boolean,
+  mode: Schema.optionalKey(OwnedMemoryMode),
+});
+const consistentMemoryMode = Schema.makeFilter<typeof ownedMemorySettings.Type>(
+  ({ enabled, mode }) =>
+    mode === undefined || enabled === (mode !== "disabled") || "Memory mode conflicts with enabled",
+);
+
+export const OwnedMemoryStatus = Schema.Struct({
+  ...ownedMemorySettings.fields,
   state: Schema.Literals(["disabled", "starting", "ready", "restarting", "unavailable"]),
   restartCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   reason: Schema.NullOr(
@@ -1252,7 +1264,7 @@ export const OwnedMemoryStatus = Schema.Struct({
       "storage_unavailable",
     ]),
   ),
-});
+}).check(consistentMemoryMode);
 export type OwnedMemoryStatus = typeof OwnedMemoryStatus.Type;
 
 const WsServerGetOwnedMemoryStatusRpc = Rpc.make(WS_METHODS.serverGetOwnedMemoryStatus, {
@@ -1262,7 +1274,7 @@ const WsServerGetOwnedMemoryStatusRpc = Rpc.make(WS_METHODS.serverGetOwnedMemory
 });
 
 const WsServerSetOwnedMemoryEnabledRpc = Rpc.make(WS_METHODS.serverSetOwnedMemoryEnabled, {
-  payload: Schema.Struct({ enabled: Schema.Boolean }),
+  payload: ownedMemorySettings.check(consistentMemoryMode),
   success: OwnedMemoryStatus,
   error: EnvironmentAuthorizationError,
 });

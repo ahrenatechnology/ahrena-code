@@ -20,12 +20,12 @@ it.effect("rejects redirected data directories and malformed preferences", () =>
   Effect.gen(function* () {
     const { fs, storage, preference, external } = yield* fixture();
     yield* storage.save(false);
-    assert.isFalse(yield* storage.load);
+    assert.strictEqual(yield* storage.load, "disabled");
     yield* fs.writeFileString(preference, "invalid");
     assert.strictEqual(yield* Effect.flip(storage.load), "storage_unavailable");
     assert.isFalse(yield* fs.exists(storage.directory));
     yield* storage.save(true);
-    assert.isTrue(yield* storage.load);
+    assert.strictEqual(yield* storage.load, "protected");
     yield* fs.remove(storage.directory, { recursive: true });
     yield* fs.makeDirectory(external);
     yield* fs.symlink(external, storage.directory);
@@ -45,5 +45,27 @@ it.effect("rejects existing and dangling preference links without touching their
     assert.strictEqual(yield* Effect.flip(storage.save(false)), "storage_unavailable");
     assert.strictEqual(yield* fs.readFileString(external), "true");
     assert.strictEqual(yield* fs.readLink(preference), external);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("defaults to protected and migrates legacy booleans without granting sharing", () =>
+  Effect.gen(function* () {
+    const { fs, storage, preference } = yield* fixture();
+    assert.strictEqual(yield* storage.load, "protected");
+    for (const [legacy, mode] of [
+      ["true", "protected"],
+      ["false", "disabled"],
+    ] as const) {
+      yield* fs.writeFileString(preference, legacy);
+      assert.strictEqual(yield* storage.load, mode);
+      assert.strictEqual(yield* fs.readFileString(preference), mode);
+      assert.strictEqual(yield* storage.load, mode);
+    }
+    yield* storage.save(true, "shared");
+    assert.strictEqual(yield* storage.load, "shared");
+    for (const invalid of ["shared\n", "shared-extra", "\uFEFFshared", ""]) {
+      yield* fs.writeFileString(preference, invalid);
+      assert.strictEqual(yield* Effect.flip(storage.load), "storage_unavailable");
+    }
   }).pipe(Effect.provide(NodeServices.layer)),
 );

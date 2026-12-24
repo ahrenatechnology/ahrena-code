@@ -1,8 +1,10 @@
-import type { OwnedMemoryStatus } from "@t3tools/contracts";
+import type { OwnedMemoryMode, OwnedMemoryStatus } from "@t3tools/contracts";
 import type { OwnedMemoryView } from "./OwnedMemorySection";
 
 type Action = "restart" | "enable" | "disable";
+type Change = Action | "mode";
 export interface MemoryControls {
+  setMode?: (mode: OwnedMemoryMode) => Promise<OwnedMemoryStatus | "rejected">;
   read: () => Promise<OwnedMemoryStatus | "denied" | "unsupported">;
   actions: Partial<Record<Action, () => Promise<OwnedMemoryStatus | "rejected">>>;
 }
@@ -20,21 +22,35 @@ export function observeMemory(
     id: number,
     status: OwnedMemoryStatus,
     restarting = false,
-    rejected?: Action,
+    rejected?: Change,
   ) {
     const changing = status.state === "starting" || status.state === "restarting";
+    const setMode = status.mode ? controls.setMode : undefined;
     const actions: Partial<Record<Action, () => void>> = {};
     const allowed: Action[] =
       status.state === "disabled" || !status.enabled ? ["enable"] : ["restart", "disable"];
     for (const action of allowed) {
-      const perform = controls.actions[action];
+      const perform =
+        setMode && action !== "restart"
+          ? () => setMode(action === "enable" ? "protected" : "disabled")
+          : controls.actions[action];
       if (!perform) continue;
       actions[action] = () => {
         if (!changing && current(id))
           void mutate(action, perform, status.restartCount, actions, id);
       };
     }
+    const mode = status.mode ?? (status.enabled ? "protected" : "disabled");
     show({
+      mode,
+      ...(setMode &&
+        !changing && {
+          saveMode(next: OwnedMemoryMode, confirmed = false) {
+            if (!current(id) || next === mode) return;
+            if (next === "shared" && !confirmed) return "confirm" as const;
+            void mutate("mode", () => setMode(next), status.restartCount, {}, id);
+          },
+        }),
       state: status.state,
       enabled: status.enabled,
       restartCount: status.restartCount,
@@ -51,14 +67,14 @@ export function observeMemory(
     }
   }
 
-  function refresh(id: number, restarting = false, rejected?: Action) {
+  function refresh(id: number, restarting = false, rejected?: Change) {
     if (!current(id)) return;
     clearTimeout(timer);
     show({ state: "loading" });
     void read(restarting, rejected);
   }
 
-  async function read(restarting = false, rejected?: Action) {
+  async function read(restarting = false, rejected?: Change) {
     const id = ++revision;
     let result;
     try {
@@ -79,14 +95,19 @@ export function observeMemory(
   }
 
   async function mutate(
-    action: Action,
+    action: Change,
     perform: NonNullable<MemoryControls["actions"][Action]>,
     restartCount: number,
     actions: Partial<Record<Action, () => void>>,
     previous: number,
   ) {
     const id = ++revision;
-    const states = { restart: "restarting", enable: "enabling", disable: "disabling" } as const;
+    const states = {
+      mode: "restarting",
+      restart: "restarting",
+      enable: "enabling",
+      disable: "disabling",
+    } as const;
     show({ state: states[action], restartCount, actions, refresh: () => refresh(previous) });
     let result;
     try {

@@ -236,8 +236,11 @@ export function privateReadRoots(
   for (const dir of [process.env.CLAUDE_CONFIG_DIR?.trim(), ...(options.claudeConfigDirs ?? [])]) {
     if (dir) protect(NodePath.resolve(options.cwd ?? ".", dir, "projects"));
   }
-  if (options.attachmentsDir !== undefined)
-    protect(NodePath.join(NodePath.dirname(options.attachmentsDir), "owned-memory"));
+  if (options.attachmentsDir !== undefined) {
+    const state = NodePath.dirname(options.attachmentsDir);
+    protect(NodePath.join(state, "owned-memory"));
+    protect(NodePath.join(state, "owned-memory-enabled"));
+  }
   if (checkout !== null) {
     const local = NodePath.join(checkout.real, ".claude", "projects");
     if (exists(local)) protect(local);
