@@ -78,22 +78,24 @@ and permission claims match what the protocol can enforce.
 ## Auto's web-read boundary
 
 Auto picks the URLs it fetches while the turn may hold private text, and a page can steer it. So an
-Auto fetch runs only for an address a person, a search hit or a page handed out, and only if the URL
-carries no memory excerpt, secret or personal data. The decisions are in
+Auto fetch runs only for an address a person wrote, a search of the turn found or a fetch was
+redirected to. The decisions are in
 [`autoOutcome.ts`](../../apps/server/src/ahrena/autoOutcome.ts).
 
 - Only a provider with a pre-tool hook (Claude) enforces this. Other providers' Auto turns are
   unchecked, and so are shell, browser and MCP reads.
 - The checks wrap the answer guard and allow nothing it refuses.
-- Secret and memory checks run before provenance, because the provenance refusal prints the URL and
-  must never print a caught value.
-- A person's message satisfies provenance only; the address is still checked for secrets and memory.
-  Text in a user message that an agent, a schedule or the runtime wrote grants nothing, and neither
-  does an answer to a question, which is stored with the model's question.
-- Provenance comes from structured tool responses, never from a query or prompt the model wrote. A
-  fetched page's text is itself a model's answer to the fetch prompt, so an address in it that repeats
-  the prompt is dropped. Otherwise a page could ask for private text to be printed as its own link.
-- A page can still ask for that text reversed, in base64 or mixed with other path parts.
+- Provenance comes from structured tool responses, never from a query or prompt the model wrote.
+- A link in a fetched page's text grants nothing. That text is a model's answer to the fetch prompt,
+  so a page could have private text printed back as its own link.
+- An address a person wrote or a search found is not checked for memory text, secrets or personal
+  data: the person or the search engine produced it, not the model. A commit hash or an email in it
+  is part of the link. Text in a user message that an agent, a schedule or the runtime wrote grants
+  nothing, and neither does an answer to a question, which is stored with the model's question.
+- A redirect target is still checked, and so is anything else. These checks run before provenance,
+  because the provenance refusal prints the URL and must never print a caught value.
+- An address over 2000 characters is refused before any check, given ones included, and one call has
+  at most 16000 characters of addresses checked. The checks grow with the square of the length.
 
 ## Model manifest
 

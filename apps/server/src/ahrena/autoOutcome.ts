@@ -31,13 +31,11 @@ import {
   resultTexts,
 } from "./webMemory.ts";
 import {
-  carriesRequestText,
   normalizeExcerpt,
   parseWebUrl,
   percentDecoded,
-  repeatsMemory,
+  repeatingMemory,
   urlKey,
-  urlsInPageText,
   urlsInPersonText,
   urlTokensIn,
 } from "./webProvenance.ts";
@@ -1125,12 +1123,13 @@ export function autoAnswerGuardFor(
     : makeAutoRestrictedWriteGuard(cwd, writeRoots, memoryRoot, memoryProject);
 }
 
-// Auto's web-fetch checks, per turn and on every turn kind. A fetch runs only when its address came
-// from a person, a search hit or a page of this turn, and carries no memory text, secret or
-// personal datum. A search is never refused.
+// Auto's web-fetch checks, per turn and on every turn kind. A fetch runs only for an address a
+// person wrote, a search of this turn found or a fetch was redirected to. Only the last is checked
+// for memory text, secrets and personal data: the model produced neither of the others. A search is
+// never refused.
 
 export type AutoWebRefusalReport =
-  | { readonly reason: "sensitive" | "memory" | "provenance"; readonly url: string }
+  | { readonly reason: "sensitive" | "memory" | "provenance" | "length"; readonly url: string }
   | { readonly reason: "check-failed"; readonly operation: string; readonly errorCode: string };
 
 export interface AutoWebBarrierOptions {
@@ -1159,6 +1158,12 @@ interface WebTarget {
   readonly forms: ReadonlyArray<string>;
 }
 
+// The longest address WebFetch is understood to accept; not read from the installed CLI.
+const ADDRESS_LENGTH_LIMIT = 2000;
+
+// The checks grow with the square of an address's length, so one call has only so much text checked.
+const CHECKED_TEXT_LIMIT = 8 * ADDRESS_LENGTH_LIMIT;
+
 // The addresses a call is about to have fetched. An agent's own fetches are judged as they are made.
 function webTargets(toolName: string, toolInput: unknown): ReadonlyArray<WebTarget> {
   const { url, subagent_type, prompt } = recordOf(toolInput);
@@ -1167,7 +1172,7 @@ function webTargets(toolName: string, toolInput: unknown): ReadonlyArray<WebTarg
     return [{ whole: address, forms: [address] }];
   }
   if ((toolName !== "Agent" && toolName !== "Task") || subagent_type !== "web-fetch") return [];
-  return typeof prompt === "string" ? urlTokensIn(prompt) : [];
+  return typeof prompt === "string" ? urlTokensIn(prompt, ADDRESS_LENGTH_LIMIT) : [];
 }
 
 const DECODE_LIMIT = 4;
@@ -1185,10 +1190,18 @@ function decodedForms(text: string): ReadonlyArray<string> | null {
   return null;
 }
 
-// A slug such as `noticia-2026-12-24-governo-anuncia` is long, varied and no secret: each of its
-// parts is a word or a number. A key, hash or UUID mixes letters and digits within a part.
+// A slug such as `13o-salario-quem-tem-direito-em-2026` is long, varied and no secret: its parts
+// are words and numbers, with little that mixes both. A key or hash mixes them throughout; a UUID
+// may not, so its shape is refused by itself.
+const MIXED_SLUG_LIMIT = 15;
+const UUID_SHAPE = /[0-9a-f]{8}(?:[-_+=][0-9a-f]{4}){3}[-_+=][0-9a-f]{12}/i;
+
 const isReadableSlug = (run: string): boolean =>
-  run.split(/[-_+=]+/).every((part) => /^(?:[A-Za-z]*|\d*)$/.test(part));
+  !UUID_SHAPE.test(run) &&
+  run
+    .split(/[-_+=]+/)
+    .filter((part) => !/^(?:[A-Za-z]*|\d*)$/.test(part))
+    .join("").length <= MIXED_SLUG_LIMIT;
 
 // Names that hold `key` or `auth` and carry no credential.
 const PLAIN_PARAMETERS = new Set(["keyword", "keywords", "author", "authors"]);
@@ -1214,14 +1227,20 @@ function carriesSecretOrPersonalData(address: string): boolean {
   });
 }
 
-// The site of a refused address, when the site as written holds none of what was caught.
-function cleanOrigin(address: string, memory: ReadonlyArray<string>): string | null {
+// The authority of an address as written, and the site it names.
+function siteOf(address: string): { readonly origin: string; readonly probe: string } | null {
   const url = parseWebUrl(address);
   const authority = /^\s*https?:\/\/([^/?#]*)/i.exec(address)?.[1];
-  if (url === null || authority === undefined) return null;
-  return carriesSecretOrPersonalData(authority) || repeatsMemory(`https://x/${authority}`, memory)
+  return url === null || authority === undefined
     ? null
-    : url.origin;
+    : { origin: url.origin, probe: `https://x/${authority}` };
+}
+
+// The site of a refused address, when the site as written holds none of what was caught.
+function cleanOrigin(address: string, repeating: ReadonlySet<string>): string | null {
+  const site = siteOf(address);
+  if (site === null || repeating.has(site.probe)) return null;
+  return carriesSecretOrPersonalData(site.probe.slice("https://x/".length)) ? null : site.origin;
 }
 
 const shownUrl = (url: string): string => url.replace(/[`\s]+/g, " ").slice(0, 200);
@@ -1229,23 +1248,31 @@ const shownUrl = (url: string): string => url.replace(/[`\s]+/g, " ").slice(0, 2
 const NEVER_ASK = "never ask the user to send another message for it.";
 
 const unknownUrlRefusal = (url: string): string =>
-  `Refused: ${parseWebUrl(url) === null ? "that web address" : `\`${shownUrl(url)}\``} is not an address this turn was given: no message of the user holds it and no search result or page read in this turn lists it. Search again or open a link from a result; do not build or edit an address; ${NEVER_ASK}`;
+  `Refused: ${parseWebUrl(url) === null ? "that web address" : `\`${shownUrl(url)}\``} is not an address this turn was given: no message of the user holds it, no search result of this turn lists it and no fetch was redirected to it. Search again and open a result; do not build or edit an address; ${NEVER_ASK}`;
 
 const caughtUrlRefusal = (reason: "sensitive" | "memory", origin: string | null): string =>
   `Refused: ${origin === null ? "that web address" : `the address on \`${shownUrl(origin)}\``} ${
     reason === "memory"
       ? "repeats text of a memory file, which must not leave in a URL"
       : "carries what looks like a secret or personal data, which must not leave in a URL"
-  }. Open a link from a search result or a page instead, or answer without this page; do not encode or split the value; ${NEVER_ASK}`;
+  }. Open a link from a search result instead, or answer without this page; do not encode or split the value; ${NEVER_ASK}`;
 
-// The pages a finished call hands out. A search's hits are the structured ones: the query and the
-// commentary beside them are the model's words. A fetched page's text is a model's answer to the
-// fetch prompt, so an address that repeats the prompt is dropped.
-function pagesHandedOut(toolName: string, toolInput: unknown, toolResponse: unknown): string[] {
+const TOO_LONG_REFUSAL = `Refused: that web address is too long to check (over ${ADDRESS_LENGTH_LIMIT} characters), so it was not opened. Use a shorter address from a search result, or answer without this page; ${NEVER_ASK}`;
+
+const TOO_MUCH_TEXT_REFUSAL = `Refused: this call names too much address text to check (over ${CHECKED_TEXT_LIMIT} characters). Name fewer addresses in one call; ${NEVER_ASK}`;
+
+// What a finished call adds to the addresses of the turn. A search's hits are the structured ones:
+// the query and the commentary beside them are the model's words. A fetched page's text is a model's
+// answer to the fetch prompt, so no link in it counts, only a redirect the tool reports.
+function addressesFrom(
+  toolName: string,
+  toolInput: unknown,
+  toolResponse: unknown,
+): { readonly hits: ReadonlyArray<string>; readonly redirects: ReadonlyArray<string> } {
   const response = recordOf(toolResponse);
   if (toolName === "WebSearch") {
     const results = Array.isArray(response.results) ? response.results : [];
-    return results.flatMap((result) => {
+    const hits = results.flatMap((result) => {
       const content = recordOf(result).content;
       return Array.isArray(content)
         ? content.flatMap((hit) => {
@@ -1254,54 +1281,70 @@ function pagesHandedOut(toolName: string, toolInput: unknown, toolResponse: unkn
           })
         : [];
     });
+    return { hits, redirects: [] };
   }
-  const { url: page, prompt } = recordOf(toolInput);
   const { code, result } = response;
-  if (toolName !== "WebFetch" || typeof page !== "string") return [];
-  if (typeof code !== "number" || typeof result !== "string") return [];
+  if (toolName !== "WebFetch" || typeof recordOf(toolInput).url !== "string")
+    return { hits: [], redirects: [] };
+  if (typeof code !== "number" || code < 300 || code >= 400 || typeof result !== "string")
+    return { hits: [], redirects: [] };
   // A redirect the tool did not follow: its report repeats the prompt, so only the first line that
   // names the target is read, and a withheld target grants nothing.
-  if (code >= 300 && code < 400) {
-    const line = /^\s*Redirect URL.*$/m.exec(result)?.[0] ?? "";
-    const target = /:\s+(https?:\/\/\S+)\s*$/.exec(line)?.[1];
-    return target === undefined ? [] : [target];
-  }
-  if (code < 200 || code >= 300) return [];
-  const asked = typeof prompt === "string" ? prompt : "";
-  return urlsInPageText(result, page).filter((url) => !carriesRequestText(url, page, asked));
+  const line = /^\s*Redirect URL.*$/m.exec(result)?.[0] ?? "";
+  const target = /:\s+(https?:\/\/\S+)\s*$/.exec(line)?.[1];
+  return { hits: [], redirects: target === undefined ? [] : [target] };
 }
 
+// Whether any reading of a target is the same request as one of these keys.
+const isAmong = (target: WebTarget, keys: ReadonlySet<string>): boolean =>
+  target.forms.some((form) => {
+    const key = urlKey(form);
+    return key !== null && keys.has(key);
+  });
+
 export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarrier {
-  const learned = new Set<string>();
+  const found = new Set<string>();
+  const redirected = new Set<string>();
   const memory = new Set<string>();
   const remember = (text: string) => memory.add(normalizeExcerpt(text));
 
+  const refuseLength = (refusal: string): string => {
+    options.report?.({ reason: "length", url: "[withheld]" });
+    return refusal;
+  };
+
   const refusalFor = async (targets: ReadonlyArray<WebTarget>): Promise<string | null> => {
-    const remembered = [...memory, ...loadedMemoryIndexes(options).map(normalizeExcerpt)];
-    // Both run before provenance, so that its refusal never prints a caught value.
-    for (const { whole } of targets) {
-      const reason = carriesSecretOrPersonalData(whole)
-        ? "sensitive"
-        : repeatsMemory(whole, remembered)
-          ? "memory"
-          : null;
-      if (reason === null) continue;
-      const origin = cleanOrigin(whole, remembered);
-      options.report?.({ reason, url: origin ?? "[withheld]" });
-      return caughtUrlRefusal(reason, origin);
-    }
-    const given = new Set<string>();
+    // Before anything that costs, or reads, more for a longer address.
+    if (targets.some(({ forms }) => (forms.at(-1) ?? "").length > ADDRESS_LENGTH_LIMIT))
+      return refuseLength(TOO_LONG_REFUSAL);
+    const given = new Set(found);
     for (const text of await options.personTexts())
       for (const url of urlsInPersonText(text)) {
         const key = urlKey(url);
         if (key !== null) given.add(key);
       }
-    const unknown = targets.find(({ forms }) =>
-      forms.every((form) => {
-        const key = urlKey(form);
-        return key === null || (!given.has(key) && !learned.has(key));
-      }),
+    // The model produced none of the given addresses, so only the rest is checked.
+    const checked = targets.filter((target) => !isAmong(target, given));
+    if (checked.length === 0) return null;
+    if (checked.reduce((total, { whole }) => total + whole.length, 0) > CHECKED_TEXT_LIMIT)
+      return refuseLength(TOO_MUCH_TEXT_REFUSAL);
+    const repeating = repeatingMemory(
+      checked.flatMap(({ whole }) => [whole, siteOf(whole)?.probe ?? whole]),
+      [...memory, ...loadedMemoryIndexes(options).map(normalizeExcerpt)],
     );
+    // Both run before provenance, so that its refusal never prints a caught value.
+    for (const { whole } of checked) {
+      const reason = carriesSecretOrPersonalData(whole)
+        ? "sensitive"
+        : repeating.has(whole)
+          ? "memory"
+          : null;
+      if (reason === null) continue;
+      const origin = cleanOrigin(whole, repeating);
+      options.report?.({ reason, url: origin ?? "[withheld]" });
+      return caughtUrlRefusal(reason, origin);
+    }
+    const unknown = checked.find((target) => !isAmong(target, redirected));
     if (unknown === undefined) return null;
     options.report?.({
       reason: "provenance",
@@ -1341,10 +1384,15 @@ export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarri
             resultMayHoldMemory(target, recordOf(toolInput), options.memoryRoot)
           )
             resultTexts(toolResponse).forEach(remember);
-          for (const url of pagesHandedOut(toolName, toolInput, toolResponse)) {
-            const key = urlKey(url);
-            if (key !== null) learned.add(key);
-          }
+          const { hits, redirects } = addressesFrom(toolName, toolInput, toolResponse);
+          for (const [urls, keys] of [
+            [hits, found],
+            [redirects, redirected],
+          ] as const)
+            for (const url of urls) {
+              const key = urlKey(url);
+              if (key !== null) keys.add(key);
+            }
         } catch {
           // A result that cannot be read grants nothing.
         }

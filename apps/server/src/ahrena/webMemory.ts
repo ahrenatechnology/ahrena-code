@@ -70,7 +70,7 @@ const INDIRECT_MEMORY_REACH: ReadonlyArray<RegExp> = [
   /(?<![^\s=])(?:\.\/)?\.claude\/?(?![^\s;|&)])/,
   // A project's memory folder from inside the store. `**/memory` is any tree's, and is left out.
   /(?<![\w.*-])(?:-[\w-]+|\*)\/memory(?![\w.*-])/,
-  /(?:(?<![\w./-])(?:\.\/)?|\$\{?\w+\}?\/)memory\/[^\s;|&]*\.md(?![\w.-])/,
+  /(?:(?<![\w./-])(?:\.\/)?|\$\{?\w+\}?\/)memory\/(?:[^\s;|&]*\.md(?![\w.-])|[^\s;|&/]*\*(?![\w./-]))/,
   // A bare `cd` goes to the home folder.
   /(?:^|[;&|(\n])[ \t]*cd[ \t]*(?=$|[;&|)\n])/,
 ];
@@ -114,6 +114,19 @@ function reachOfMemory(memoryRoot: string, text: string) {
   };
 }
 
+// A search from a folder above the store goes through it.
+const holdsStore = (folder: string, memoryRoot: string): boolean =>
+  !NodePath.relative(NodePath.resolve(folder), memoryRoot).startsWith("..");
+
+// Whether a word of a command is such a folder, a closing slash or glob aside. A relative word is
+// left out: the folder it starts from is the shell's, which is not known here.
+const namesFolderAboveStore = (spelled: string, memoryRoot: string): boolean =>
+  spelled.split(/[\s;&|()<>=]+/).some((word) => {
+    if (!word.startsWith("/")) return false;
+    const folder = word.replace(/(?:\/[^/]*[*?[{][^/]*|\/)+$/, "");
+    return holdsStore(folder || "/", memoryRoot);
+  });
+
 /** Whether a call's result may hold the text of a memory file. */
 export function resultMayHoldMemory(
   toolName: string,
@@ -129,14 +142,17 @@ export function resultMayHoldMemory(
     case "Read":
     case "NotebookRead":
       return isMemory(String(file_path ?? notebook_path ?? ""));
-    case "Bash":
-      return reachOfMemory(memoryRoot, String(command)).reaches;
+    case "Bash": {
+      // A continued line's backslash is not a path.
+      const line = String(command).replace(/\\\n/g, " ");
+      const { spelled, reaches } = reachOfMemory(memoryRoot, line);
+      return reaches || namesFolderAboveStore(spelled, memoryRoot);
+    }
     case "Grep": {
       if (reachOfMemory(memoryRoot, String(glob ?? "")).reaches) return true;
       if (typeof path !== "string") return false;
       const { spelled, reaches } = reachOfMemory(memoryRoot, path);
-      // A folder above the store is searched through it.
-      return reaches || !NodePath.relative(NodePath.resolve(spelled), memoryRoot).startsWith("..");
+      return reaches || holdsStore(spelled, memoryRoot);
     }
     default:
       return false;

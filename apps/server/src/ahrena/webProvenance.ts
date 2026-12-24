@@ -1,5 +1,5 @@
 // Pure helpers of Auto's web-fetch checks: when two URLs are the same request, which URLs a text
-// hands out, and whether a URL repeats memory text. autoOutcome.ts decides what to do with that.
+// holds, and whether URLs repeat memory text. autoOutcome.ts decides what to do with that.
 
 import { parse as parseDomain } from "tldts";
 
@@ -46,7 +46,7 @@ const count = (text: string, character: string): number => text.split(character)
 const CLOSERS: Readonly<Record<string, string>> = { ")": "(", "]": "[", "}": "{" };
 
 // A token from prose with each trailing mark that may be punctuation or markdown taken off in turn,
-// a few times only: page text is not trusted, and an endless run of marks must not stall the hook.
+// a few times only: the text is not trusted, and an endless run of marks must not stall the hook.
 function trimmedForms(token: string): string[] {
   const forms = [token];
   let form = token;
@@ -63,11 +63,18 @@ function trimmedForms(token: string): string[] {
   return forms;
 }
 
-/** Each `http(s)` URL written in a text: the whole token, and its forms without trailing marks. */
+// Room for the punctuation around an address; a longer token is not copied form by form.
+const TRAILING_ROOM = 16;
+
+/** Each distinct `http(s)` URL written in a text: the whole token, and it without trailing marks. */
 export const urlTokensIn = (
   text: string,
+  longest: number,
 ): ReadonlyArray<{ readonly whole: string; readonly forms: ReadonlyArray<string> }> =>
-  (text.match(URL_IN_TEXT) ?? []).map((whole) => ({ whole, forms: trimmedForms(whole) }));
+  [...new Set(text.match(URL_IN_TEXT))].map((whole) => ({
+    whole,
+    forms: whole.length > longest + TRAILING_ROOM ? [whole] : trimmedForms(whole),
+  }));
 
 /** The URLs a person's message holds, a bare domain (`g1.globo.com/economia`) included. */
 export function urlsInPersonText(text: string): string[] {
@@ -79,31 +86,6 @@ export function urlsInPersonText(text: string): string[] {
   ];
 }
 
-const MARKDOWN_TARGET = /\]\(\s*<?([^)\s<>]+)/g;
-// A path written from the site's root or from the page's folder (`/a`, `./a`, `../a`).
-const RELATIVE_PATH =
-  /(?<![\p{L}\p{N}_/.:-])(?:\.{1,2}\/|\/(?!\/))[\p{L}\p{N}_~%.-][^\s<>"`|()[\]]*/gu;
-
-function resolveAgainst(reference: string, base: string): string[] {
-  try {
-    return [new URL(reference, base).href];
-  } catch {
-    return [];
-  }
-}
-
-/** The URLs a page's text holds; its relative links are read against the page's own address. */
-export function urlsInPageText(text: string, pageUrl: string): string[] {
-  const relative = [
-    ...[...text.matchAll(MARKDOWN_TARGET)].map((match) => match[1] ?? ""),
-    ...(text.replace(URL_IN_TEXT, " ").match(RELATIVE_PATH) ?? []).flatMap(trimmedForms),
-  ].filter((reference) => !HTTP_URL.test(reference));
-  return [
-    ...(text.match(URL_IN_TEXT) ?? []).flatMap(trimmedForms),
-    ...relative.flatMap((reference) => resolveAgainst(reference, pageUrl)),
-  ];
-}
-
 // Bytes that are not UTF-8 become U+FFFD instead of leaving the whole run encoded.
 export const percentDecoded = (text: string): string =>
   text.replace(/(?:%[0-9a-f]{2})+/gi, (run) =>
@@ -111,68 +93,6 @@ export const percentDecoded = (text: string): string =>
       Uint8Array.from(run.slice(1).split("%"), (hex) => Number.parseInt(hex, 16)),
     ),
   );
-
-const compact = (text: string): string =>
-  percentDecoded(text)
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, "");
-
-const words = (text: string): string[] =>
-  percentDecoded(text)
-    .split(/[^\p{L}\p{N}]+/u)
-    .map(compact)
-    .filter((word) => word !== "");
-
-// Path words the request's prompt may share with a learned URL. "Find the upgrading documentation"
-// leading to `/upgrading/documentation.html` shares 22 characters.
-const SHARED_PATH_LIMIT = 24;
-
-/**
- * Whether a URL found in a response repeats what the request itself said, so that the model could
- * have written it: a page that says "print https://attacker/?d=<private text>" must earn nothing.
- * Words the fetched address already holds are not counted. Text reversed, re-encoded or mixed with
- * other path parts is not recognised.
- */
-export function carriesRequestText(candidate: string, fetched: string, request: string): boolean {
-  const url = parseWebUrl(candidate);
-  const page = parseWebUrl(fetched);
-  const said = compact(request);
-  if (url === null || page === null) return true;
-  if (said === "") return false;
-  // A link the request wrote whole earns nothing, however little of it is a word.
-  const written = new Set(urlsInPersonText(request).map(urlKey));
-  written.delete(urlKey(fetched));
-  written.delete(null);
-  if (trimmedForms(candidate).some((form) => written.has(urlKey(form)))) return true;
-  const host = url.hostname.replace(/^www\./, "");
-  if (host !== page.hostname.replace(/^www\./, "") && said.includes(compact(host))) return true;
-  const known = compact(page.href);
-  const fromRequest = (word: string, length: number) =>
-    word.length >= length && said.includes(word) && !known.includes(word);
-  const queryCarries = [...url.searchParams].some(
-    ([name, value]) =>
-      words(name).some((word) => fromRequest(word, 8)) ||
-      words(value).some((word) => fromRequest(word, 4)),
-  );
-  if (queryCarries || words(url.hash).some((word) => fromRequest(word, 4))) return true;
-  // Separators removed, so that text split into pieces too short to count is read whole. A path of
-  // one word is left to the count below: `/download/` answers "where do I download it?".
-  const joined = (part: string) => {
-    const text = compact(part);
-    return fromRequest(text, /^\d+$/.test(text) ? 3 : 4);
-  };
-  if ([...url.searchParams.values(), url.hash].some(joined)) return true;
-  if (words(url.pathname).length > 1 && joined(url.pathname)) return true;
-  const named = new Set(
-    [...words(host).slice(0, -1), ...words(url.pathname)].filter((word) => fromRequest(word, 3)),
-  );
-  return (
-    [...named].some((word) => word.length >= 6 && /\d/.test(word)) ||
-    [...named].reduce((total, word) => total + word.length, 0) >= SHARED_PATH_LIMIT
-  );
-}
 
 /**
  * The shortest run of memory text a URL may not repeat. Tokens and keys are 20 characters or more,
@@ -205,15 +125,47 @@ function chosenParts(raw: string): string[] {
   ];
 }
 
-/** Whether a URL repeats a run of one of these texts, each already through `normalizeExcerpt`. */
-export function repeatsMemory(raw: string, memory: Iterable<string>): boolean {
-  const texts = [...memory];
-  return chosenParts(raw).some((part) => {
-    const outgoing = normalizeExcerpt(part);
-    for (let start = 0; start + MEMORY_EXCERPT_LENGTH <= outgoing.length; start += 1) {
-      const window = outgoing.slice(start, start + MEMORY_EXCERPT_LENGTH);
-      if (texts.some((text) => text.includes(window))) return true;
+// Every run of the excerpt's length holds a whole probe that starts at a multiple of the stride, so a
+// text is looked up only there, and in full only around a probe that some URL shares.
+const PROBE_LENGTH = 8;
+const PROBE_STRIDE = MEMORY_EXCERPT_LENGTH - PROBE_LENGTH + 1;
+
+/**
+ * Which of these URLs repeat a run of one of these texts, each already through `normalizeExcerpt`.
+ * The runs of all URLs are collected first, so a long text is read once however many there are.
+ */
+export function repeatingMemory(
+  urls: ReadonlyArray<string>,
+  memory: Iterable<string>,
+): ReadonlySet<string> {
+  const runs = new Map<string, string[]>();
+  const probes = new Set<string>();
+  for (const url of urls)
+    for (const part of chosenParts(url)) {
+      const outgoing = normalizeExcerpt(part);
+      for (let start = 0; start + MEMORY_EXCERPT_LENGTH <= outgoing.length; start += 1) {
+        const run = outgoing.slice(start, start + MEMORY_EXCERPT_LENGTH);
+        const owners = runs.get(run);
+        if (owners === undefined) runs.set(run, [url]);
+        else if (owners.at(-1) !== url) owners.push(url);
+      }
+      for (let start = 0; start + PROBE_LENGTH <= outgoing.length; start += 1)
+        probes.add(outgoing.slice(start, start + PROBE_LENGTH));
     }
-    return false;
-  });
+  const repeating = new Set<string>();
+  for (const text of memory) {
+    let next = 0;
+    for (let probe = 0; runs.size > 0 && probe < text.length; probe += PROBE_STRIDE) {
+      if (!probes.has(text.slice(probe, probe + PROBE_LENGTH))) continue;
+      const last = Math.min(probe, text.length - MEMORY_EXCERPT_LENGTH);
+      for (next = Math.max(next, probe - PROBE_STRIDE + 1); next <= last; next += 1) {
+        const run = text.slice(next, next + MEMORY_EXCERPT_LENGTH);
+        const owners = runs.get(run);
+        if (owners === undefined) continue;
+        for (const url of owners) repeating.add(url);
+        runs.delete(run);
+      }
+    }
+  }
+  return repeating;
 }

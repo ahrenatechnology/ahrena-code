@@ -67,6 +67,39 @@ describe("web memory", () => {
       assert.isFalse(bash(command), command);
   });
 
+  it("#690/AC-4 takes a search from a folder above the memory store for memory text", () => {
+    for (const command of [
+      "cat memory/*",
+      "head memory/note*",
+      'find / -path "*memory*"',
+      "grep -r foo /home",
+      "grep -r foo /home/",
+      "grep -r foo /home/*",
+      "grep -r foo /*",
+      `rg foo ${NodePath.dirname(home)}`,
+      "rg foo / | head",
+      "rg --files $HOME/..",
+      "grep -r --include=*.md foo /home/*/",
+    ])
+      assert.isTrue(bash(command), command);
+  });
+
+  it("#690/AC-4 takes no search of an ordinary folder for memory text", () => {
+    for (const command of [
+      'find . -path "*memory*"',
+      "cat src/memory/*.ts",
+      "cat memory/*.ts",
+      "rg foo /w/repo",
+      "grep -r foo .",
+      "grep -r foo ../src",
+      "ls /w/* /tmp/*.log",
+      "cat /home-notes.txt",
+      "rg foo /w/repo \\\n  --hidden",
+      "curl https://example.com/",
+    ])
+      assert.isFalse(bash(command), command);
+  });
+
   it("#690/AC-4 judges a Grep's path and glob the same way", () => {
     for (const input of [
       { path: projects },
