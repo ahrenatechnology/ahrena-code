@@ -81,6 +81,7 @@ import { HttpRouter, HttpServer } from "effect/http";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
+import * as OwnedMemory from "../src/ahrena/OwnedMemory.ts";
 import { eventStreamResponse } from "../src/eventStreamResponse.ts";
 import * as ServerHttp from "../src/http.ts";
 import * as CommandOutputHub from "../src/orchestration-v2/CommandOutputHub.ts";
@@ -979,6 +980,13 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Ws.TerminalWsRpcGroup,
       );
 
+      const unexpectedMemoryCall = Effect.die("Unexpected owned memory call in wire benchmark");
+      const layerOwnedMemory = Layer.succeed(OwnedMemory.OwnedMemory, {
+        getInstance: unexpectedMemoryCall,
+        getStatus: unexpectedMemoryCall,
+        setEnabled: () => unexpectedMemoryCall,
+        restart: unexpectedMemoryCall,
+      });
       const layerBenchmarkWsRoute = Ws.makeWsRoute((connection) =>
         RpcServer.make(BenchmarkWsRpcGroup, Ws.WS_RPC_SERVER_OPTIONS).pipe(
           Effect.provide(
@@ -988,7 +996,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
                 currentSession: connection.session,
                 settingsClient: connection.settingsClient,
                 directFileAttachments: connection.directFileAttachments,
-              }),
+              }).pipe(Layer.provide(layerOwnedMemory)),
               Ws.layerServerLifecycleAndTelemetryWsRpc(connection.session.sessionId),
               Ws.layerOrchestrationReadWsRpc,
               Ws.layerOrchestrationDispatchWsRpc({
