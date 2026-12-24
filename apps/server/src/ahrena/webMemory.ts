@@ -12,7 +12,7 @@ import {
   isAiMemoryReadTool,
   isMemoryEntryPath,
 } from "./autoMemory.ts";
-import { realRoot } from "./readRoots.ts";
+import { logicalPath, realRoot } from "./readRoots.ts";
 
 const MEMORY_FILE_LIMIT = 1_000_000;
 
@@ -127,17 +127,21 @@ const namesFolderAboveStore = (spelled: string, memoryRoot: string): boolean =>
     return holdsStore(folder || "/", memoryRoot);
   });
 
-/** Whether a call's result may hold the text of a memory file. */
+/** Whether a call's result may hold the text of a memory file. `cwd` is the session's. */
 export function resultMayHoldMemory(
   toolName: string,
   input: Readonly<Record<string, unknown>>,
   memoryRoot: string | undefined,
+  cwd: string | null,
 ): boolean {
   if (isAiMemoryReadTool(toolName)) return true;
   if (memoryRoot === undefined) return false;
   const { file_path, notebook_path, path, glob, command } = input;
-  const isMemory = (word: string) =>
-    isMemoryEntryPath(memoryRoot, word) || canAccessMemoryFile(memoryRoot, word);
+  // Resolved as the guard on built-in reads resolves it: `~`, a relative path and links followed.
+  const isMemory = (word: string) => {
+    const full = logicalPath(word, NodeOS.homedir(), cwd) ?? word;
+    return isMemoryEntryPath(memoryRoot, full) || canAccessMemoryFile(memoryRoot, full);
+  };
   switch (toolName) {
     case "Read":
     case "NotebookRead":
@@ -152,7 +156,7 @@ export function resultMayHoldMemory(
       if (reachOfMemory(memoryRoot, String(glob ?? "")).reaches) return true;
       if (typeof path !== "string") return false;
       const { spelled, reaches } = reachOfMemory(memoryRoot, path);
-      return reaches || holdsStore(spelled, memoryRoot);
+      return reaches || holdsStore(spelled, memoryRoot) || isMemory(path);
     }
     default:
       return false;

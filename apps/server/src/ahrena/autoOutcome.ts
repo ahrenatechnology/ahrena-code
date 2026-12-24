@@ -1468,7 +1468,7 @@ export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarri
     const target = relayed ? relayedTool(toolInput) : toolName;
     if (
       typeof target === "string" &&
-      resultMayHoldMemory(target, recordOf(toolInput), options.memoryRoot)
+      resultMayHoldMemory(target, recordOf(toolInput), options.memoryRoot, options.cwd)
     )
       resultTexts(answered).forEach(remember);
   };

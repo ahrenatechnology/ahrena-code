@@ -3543,6 +3543,14 @@ describe("Auto web-fetch checks", () => {
             { type: "text", text: JSON.stringify({ body: excerpt }) },
           ]),
         (t) => t.barrier.observer.memoryRecall([{ path: note, content: excerpt }]),
+        // Spellings a consult turn may read a memory file by.
+        (t) => t.call("Read", { file_path: NodePath.relative(worktree, note) }, content(excerpt)),
+        (t) => {
+          const link = NodePath.join(root, "alias.md");
+          NodeFS.rmSync(link, { force: true });
+          NodeFS.symlinkSync(note, link);
+          return t.call("Grep", { pattern: "wire", path: link }, { content: excerpt });
+        },
       ] satisfies Array<Parameters<typeof hit>[0]>) {
         const refusal = await hit(load);
         assert.include(refusal, "repeats text of a memory file");

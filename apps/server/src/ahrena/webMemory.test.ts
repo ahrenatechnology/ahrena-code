@@ -15,16 +15,18 @@ describe("web memory", () => {
   });
 
   it("#690/AC-4 takes a read of a memory store, and no other read, for memory text", () => {
-    assert.isTrue(resultMayHoldMemory("mcp__ai-memory__memory_read_page", {}, undefined));
-    assert.isFalse(resultMayHoldMemory("Read", { file_path: "/tmp/notes.md" }, "/no/projects"));
+    assert.isTrue(resultMayHoldMemory("mcp__ai-memory__memory_read_page", {}, undefined, null));
+    assert.isFalse(
+      resultMayHoldMemory("Read", { file_path: "/tmp/notes.md" }, "/no/projects", null),
+    );
   });
 
   const home = NodeOS.homedir();
   const account = NodePath.join(home, ".claude");
   const projects = NodePath.join(account, "projects");
-  const bash = (command: string) => resultMayHoldMemory("Bash", { command }, projects);
+  const bash = (command: string) => resultMayHoldMemory("Bash", { command }, projects, null);
   const grep = (input: Record<string, string>) =>
-    resultMayHoldMemory("Grep", { pattern: "x", ...input }, projects);
+    resultMayHoldMemory("Grep", { pattern: "x", ...input }, projects, null);
 
   it("#690/AC-4 takes a command that reaches the account's memory store for memory text", () => {
     for (const command of [
