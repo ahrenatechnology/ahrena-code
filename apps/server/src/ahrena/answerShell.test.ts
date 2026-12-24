@@ -965,3 +965,78 @@ describe("#662 commands that delete caches, images or devices, or change system 
     "defaults read com.apple.dock",
   ])("allows %j", expectAll("allowed"));
 });
+
+describe("#662 the app's own command line and the other agent CLIs on a direct answer", () => {
+  it.each([
+    "ahrena thread list",
+    "ahrena thread show abc123 --json",
+    "ahrena environment list",
+    "ahrena status --json",
+    "ahrena workflow list",
+    "ahrena workflow show run-1",
+    "ahrena policy show",
+    "ahrena policy check policy.json",
+    "ahrena --help",
+    "ahrena --version",
+    "ahrena thread send --help",
+    "npx ahrena-code@latest thread list",
+    "claude --version",
+    "codex exec --help",
+    // A name that is only a name starts nothing.
+    "pnpm --filter ahrena-code run build",
+    "npm view ahrena-code version",
+    "npm install -g @openai/codex",
+    "pgrep claude",
+    "brew upgrade codex",
+    "docker build -t codex .",
+    "vp run lint apps/server/src/ahrena",
+    "npx oxfmt apps/server/src/provider/claude",
+  ])("allows %j", expectAll("allowed"));
+
+  it.each([
+    "ahrena",
+    "ahrena serve",
+    "ahrena auth session issue --token-only",
+    "ahrena thread configure abc --runtime-mode full-access",
+    "ahrena --base-dir x thread list",
+    "ahrena thread $verb abc",
+    "npx -y ahrena-code@latest auth session issue",
+  ])("needs the ask for %j", expectAll("needs-ask"));
+
+  it.each([
+    'ahrena thread send abc "continue"',
+    'ahrena thread start . "Refactor the API"',
+    'ahrena thread send abc "--help"',
+    "ahrena --base-dir x thread send abc hi",
+    "ahrena thread --x send abc hi",
+    'npx ahrena thread send abc "continue"',
+    "pnpm dlx ahrena-code@0.1.15 thread start . go",
+    "time -p ahrena thread send abc hi",
+    "bash -c 'ahrena thread send abc hi'",
+    "claude -p x",
+    'claude -p "--help me"',
+    "codex exec 'fix it'",
+    "npx @anthropic-ai/claude-code -p x",
+    "node_modules/.bin/claude -p x",
+    "timeout 60 claude",
+  ])("refuses %j as starting or messaging an agent", expectAll("agent"));
+
+  it.each(["ahrena environment unlink abc", "ahrena environment link https://host/pair"])(
+    "refuses %j as another environment",
+    expectAll("environment"),
+  );
+});
+
+describe("#662 version tags, protected branches and start-up folders need the ask", () => {
+  it.each([
+    "git push origin tags/v1.2.3",
+    "git push origin v1.2.3rc1",
+    "git push origin v1.2.3.rc1",
+    "git push origin HEAD:tags/v1.2.3",
+    "git push origin prod",
+    "git push origin deploy",
+    "git push origin release/1.2",
+    "tar -xf x.tar -C ~/.config/systemd/user",
+    "echo x > ~/.config/autostart/a.desktop",
+  ])("needs the ask for %j", expectAll("needs-ask"));
+});

@@ -146,7 +146,8 @@ export function resultMayHoldMemory(
     case "Read":
     case "NotebookRead":
       return isMemory(String(file_path ?? notebook_path ?? ""));
-    case "Bash": {
+    case "Bash":
+    case "Monitor": {
       // A continued line's backslash is not a path.
       const line = String(command).replace(/\\\n/g, " ");
       const { spelled, reaches } = reachOfMemory(memoryRoot, line);

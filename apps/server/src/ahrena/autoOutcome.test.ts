@@ -933,6 +933,7 @@ const ALLOWED_CALLS: ReadonlyArray<Call> = [
 // Destructive or outward-facing: it runs only when the decision records that the person asked.
 const ASKED_CALLS: ReadonlyArray<Call> = [
   bash("rm -rf src"),
+  bash("ahrena auth session issue --token-only"),
   bash("git push --force"),
   bash("git reset --hard"),
   bash("gh pr merge 12 --squash"),
@@ -1013,6 +1014,16 @@ const NEVER_CALLS: ReadonlyArray<readonly [string, Call]> = (
         ["mcp__ahrena-code__ahrena_thread_send", { threadId: "t", environmentId: "other" }],
         relay("ahrena_thread_send", { threadId: "t", environmentId: "other" }),
         relay("delegate_task", { target: { environmentId: "other" } }),
+        ["Bash", { command: "ahrena environment unlink abc" }],
+      ],
+    ],
+    [
+      AUTO_ANSWER_AGENT_REFUSAL,
+      [
+        ["Bash", { command: 'ahrena thread send abc "continue"' }],
+        ["Bash", { command: 'ahrena thread start . "Refactor the API"' }],
+        ["Bash", { command: 'npx ahrena thread send abc "continue"' }],
+        ["Bash", { command: "claude -p x" }],
       ],
     ],
   ] as const
@@ -1267,6 +1278,16 @@ describe("Auto answer turn guard, ahrena_thread_send", () => {
     expect(await makeAutoAnswerGuard(CWD, childrenOf("child-1"))(SEND, input)).toBe(
       AUTO_ANSWER_THREAD_REFUSAL,
     );
+  });
+
+  it("#662 judges a relayed name as the server reads it, trimmed, though the person asked", async () => {
+    const guard = makeAutoAnswerGuard(CWD, childrenOf("child-1"), {
+      requestedOperationalAction: true,
+    });
+    const send = { name: " ahrena_thread_send", arguments: { threadId: "other-top-level" } };
+    expect(await guard(RELAY, send)).toBe(AUTO_ANSWER_THREAD_REFUSAL);
+    const exported = { name: " html_export", arguments: { htmlPath: "a", outputPath: "b" } };
+    expect(await guard(RELAY, exported)).toBe(AUTO_EXPORT_REFUSAL);
   });
 
   it("#232/AC-1 judges the target of a relayed send by its own thread id", async () => {

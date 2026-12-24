@@ -18,6 +18,11 @@ describe("namesProtectedPath", () => {
     "/Users/x/Library/LaunchAgents/a.plist",
     "/Library/LaunchDaemons/a.plist",
     "src/../.git/config",
+    "~/.config/systemd/user",
+    "~/.config/autostart",
+    "~/.config/autostart/a.desktop",
+    "~/.config/environment.d/a.conf",
+    "~/.local/share/systemd/user/a.service",
   ])("protects %j", (path) => {
     expect(namesProtectedPath(path, options)).toBe(true);
   });
@@ -31,6 +36,8 @@ describe("namesProtectedPath", () => {
     ".claude/worktrees/x/src/a.ts",
     "dotfiles/.zshrc",
     "/Users/x/notes/settings.json",
+    "~/.config/systemd/user-preset",
+    "~/.config/autostart.bak/a",
   ])("leaves %j", (path) => {
     expect(namesProtectedPath(path, options)).toBe(false);
   });

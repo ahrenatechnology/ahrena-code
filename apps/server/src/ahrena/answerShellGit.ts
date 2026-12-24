@@ -41,11 +41,14 @@ const DISCARDING = new Set(
 const NESTED = new Set(["stash", "reflog", "worktree", "remote", "submodule"]);
 
 const PROTECTED_BRANCHES = new Set(
-  "main master trunk develop gh-pages production staging release".split(" "),
+  "main master trunk develop gh-pages production prod staging deploy release".split(" "),
 );
+const isProtectedBranch = (name: string): boolean =>
+  PROTECTED_BRANCHES.has(name) || name.startsWith("release/");
 
 // Pushing a version tag starts a release.
-const VERSION = /^v?\d+(\.\d+)+([-+].*)?$/;
+const VERSION = /^v?\d+(\.\d+)+/;
+const TAG_REF = /^(refs\/)?tags\//;
 
 // The branch the remote calls its default, when the repository recorded one.
 function recordedDefault(directory: string | null, remote: string): string | null {
@@ -96,14 +99,16 @@ function gitPush(args: Words, directory: string | null): ShellVerdict {
       if (ref.text.startsWith("+") || ref.text.startsWith(":") || ref.text.includes("*"))
         return true;
       // `tag <name>` pushes a tag.
-      if (ref.text === "tag" || ref.text.split(":").some((side) => VERSION.test(side))) return true;
+      const sides = ref.text.split(":");
+      if (ref.text === "tag" || sides.some((side) => TAG_REF.test(side) || VERSION.test(side)))
+        return true;
       const target = ref.text.slice(ref.text.indexOf(":") + 1).replace(/^(refs\/)?heads\//, "");
       return (
         target === "" ||
         target === "HEAD" ||
         target === "@" ||
         target.startsWith("refs/") ||
-        PROTECTED_BRANCHES.has(target) ||
+        isProtectedBranch(target) ||
         target === recorded
       );
     }),
@@ -185,7 +190,7 @@ function gitCheckout(args: Words, directory: string | null): ShellVerdict {
     operands.some(({ text }) =>
       readable
         ? NodeFS.existsSync(NodePath.resolve(directory, text))
-        : text !== "-" && !PROTECTED_BRANCHES.has(text),
+        : text !== "-" && !isProtectedBranch(text),
     ),
   );
 }

@@ -55,6 +55,11 @@ describe("web memory", () => {
       assert.isTrue(bash(command), command);
   });
 
+  it("#690/AC-4 takes a Monitor's command as a shell command", () => {
+    const command = `cat ${projects}/-w-repo/memory/note.md`;
+    assert.isTrue(resultMayHoldMemory("Monitor", { command }, projects, null));
+  });
+
   it("#690/AC-4 takes no project's own .claude folder or the word memory for memory text", () => {
     for (const command of [
       "cat /w/repo/.claude/worktrees/x/README.md",

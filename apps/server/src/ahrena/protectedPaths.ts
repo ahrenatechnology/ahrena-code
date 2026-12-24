@@ -28,6 +28,14 @@ const HOME_FILES = new Set(
   ).split(" "),
 );
 
+// Folders whose files start programs, each with everything under it.
+const HOME_FOLDERS = [
+  ".config/systemd/user",
+  ".config/autostart",
+  ".config/environment.d",
+  ".local/share/systemd/user",
+];
+
 // Directly in the Claude config directory, whatever its name: the one that holds the memory's root.
 const CONFIG_DIR_FILES = /^(settings[^/]*\.json$|hooks(\/|$)|claude\.md$|\.claude\.json$)/;
 
@@ -48,7 +56,10 @@ function isProtected(
     names.at(-1) === ".mcp.json" ||
     homes.some((home) => {
       const relative = NodePath.relative(home.toLowerCase(), lower);
-      return HOME_FILES.has(relative) || relative.startsWith(".config/systemd/user/");
+      return (
+        HOME_FILES.has(relative) ||
+        HOME_FOLDERS.some((folder) => relative === folder || relative.startsWith(`${folder}/`))
+      );
     }) ||
     configDirs.some((dir) => CONFIG_DIR_FILES.test(NodePath.relative(dir.toLowerCase(), lower)))
   );

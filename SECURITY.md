@@ -104,7 +104,12 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   their name, and writes to files later sessions execute or obey. It does not
   open scripts or build targets, so what they do, including a publish or deploy,
   gets through, as can a URL built from a variable that holds a command's output
-  or a push from a clone of another repository. The thread's runtime mode is the
+  or a push from a clone of another repository. Web-address checks cover WebFetch
+  and the web-fetch agent only: a shell request or an HTML preview is not checked,
+  so text the turn has read can leave in an address. A connector the user set up
+  to reach another Ahrena machine is judged like any other connector, not as a
+  call to another environment, and a delegation with no target still follows the
+  person's default execution machine. The thread's runtime mode is the
   real limit: a new way past the list is a bug, not a crossed boundary, unless
   it also acts above that mode (see 3).
 - A full-access agent can do whatever the user can. Prompt injection that stays

@@ -3,7 +3,8 @@
 import type { ProtectedPathOptions } from "./protectedPaths.ts";
 import { abbreviatesLongOption, type ShellCommand, type ShellWord } from "./readOnlyShell.ts";
 
-export type ShellVerdict = "allowed" | "needs-ask" | "message";
+// "agent" starts or addresses another agent and "environment" reaches another machine's link.
+export type ShellVerdict = "allowed" | "needs-ask" | "message" | "agent" | "environment";
 
 export interface AnswerShellOptions extends ProtectedPathOptions {
   // Ahrena's scratch folder; a working directory directly below it is the chat's scratchpad.
@@ -31,12 +32,11 @@ export interface Context {
 export type Words = ReadonlyArray<ShellWord>;
 export type Rule = (args: Words, context: Context, command: ShellCommand) => ShellVerdict;
 
+// The ones no ask lifts come first.
+const BY_SEVERITY = ["message", "agent", "environment", "needs-ask"] as const;
+
 export const worst = (verdicts: ReadonlyArray<ShellVerdict>): ShellVerdict =>
-  verdicts.includes("message")
-    ? "message"
-    : verdicts.includes("needs-ask")
-      ? "needs-ask"
-      : "allowed";
+  BY_SEVERITY.find((verdict) => verdicts.includes(verdict)) ?? "allowed";
 
 export const ask = (needed: boolean): ShellVerdict => (needed ? "needs-ask" : "allowed");
 

@@ -22,7 +22,7 @@ import {
   type ReadOnlyShellOptions,
 } from "./readOnlyShell.ts";
 import { canAccessMemoryFile, canWriteMemoryFile, isAiMemoryReadTool } from "./autoMemory.ts";
-import { judgeAnswerShell, type AnswerShellOptions } from "./answerShell.ts";
+import { judgeAnswerShell, type AnswerShellOptions, type ShellVerdict } from "./answerShell.ts";
 import { namesProtectedPath } from "./protectedPaths.ts";
 import { judgeExport, makeWritePolicy, pathExists, type WriteRootOptions } from "./writeRoots.ts";
 import { isProtectedBuiltinRead } from "./builtinReads.ts";
@@ -958,12 +958,14 @@ function recordOf(value: unknown): Record<string, unknown> {
 
 export function relayedTool(toolInput: unknown): unknown {
   const fields = recordOf(toolInput);
-  return fields.name ?? fields.toolName ?? fields.tool_name ?? fields.tool;
+  const name = fields.name ?? fields.toolName ?? fields.tool_name ?? fields.tool;
+  // The server trims the name it runs.
+  return typeof name === "string" ? name.trim() : name;
 }
 
 // How a direct answer takes a call: "needs-ask" runs when the decision records that the person asked
 // for the action, and the rest never runs.
-type AnswerCall = "allowed" | "needs-ask" | "message" | "agent" | "environment";
+type AnswerCall = ShellVerdict;
 
 const isRefusedAnswer = (call: AnswerCall, asked: boolean): boolean =>
   call !== "allowed" && !(call === "needs-ask" && asked);

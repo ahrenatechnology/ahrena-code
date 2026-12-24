@@ -80,9 +80,9 @@ import { contains, resolveReal } from "./readRoots.ts";
 export type { AnswerShellOptions, ShellVerdict };
 
 // A refusal list: recoverable work is "allowed"; "needs-ask" destroys, is hard to reverse or reaches
-// another machine or account; "message" speaks in the user's name. A word the parser cannot resolve,
-// where it could turn a listed command into one of those, needs the ask. Scripts and build targets
-// are not opened.
+// another machine or account. "message" speaks in the user's name, and like "agent" and
+// "environment" no ask lifts it. A word the parser cannot resolve, where it could turn a listed
+// command into one of those, needs the ask. Scripts and build targets are not opened.
 
 // Code a command carries, judged as a line of its own.
 function judgeLine(line: string, context: Context): ShellVerdict {
@@ -227,6 +227,38 @@ const kill: Rule = (args) => {
   return ask(!(/^-(0|l|L)$/.test(first) || (first === "-s" && second === "0")));
 };
 
+// `--help` or `--version` after command names alone; after an operand it may be a message's text.
+const onlyDescribes = (args: Words): boolean =>
+  args.length <= 3 &&
+  /^(--help|--version|-h|-v|-V)$/.test(args.at(-1)?.text ?? "") &&
+  args.slice(0, -1).every((arg) => /^[a-z][a-z-]*$/.test(arg.text));
+
+const agentCli: Rule = (args) => (onlyDescribes(args) ? "allowed" : "agent");
+
+const AHRENA_READS =
+  /^(status|(thread|workflow) (list|show)|environment list|policy (show|check))( |$)/;
+
+// The app's own command line: only the named reads run unasked.
+const ahrena: Rule = (args) => {
+  const words = texts(args);
+  if (AHRENA_READS.test(words.join(" ")) || onlyDescribes(args)) return "allowed";
+  // Options may sit between the names, and take values.
+  const follows = (group: string, verbs: RegExp) =>
+    words.includes(group) && words.slice(words.indexOf(group) + 1).some((word) => verbs.test(word));
+  if (follows("thread", /^(send|start)$/)) return "agent";
+  if (follows("environment", /^(link|unlink)$/)) return "environment";
+  return "needs-ask";
+};
+
+// Command lines often named without being run: a workspace, a package, an image, a folder.
+const APP_COMMANDS: Readonly<Record<string, Rule>> = {
+  ahrena,
+  "ahrena-code": ahrena,
+  claude: agentCli,
+  "claude-code": agentCli,
+  codex: agentCli,
+};
+
 const DESTRUCTIVE = (
   "sudo doas su pkill killall shred mkfs shutdown reboot halt poweroff rimraf del-cli " +
   "ssh sftp telnet nc ncat netcat socat ftp lftp gh-pages hub " +
@@ -238,6 +270,7 @@ const DESTRUCTIVE = (
   .split(" ");
 
 const RULES: Readonly<Record<string, Rule>> = {
+  ...APP_COMMANDS,
   ...Object.fromEntries(MESSAGE_SENDERS.map((name) => [name, messageSender])),
   ...Object.fromEntries(DESTRUCTIVE.map((name) => [name, needsAsk])),
   rm,
@@ -386,6 +419,29 @@ const LAUNCHERS = new Set([
 const NAMES_A_VALUE =
   /^(-[IpwFC]|--(package|with|with-requirements|from|workspace|filter|dir|cwd|prefix|python))$/;
 
+// Package manager verbs whose words name packages.
+const NAMES_PACKAGES = new Set(
+  "view info show install i add remove rm uninstall un update upgrade up ls list outdated why link unlink".split(
+    " ",
+  ),
+);
+const LOOKS_UP_NAMES = new Set(["pgrep", "pidof", "man"]);
+
+// Whether the word at `index` only names one of `APP_COMMANDS` to the program before it.
+function onlyNames(program: string, args: Words, index: number): boolean {
+  const { text } = args[index]!;
+  if (LOOKS_UP_NAMES.has(program)) return true;
+  const packages = PACKAGE_RUNNERS.includes(program) || program === "pipx";
+  if (packages && NAMES_PACKAGES.has(subcommand(args, PACKAGE_VALUED))) return true;
+  // A folder, not a program.
+  if (text.includes("/") && !/(^|\/)bin\/[^/]+$|^@(anthropic-ai|openai)\//.test(text)) return true;
+  // Behind a prefix such as `time -p`, no option takes the program as its value.
+  const before = args[index - 1]?.text ?? "";
+  return (
+    !PREFIXES.has(program) && (NAMES_A_VALUE.test(before) || /^(-t|--tag|--name)$/.test(before))
+  );
+}
+
 function launched(program: string, args: Words, input: boolean, context: Context): ShellVerdict {
   const fed: Words = STDIN_ARGUMENTS.has(program)
     ? [{ text: "$stdin", dynamic: true, substituted: true, splits: true }]
@@ -402,6 +458,7 @@ function launched(program: string, args: Words, input: boolean, context: Context
       break;
     const rule = ruleFor(name);
     if (rule === undefined) continue;
+    if (Object.hasOwn(APP_COMMANDS, name) && onlyNames(program, args, index)) continue;
     if (fed.length > 0 && name === "rm") return "needs-ask";
     const command = { words: args, fed: input, redirects: [], writes: [] };
     verdicts.push(rule([...args.slice(index + 1), ...fed], context, command));
