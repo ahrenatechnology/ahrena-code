@@ -10,11 +10,15 @@ const MUTATING_STATEMENT = new RegExp(
     String.raw`(?:(?:insert|update|delete|merge|upsert|create|drop|alter|truncate|rename|grant|revoke|exec|execute|vacuum|reindex|cluster|refresh|lock|set|reset|attach|detach|pragma)\b|replace\b(?!\s*\()|call\s+[\w."]+\s*\(|copy\s+[\w."]+\s*(?:\(|from\b|to\b)|comment\s+on\b|load\s+(?:data|xml|extension)\b|do\s*(?:\$|'|language\b))`,
   "i",
 );
-// A statement that can go on to write without a separator (`SELECT 1 DELETE FROM a`, `MATCH (n)
-// DETACH DELETE n`), and the words that do it. An opener counts anywhere, so none hides behind a
-// comment; MySQL runs what is inside `/*!`.
-const OPENS_STATEMENT =
-  /\b(?:select|with|explain|begin|declare|if|while|print|waitfor|return|match|optional|unwind|foreach|call|load|start|cypher|profile|use|from|values|table)\b|\/\*M?!/i;
+// A statement that can go on to write without a separator (`SELECT 1 DELETE FROM a`), and the words
+// that do it. An everyday English word opens one only at STATEMENT_START; the others count anywhere,
+// so none hides behind a comment. MySQL runs what is inside `/*!`.
+const OPENS_STATEMENT = new RegExp(
+  String.raw`\b(?:select|explain|declare|unwind|foreach|waitfor|cypher)\b|\/\*M?!|` +
+    STATEMENT_START +
+    String.raw`(?:with|from|use|if|match|start|load|call|return|table|values|while|print|optional|profile|begin)\b`,
+  "i",
+);
 const WRITE_WORD =
   /\b(?:(?:insert|update|delete|merge|upsert|truncate|drop|alter|create|into|set|remove|exec|execute|grant|revoke|rename|attach|detach|vacuum|reindex)\b|replace\b(?!\s*\())/i;
 const GRAPHQL_MUTATION = /(?:^|[;(){},\n\r]|\*\/)[^\S\n\r]*mutation\b\s*(?:\w+\s*)?[({@]/i;
