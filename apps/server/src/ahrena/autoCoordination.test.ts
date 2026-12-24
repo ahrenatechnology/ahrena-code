@@ -314,7 +314,7 @@ describe("Auto routing prompts", () => {
     const instructions = autoInstructions("/root", "person-facing");
     expect(router).toContain(rule);
     expect(instructions).toContain(rule);
-    expect(router).toContain("reached only through Athena");
+    expect(router).toContain("otherwise the work goes to a listed specialist");
     expect(instructions).toContain("delegate it to Athena (ahrena-engineering-development:athena)");
     const scope = "a listed executor such as Helios takes work directly when its card fits";
     expect(router).toContain(scope);
