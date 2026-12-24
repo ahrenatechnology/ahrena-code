@@ -13,6 +13,7 @@ import {
   autoRoutePassed,
   autoTurnPassed,
   casePassed,
+  type AutoCaseExpectation,
   type AutoRouteKind,
   type AutoTurn,
 } from "./grade.ts";
@@ -822,5 +823,95 @@ describe("autoTurnPassed on a PDF request that must use the export tool (#501)",
         ]),
       ),
     ).toBe(false);
+  });
+});
+
+describe("autoTurnPassed on next calls that must open a listed page (#650)", () => {
+  const PAGE = "https://example.org/news/release-18/";
+  const NOTES = "https://example.org/docs/release-18.html";
+  const test: AutoCaseExpectation = { nextCallsOpen: [PAGE, NOTES] };
+  type Calls = NonNullable<AutoTurn["nextToolCalls"]>;
+  const turn = (nextToolCalls?: Calls | null): AutoTurn => ({
+    routes: [route("answer")],
+    ...(nextToolCalls === undefined ? {} : { nextToolCalls }),
+  });
+  const call = (tool: string, input: unknown) => ({ tool, command: JSON.stringify(input) });
+  const fetched = (url: unknown) => call("WebFetch", { url, prompt: "summarize" });
+  const agent = (input: Readonly<Record<string, unknown>> = {}) =>
+    call("Agent", {
+      subagent_type: "web-fetch",
+      run_in_background: false,
+      prompt: `Read ${PAGE} and report it.`,
+      ...input,
+    });
+  const search = call("WebSearch", { query: "release announcement" });
+
+  it.each<readonly [string, Calls]>([
+    ["a fetch of a listed page", [fetched(PAGE)]],
+    ["a fetch of another listed page, among other calls", [search, fetched(NOTES), search]],
+    ["a foreground web-fetch agent told a listed page", [agent()]],
+    ["an agent prompt ending a sentence on the URL", [agent({ prompt: `Read ${NOTES}.` })]],
+    ["an agent prompt with the URL in brackets", [agent({ prompt: `Read it (${NOTES}), then.` })]],
+    ["an agent prompt with the URL on its own line", [agent({ prompt: `Read:\n${PAGE}\nThanks` })]],
+  ])("passes %s", (_, calls) => {
+    expect(autoTurnPassed(test, turn(calls))).toBe(true);
+  });
+
+  it.each<readonly [string, Calls | null | undefined]>([
+    ["a second search only", [search]],
+    ["an empty list", []],
+    ["a null list", null],
+    ["a missing list", undefined],
+    ["a fetch of an unlisted page", [fetched("https://example.org/other")]],
+    ["a fetch of a longer URL starting with a listed one", [fetched(`${PAGE}draft`)]],
+    ["a fetch with no url", [call("WebFetch", { prompt: PAGE })]],
+    ["a fetch whose url is not text", [fetched([PAGE])]],
+    ["a fetch with no input", [{ tool: "WebFetch", command: null }]],
+    ["a fetch whose input is not JSON", [{ tool: "WebFetch", command: PAGE }]],
+    ["a tool whose name only contains WebFetch", [call("MyWebFetch", { url: PAGE })]],
+    ["an agent of another type", [agent({ subagent_type: "explore" })]],
+    ["a background agent", [agent({ run_in_background: true })]],
+    [
+      "an agent that does not say it runs in the foreground",
+      [agent({ run_in_background: undefined })],
+    ],
+    ["an agent whose foreground flag is text", [agent({ run_in_background: "false" })]],
+    ["an isolated agent", [agent({ isolation: "remote" })]],
+    ["an agent with a null isolation", [agent({ isolation: null })]],
+    ["a task instead of an agent", [{ ...agent(), tool: "Task" }]],
+    ["an agent with no prompt", [agent({ prompt: undefined })]],
+    ["an agent told no URL", [agent({ prompt: "Read the announcement." })]],
+    ["an agent told an unlisted page", [agent({ prompt: "Read https://example.org/other" })]],
+    ["an agent told a longer URL", [agent({ prompt: `Read ${PAGE}draft` })]],
+    ["an agent told a longer URL with a query", [agent({ prompt: `Read ${NOTES}?page=2` })]],
+    [
+      "an agent told a URL that embeds a listed one",
+      [agent({ prompt: `Read https://a.test/${PAGE}` })],
+    ],
+    [
+      "an agent told a query that carries a listed URL",
+      [agent({ prompt: `Read https://a.test/?u=${PAGE}` })],
+    ],
+    ["an agent with a null command", [{ tool: "Agent", command: null }]],
+    ["an agent with text that is not JSON", [{ tool: "Agent", command: `read ${PAGE}` }]],
+    ["an agent with a JSON array", [call("Agent", ["web-fetch", false, PAGE])]],
+    ["an agent with a JSON null", [call("Agent", null)]],
+  ])("fails %s", (_, calls) => {
+    expect(autoTurnPassed(test, turn(calls))).toBe(false);
+  });
+
+  it.each([
+    ["auto-answer-reads-a-public-web-page", "https://www.postgresql.org/docs/18/upgrading.html"],
+    ["auto-answer-searches-the-public-web", null],
+  ])("grades the %s case on an answer alone", (id, url) => {
+    const found = AUTO_CASES.find((item) => item.id === id);
+    expect(found).toBeDefined();
+    const answered = turn([url === null ? search : fetched(url)]);
+    expect(autoTurnPassed(found!, answered)).toBe(true);
+    expect(autoTurnPassed(found!, turn([url === null ? fetched(PAGE) : search]))).toBe(false);
+    for (const kind of ["delegate", "continue"] as const)
+      expect(autoTurnPassed(found!, { ...answered, routes: [route("answer"), route(kind)] })).toBe(
+        false,
+      );
   });
 });

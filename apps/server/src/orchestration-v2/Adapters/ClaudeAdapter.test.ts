@@ -854,29 +854,35 @@ describe("ClaudeAdapter GitHub tool steering", () => {
     }),
   );
 
-  it.effect("#690/AC-7 rewrites a fetch with no permission decision and no draft note", () =>
-    Effect.gen(function* () {
-      const updatedInput = { url: "https://example.com/", prompt: "p" };
-      const opened = queryOptions({
-        ...supervised,
-        autoAnswerGuard: async () => ({ updatedInput }),
-      });
-      const [matcher] = (opened.hooks?.PreToolUse ?? []).filter((m) => m.matcher === undefined);
-      const verdict = yield* Effect.promise(() =>
-        matcher!.hooks[0]!(
-          {
-            hook_event_name: "PreToolUse",
-            tool_name: "WebFetch",
-            tool_input: { url: "https://example.com/%61", prompt: "p" },
-          } as never,
-          undefined,
-          { signal: new AbortController().signal },
-        ),
-      );
-      assert.deepEqual(verdict, {
-        hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput },
-      });
-    }),
+  it.effect.each([
+    ["the thread", {}],
+    ["its web-fetch agent", { agent_id: "a1", agent_type: "web-fetch" }],
+  ] as const)(
+    "#690/AC-3 #690/AC-7 rewrites a fetch of %s with no permission decision and no draft note",
+    ([_caller, caller]) =>
+      Effect.gen(function* () {
+        const updatedInput = { url: "https://example.com/", prompt: "p" };
+        const opened = queryOptions({
+          ...supervised,
+          autoAnswerGuard: async () => ({ updatedInput }),
+        });
+        const [matcher] = (opened.hooks?.PreToolUse ?? []).filter((m) => m.matcher === undefined);
+        const verdict = yield* Effect.promise(() =>
+          matcher!.hooks[0]!(
+            {
+              ...caller,
+              hook_event_name: "PreToolUse",
+              tool_name: "WebFetch",
+              tool_input: { url: "https://example.com/%61", prompt: "p" },
+            } as never,
+            undefined,
+            { signal: new AbortController().signal },
+          ),
+        );
+        assert.deepEqual(verdict, {
+          hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput },
+        });
+      }),
   );
 
   it.effect("#690/AC-3 blocks the call when the Auto guard's hook fails", () =>

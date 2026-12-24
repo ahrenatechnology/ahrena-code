@@ -433,7 +433,7 @@ describe("Auto restricted texts by provider driver", () => {
     );
   });
 
-  it("#494/AC-7 keeps the read-only lookups in the text for another provider", () => {
+  it("#494/AC-7 #650/AC-3 keeps the reads in the text for another provider", () => {
     for (const text of [
       withheld.answerRefusal,
       withheld.coordinationNoAction,
@@ -442,6 +442,16 @@ describe("Auto restricted texts by provider driver", () => {
       expect(text).toContain("read-only shell lookups");
       expect(text).toContain("aws describe-* and list-* operations");
     }
+    const webAgent = "WebFetch, WebSearch or the web-fetch agent with run_in_background: false";
+    for (const text of [offered.answerRefusal, withheld.answerRefusal])
+      expect(text).toContain(`public web pages with ${webAgent}`);
+    expect(autoInstructions("/root", "person-facing")).toContain(
+      `A direct answer may also read public web content with ${webAgent}.`,
+    );
+    // A web read counts as specialist work after these turns, so their texts must not offer it.
+    for (const texts of [offered, withheld])
+      for (const [key, text] of Object.entries(texts))
+        if (key !== "answerRefusal") expect(text).not.toContain("WebFetch");
   });
 
   it("#494/AC-7 offers user files in every restricted text for the Claude driver", () => {

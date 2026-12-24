@@ -477,6 +477,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly runtimeIdleTimeoutMs?: number;
     readonly hangSessionScopeClose?: boolean;
     readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+    readonly started?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>;
     readonly resumed?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterResumeTurnInput>>;
     readonly compacted?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>;
     readonly prepareCompaction?: ProviderAdapter.ProviderAdapterSessionRuntime["prepareCompaction"];
@@ -642,7 +643,11 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
               ),
               Effect.as(threadInput.providerThread),
             ),
-          startTurn: () => options.startTurn ?? Effect.void,
+          startTurn: (turnInput) =>
+            (options.started === undefined
+              ? Effect.void
+              : Ref.update(options.started, (inputs) => [...inputs, turnInput])
+            ).pipe(Effect.andThen(options.startTurn ?? Effect.void)),
           resumeTurn: (resumeInput) =>
             (options.resumed === undefined
               ? Effect.void
@@ -751,6 +756,7 @@ function layerTest(input: {
   readonly runtimeIdleTimeoutMs?: number;
   readonly hangSessionScopeClose?: boolean;
   readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+  readonly started?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>;
   readonly resumed?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterResumeTurnInput>>;
   readonly compacted?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>;
   readonly prepareCompaction?: ProviderAdapter.ProviderAdapterSessionRuntime["prepareCompaction"];
@@ -835,6 +841,7 @@ function layerTest(input: {
         ? {}
         : { hangSessionScopeClose: input.hangSessionScopeClose }),
       ...(input.startTurn === undefined ? {} : { startTurn: input.startTurn }),
+      ...(input.started === undefined ? {} : { started: input.started }),
       ...(input.resumed === undefined ? {} : { resumed: input.resumed }),
       ...(input.compacted === undefined ? {} : { compacted: input.compacted }),
       ...(input.prepareCompaction === undefined
@@ -4174,12 +4181,12 @@ it.effect.each([
   }),
 );
 
-it.effect(
-  "#232/AC-1 refuses to start an answer-guarded Auto turn on a provider that cannot enforce the guard",
-  () =>
+it.effect.each([false, true])(
+  "#232/AC-1 #650/AC-1 starts an answer-guarded Auto turn only with an enforced guard, which checks its fetches (enforced: %s)",
+  (enforced) =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
-      const started = yield* Ref.make(0);
+      const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
       yield* Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -4265,22 +4272,61 @@ it.effect(
               createdBy: "user",
               creationSource: "server",
               messageId,
-              text: "What is the status?",
+              text: "What does https://example.com/given say?",
               attachments: [],
             },
             modelSelection,
             runtimePolicy,
           }),
         );
-        assert.isTrue(Exit.isFailure(exit));
-        assert.include(JSON.stringify(exit), AUTO_ANSWER_GUARD_UNENFORCED);
-        assert.equal(yield* Ref.get(started), 0);
+        if (!enforced) {
+          assert.isTrue(Exit.isFailure(exit));
+          assert.include(JSON.stringify(exit), AUTO_ANSWER_GUARD_UNENFORCED);
+          assert.deepEqual(yield* Ref.get(started), []);
+          return;
+        }
+        assert.isTrue(Exit.isSuccess(exit), JSON.stringify(exit));
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "message.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: messageId,
+                threadId,
+                runId,
+                nodeId: null,
+                role: "user",
+                text: "What does https://example.com/given say?",
+                attachments: [],
+                streaming: false,
+                createdBy: "user",
+                creationSource: "web",
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+        const guard = (yield* Ref.get(started))[0]?.autoAnswerGuard;
+        assert.isDefined(guard);
+        const fetches = (url: string) =>
+          Effect.promise(() => guard!("WebFetch", { url, prompt: "summarise" }));
+        assert.isNull(yield* fetches("https://example.com/given"));
+        assert.include(
+          (yield* fetches("https://example.com/other")) ?? "",
+          "Refused (check: provenance)",
+        );
+        // The answer guard is inside the web checks.
+        assert.isString(yield* Effect.promise(() => guard!("Task", {})));
       }).pipe(
         Effect.provide(
           layerTest({
             state,
-            startTurn: Ref.update(started, (count) => count + 1),
-            enforcesAutoAnswerGuard: false,
+            started,
+            enforcesAutoAnswerGuard: enforced,
           }).pipe(
             Layer.provideMerge(
               ServerConfig.layerTest("/workspace", { prefix: "auto-answer-unenforced-" }).pipe(

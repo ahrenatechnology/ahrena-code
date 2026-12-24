@@ -40,6 +40,7 @@ import {
   hasAutoSpecialistAction,
   isAutoSpecialistAction,
   makeAutoAnswerGuard,
+  type AutoAnswerGuard,
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
   makeAutoWebBarrier,
@@ -927,17 +928,41 @@ describe("Auto answer turn guard", () => {
 
 describe("Auto answer turn guard, built-in tools", () => {
   // Any built-in the guard does not list is refused; Bash is judged by its command, below.
-  it.each([["a tool nobody listed", "SomethingNew", {}]])(
-    "#232/AC-1 refuses %s",
-    async (_shape, name, input) => {
-      const reason = await makeAutoAnswerGuard(CWD, noChildren)(name, input);
-      expect(reason).toBe(AUTO_ANSWER_REFUSAL);
-      expect(reason).toContain("delegate_task");
-    },
-  );
+  it.each([
+    ["a tool nobody listed", "SomethingNew", {}],
+    ["another agent", "Agent", { subagent_type: "general-purpose", run_in_background: false }],
+    ["an agent with no type", "Agent", { run_in_background: false }],
+    [
+      "a remote web-fetch agent",
+      "Agent",
+      { subagent_type: "web-fetch", isolation: "remote", run_in_background: false },
+    ],
+    [
+      "a background web-fetch agent",
+      "Agent",
+      { subagent_type: "web-fetch", run_in_background: true },
+    ],
+    ["a web-fetch agent that omits run_in_background", "Agent", { subagent_type: "web-fetch" }],
+    [
+      "a web-fetch agent with a string for run_in_background",
+      "Agent",
+      { subagent_type: "web-fetch", run_in_background: "false" },
+    ],
+    ["a task typed web-fetch", "Task", { subagent_type: "web-fetch" }],
+    ["a skill", "Skill", { skill: "web-fetch" }],
+  ])("#232/AC-1 #650/AC-2 refuses %s", async (_shape, name, input) => {
+    const reason = await makeAutoAnswerGuard(CWD, noChildren)(name, input);
+    expect(reason).toBe(AUTO_ANSWER_REFUSAL);
+    expect(reason).toContain("delegate_task");
+  });
 
-  it("#232/AC-1 lets a read built-in run", async () => {
-    expect(await makeAutoAnswerGuard(CWD, noChildren)("Read", { file_path: "/w/a.ts" })).toBeNull();
+  it.each([
+    ["Read", { file_path: "/w/a.ts" }],
+    ["WebFetch", { url: "https://example.com", prompt: "summarize" }],
+    ["WebSearch", { query: "effect layers" }],
+    ["Agent", { subagent_type: "web-fetch", run_in_background: false, prompt: "read it" }],
+  ])("#232/AC-1 #650/AC-1 lets the read built-in %s run", async (name, input) => {
+    expect(await makeAutoAnswerGuard(CWD, noChildren)(name, input)).toBeNull();
   });
 
   it("#232/AC-1 keeps delegate_task allowed", async () => {
@@ -2852,7 +2877,11 @@ describe("Auto answer turn with an approved send", () => {
 });
 
 describe("Auto web-fetch checks", () => {
-  const turn = (messages: string[] = [], options: Partial<AutoWebBarrierOptions> = {}) => {
+  const turn = (
+    messages: string[] = [],
+    options: Partial<AutoWebBarrierOptions> = {},
+    inner?: AutoAnswerGuard,
+  ) => {
     const reports: AutoWebRefusalReport[] = [];
     const barrier = makeAutoWebBarrier({
       personTexts: async () => messages,
@@ -2861,7 +2890,7 @@ describe("Auto web-fetch checks", () => {
       report: (report) => reports.push(report),
       ...options,
     });
-    const guard = barrier.guard();
+    const guard = barrier.guard(inner);
     // A call as the provider runs it: the guard, then the result when it was let through.
     const call = async (name: string, input: unknown, response?: unknown) => {
       const verdict = await guard(name, input);
@@ -2921,11 +2950,78 @@ describe("Auto web-fetch checks", () => {
     target: string,
     messages: string[] = [],
     options: Partial<AutoWebBarrierOptions> = {},
+    inner?: AutoAnswerGuard,
   ) => {
-    const t = turn([START, ...messages], options);
+    const t = turn([START, ...messages], options, inner);
     await t.fetch(START, "x", page(START, `Redirect URL: ${target}`, 301));
     return t;
   };
+
+  // An `answer` turn's guard is the web checks around the answer guard.
+  const answerGuard = () => makeAutoAnswerGuard(null, async () => false);
+  const answerTurn = (messages: string[] = [], options: Partial<AutoWebBarrierOptions> = {}) =>
+    turn(messages, options, answerGuard());
+
+  describe("web reads on an answer turn", () => {
+    const given = "https://given.example/article";
+    const unknown = "https://unknown.example/article";
+
+    it("#650/AC-1 #690/AC-3 opens a page a person wrote, from the thread and the web-fetch agent", async () => {
+      const { fetch, agent, reports } = answerTurn([`read ${given}`]);
+      assert.isNull(await fetch(given));
+      assert.isNull(await agent(`Read ${given}`));
+      assert.deepEqual(reports, []);
+    });
+
+    it("#650/AC-1 #690/AC-9 #690/AC-10 searches, and is granted the hits, not the query", async () => {
+      const { call, fetch } = answerTurn();
+      assert.isNull(
+        await call("WebSearch", { query: unknown }, search(unknown, ["https://hit.example/"])),
+      );
+      assert.isNull(await fetch("https://hit.example/"));
+      assert.include(await fetch(unknown), "Refused (check: provenance)");
+    });
+
+    it("#650/AC-1 #690/AC-3 refuses an address nobody gave, from the thread and the web-fetch agent", async () => {
+      const { fetch, agent, reports } = answerTurn([`read ${given}`]);
+      for (const refusal of [await fetch(unknown), await agent(`Read ${given} and ${unknown}`)]) {
+        assert.include(refusal, "Refused (check: provenance)");
+        assertHidden(refusal, reports, ["unknown.example"]);
+      }
+      assert.deepEqual(reports, [{ reason: "provenance" }, { reason: "provenance" }]);
+    });
+
+    it.each([
+      ["host", `https://${fullWidth("zebra")}.example/p`],
+      // Built by concatenation so that no secret scanner reads it.
+      ["sensitive", `https://zebra.example/cb?code=${["gh", "p_", "a1B2c3D4e5F6g7H8"].join("")}`],
+    ] as const)(
+      "#650/AC-1 #690/AC-8 refuses a redirect target by the %s check",
+      async (check, target) => {
+        const { fetch, reports } = await redirectedTo(target, [], {}, answerGuard());
+        const refusal = await fetch(target);
+        assert.include(refusal, `Refused (check: ${check})`);
+        assert.deepEqual(reports, [{ reason: check }]);
+        assertHidden(refusal, reports, ["zebra", new URL(target).hostname, "a1B2c3D4"]);
+      },
+    );
+
+    it.each([
+      ["in the background", { subagent_type: "web-fetch", run_in_background: true }],
+      [
+        "in isolation",
+        { subagent_type: "web-fetch", run_in_background: false, isolation: "remote" },
+      ],
+      ["of another type", { subagent_type: "general-purpose", run_in_background: false }],
+    ])("#650/AC-2 refuses an agent %s before the web checks", async (_shape, input) => {
+      const { call, reports } = answerTurn([given]);
+      assert.strictEqual(
+        await call("Agent", { ...input, prompt: `Read ${given}` }),
+        AUTO_ANSWER_REFUSAL,
+      );
+      assert.deepEqual(reports, []);
+    });
+  });
 
   describe("web fetch provenance", () => {
     it("#690/AC-3 refuses an address no person wrote, no search found and no redirect named", async () => {
@@ -3030,15 +3126,6 @@ describe("Auto web-fetch checks", () => {
       assert.deepEqual(await barrier.guard()("WebFetch", { url: "https://example.com/%6Fk" }), {
         updatedInput: { url: "https://example.com/ok" },
       });
-    });
-
-    it("#690/AC-3 leaves an answer turn refusing WebFetch and the web-fetch agent", async () => {
-      const { barrier } = turn(["https://example.com/ok"]);
-      const guard = barrier.guard(makeAutoAnswerGuard(null, async () => false));
-      assert.isString(await guard("WebFetch", { url: "https://example.com/ok" }));
-      assert.isString(
-        await guard("Agent", { subagent_type: "web-fetch", run_in_background: false }),
-      );
     });
 
     it("#690/AC-7 allows another writing of the same request, and sends the given one", async () => {
@@ -3539,6 +3626,16 @@ describe("Auto web-fetch checks", () => {
         const refusal = await hit(load);
         assert.include(refusal, "repeats text of a memory file");
         assert.notInclude(refusal?.toLowerCase(), "orchid");
+      }
+    });
+
+    it("#650/AC-1 #690/AC-4 an answer turn refuses memory text it read, in a fetch or an agent's address", async () => {
+      const t = answerTurn([], options);
+      assert.include(await t.fetch(leak), "Refused (check: provenance)");
+      assert.isNull(await t.call("Read", { file_path: note }, content(excerpt)));
+      for (const refusal of [await t.fetch(leak), await t.agent(`Read ${leak}`)]) {
+        assert.include(refusal, "Refused (check: memory)");
+        assertHidden(refusal, t.reports, ["orchid", "search.example"]);
       }
     });
 
