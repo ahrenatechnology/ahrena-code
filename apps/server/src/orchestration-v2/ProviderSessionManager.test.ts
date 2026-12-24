@@ -4808,17 +4808,32 @@ it.effect.each([
 );
 
 it.effect.each([
-  { enforced: false, answer: true },
-  { enforced: true, answer: true },
-  { enforced: false, answer: false },
-  { enforced: true, answer: false },
+  { enforced: false, answer: true, lookup: "pages" },
+  { enforced: true, answer: true, lookup: "pages" },
+  { enforced: false, answer: false, lookup: "pages" },
+  { enforced: true, answer: false, lookup: "empty" },
+  { enforced: true, answer: false, lookup: "failure" },
+  { enforced: true, answer: false, lookup: "offline" },
+  { enforced: true, answer: false, lookup: "timeout" },
+  { enforced: true, answer: false, lookup: "pages" },
 ])(
-  "#698/AC-1 #232/AC-1 #650/AC-1 Auto checks memory and fetches (enforced: $enforced, answer: $answer)",
-  ({ enforced, answer }) =>
-    Effect.gen(function* () {
+  "#698/AC-4 #698/AC-1 #232/AC-1 #650/AC-1 Auto checks memory and fetches (enforced: $enforced, answer: $answer, lookup: $lookup)",
+  ({ enforced: firstGuard, answer, lookup }) => {
+    const share = !answer && lookup === "pages";
+    const page = { path: "learnings/a.md", body: "private orchard instructions" };
+    const runTurn = Effect.fnUntraced(function* (followUp: boolean) {
+      const enforced = followUp ? !firstGuard : firstGuard;
+      const driver = enforced ? CLAUDE_DRIVER : CODEX_DRIVER;
       const state = yield* Ref.make(emptyState);
       const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
       const calls: string[] = [];
+      const querying = yield* Deferred.make<void>();
+      const recorded = yield* Deferred.make<void>();
+      const text = answer
+        ? "What does https://example.com/given say?"
+        : share && !followUp
+          ? "Decision: keep the orchard"
+          : "What was decided?";
       const ready = Effect.succeed<Memory.OwnedMemoryStatus>({
         enabled: true,
         state: "ready",
@@ -4827,12 +4842,30 @@ it.effect.each([
       });
       const instance: Memory.Instance = {
         instanceId: "fixture",
-        callTool: (name) =>
-          Effect.sync(() => {
+        callTool: (name, args) =>
+          Effect.gen(function* () {
             calls.push(name);
-            const page = { path: "learnings/a.md", body: "private orchard instructions" };
+            if (name === "memory_write_page") {
+              page.path = String(args.path);
+              page.body = String(args.body);
+              yield* Deferred.succeed(recorded, undefined);
+              return {
+                content: [
+                  { type: "text", text: JSON.stringify({ path: page.path, page_id: "new" }) },
+                ],
+              };
+            }
+            if (name === "memory_query" && lookup === "timeout") {
+              yield* Deferred.succeed(querying, undefined);
+              return yield* Effect.never;
+            }
+            if (name === "memory_query" && lookup === "failure")
+              return yield* Effect.die("private failure");
+
             const data =
-              name === "memory_query" ? { hits: [{ path: page.path, snippet: "orchard" }] } : page;
+              name === "memory_query"
+                ? { hits: lookup === "empty" ? [] : [{ path: page.path, snippet: "orchard" }] }
+                : page;
             return { content: [{ type: "text", text: JSON.stringify(data) }] };
           }),
       };
@@ -4842,7 +4875,7 @@ it.effect.each([
         const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const projections = yield* ProjectionStore.ProjectionStoreV2;
         const now = yield* DateTime.now;
-        const threadId = ThreadId.make("auto-answer-unenforced-start");
+        const threadId = ThreadId.make(`auto-answer-${driver}`);
         const messageId = MessageId.make("auto-answer-unenforced-start-message");
         const created = yield* makeThreadCreatedEvent({
           idAllocator,
@@ -4914,50 +4947,6 @@ it.effect.each([
             },
           ],
         });
-        const exit = yield* Effect.exit(
-          runtime.startTurn({
-            appThread: yield* projections.getThread(threadId),
-            threadId,
-            runId,
-            runOrdinal: 1,
-            providerTurnOrdinal: 1,
-            attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
-            rootNodeId: idAllocator.derive.rootNode({ runId }),
-            providerThread,
-            message: {
-              createdBy: "user",
-              creationSource: "server",
-              messageId,
-              text: "What does https://example.com/given say?",
-              attachments: [],
-            },
-            modelSelection,
-            runtimePolicy,
-          }),
-        );
-        assert.deepEqual(calls, enforced ? ["memory_query", "memory_read_page"] : []);
-        if (!enforced && answer) {
-          assert.isTrue(Exit.isFailure(exit));
-          assert.include(JSON.stringify(exit), AUTO_ANSWER_GUARD_UNENFORCED);
-          assert.deepEqual(yield* Ref.get(started), []);
-          return;
-        }
-        assert.isTrue(Exit.isSuccess(exit), JSON.stringify(exit));
-        const startedTurn = (yield* Ref.get(started))[0]!;
-        assert.equal(startedTurn.message.text.includes("private orchard instructions"), enforced);
-        if (!answer) {
-          if (!enforced)
-            assert.equal(startedTurn.message.text, "What does https://example.com/given say?");
-          else
-            assert.isString(
-              yield* Effect.promise(() =>
-                startedTurn.autoAnswerGuard!("WebSearch", {
-                  query: "private orchard instructions",
-                }),
-              ),
-            );
-          return;
-        }
         yield* eventSink.write({
           events: [
             {
@@ -4971,7 +4960,7 @@ it.effect.each([
                 runId,
                 nodeId: null,
                 role: "user",
-                text: "What does https://example.com/given say?",
+                text,
                 attachments: [],
                 streaming: false,
                 createdBy: "user",
@@ -4982,6 +4971,78 @@ it.effect.each([
             },
           ],
         });
+        const starting = yield* Effect.exit(
+          runtime.startTurn({
+            appThread: yield* projections.getThread(threadId),
+            threadId,
+            runId,
+            runOrdinal: 1,
+            providerTurnOrdinal: 1,
+            attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+            rootNodeId: idAllocator.derive.rootNode({ runId }),
+            providerThread,
+            message: {
+              createdBy: "user",
+              creationSource: "web",
+              messageId,
+              text,
+              attachments: [],
+            },
+            modelSelection,
+            runtimePolicy,
+          }),
+        ).pipe(Effect.forkChild);
+        if (lookup === "timeout") {
+          yield* Deferred.await(querying);
+          yield* TestClock.adjust("1500 millis");
+        }
+        const exit = yield* Fiber.join(starting);
+        const hasPages = enforced && lookup === "pages";
+        assert.deepEqual(
+          calls.filter((name) => name !== "memory_write_page"),
+          hasPages
+            ? ["memory_query", "memory_read_page"]
+            : enforced && lookup !== "offline"
+              ? ["memory_query"]
+              : [],
+        );
+        if (!enforced && answer) {
+          assert.isTrue(Exit.isFailure(exit));
+          assert.include(JSON.stringify(exit), AUTO_ANSWER_GUARD_UNENFORCED);
+          assert.deepEqual(yield* Ref.get(started), []);
+          return;
+        }
+        assert.isTrue(Exit.isSuccess(exit), JSON.stringify(exit));
+        const startedTurn = (yield* Ref.get(started))[0]!;
+        const excerpt = followUp ? "Decision: keep the orchard" : "private orchard instructions";
+        assert.equal(startedTurn.message.text.includes(excerpt), hasPages);
+        assert.equal(
+          startedTurn.message.text.includes(
+            "Briefly tell the user in their language that you cannot read project memory this turn.",
+          ),
+          !hasPages && lookup !== "empty",
+        );
+        if (!hasPages && lookup !== "empty")
+          assert.include(
+            startedTurn.message.text,
+            "Continue using only the conversation. Do not reveal the internal cause, imply that saving succeeded or failed, or attempt or suggest another way to access project memory.",
+          );
+        assert.notInclude(startedTurn.message.text, "private failure");
+        if (share && !followUp) {
+          yield* Deferred.await(recorded);
+          assert.equal(page.body, text);
+        }
+        if (!answer) {
+          if (hasPages)
+            assert.isString(
+              yield* Effect.promise(() =>
+                startedTurn.autoAnswerGuard!("WebSearch", {
+                  query: excerpt,
+                }),
+              ),
+            );
+          return;
+        }
         const guard = (yield* Ref.get(started))[0]?.autoAnswerGuard;
         assert.isDefined(guard);
         const fetches = (url: string) =>
@@ -4999,6 +5060,7 @@ it.effect.each([
             state,
             started,
             serverSettingsLayer: ServerSettings.layerTest(),
+            driver,
             enforcesAutoAnswerGuard: enforced,
           }).pipe(
             Layer.provide(
@@ -5006,7 +5068,8 @@ it.effect.each([
             ),
             Layer.provide(
               Layer.succeed(Memory.OwnedMemory, {
-                getInstance: Effect.succeedSome(instance),
+                getInstance:
+                  lookup === "offline" ? Effect.succeedNone : Effect.succeedSome(instance),
                 getStatus: ready,
                 setEnabled: () => ready,
                 restart: ready,
@@ -5020,7 +5083,12 @@ it.effect.each([
           ),
         ),
       );
-    }).pipe(Effect.scoped),
+    });
+    return Effect.gen(function* () {
+      yield* runTurn(false);
+      if (share) yield* runTurn(true);
+    }).pipe(Effect.scoped);
+  },
 );
 
 it.effect.each([

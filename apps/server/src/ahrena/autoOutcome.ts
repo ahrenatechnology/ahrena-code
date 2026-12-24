@@ -1327,7 +1327,13 @@ export type AutoWebRefusalReport =
 // A partial comparison cannot clear model-provided text. Keep the live thread's cache bounded.
 const MEMORY_TEXT_LIMIT = 1_000_000;
 
-export function makeAutoWebMemory() {
+interface AutoWebMemory {
+  readonly remember: (text: string | undefined) => void;
+  readonly excerpts: ReadonlySet<string>;
+  readonly incomplete: () => boolean;
+}
+
+export function makeAutoWebMemory(): AutoWebMemory {
   const excerpts = new Set<string>();
   let remaining = MEMORY_TEXT_LIMIT;
   return {
@@ -1362,7 +1368,7 @@ export interface AutoWebBarrierOptions extends ReadOnlyShellOptions {
     | ReadonlyArray<{ readonly path: string; readonly text: string }>
     | undefined;
   /** Shared by guards of the same live thread, never by their URL grants. */
-  readonly memory?: ReturnType<typeof makeAutoWebMemory> | undefined;
+  readonly memory?: AutoWebMemory | undefined;
 }
 
 export interface AutoWebBarrier {

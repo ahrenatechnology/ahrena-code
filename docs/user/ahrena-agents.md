@@ -18,6 +18,14 @@ The composer shows **Auto · Athena**, for example, with the active specialist's
 
 Auto uses the current local server, provider instance and model. Independent tasks can run in parallel under the same coordinator and chat. Related follow-ups stay with their specialist, and retries of the same operation reuse their request identity instead of creating another child. The existing budget of eight handoffs per user request remains; completion wakes do not reset it. A refusal reports the blocker and never counts as acceptance. It respects the existing permission, approval and stop behavior. Remote web clients can use Auto on an updated host, but Auto does not delegate across different environments. The mobile clients preserve the shared state; the agent shelf is currently available on web and desktop.
 
+### Project memory in Auto
+
+With project memory enabled, Auto can read private project notes on Claude Code. Other providers, including Codex, do not receive those notes because Ahrena Code cannot yet check all their tool calls before they run. A correction, decision or piece of feedback you state explicitly can still be saved even when Auto cannot read notes on that provider.
+
+If Auto cannot read project memory, it is instructed to let you know briefly and continue with the conversation. That notice says nothing about whether a note was saved. A search that finds no matching notes produces no warning.
+
+Importing existing Claude Code notes is paused. Auto does not automatically copy notes from your Claude Code folders. Include any context you need for this chat in your message.
+
 ### Auto persona
 
 The server setting `autoPersona` chooses how Auto talks and which specialist new work enters through when the routing is otherwise a tie:

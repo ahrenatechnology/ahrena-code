@@ -3374,26 +3374,28 @@ export const layerWithOptions = (
                         cause: "Ahrena framework runtime is unavailable on this server.",
                       });
                     }
-                    const memoryEntry =
+                    const autoRequest =
                       selection?.id === AHRENA_AUTO_ID &&
-                      runtime.enforcesAutoAnswerGuard === true &&
-                      Option.isSome(importedMemory) &&
-                      !input.message.text.trimStart().startsWith("/")
+                      !input.message.text.trimStart().startsWith("/");
+                    const memoryEntry =
+                      autoRequest && Option.isSome(importedMemory)
                         ? (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId))
                         : undefined;
                     const credential = memoryEntry?.mcpCredentialIdByThread.get(input.threadId);
-                    const pages = credential
-                      ? yield* McpGateway.readAutoMemory(
-                          input.threadId,
-                          credential,
-                          input.message.text,
-                        ).pipe(
-                          Effect.provide(memoryContext),
-                          Effect.timeoutOption("1500 millis"),
-                          Effect.map(Option.getOrUndefined),
-                          Effect.catchCause(() => Effect.undefined),
-                        )
-                      : undefined;
+                    // Only the server records verified user statements. Pages require a pre-tool guard.
+                    const pages =
+                      credential && runtime.enforcesAutoAnswerGuard === true
+                        ? yield* McpGateway.readAutoMemory(
+                            input.threadId,
+                            credential,
+                            input.message.text,
+                          ).pipe(
+                            Effect.provide(memoryContext),
+                            Effect.timeoutOption("1500 millis"),
+                            Effect.map(Option.getOrUndefined),
+                            Effect.catchCause(() => Effect.undefined),
+                          )
+                        : undefined;
                     const persona = yield* autoPersona;
                     let instructions = yield* Effect.tryPromise({
                       try: () =>
@@ -3433,7 +3435,9 @@ export const layerWithOptions = (
                       }
                       autoWeb = checks.guardFields;
                     }
-                    const request = autoMemoryRequest(input.message.text, pages);
+                    const request = autoRequest
+                      ? autoMemoryRequest(input.message.text, pages)
+                      : input.message.text;
                     const text = frameworkTurnText(
                       runtime.driver,
                       instructions,
@@ -3441,10 +3445,7 @@ export const layerWithOptions = (
                       decisionNote,
                     );
                     const autoKey = `${input.providerThread.id}:${input.runOrdinal}`;
-                    if (
-                      selection?.id === AHRENA_AUTO_ID &&
-                      !input.message.text.trimStart().startsWith("/")
-                    ) {
+                    if (autoRequest) {
                       const mcp = yield* mcpSessions.read(input.threadId);
                       if (!mcp?.capabilities?.has("orchestration"))
                         return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
