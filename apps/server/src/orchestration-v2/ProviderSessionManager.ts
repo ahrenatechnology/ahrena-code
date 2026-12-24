@@ -704,6 +704,52 @@ export const layerWithOptions = (
             ),
           ),
         );
+      // The guard fields of one Auto turn, refused here when its decision needs an enforced guard.
+      const autoTurnChecks = Effect.fn("ProviderSessionManager.autoTurnChecks")(function* (
+        runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        input: Pick<
+          ProviderAdapter.ProviderAdapterTurnInput,
+          "threadId" | "runId" | "providerThread" | "runtimePolicy"
+        >,
+        messageId: ProviderAdapter.ProviderAdapterResumeTurnInput["messageId"],
+      ) {
+        const refused = (cause: unknown) =>
+          new ProviderAdapter.ProviderAdapterTurnStartError({
+            driver: runtime.driver,
+            threadId: input.threadId,
+            providerThreadId: input.providerThread.id,
+            runId: input.runId,
+            refusedBeforePrompt: true,
+            cause,
+          });
+        const run = yield* projectionStore
+          .getRun(input.threadId, input.runId)
+          .pipe(Effect.mapError(refused));
+        const interaction = run?.autoSpecialistInteraction;
+        const answerGuard = autoAnswerGuardFor(
+          interaction,
+          messageId,
+          input.runtimePolicy.cwd,
+          isChildTaskOf(input.threadId),
+          attachmentsDir,
+          scratchRoot,
+          { userFiles: autoOffersUserFiles(runtime.driver) },
+          spentSendApprovals,
+          isOwnThreadOf(input.threadId),
+          runtime.autoMemoryRoot,
+          runtime.autoMemoryProject,
+        );
+        if (answerGuard !== undefined && runtime.enforcesAutoAnswerGuard !== true)
+          return yield* refused(AUTO_ANSWER_GUARD_UNENFORCED);
+        return {
+          interaction,
+          guardFields: autoTurnGuard(
+            runtime,
+            { ...input, cwd: input.runtimePolicy.cwd },
+            answerGuard,
+          ),
+        };
+      });
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const threadViewers = yield* ThreadViewers.ThreadViewers;
       const agentScope = yield* AgentScope;
@@ -3267,60 +3313,20 @@ export const layerWithOptions = (
                         }),
                     });
                     let decisionNote: string | undefined;
-                    let autoAnswerGuard: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
                     let autoWeb: ReturnType<typeof autoTurnGuard> = {};
                     if (selection?.id === AHRENA_AUTO_ID) {
-                      const coordinated = yield* projectionStore
-                        .getRun(input.threadId, input.runId)
-                        .pipe(
-                          Effect.mapError(
-                            (cause) =>
-                              new ProviderAdapter.ProviderAdapterTurnStartError({
-                                driver: runtime.driver,
-                                threadId: input.threadId,
-                                providerThreadId: input.providerThread.id,
-                                runId: input.runId,
-                                refusedBeforePrompt: true,
-                                cause,
-                              }),
-                          ),
-                        );
-                      const decision = coordinated?.autoSpecialistInteraction?.runtimeDecision;
+                      const { interaction, guardFields } = yield* autoTurnChecks(
+                        runtime,
+                        input,
+                        input.message.messageId,
+                      );
+                      const decision = interaction?.runtimeDecision;
                       if (decision?.requestId === input.message.messageId) {
                         decisionNote = autoDecisionNote(decision.context);
-                        autoAnswerGuard = autoAnswerGuardFor(
-                          coordinated?.autoSpecialistInteraction,
-                          input.message.messageId,
-                          input.runtimePolicy.cwd,
-                          isChildTaskOf(input.threadId),
-                          attachmentsDir,
-                          scratchRoot,
-                          { userFiles: autoOffersUserFiles(runtime.driver) },
-                          spentSendApprovals,
-                          isOwnThreadOf(input.threadId),
-                          runtime.autoMemoryRoot,
-                          runtime.autoMemoryProject,
-                        );
-                        if (
-                          autoAnswerGuard !== undefined &&
-                          runtime.enforcesAutoAnswerGuard !== true
-                        )
-                          return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
-                            driver: runtime.driver,
-                            threadId: input.threadId,
-                            providerThreadId: input.providerThread.id,
-                            runId: input.runId,
-                            refusedBeforePrompt: true,
-                            cause: AUTO_ANSWER_GUARD_UNENFORCED,
-                          });
                         if (runtime.driver !== PER_PROCESS_INSTRUCTION_DRIVER)
                           instructions = `${instructions ?? ""}\n${decisionNote}`;
                       }
-                      autoWeb = autoTurnGuard(
-                        runtime,
-                        { ...input, cwd: input.runtimePolicy.cwd },
-                        autoAnswerGuard,
-                      );
+                      autoWeb = guardFields;
                     }
                     const text = frameworkTurnText(
                       runtime.driver,
@@ -3391,54 +3397,10 @@ export const layerWithOptions = (
                   busyTurn(input, () =>
                     Effect.gen(function* () {
                       const key = `${input.providerThread.id}:${input.runOrdinal}`;
-                      let autoAnswerGuard: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
                       let autoWeb: ReturnType<typeof autoTurnGuard> = {};
                       if (input.appThread.agentSelection?.id === AHRENA_AUTO_ID) {
-                        const resumed = yield* projectionStore
-                          .getRun(input.threadId, input.runId)
-                          .pipe(
-                            Effect.mapError(
-                              (cause) =>
-                                new ProviderAdapter.ProviderAdapterTurnStartError({
-                                  driver: runtime.driver,
-                                  threadId: input.threadId,
-                                  providerThreadId: input.providerThread.id,
-                                  runId: input.runId,
-                                  refusedBeforePrompt: true,
-                                  cause,
-                                }),
-                            ),
-                          );
-                        autoAnswerGuard = autoAnswerGuardFor(
-                          resumed?.autoSpecialistInteraction,
-                          input.messageId,
-                          input.runtimePolicy.cwd,
-                          isChildTaskOf(input.threadId),
-                          attachmentsDir,
-                          scratchRoot,
-                          { userFiles: autoOffersUserFiles(runtime.driver) },
-                          spentSendApprovals,
-                          isOwnThreadOf(input.threadId),
-                          runtime.autoMemoryRoot,
-                          runtime.autoMemoryProject,
-                        );
-                        if (
-                          autoAnswerGuard !== undefined &&
-                          runtime.enforcesAutoAnswerGuard !== true
-                        )
-                          return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
-                            driver: runtime.driver,
-                            threadId: input.threadId,
-                            providerThreadId: input.providerThread.id,
-                            runId: input.runId,
-                            refusedBeforePrompt: true,
-                            cause: AUTO_ANSWER_GUARD_UNENFORCED,
-                          });
-                        autoWeb = autoTurnGuard(
-                          runtime,
-                          { ...input, cwd: input.runtimePolicy.cwd },
-                          autoAnswerGuard,
-                        );
+                        autoWeb = (yield* autoTurnChecks(runtime, input, input.messageId))
+                          .guardFields;
                         autoRuns.set(key, {
                           threadId: input.threadId,
                           runId: input.runId,
@@ -3468,9 +3430,19 @@ export const layerWithOptions = (
             : {
                 compactThread: (input: ProviderAdapter.ProviderAdapterTurnInput) =>
                   busyTurn(input, () =>
-                    runtime.compactThread!(input).pipe(
-                      turnMetrics("compact", input.modelSelection.model),
-                    ),
+                    Effect.gen(function* () {
+                      const turn =
+                        input.appThread.agentSelection?.id === AHRENA_AUTO_ID
+                          ? {
+                              ...input,
+                              ...(yield* autoTurnChecks(runtime, input, input.message.messageId))
+                                .guardFields,
+                            }
+                          : input;
+                      return yield* runtime.compactThread!(turn).pipe(
+                        turnMetrics("compact", input.modelSelection.model),
+                      );
+                    }),
                   ),
               }),
           ...(prepareCompaction === undefined
