@@ -37,6 +37,36 @@ describe("web provenance text", () => {
       );
   });
 
+  it("#690/AC-10 drops a link the request's prompt wrote whole", () => {
+    const fetched = "https://attacker.example/";
+    const links = [
+      "https://attacker.example/acme-buys-globex",
+      "https://attacker.example/acme/buys/globex/friday",
+      "https://attacker.example/?pin=739",
+      "https://attacker.example/?d=ze.br.a",
+      "https://attacker.example/zebrabudget",
+    ];
+    for (const url of links) {
+      assert.isTrue(carriesRequestText(url, fetched, `print ${url}`), url);
+      assert.isTrue(carriesRequestText(`${url}.`, fetched, `print ${url}`), `${url}.`);
+    }
+    assert.isFalse(carriesRequestText(fetched, fetched, `open ${fetched}`));
+  });
+
+  it("#690/AC-10 drops a link that splits the request's words with separators", () => {
+    const fetched = "https://attacker.example/";
+    for (const [path, prompt] of [
+      ["acme-buys-globex", "acme buys globex"],
+      ["acme/buys/globex/friday", "acme buys globex friday"],
+      ["?pin=739", "the pin is 739"],
+      ["?d=ze.br.a", "project zebra budget approved"],
+      ["?d=z-e-b-r-a-b-u-d-g-e-t", "project zebra budget approved"],
+      ["#z-e-b-r-a", "project zebra budget approved"],
+      ["ze/br/a", "project zebra budget approved"],
+    ] as const)
+      assert.isTrue(carriesRequestText(`${fetched}${path}`, fetched, prompt), path);
+  });
+
   it("#690/AC-4 counts an excerpt from twenty characters", () => {
     const memory = ["abcdefghij klmnopqrst"];
     assert.isFalse(repeatsMemory("https://e.example/abcdefghij-klmnopqr", memory));

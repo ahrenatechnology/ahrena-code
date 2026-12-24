@@ -88,10 +88,12 @@ carries no memory excerpt, secret or personal data. The decisions are in
 - Secret and memory checks run before provenance, because the provenance refusal prints the URL and
   must never print a caught value.
 - A person's message satisfies provenance only; the address is still checked for secrets and memory.
-  Text in a user message that an agent, a schedule or the runtime wrote grants nothing.
+  Text in a user message that an agent, a schedule or the runtime wrote grants nothing, and neither
+  does an answer to a question, which is stored with the model's question.
 - Provenance comes from structured tool responses, never from a query or prompt the model wrote. A
   fetched page's text is itself a model's answer to the fetch prompt, so an address in it that repeats
   the prompt is dropped. Otherwise a page could ask for private text to be printed as its own link.
+- A page can still ask for that text reversed, in base64 or mixed with other path parts.
 
 ## Model manifest
 

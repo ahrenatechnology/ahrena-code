@@ -1259,9 +1259,11 @@ function pagesHandedOut(toolName: string, toolInput: unknown, toolResponse: unkn
   const { code, result } = response;
   if (toolName !== "WebFetch" || typeof page !== "string") return [];
   if (typeof code !== "number" || typeof result !== "string") return [];
-  // A redirect the tool did not follow: its report repeats the prompt, so one line is read.
+  // A redirect the tool did not follow: its report repeats the prompt, so only the first line that
+  // names the target is read, and a withheld target grants nothing.
   if (code >= 300 && code < 400) {
-    const target = /^\s*Redirect URL[^\n]*?:\s+(https?:\/\/\S+)\s*$/m.exec(result)?.[1];
+    const line = /^\s*Redirect URL.*$/m.exec(result)?.[0] ?? "";
+    const target = /:\s+(https?:\/\/\S+)\s*$/.exec(line)?.[1];
     return target === undefined ? [] : [target];
   }
   if (code < 200 || code >= 300) return [];

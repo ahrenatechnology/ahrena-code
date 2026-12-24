@@ -7,8 +7,11 @@ import * as Effect from "effect/Effect";
 
 import type { ProjectionStoreV2Shape } from "../orchestration-v2/ProjectionStore.ts";
 
-// Sent by the server in a person's name: a model's summary of another thread, and an issue's body.
-const WRITTEN_FOR_THE_PERSON = /^(?:handoff:|server:start-development:)/;
+// Stamped as the person's and holding other text: a model's summary of another thread, an issue's
+// body, a model's question stored with its answer, and a recovery's copy of any of them (a person's
+// own original stays in the thread).
+const WRITTEN_FOR_THE_PERSON =
+  /^(?:handoff:|server:start-development:|async-answer:|provider-recovery:)/;
 
 type Authorship = Pick<
   OrchestrationV2ConversationMessage,
@@ -33,8 +36,7 @@ export function isPersonWritten(message: Authorship): boolean {
     WRITTEN_FOR_THE_PERSON.test(message.id)
   )
     return false;
-  // A note on an approval is sent by the server with the person's words. Its other user-marked
-  // messages, such as the answer to a question, hold the model's words too.
+  // A note on an approval is sent by the server with the person's words alone.
   return (
     message.creationSource === "web" ||
     message.creationSource === "mobile" ||

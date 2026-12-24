@@ -38,6 +38,14 @@ describe("person texts", () => {
       assert.isFalse(isPersonWritten(message(fields)), JSON.stringify(fields));
   });
 
+  it("#690/AC-10 #690/AC-3 takes nothing from a person-stamped message that holds a model's words", () => {
+    // A live answer to a question is stored as the model's question followed by the answer, and a
+    // provider recovery copies a message, a model's handoff summary included, under a new id.
+    for (const id of ["async-answer:r1", "provider-recovery:run-1"])
+      for (const creationSource of ["web", "mobile"] as const)
+        assert.isFalse(isPersonWritten(message({ id, creationSource })), `${id} ${creationSource}`);
+  });
+
   it("#690/AC-10 leaves a quote of the assistant out of a person's message", () => {
     const quote = serializeAssistantCitation({
       threadId: "t",

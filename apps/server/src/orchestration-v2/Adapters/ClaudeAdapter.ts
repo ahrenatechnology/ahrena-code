@@ -2829,7 +2829,7 @@ const reportToolResult =
     return {};
   };
 
-// Tool calls of a turn the runtime recorded as an Auto `answer`, refused before they run. The
+// Tool calls an Auto turn's guard refuses, refused before they run. The
 // session's query outlives turns, so the guard is read per call. It applies to every
 // PreToolUse in the session, including a subagent started in an earlier turn: it fails closed, and
 // exempting a call by `agent_id` would open a write path during an answer turn.

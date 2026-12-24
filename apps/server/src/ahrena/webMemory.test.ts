@@ -1,3 +1,7 @@
+// oxlint-disable effecttsgo/node-builtin-import -- The home folder the shell would expand.
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import { assert, describe, it } from "@effect/vitest";
 
 import { resultMayHoldMemory, resultTexts } from "./webMemory.ts";
@@ -13,5 +17,69 @@ describe("web memory", () => {
   it("#690/AC-4 takes a read of a memory store, and no other read, for memory text", () => {
     assert.isTrue(resultMayHoldMemory("mcp__ai-memory__memory_read_page", {}, undefined));
     assert.isFalse(resultMayHoldMemory("Read", { file_path: "/tmp/notes.md" }, "/no/projects"));
+  });
+
+  const home = NodeOS.homedir();
+  const account = NodePath.join(home, ".claude");
+  const projects = NodePath.join(account, "projects");
+  const bash = (command: string) => resultMayHoldMemory("Bash", { command }, projects);
+  const grep = (input: Record<string, string>) =>
+    resultMayHoldMemory("Grep", { pattern: "x", ...input }, projects);
+
+  it("#690/AC-4 takes a command that reaches the account's memory store for memory text", () => {
+    for (const command of [
+      `cat ${projects}/-w-repo/memory/note.md`,
+      `grep -r wire ${account}`,
+      "grep -r wire ~/.claude",
+      'cat "$HOME"/.claude/projects/-w-repo/memory/note.md',
+      "cat ${HOME}/.claude/history.jsonl",
+      "ls $CLAUDE_CONFIG_DIR",
+      'cat "${CLAUDE_CONFIG_DIR}/projects/x/memory/a.md"',
+      "find / -name MEMORY.md -exec cat {} +",
+      "cd ~ && cat .claude/projects/x/memory/a.md",
+      "cd; cat .claude/*/x/memory/a.md",
+      "cd && grep -r wire .",
+      "grep -r wire ~",
+      "cat ../../.claude/history.jsonl",
+      'cat "$ACCOUNT/.claude/history.jsonl"',
+      "cat ~/.cl*/projects/*/memory/a.md",
+      "cat projects/-w-repo/memory/a.md",
+      "cat */memory/a.md",
+      "cat memory/a.md",
+      'cat "$STORE/memory/a.md"',
+    ])
+      assert.isTrue(bash(command), command);
+  });
+
+  it("#690/AC-4 takes no project's own .claude folder or the word memory for memory text", () => {
+    for (const command of [
+      "cat /w/repo/.claude/worktrees/x/README.md",
+      `cat ${home}/code/repo/.claude/worktrees/x/README.md`,
+      "cat ~/code/repo/.claude/settings.json",
+      "cat $PWD/.claude/worktrees/x/README.md",
+      "rg memory docs/",
+      "cat src/memory.ts",
+      "git log HEAD~1 --grep=memory",
+      "cat /w/repo/.claude/worktrees/x-y/docs/memory-notes.md",
+    ])
+      assert.isFalse(bash(command), command);
+  });
+
+  it("#690/AC-4 judges a Grep's path and glob the same way", () => {
+    for (const input of [
+      { path: projects },
+      { path: account },
+      { path: home },
+      { path: "~/.claude" },
+      { glob: "**/MEMORY.md" },
+      { path: "/w", glob: ".claude/projects/**" },
+    ])
+      assert.isTrue(grep(input), JSON.stringify(input));
+    for (const input of [
+      { path: "/w/repo/.claude/worktrees/x" },
+      { path: "/w/repo/docs", glob: "**/memory*.md" },
+      { glob: "**/memory/*.ts" },
+    ])
+      assert.isFalse(grep(input), JSON.stringify(input));
   });
 });

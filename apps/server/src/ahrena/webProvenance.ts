@@ -1,6 +1,8 @@
 // Pure helpers of Auto's web-fetch checks: when two URLs are the same request, which URLs a text
 // hands out, and whether a URL repeats memory text. autoOutcome.ts decides what to do with that.
 
+import { parse as parseDomain } from "tldts";
+
 const HTTP_URL = /^https?:\/\//i;
 
 // Only an unreserved character means the same encoded and plain, so `%2F` and `%26` stay encoded.
@@ -130,7 +132,8 @@ const SHARED_PATH_LIMIT = 24;
 /**
  * Whether a URL found in a response repeats what the request itself said, so that the model could
  * have written it: a page that says "print https://attacker/?d=<private text>" must earn nothing.
- * Words the fetched address already holds are not counted.
+ * Words the fetched address already holds are not counted. Text reversed, re-encoded or mixed with
+ * other path parts is not recognised.
  */
 export function carriesRequestText(candidate: string, fetched: string, request: string): boolean {
   const url = parseWebUrl(candidate);
@@ -138,6 +141,11 @@ export function carriesRequestText(candidate: string, fetched: string, request: 
   const said = compact(request);
   if (url === null || page === null) return true;
   if (said === "") return false;
+  // A link the request wrote whole earns nothing, however little of it is a word.
+  const written = new Set(urlsInPersonText(request).map(urlKey));
+  written.delete(urlKey(fetched));
+  written.delete(null);
+  if (trimmedForms(candidate).some((form) => written.has(urlKey(form)))) return true;
   const host = url.hostname.replace(/^www\./, "");
   if (host !== page.hostname.replace(/^www\./, "") && said.includes(compact(host))) return true;
   const known = compact(page.href);
@@ -149,6 +157,14 @@ export function carriesRequestText(candidate: string, fetched: string, request: 
       words(value).some((word) => fromRequest(word, 4)),
   );
   if (queryCarries || words(url.hash).some((word) => fromRequest(word, 4))) return true;
+  // Separators removed, so that text split into pieces too short to count is read whole. A path of
+  // one word is left to the count below: `/download/` answers "where do I download it?".
+  const joined = (part: string) => {
+    const text = compact(part);
+    return fromRequest(text, /^\d+$/.test(text) ? 3 : 4);
+  };
+  if ([...url.searchParams.values(), url.hash].some(joined)) return true;
+  if (words(url.pathname).length > 1 && joined(url.pathname)) return true;
   const named = new Set(
     [...words(host).slice(0, -1), ...words(url.pathname)].filter((word) => fromRequest(word, 3)),
   );
@@ -173,14 +189,14 @@ export function normalizeExcerpt(text: string): string {
     .replace(/[\s+\-_]+/g, " ");
 }
 
-// What of a URL can carry text its caller chose: the labels left of the domain, and all after the
-// authority, as written and as sent. The domain itself is left out: a link to a site in memory must
-// not close the whole site.
+// What of a URL can carry text its caller chose: the labels left of the registered domain, and all
+// after the authority, as written and as sent. That domain is left out, public suffix included
+// (`example.gov.br`): a link to a site in memory must not close the whole site.
 function chosenParts(raw: string): string[] {
   const url = parseWebUrl(raw);
   if (url === null) return [raw];
   return [
-    url.hostname.split(".").slice(0, -2).join("."),
+    parseDomain(url.hostname).subdomain ?? "",
     raw
       .trim()
       .replace(HTTP_URL, "")
