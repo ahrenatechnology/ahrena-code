@@ -201,6 +201,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
@@ -2081,7 +2082,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const peerLinks = yield* Effect.serviceOption(PeerLinks.PeerLinks);
+  const sql = yield* SqlClient.SqlClient;
   const environmentIdentity = yield* Effect.serviceOption(ServerEnvironmentIdentity);
   const localEnvironmentId = Option.isSome(environmentIdentity)
     ? yield* environmentIdentity.value.getEnvironmentId
@@ -12014,12 +12015,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // Who runs it shows on the row's agent badge, so the title says only what the work is.
       const delegationTitle = generatedTitle ? undefined : titleDelegatedTask(command);
       const defaultEnvironmentId = settings.defaultExecutionEnvironmentId;
-      const defaultLink =
-        defaultEnvironmentId === null || Option.isNone(peerLinks)
-          ? Option.none()
-          : yield* peerLinks.value
-              .get(defaultEnvironmentId)
-              .pipe(Effect.orElseSucceed(() => Option.none()));
+      const defaultLinkLabel =
+        defaultEnvironmentId === null
+          ? undefined
+          : yield* PeerLinks.readLinkLabel(sql, defaultEnvironmentId);
       const delegationTask = delegatedTaskText({
         task: command.task,
         parentThreadId: command.parentThreadId,
@@ -12038,7 +12037,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? undefined
             : {
                 environmentId: defaultEnvironmentId,
-                label: Option.getOrUndefined(defaultLink)?.label ?? defaultEnvironmentId,
+                label: defaultLinkLabel ?? defaultEnvironmentId,
               },
       });
       const now = command.createdAt ?? (yield* DateTime.now);
@@ -23037,6 +23036,7 @@ export const layer: Layer.Layer<
   | ProjectionStoreV2
   | RuntimePolicyV2
   | ServerSettings.ServerSettingsService
+  | SqlClient.SqlClient
   | TaskFolderStore.TaskFolderStore
   | ThreadForkServiceV2
 > = Layer.effect(OrchestratorV2, makeOrchestrator()).pipe(

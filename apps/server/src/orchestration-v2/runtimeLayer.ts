@@ -255,8 +255,6 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       ProviderSwitchService.layer,
       layerRunExecutionServiceProvided,
       ThreadForkService.layer,
-      // Names the default execution machine in a delegated child's placement text.
-      PeerLinks.layer,
     ),
   ),
 );

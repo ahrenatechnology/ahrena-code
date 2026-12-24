@@ -243,6 +243,19 @@ export const LoopbackHost = Context.Reference<(host: string) => boolean>(
 const linkLimitsHold = (peer: { readonly capabilities: ExecutionEnvironmentCapabilities }) =>
   peer.capabilities.mcpModeLimitHeader === true && peer.capabilities.linkFence === true;
 
+/**
+ * What this environment calls a linked one, or undefined with no readable link. Needs only the
+ * database, for callers that cannot take the whole service.
+ */
+export const readLinkLabel = (sql: SqlClient.SqlClient, environmentId: EnvironmentId) =>
+  sql<{ readonly label: string }>`
+    SELECT label FROM peer_environment_links WHERE environment_id = ${environmentId}
+  `.pipe(
+    NodeSqliteClient.readOnly,
+    Effect.map((rows) => rows[0]?.label),
+    Effect.orElseSucceed(() => undefined),
+  );
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
