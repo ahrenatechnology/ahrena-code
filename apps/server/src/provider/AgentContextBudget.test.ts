@@ -32,6 +32,8 @@ import * as EnvironmentThemeService from "../environmentTheme.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import * as IssueLinkedSessions from "../issue/IssueLinkedSessions.ts";
+import * as IssuePendency from "../issue/IssuePendency.ts";
 import * as AgentActionLog from "../agentActions/AgentActionLog.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
@@ -278,7 +280,9 @@ const layerGitAndProjectService = RuntimeLayer.layerProjectService.pipe(
 
 const layerPullRequestsAndIssues = Layer.mergeAll(
   PullRequestService.layer,
-  IssueService.layer,
+  IssueService.layer.pipe(
+    Layer.provide(IssuePendency.layer.pipe(Layer.provide(IssueLinkedSessions.layerSql))),
+  ),
 ).pipe(Layer.provideMerge(layerGitAndProjectService));
 
 const layerGit = Layer.mergeAll(GitManager.layer, PullRequestReviewGuideService.layer).pipe(

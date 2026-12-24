@@ -1,8 +1,10 @@
 import * as Effect from "effect/Effect";
+import * as RequestResolver from "effect/RequestResolver";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { GraphQLClient, GraphQLClientError, GraphQLGroup } from "effect/graphql";
+import { GraphQLClient, GraphQLClientError, GraphQLGroup, GraphQLResolver } from "effect/graphql";
 import {
+  ISSUE_SUMMARY_BATCH_LIMIT,
   IssueTrackerKind,
   type IssueCapabilities,
   type IssueActor,
@@ -22,7 +24,7 @@ import * as GitHubRest from "./GitHubRest.ts";
 import { readIssueTemplates } from "./gitHubIssueTemplates.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
-import { IssuesGraphQLGroup } from "./issues.graphql.ts";
+import { IssuePullRequests, IssuesGraphQLGroup } from "./issues.graphql.ts";
 import type * as Issues from "./issues.graphql.ts";
 import { AddReaction, RemoveReaction, UpdateIssueComment } from "./pullRequestMutations.graphql.ts";
 import { gitHubReactionContent } from "./gitHubPullRequestJson.ts";
@@ -35,6 +37,7 @@ import {
   toIssueCandidates,
   toIssueComments,
   toIssueDetail,
+  toIssuePullRequests,
   toIssueSearch,
 } from "./gitHubIssueJson.ts";
 
@@ -75,6 +78,29 @@ const statusesRefused = (error: IssueTrackerError) =>
   (error.cause.githubErrors ?? []).some((message) =>
     /planningStatus|viewerCanSetStatus|\bstatus\b/i.test(message),
   );
+
+const decodePullRequestsRead = Schema.decodeUnknownEffect(IssuePullRequests.result);
+
+/** The path is relative to the issue's own slice of the batched read. */
+const isRefusedProtectionRule = ({ path, type }: GraphQLClientError.GraphQLError) =>
+  type === "FORBIDDEN" &&
+  path?.length === 7 &&
+  path[0] === "repository" &&
+  path[1] === "issue" &&
+  path[2] === "closedByPullRequestsReferences" &&
+  path[3] === "nodes" &&
+  typeof path[4] === "number" &&
+  path[5] === "baseRef" &&
+  path[6] === "branchProtectionRule";
+
+const isRefusedProtectionRulesOnly = <E>(
+  error: E,
+): error is E &
+  GraphQLClientError.GraphQLClientError & { readonly reason: GraphQLClientError.ResponseError } =>
+  GraphQLClientError.isGraphQLClientError(error) &&
+  error.reason._tag === "ResponseError" &&
+  error.reason.status === 200 &&
+  error.reason.errors.every(isRefusedProtectionRule);
 
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/;
 
@@ -159,6 +185,10 @@ const group = GraphQLGroup.merge(
 export const make = Effect.gen(function* () {
   const api = yield* GitHubRest.GitHubRest;
   const client = yield* GraphQLClient.make(group).pipe(Effect.provide(GitHubGraphQlClient.layer));
+
+  const pullRequestsResolver = GraphQLResolver.aliased(client.IssuePullRequests, {
+    batchKey: GitHubGraphQlClient.batchKey,
+  }).pipe(RequestResolver.batchN(ISSUE_SUMMARY_BATCH_LIMIT));
 
   const fail =
     (operation: string) =>
@@ -350,6 +380,40 @@ export const make = Effect.gen(function* () {
             : legacy;
         }),
       ),
+
+    getIssuePullRequests: Effect.fn("GitHubIssueTracker.getIssuePullRequests")(function* (input) {
+      const operation = "getIssuePullRequests";
+      let refused: IssueTrackerError | undefined;
+      const read = yield* Effect.forEach(
+        input.keys,
+        (key) =>
+          issue({ scope: input.scope, key }, operation).pipe(
+            Effect.flatMap(({ owner, name, number }) =>
+              GraphQLResolver.request({ owner, name, number }, pullRequestsResolver).pipe(
+                // A refused rule answers null, and the rest of the row stands.
+                Effect.catchIf(isRefusedProtectionRulesOnly, (error) =>
+                  decodePullRequestsRead(error.reason.data).pipe(Effect.mapError(() => error)),
+                ),
+                graphql(input.host, operation),
+              ),
+            ),
+            Effect.map((result) => toIssuePullRequests(key, result)),
+            // One missing or unreadable issue fails only its own slice of the batch.
+            Effect.catchIf(
+              (error) => error.reason === "not-found" || error.reason === "failed",
+              (error) =>
+                Effect.sync(() => {
+                  if (error.reason === "failed") refused = error;
+                  return null;
+                }),
+            ),
+          ),
+        { concurrency: "unbounded" },
+      );
+      const found = read.filter((entry) => entry !== null);
+      if (found.length === 0 && refused !== undefined) return yield* refused;
+      return found;
+    }),
 
     getIssue: Effect.fn("GitHubIssueTracker.getIssue")(function* (input) {
       const { owner, name, number } = yield* issue(input, "getIssue");
@@ -695,6 +759,7 @@ export const make = Effect.gen(function* () {
   return {
     ...tracker,
     listIssues: inRepository(tracker.listIssues),
+    getIssuePullRequests: inRepository(tracker.getIssuePullRequests),
     getIssue: inRepository(tracker.getIssue),
     getIssueLink: inRepository(tracker.getIssueLink),
     getComments: inRepository(tracker.getComments),

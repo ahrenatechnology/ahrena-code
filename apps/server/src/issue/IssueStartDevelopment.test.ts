@@ -171,6 +171,7 @@ function makeWorld(input: WorldInput = {}) {
                 }),
         }),
         Layer.succeed(IssueLinkedSessions.IssueLinkedSessions, {
+          listMany: () => Effect.die("unused"),
           list: () => Effect.sync(() => [...sessions]),
         }),
         Layer.mock(ThreadLaunchService.ThreadLaunchService)({

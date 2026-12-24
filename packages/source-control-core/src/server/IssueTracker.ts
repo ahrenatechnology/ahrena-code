@@ -108,6 +108,31 @@ export type IssueInvolvementFilter =
   | { readonly involvement: "all" }
   | { readonly involvement: Exclude<IssueInvolvement, "all">; readonly viewer: string };
 
+/** An open pull request linked to an issue, with what says whose move it is. */
+export interface TrackerPendingPullRequest {
+  readonly repository: string;
+  readonly number: number;
+  readonly url: string;
+  readonly isDraft: boolean;
+  readonly updatedAt: string;
+  readonly hasConflicts: boolean;
+  readonly reviewDecision: "approved" | "changes-requested" | "review-required" | null;
+  readonly reviewRequested: boolean;
+  /**
+   * `failing` means a required check fails, and `pending` that one is unfinished or unreported;
+   * optional ones do not count. Where the host cuts short what is required or reported, any
+   * unfinished check reads `pending` and an unseen failure is not assumed required.
+   */
+  readonly checks: "failing" | "pending" | "passing" | null;
+}
+
+export interface TrackerIssuePullRequests {
+  readonly key: string;
+  readonly pullRequests: ReadonlyArray<TrackerPendingPullRequest>;
+  /** The issue has more linked pull requests than the read covers. */
+  readonly truncated: boolean;
+}
+
 export interface IssueTrackerApi {
   readonly kind: IssueTrackerKind;
   readonly capabilities: IssueCapabilities;
@@ -157,6 +182,14 @@ export interface IssueTrackerApi {
   readonly getIssueSummaries?: (
     input: IssueScopeTarget & { readonly keys: ReadonlyArray<string> },
   ) => Effect.Effect<ReadonlyArray<TrackerIssueSummary>, IssueTrackerError>;
+
+  /**
+   * The open linked pull requests of up to `ISSUE_SUMMARY_BATCH_LIMIT` issues, in one batched
+   * read. Omit issues it could not read; they stay unknown.
+   */
+  readonly getIssuePullRequests?: (
+    input: IssueScopeTarget & { readonly keys: ReadonlyArray<string> },
+  ) => Effect.Effect<ReadonlyArray<TrackerIssuePullRequests>, IssueTrackerError>;
 
   /** The issue with its first page of conversation, in one read where the tracker allows. */
   readonly getIssue: (input: IssueTarget) => Effect.Effect<TrackerIssueDetail, IssueTrackerError>;

@@ -77,6 +77,7 @@ import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderR
 import * as PullRequestReview from "./pullRequest/PullRequestReview.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueLinkedSessions from "./issue/IssueLinkedSessions.ts";
+import * as IssuePendency from "./issue/IssuePendency.ts";
 import * as AgentActionLog from "./agentActions/AgentActionLog.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as IssueStartDevelopment from "./issue/IssueStartDevelopment.ts";
@@ -529,6 +530,7 @@ const layerPullRequestService = PullRequestService.layer.pipe(
 // instance the listing reads through.
 const layerIssueService = Layer.merge(IssueService.layer, IssueTrackerConnections.layer).pipe(
   Layer.provide(Layer.merge(IssueTrackerRegistry.layer, IssueTrackerBindings.layer)),
+  Layer.provide(IssuePendency.layer.pipe(Layer.provide(IssueLinkedSessions.layerSql))),
 );
 
 // One instance serves MCP link calls and refreshes snapshots on thread events.

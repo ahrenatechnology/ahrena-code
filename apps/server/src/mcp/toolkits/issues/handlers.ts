@@ -172,6 +172,10 @@ const make = Effect.gen(function* () {
           ...(input.issueTypes === undefined ? {} : { issueTypes: input.issueTypes }),
           ...(input.limit === undefined ? {} : { limit: input.limit }),
           ...(input.cursors === undefined ? {} : { cursors: input.cursors }),
+          ...(input.withPendency === undefined ? {} : { withPendency: input.withPendency }),
+          ...(input.stalledAfterHours === undefined
+            ? {}
+            : { stalledAfterHours: input.stalledAfterHours }),
         });
         return {
           issues: result.entries.map((entry) => ({
@@ -190,6 +194,7 @@ const make = Effect.gen(function* () {
             issueType: entry.issueType,
             updatedAt: entry.updatedAt,
             commentCount: entry.commentCount,
+            ...(entry.pendency === undefined ? {} : { pendency: entry.pendency }),
           })),
           nextCursors: result.nextCursors,
           errors: result.errors.map((error) => ({
@@ -210,6 +215,7 @@ const make = Effect.gen(function* () {
           title: detail.title,
           state: detail.state,
           writable: detail.writable,
+          pendency: yield* issues.pendencyOf(detail),
           capabilities: detail.capabilities,
           states: detail.states,
           author: detail.author?.login ?? null,

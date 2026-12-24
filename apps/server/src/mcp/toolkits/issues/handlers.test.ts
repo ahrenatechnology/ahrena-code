@@ -18,6 +18,7 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import {
   IssueTrackerError,
+  type IssueTrackerApi,
   type StandaloneIssueTrackerApi,
 } from "@t3tools/source-control-core/server/IssueTracker";
 import * as DateTime from "effect/DateTime";
@@ -29,6 +30,8 @@ import * as Stream from "effect/Stream";
 import type { Tool } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import * as IssueLinkedSessions from "../../../issue/IssueLinkedSessions.ts";
+import * as IssuePendency from "../../../issue/IssuePendency.ts";
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as IssueTrackerRegistry from "../../../issue/IssueTrackerRegistry.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
@@ -152,7 +155,7 @@ const defaultIssueOverrides: Partial<IssueService.IssueService["Service"]> = {
 
 interface HarnessOptions {
   readonly issues?: ReadonlyArray<ThreadIssueLink>;
-  readonly trackers?: ReadonlyArray<StandaloneIssueTrackerApi>;
+  readonly trackers?: ReadonlyArray<IssueTrackerApi>;
   readonly binding?: IssueTrackerProjectBinding;
   readonly issueOverrides?: Partial<IssueService.IssueService["Service"]> | null;
 }
@@ -279,6 +282,16 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (options: Ha
   );
   const layerRealIssueService = IssueService.layer.pipe(
     Layer.provide(
+      IssuePendency.layer.pipe(
+        Layer.provide(
+          Layer.succeed(IssueLinkedSessions.IssueLinkedSessions, {
+            list: () => Effect.succeed([]),
+            listMany: (keys) => Effect.succeed(keys.map(() => [])),
+          }),
+        ),
+      ),
+    ),
+    Layer.provide(
       Layer.succeed(
         IssueTrackerRegistry.IssueTrackerRegistry,
         IssueTrackerRegistry.fromTrackers(options.trackers ?? []),
@@ -363,6 +376,67 @@ const makeLinearTracker = (
 });
 
 describe("issue toolkit handlers", () => {
+  it.effect("#754/AC-5 list_issues answers pendency when asked and read_issue always does", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const reads = yield* Ref.make(0);
+        const url = "https://github.com/t3tools/t3code/pull/9";
+        const harness = yield* makeHarness({
+          issueOverrides: null,
+          trackers: [
+            {
+              kind: GITHUB,
+              capabilities: detail.capabilities,
+              getViewer: () => Effect.succeed("user"),
+              listIssues: () => Effect.succeed({ items: [detail], nextCursor: null }),
+              getIssue: () => Effect.succeed({ ...detail, reactions: [], viewer: "user" }),
+              getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
+              getIssuePullRequests: ({ keys }) =>
+                Ref.update(reads, (count) => count + 1).pipe(
+                  Effect.as(
+                    keys.map((key) => ({
+                      key,
+                      truncated: false,
+                      pullRequests: [
+                        {
+                          repository: "t3tools/t3code",
+                          number: 9,
+                          url,
+                          isDraft: true,
+                          updatedAt: "2026-08-02T00:00:00.000Z",
+                          hasConflicts: false,
+                          reviewDecision: null,
+                          reviewRequested: false,
+                          checks: null,
+                        },
+                      ],
+                    })),
+                  ),
+                ),
+            },
+          ],
+        });
+        const pendency = {
+          waitingOn: "author",
+          pullRequest: { repository: "t3tools/t3code", number: 9, url },
+          reason: null,
+        };
+
+        const plain = yield* harness.call("list_issues", {});
+        expect(plain.issues).toHaveLength(1);
+        expect(plain.issues[0]).not.toHaveProperty("pendency");
+        expect(yield* Ref.get(reads)).toBe(0);
+
+        const asked = yield* harness.call("list_issues", { withPendency: true });
+        expect(asked.issues[0]?.pendency).toMatchObject(pendency);
+
+        const read = yield* harness.call("read_issue", { key: "7" });
+        expect(read.pendency).toMatchObject(pendency);
+        expect(yield* Ref.get(reads)).toBe(2);
+      }),
+    ),
+  );
+
   it.effect("returns a Linear issue by URL with one issue read left before the rate limit", () =>
     Effect.scoped(
       Effect.gen(function* () {

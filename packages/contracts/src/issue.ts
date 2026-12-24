@@ -157,10 +157,46 @@ export const IssueSummariesInput = Schema.Struct({
 });
 export type IssueSummariesInput = typeof IssueSummariesInput.Type;
 
+/** What an open issue is waiting on; `unknown` when the reads that would say so failed. */
+export const IssueWaitingOn = Schema.Literals([
+  "author",
+  "reviewer",
+  "checks",
+  "agent",
+  "assignee",
+  "nobody",
+  "unknown",
+]);
+export type IssueWaitingOn = typeof IssueWaitingOn.Type;
+
+export const IssuePendency = Schema.Struct({
+  /** Null for a closed issue, and for a tracker that does not report linked pull requests. */
+  waitingOn: Schema.NullOr(IssueWaitingOn),
+  /** The last activity, once it is older than the threshold; null while the issue is moving. */
+  stalledSince: Schema.NullOr(IsoDateTime),
+  pullRequest: Schema.NullOr(
+    Schema.Struct({
+      repository: TrimmedNonEmptyString,
+      number: PositiveInt,
+      url: TrimmedNonEmptyString,
+    }),
+  ),
+  /** Why `waitingOn` is `unknown`. */
+  reason: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type IssuePendency = typeof IssuePendency.Type;
+
+export const ISSUE_STALLED_AFTER_HOURS_DEFAULT = 72;
+export const IssueStalledAfterHours = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: 8_760 }),
+);
+
 export const IssueListEntry = Schema.Struct({
   ...IssueSummary.fields,
   projectId: ProjectId,
   projectTitle: TrimmedNonEmptyString,
+  /** Present only on a listing that asked for it. */
+  pendency: Schema.optional(IssuePendency),
 });
 export type IssueListEntry = typeof IssueListEntry.Type;
 
@@ -373,6 +409,10 @@ export const IssueListInput = Schema.Struct({
   assignee: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(320))),
   /** Absent means `updated`. */
   sort: Schema.optional(IssueListSort),
+  /** Also answer what each open issue waits on. Off by default: it reads pull requests. */
+  withPendency: Schema.optional(Schema.Boolean),
+  /** Idle time after which a pending issue counts as stalled. */
+  stalledAfterHours: Schema.optional(IssueStalledAfterHours),
 });
 export type IssueListInput = typeof IssueListInput.Type;
 

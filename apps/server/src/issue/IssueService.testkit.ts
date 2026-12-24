@@ -35,6 +35,8 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
+import * as IssueLinkedSessions from "./IssueLinkedSessions.ts";
+import * as IssuePendency from "./IssuePendency.ts";
 import * as IssueService from "./IssueService.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
@@ -237,6 +239,16 @@ export function makeService(input: {
       Layer.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
     );
     const serviceLayer = IssueService.layer.pipe(
+      Layer.provide(
+        IssuePendency.layer.pipe(
+          Layer.provide(
+            Layer.succeed(IssueLinkedSessions.IssueLinkedSessions, {
+              list: () => Effect.succeed([]),
+              listMany: (keys) => Effect.succeed(keys.map(() => [])),
+            }),
+          ),
+        ),
+      ),
       Layer.provide(
         Layer.mergeAll(
           bindingsLayer,

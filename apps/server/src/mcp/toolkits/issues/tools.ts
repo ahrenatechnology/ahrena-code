@@ -3,6 +3,8 @@ import {
   IssueCommentAudience,
   IssueListState,
   IssueOperationError,
+  IssuePendency,
+  IssueStalledAfterHours,
   IssueState,
   IssueTrackerKind,
   IssueUnavailableError,
@@ -154,6 +156,7 @@ export const IssueEntry = Schema.Struct({
   issueType: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
   commentCount: Schema.Int,
+  pendency: Schema.optional(IssuePendency),
 });
 export type IssueEntry = typeof IssueEntry.Type;
 
@@ -172,6 +175,7 @@ export const ReadIssueResult = Schema.Struct({
   state: IssueState,
   /** False for an issue outside every project's own scope: it can be read, not changed. */
   writable: Schema.Boolean,
+  pendency: IssuePendency,
   capabilities: IssueCapabilities,
   states: Schema.Array(IssueState),
   author: Schema.NullOr(Schema.String),
@@ -268,6 +272,14 @@ const ListIssuesTool = Tool.make("list_issues", {
     ),
     limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
     cursors: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+    withPendency: Schema.optional(
+      Schema.Boolean.annotate({
+        description: "Add what each open issue waits on and since when it stalled.",
+      }),
+    ),
+    stalledAfterHours: Schema.optional(
+      IssueStalledAfterHours.annotate({ description: "Defaults to 72." }),
+    ),
   }),
   success: ListIssuesResult,
   failure: IssueToolError,

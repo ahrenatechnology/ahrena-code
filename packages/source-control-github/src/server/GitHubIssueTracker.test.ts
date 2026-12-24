@@ -1077,3 +1077,331 @@ body:
     }),
   );
 });
+
+/** Answers every alias of one batched read; `node` null is an issue GitHub cannot find. */
+const forbidden = Symbol("forbidden");
+
+function pendencyTracker(
+  node: (number: number) => unknown,
+  refusedField: (number: number) => ReadonlyArray<string | number> | null = () => null,
+) {
+  const queries: string[] = [];
+  const http = HttpClient.make((request) => {
+    if (request.body._tag !== "Uint8Array") return Effect.die("Expected a GraphQL JSON request.");
+    const { query, variables } = decodeVariables(new TextDecoder().decode(request.body.body));
+    queries.push(query);
+    const data: Record<string, unknown> = {};
+    const errors: unknown[] = [];
+    for (const [name, value] of Object.entries(variables)) {
+      const prefix = /^(_\d+_)number$/.exec(name)?.[1];
+      if (prefix === undefined) continue;
+      const found = node(Number(value));
+      data[`${prefix}repository`] = { issue: found };
+      const refused = refusedField(Number(value));
+      if (refused !== null) {
+        errors.push({
+          type: "FORBIDDEN",
+          path: [`${prefix}repository`, "issue", ...refused],
+          message: "Resource not accessible by personal access token",
+        });
+      }
+      if (found === forbidden) {
+        data[`${prefix}repository`] = { issue: null };
+        errors.push({
+          type: "FORBIDDEN",
+          path: [`${prefix}repository`, "issue", "closedByPullRequestsReferences", "nodes", 0],
+          message: "Resource protected by organization SAML enforcement.",
+        });
+      }
+      if (found === null) {
+        errors.push({
+          type: "NOT_FOUND",
+          path: [`${prefix}repository`, "issue"],
+          message: "Could not resolve to an Issue.",
+        });
+      }
+    }
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        new Response(JSON.stringify(errors.length === 0 ? { data } : { data, errors }), {
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+  });
+  return { queries, api: GitHubIssueTracker.make.pipe(Effect.provide(transport(http))) };
+}
+
+const linked = (number: number, facts: Record<string, unknown> = {}) => ({
+  number,
+  url: `https://github.com/acme/web/pull/${number}`,
+  state: "OPEN",
+  isDraft: false,
+  updatedAt: "2026-07-01T00:00:00Z",
+  mergeable: "MERGEABLE",
+  reviewDecision: null,
+  repository: { nameWithOwner: "acme/web" },
+  reviewRequests: { totalCount: 0 },
+  baseRef: protectedBy(),
+  commits: rollup("SUCCESS"),
+  ...facts,
+});
+
+/** A base branch whose ruleset and classic protection require the named checks. */
+const protectedBy = (ruleset: string[] = [], classic: string[] = [], hasNextPage = false) => ({
+  refUpdateRule: { requiredStatusCheckContexts: classic },
+  branchProtectionRule: null,
+  rules: {
+    pageInfo: { hasNextPage },
+    nodes: [
+      {
+        type: "REQUIRED_STATUS_CHECKS",
+        parameters: {
+          __typename: "RequiredStatusChecksParameters",
+          requiredStatusChecks: ruleset.map((context) => ({ context })),
+        },
+      },
+    ],
+  },
+});
+
+const rollup = (state: string, contexts: ReadonlyArray<unknown> = []) => ({
+  nodes: [
+    {
+      commit: {
+        statusCheckRollup: {
+          state,
+          contexts: { pageInfo: { hasNextPage: false }, nodes: contexts },
+        },
+      },
+    },
+  ],
+});
+
+const run = (name: string, conclusion: string | null, completedAt = "2026-07-01T00:00:00Z") => ({
+  __typename: "CheckRun",
+  name,
+  status: conclusion === null ? "IN_PROGRESS" : "COMPLETED",
+  conclusion,
+  completedAt: conclusion === null ? null : completedAt,
+  checkSuite: { workflowRun: null },
+});
+
+const status = (context: string, state: string) => ({
+  __typename: "StatusContext",
+  context,
+  state,
+});
+
+describe("GitHubIssueTracker linked pull requests", () => {
+  const target = { cwd: "/w", host: "github.com", scope: "acme/web" };
+
+  it.effect("#754/AC-4 reads a full batch of issues and their pull requests in one request", () =>
+    Effect.gen(function* () {
+      const test = pendencyTracker(() => ({
+        closedByPullRequestsReferences: { pageInfo: { hasNextPage: false }, nodes: [linked(1)] },
+      }));
+      const api = yield* test.api;
+      const keys = Array.from({ length: 64 }, (_, at) => String(at + 1));
+      const read = yield* api.getIssuePullRequests!({ ...target, keys });
+      expect(test.queries).toHaveLength(1);
+      expect(read.map((entry) => entry.key)).toEqual(keys);
+    }),
+  );
+
+  it.effect("#754 keeps the readable issues when GitHub refuses one of the batch", () =>
+    Effect.gen(function* () {
+      const test = pendencyTracker((number) =>
+        number === 2
+          ? forbidden
+          : { closedByPullRequestsReferences: { pageInfo: { hasNextPage: false }, nodes: [] } },
+      );
+      const api = yield* test.api;
+      const read = yield* api.getIssuePullRequests!({ ...target, keys: ["1", "2", "3"] });
+      expect(read.map((entry) => entry.key)).toEqual(["1", "3"]);
+    }),
+  );
+
+  it.effect("#754/AC-1 decodes the facts that say whose move a pull request is", () =>
+    Effect.gen(function* () {
+      const nodes = [
+        linked(1, {
+          isDraft: true,
+          mergeable: "CONFLICTING",
+          reviewDecision: "REVIEW_REQUIRED",
+          baseRef: protectedBy(["Check"]),
+          commits: rollup("PENDING", [run("Check", null)]),
+        }),
+        linked(2, {
+          reviewDecision: "CHANGES_REQUESTED",
+          reviewRequests: { totalCount: 1 },
+          baseRef: protectedBy(["Check"]),
+          commits: rollup("FAILURE", [run("Check", "FAILURE")]),
+        }),
+        // Only an optional check fails.
+        linked(3, {
+          reviewDecision: "APPROVED",
+          commits: rollup("FAILURE"),
+        }),
+        linked(4, { commits: { nodes: [{ commit: { statusCheckRollup: null } }] } }),
+        linked(5, { state: "MERGED" }),
+      ];
+      const test = pendencyTracker((number) =>
+        number === 2
+          ? null
+          : {
+              closedByPullRequestsReferences: {
+                pageInfo: { hasNextPage: number === 3 },
+                nodes: number === 1 ? nodes : [],
+              },
+            },
+      );
+      const api = yield* test.api;
+      const read = yield* api.getIssuePullRequests!({ ...target, keys: ["1", "2", "3", "x"] });
+      expect(read.map(({ key, truncated }) => [key, truncated])).toEqual([
+        ["1", false],
+        ["3", true],
+      ]);
+      expect(
+        read[0]?.pullRequests.map((pullRequest) => [
+          pullRequest.number,
+          pullRequest.isDraft,
+          pullRequest.hasConflicts,
+          pullRequest.reviewDecision,
+          pullRequest.reviewRequested,
+          pullRequest.checks,
+        ]),
+      ).toEqual([
+        [1, true, true, "review-required", false, "pending"],
+        [2, false, false, "changes-requested", true, "failing"],
+        [3, false, false, "approved", false, "passing"],
+        [4, false, false, null, false, null],
+      ]);
+    }),
+  );
+
+  it.effect("#754/AC-1 reads as failing only what a required check fails", () =>
+    Effect.gen(function* () {
+      const required = protectedBy(["Check"], ["verdict"]);
+      const green = [run("Check", "SUCCESS"), status("verdict", "SUCCESS")];
+      const cases = [
+        // Blocked on the missing review, with only an optional check failing.
+        [required, rollup("FAILURE", [...green, run("lint", "FAILURE")]), "passing"],
+        [
+          required,
+          rollup("FAILURE", [run("Check", "SKIPPED"), status("verdict", "ERROR")]),
+          "failing",
+        ],
+        // The later run of a rerun wins, whatever order the rollup lists them in.
+        [
+          required,
+          rollup("FAILURE", [
+            run("Check", "NEUTRAL", "2026-07-02T00:00:00Z"),
+            run("Check", "FAILURE"),
+            status("verdict", "SUCCESS"),
+          ]),
+          "passing",
+        ],
+        [required, rollup("SUCCESS", [run("Check", "SUCCESS")]), "pending"],
+        [required, { nodes: [{ commit: { statusCheckRollup: null } }] }, "pending"],
+        [protectedBy(), rollup("PENDING", [run("lint", null)]), "passing"],
+      ] as const;
+      const test = pendencyTracker(() => ({
+        closedByPullRequestsReferences: {
+          pageInfo: { hasNextPage: false },
+          nodes: cases.map(([baseRef, commits], at) =>
+            linked(at + 1, {
+              baseRef,
+              commits,
+              reviewDecision: "REVIEW_REQUIRED",
+            }),
+          ),
+        },
+      }));
+      const api = yield* test.api;
+      const [read] = yield* api.getIssuePullRequests!({ ...target, keys: ["1"] });
+      expect(read?.pullRequests.map((pullRequest) => pullRequest.checks)).toEqual(
+        cases.map(([, , checks]) => checks),
+      );
+    }),
+  );
+
+  it.effect("#754 reads a classic required check that does not bind the viewer as failing", () =>
+    Effect.gen(function* () {
+      const baseRef = {
+        ...protectedBy(),
+        branchProtectionRule: {
+          requiresStatusChecks: true,
+          requiredStatusCheckContexts: ["Check"],
+        },
+      };
+      const test = pendencyTracker(() => ({
+        closedByPullRequestsReferences: {
+          pageInfo: { hasNextPage: false },
+          nodes: [linked(1, { baseRef, commits: rollup("FAILURE", [run("Check", "FAILURE")]) })],
+        },
+      }));
+      const api = yield* test.api;
+      const [read] = yield* api.getIssuePullRequests!({ ...target, keys: ["1"] });
+      expect(read?.pullRequests.map((pullRequest) => pullRequest.checks)).toEqual(["failing"]);
+    }),
+  );
+
+  it.effect("#754 keeps the row when GitHub refuses the branch protection rule", () =>
+    Effect.gen(function* () {
+      const test = pendencyTracker(
+        () => ({
+          closedByPullRequestsReferences: {
+            pageInfo: { hasNextPage: false },
+            nodes: [linked(1)],
+          },
+        }),
+        (number) =>
+          number === 2
+            ? ["closedByPullRequestsReferences", "nodes", 0, "baseRef", "branchProtectionRule"]
+            : null,
+      );
+      const api = yield* test.api;
+      const read = yield* api.getIssuePullRequests!({ ...target, keys: ["1", "2"] });
+      expect(read.map((entry) => [entry.key, entry.pullRequests.length])).toEqual([
+        ["1", 1],
+        ["2", 1],
+      ]);
+    }),
+  );
+
+  it.effect("#754/AC-1 claims no unseen required failure when the required set is cut short", () =>
+    Effect.gen(function* () {
+      const failed = rollup("FAILURE", [run("lint", "FAILURE")]);
+      const nodes = [
+        linked(1, { baseRef: null, commits: failed }),
+        linked(2, { baseRef: protectedBy([], [], true), commits: failed }),
+        // A required failure that was read still counts.
+        linked(3, { baseRef: protectedBy(["lint"], [], true), commits: failed }),
+        // A required workflow names no check, so a failure it might cover is not claimed.
+        linked(4, {
+          baseRef: {
+            ...protectedBy(),
+            rules: {
+              pageInfo: { hasNextPage: false },
+              nodes: [{ type: "WORKFLOWS", parameters: { __typename: "WorkflowsParameters" } }],
+            },
+          },
+          commits: failed,
+        }),
+      ];
+      const test = pendencyTracker(() => ({
+        closedByPullRequestsReferences: { pageInfo: { hasNextPage: false }, nodes },
+      }));
+      const api = yield* test.api;
+      const [read] = yield* api.getIssuePullRequests!({ ...target, keys: ["1"] });
+      expect(read?.pullRequests.map((pullRequest) => pullRequest.checks)).toEqual([
+        "passing",
+        "passing",
+        "failing",
+        "passing",
+      ]);
+    }),
+  );
+});

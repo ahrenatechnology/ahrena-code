@@ -19,6 +19,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import { makePullRequestServiceHarness } from "../../testkit/PullRequestServiceHarness.ts";
+import * as IssuePendency from "../issue/IssuePendency.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
@@ -162,6 +163,9 @@ const makeForge = (workspaceRoot: string) =>
               IssueTrackerRegistry.fromTrackers([fakeGithubTracker]),
             ),
             projectServiceLayer,
+            Layer.succeed(IssuePendency.IssuePendency, {
+              forIssues: () => Effect.die("unused"),
+            }),
             Layer.succeed(
               RepositoryIdentityResolver.RepositoryIdentityResolver,
               RepositoryIdentityResolver.RepositoryIdentityResolver.of({
