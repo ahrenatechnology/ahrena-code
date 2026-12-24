@@ -448,11 +448,13 @@ describe("Auto consult turn, query and fetch connector calls", () => {
     ["mcp__db__query", { sql: "SELECT update_time FROM t" }],
     ["mcp__db__query", { sql: 'SELECT "set", `drop`, [delete] FROM t' }],
     ["mcp__db__query", { sql: "SELECT replace(name, 'a', 'b') FROM t -- update later" }],
-    ["mcp__db__query", { sql: "WITH a AS (SELECT 'it''s; a set') SELECT * /* drop */ FROM a" }],
+    ["mcp__db__query", { sql: "WITH a AS (SELECT 'it''s; a list') SELECT * /* drop */ FROM a" }],
     ["mcp__db__query", { query: "invoices to delete this month" }],
     ["mcp__api__query", { method: "GET", body: "x" }],
     ["mcp__fetch__fetch", { url: "https://example.com/a" }],
     ["mcp__query__query", { sql: "SELECT 1" }],
+    ["mcp__fetch__fetch_html", { url: "https://example.com/a" }],
+    ["mcp__query__query_database", { sql: "SELECT 1" }],
   ];
   const writes: ReadonlyArray<readonly [string, unknown]> = [
     ["mcp__db__query", { sql: "DELETE FROM invoices" }],
@@ -490,6 +492,21 @@ describe("Auto consult turn, query and fetch connector calls", () => {
     ["mcp__fetch__fetch", { url: "https://example.com/a", method: "POST" }],
     ["mcp__query__query", { sql: "DELETE FROM invoices" }],
     ["mcp__query_delete__query_delete", {}],
+    ["mcp__fetch__fetch_and_delete", {}],
+    // Quoted text with a write word and more is judged: the quote may open no string.
+    ["mcp__db__query", { sql: "WITH a AS (SELECT 'it''s; a set') SELECT * FROM a" }],
+    ["mcp__db__query", { sql: "SELECT 1 AS [it's] DELETE FROM a WHERE x = 'y'" }],
+    ["mcp__db__query", { sql: "SELECT count(*) -- don't\nSELECT * FROM #t DELETE FROM a -- '" }],
+    ["mcp__db__query", { query: "MATCH (a) // don't\nMATCH (a)--(b) DELETE a // '" }],
+    // A comment or bracket that one dialect misreads hides no write.
+    ["mcp__db__query", { sql: "SELECT f() -- /*\nSELECT * FROM #t DELETE FROM a -- */" }],
+    [
+      "mcp__db__query",
+      { sql: "SELECT f() -- it's\nSELECT * FROM #t WHERE n = ' -- ' DELETE FROM a" },
+    ],
+    ["mcp__db__query", { query: "MATCH (a) // /*\nMATCH (a)--(b) DELETE a // */" }],
+    ["mcp__db__query", { sql: "SELECT 1 AS [a -- b] DELETE FROM a" }],
+    ["mcp__db__query", { sql: "SELECT 1 AS [/*] DELETE FROM a -- */" }],
   ];
   const calls = (name: string, input: unknown): ReadonlyArray<readonly [string, unknown]> => [
     [name, input],
@@ -509,15 +526,17 @@ describe("Auto consult turn, query and fetch connector calls", () => {
     }
   });
 
-  it.each(["mcp__fetch__fetch", "mcp__query__query"])(
-    "#701/AC-3 keeps %s refused on an answer turn",
-    async (name) => {
-      for (const [toolName, toolInput] of calls(name, {}))
-        expect(await makeAutoAnswerGuard(CHECKOUT, async () => false)(toolName, toolInput)).toBe(
-          AUTO_ANSWER_REFUSAL,
-        );
-    },
-  );
+  it.each([
+    "mcp__fetch__fetch",
+    "mcp__query__query",
+    "mcp__fetch__fetch_html",
+    "mcp__query__query_database",
+  ])("#701/AC-3 keeps %s refused on an answer turn", async (name) => {
+    for (const [toolName, toolInput] of calls(name, {}))
+      expect(await makeAutoAnswerGuard(CHECKOUT, async () => false)(toolName, toolInput)).toBe(
+        AUTO_ANSWER_REFUSAL,
+      );
+  });
 
   it("#701/AC-3 judges a very long argument in linear time", () => {
     for (const unit of ["'\\", '"', "/*", "-- ", "[", " ", "\n", "copy a", "SELECT ("])
@@ -548,6 +567,7 @@ describe("Auto consult turn, Codex connector calls", () => {
     "drive.list_files",
     "warehouse.query",
     "fetch.fetch",
+    "fetch.fetch_html",
     "query.query",
   ])("#701/AC-2 does not count the read %s", (name) => {
     expect(isAutoSpecialistAction(codexCall(name))).toBe(false);

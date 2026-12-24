@@ -33,18 +33,35 @@ const ESCAPED_QUOTES = String.raw`'[^'\\]*(?:\\[\s\S][^'\\]*)*('?)|"[^"\\]*(?:\\
 // comment.
 const SURE_LINE_COMMENT = String.raw`(--)(?<![)\]<]\s*--)(?=\s|$)(?!\s*[([>])[^\n\r]*`;
 const ANY_LINE_COMMENT = String.raw`(--|#|\/\/)[^\n\r]*`;
+const SQL_LINE_COMMENT = String.raw`(--)[^\n\r]*`;
+const CYPHER_LINE_COMMENT = String.raw`(\/\/)[^\n\r]*|${SURE_LINE_COMMENT}`;
+// Any other bracketed text is kept whole, so a `--` or `/*` inside a name opens no comment.
+const BRACKETED_TEXT = String.raw`\[[^\][\n\r'"\x60]*\]`;
 
-// Dialects disagree on backslashes and line comments, so the text is read each way.
+// Dialects disagree on backslashes and line comments, so the text is read each way. A comment one of
+// them does not see can hold a `/*` or a quote that swallows the write after it.
 const READINGS = [PLAIN_QUOTES, ESCAPED_QUOTES].flatMap((quotes) =>
-  [SURE_LINE_COMMENT, ANY_LINE_COMMENT].map(
+  [SURE_LINE_COMMENT, ANY_LINE_COMMENT, SQL_LINE_COMMENT, CYPHER_LINE_COMMENT].map(
     (comment) =>
-      new RegExp([quotes, BACKTICKED, BLOCK_COMMENT, comment, BRACKETED_NAME].join("|"), "g"),
+      new RegExp(
+        [quotes, BACKTICKED, BLOCK_COMMENT, comment, BRACKETED_NAME, BRACKETED_TEXT].join("|"),
+        "g",
+      ),
   ),
 );
 
+// An apostrophe may open no string for the database, so quoted text that holds a write word and
+// anything else is kept and judged.
+const mayHideWrite = (match: string): boolean => {
+  if (!/^['"`]/.test(match)) return false;
+  const inner = match.slice(1, -1);
+  const word = WRITE_WORD.exec(inner)?.[0];
+  return word !== undefined && word !== inner;
+};
+
 const blank = (match: string, ...captured: ReadonlyArray<unknown>): string =>
   // The last two arguments of a replacer are the offset and the whole text.
-  captured.slice(0, -2).some(Boolean) ? " " : match;
+  captured.slice(0, -2).some(Boolean) && !mayHideWrite(match) ? " " : match;
 
 const isWritingStatement = (text: string): boolean =>
   MUTATING_STATEMENT.test(text) ||
