@@ -507,6 +507,12 @@ describe("worktreeUsedByOtherThread", () => {
   });
 });
 
+function serviceDouble<Service>(members: object): Service {
+  // These doubles implement only what ThreadSettlementService.make and the test call, a fact
+  // the compiler cannot see, so it refuses a single assertion to the whole service (TS2352).
+  return members as unknown as Service;
+}
+
 describe("delegated work settlement", () => {
   it.effect("settles finished child threads with automatic settlement off (#745/AC-7)", () =>
     Effect.gen(function* () {
@@ -532,38 +538,61 @@ describe("delegated work settlement", () => {
         }),
       ];
       const service = yield* ThreadSettlementService.make.pipe(
-        Effect.provideService(Orchestrator.OrchestratorV2, {
-          streamDomainEvents: Stream.empty,
-          dispatch: (command: OrchestrationV2ServerCommand) =>
-            Effect.suspend(() => {
-              if (command.type === "thread.auto-settle") settled.push(command.threadId);
-              return settled.length === 2 ? Deferred.succeed(bothSettled, undefined) : Effect.void;
-            }),
-        } as unknown as Orchestrator.OrchestratorV2["Service"]),
-        Effect.provideService(ProjectionStore.ProjectionStoreV2, {
-          getSettlementCandidates: () => Effect.succeed(candidates),
-        } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
-        Effect.provideService(ProjectStore.ProjectStoreV2, {
-          listShells: () => Effect.succeed([]),
-        } as unknown as ProjectStore.ProjectStoreV2["Service"]),
-        Effect.provideService(ServerSettings.ServerSettingsService, {
-          getSettings: Effect.succeed({
-            ...DEFAULT_SERVER_SETTINGS,
-            sidebarAutoSettleAfterDays: null,
-            sidebarAutoSettleOnMerge: false,
+        Effect.provideService(
+          Orchestrator.OrchestratorV2,
+          serviceDouble<Orchestrator.OrchestratorV2["Service"]>({
+            streamDomainEvents: Stream.empty,
+            dispatch: (command: OrchestrationV2ServerCommand) =>
+              Effect.suspend(() => {
+                if (command.type === "thread.auto-settle") settled.push(command.threadId);
+                return settled.length === 2
+                  ? Deferred.succeed(bothSettled, undefined)
+                  : Effect.void;
+              }),
           }),
-          subscribeChanges: Effect.succeed(Stream.empty),
-        } as unknown as ServerSettings.ServerSettingsService["Service"]),
-        Effect.provideService(PullRequestService.PullRequestService, {
-          subscribeMerges: Effect.succeed(Stream.empty),
-          subscribeRefreshes: Stream.empty,
-        } as unknown as PullRequestService.PullRequestService["Service"]),
-        Effect.provideService(TerminalManager.TerminalManager, {
-          hasActiveSubprocess: () => Effect.succeed(false),
-        } as unknown as TerminalManager.TerminalManager["Service"]),
-        Effect.provideService(PendingSettleScripts.PendingSettleScripts, {
-          unstarted: [],
-        } as unknown as PendingSettleScripts.PendingSettleScripts["Service"]),
+        ),
+        Effect.provideService(
+          ProjectionStore.ProjectionStoreV2,
+          serviceDouble<ProjectionStore.ProjectionStoreV2["Service"]>({
+            getSettlementCandidates: () => Effect.succeed(candidates),
+          }),
+        ),
+        Effect.provideService(
+          ProjectStore.ProjectStoreV2,
+          serviceDouble<ProjectStore.ProjectStoreV2["Service"]>({
+            listShells: () => Effect.succeed([]),
+          }),
+        ),
+        Effect.provideService(
+          ServerSettings.ServerSettingsService,
+          serviceDouble<ServerSettings.ServerSettingsService["Service"]>({
+            getSettings: Effect.succeed({
+              ...DEFAULT_SERVER_SETTINGS,
+              sidebarAutoSettleAfterDays: null,
+              sidebarAutoSettleOnMerge: false,
+            }),
+            subscribeChanges: Effect.succeed(Stream.empty),
+          }),
+        ),
+        Effect.provideService(
+          PullRequestService.PullRequestService,
+          serviceDouble<PullRequestService.PullRequestService["Service"]>({
+            subscribeMerges: Effect.succeed(Stream.empty),
+            subscribeRefreshes: Stream.empty,
+          }),
+        ),
+        Effect.provideService(
+          TerminalManager.TerminalManager,
+          serviceDouble<TerminalManager.TerminalManager["Service"]>({
+            hasActiveSubprocess: () => Effect.succeed(false),
+          }),
+        ),
+        Effect.provideService(
+          PendingSettleScripts.PendingSettleScripts,
+          serviceDouble<PendingSettleScripts.PendingSettleScripts["Service"]>({
+            unstarted: [],
+          }),
+        ),
         Effect.provideService(GitManager.GitManager, {} as GitManager.GitManager["Service"]),
         Effect.provideService(
           RepositoryIdentityResolver.RepositoryIdentityResolver,

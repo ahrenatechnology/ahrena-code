@@ -1368,13 +1368,16 @@ const make = Effect.gen(function* () {
         const remote = yield* git.resolvePrimaryRemoteName(repository);
         if (branch === (yield* git.resolveDefaultBranchName(repository, remote))) return;
       }
-      yield* git
-        .deleteLocalBranch({ cwd: repository, refName: branch })
-        .pipe(
-          Effect.catch(() =>
-            Effect.logDebug("storage cleanup kept the worktree branch", { threadId }),
-          ),
-        );
+      yield* git.deleteLocalBranch({ cwd: repository, refName: branch }).pipe(
+        Effect.catch((error) =>
+          Effect.logDebug("storage cleanup kept the worktree branch", {
+            threadId,
+            errorTag: error._tag,
+            // Absent on a timeout; set when Git itself refused the delete.
+            exitCode: error.exitCode,
+          }),
+        ),
+      );
     },
     (effect, threadId) =>
       effect.pipe(
