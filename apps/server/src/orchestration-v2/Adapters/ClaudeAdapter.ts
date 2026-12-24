@@ -7462,7 +7462,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const queryContext = yield* Ref.make<ClaudeLiveQueryContext | null>(null);
         // The current turn's pre-call refusal guard. A turn recorded as `answer` has the full guard; a
         // consult or blocked turn has the narrower one (a file write the user-files check refuses, a
-        // shell command that is not read-only). Any other turn has none.
+        // shell command that is not read-only). Every Auto turn also has the web-fetch checks.
         let autoAnswerGuard: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
         let autoToolObserver: ProviderAdapter.AutoToolObserver | undefined;
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.

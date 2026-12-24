@@ -75,6 +75,24 @@ and permission claims match what the protocol can enforce.
 - **Ahrena MCP tools.** Inject the thread's authenticated MCP server so agents can reach Ahrena tools, and
   keep turns working if that server is unreachable.
 
+## Auto's web-read boundary
+
+Auto picks the URLs it fetches while the turn may hold private text, and a page can steer it. So an
+Auto fetch runs only for an address a person, a search hit or a page handed out, and only if the URL
+carries no memory excerpt, secret or personal data. The decisions are in
+[`autoOutcome.ts`](../../apps/server/src/ahrena/autoOutcome.ts).
+
+- Only a provider with a pre-tool hook (Claude) enforces this. Other providers' Auto turns are
+  unchecked, and so are shell, browser and MCP reads.
+- The checks wrap the answer guard and allow nothing it refuses.
+- Secret and memory checks run before provenance, because the provenance refusal prints the URL and
+  must never print a caught value.
+- A person's message satisfies provenance only; the address is still checked for secrets and memory.
+  Text in a user message that an agent, a schedule or the runtime wrote grants nothing.
+- Provenance comes from structured tool responses, never from a query or prompt the model wrote. A
+  fetched page's text is itself a model's answer to the fetch prompt, so an address in it that repeats
+  the prompt is dropped. Otherwise a page could ask for private text to be printed as its own link.
+
 ## Model manifest
 
 The bundled [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json) enables
