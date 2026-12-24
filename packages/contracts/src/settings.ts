@@ -1294,7 +1294,7 @@ export const WorktreeCleanupRules = Schema.Struct({
   worktreeOnMerge: Schema.Boolean,
   worktreeOnDelete: Schema.Boolean,
   worktreeUnchanged: Schema.Boolean,
-  /** Removes a worktree an eligible rule reaches even with uncommitted or other local files. */
+  /** Does not make a worktree eligible; it only lifts the local-files guard once a rule applies. */
   worktreeForceRemoveDirty: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type WorktreeCleanupRules = typeof WorktreeCleanupRules.Type;
