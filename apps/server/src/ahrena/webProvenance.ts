@@ -29,8 +29,23 @@ export function parseWebUrl(raw: string): URL | null {
 }
 
 // The parsed host is ASCII, with other letters in `xn--` form; this is the same host in its letters.
-export const unicodeHost = (url: URL): string =>
-  NodeURL.domainToUnicode(url.hostname) || url.hostname;
+const unicodeHost = (url: URL): string => NodeURL.domainToUnicode(url.hostname) || url.hostname;
+
+// The parser takes any number of slashes before the authority.
+const AUTHORITY = /^\s*https?:\/\/\/*([^/?#]*)/i;
+
+/**
+ * Each spelling of an address's host to read for what must not leave in it: as written; folded as
+ * the parser folds it, but before it lower-cases letters and reads digits as an IPv4 address; and as
+ * parsed, in its letters.
+ */
+export function hostReadings(address: string, url: URL): ReadonlyArray<string> {
+  const written = AUTHORITY.exec(address)?.[1] ?? "";
+  const folded = percentDecoded(written)
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+    .normalize("NFKC");
+  return [written, folded, unicodeHost(url)];
+}
 
 /**
  * What a server is asked for: host, port, path and query. The scheme and the fragment, which

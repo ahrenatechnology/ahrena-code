@@ -1,8 +1,23 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { repeatingMemory, urlsInPersonText, urlTokensIn } from "./webProvenance.ts";
+import {
+  hostReadings,
+  parseWebUrl,
+  repeatingMemory,
+  urlsInPersonText,
+  urlTokensIn,
+} from "./webProvenance.ts";
 
 describe("web provenance text", () => {
+  it("#690/AC-5 reads a host as written, folded before the parser reshapes it, and as parsed", () => {
+    const address = "https:///%EF%BC%A1b\u00adc.Example/Ｐ";
+    assert.deepEqual(hostReadings(address, parseWebUrl(address)!), [
+      "%EF%BC%A1b\u00adc.Example",
+      "Abc.Example",
+      "abc.example",
+    ]);
+  });
+
   it("#690/AC-4 counts an excerpt from twenty characters", () => {
     const short = "https://e.example/abcdefghij-klmnopqr";
     const long = "https://e.example/abcdefghij-klmnopqrs";

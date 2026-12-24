@@ -3125,6 +3125,49 @@ describe("Auto web-fetch checks", () => {
       assertHidden(refusal, reports, ["52998224725", new URL(url).hostname]);
     });
 
+    // The parser reads an all-numeric host as an IPv4 address and lower-cases letters, so neither
+    // value below can be told from the host it gives.
+    const numericCpf = ["012345", "67032"].join("");
+    const accessKey = ["AK", "IA", "ABCDEFGH12345678"].join("");
+    const percentFullWidth = (text: string) => encodeURIComponent(fullWidth(text));
+    const reshaped = [
+      ["a numeric CPF", numericCpf, ""],
+      ["a cased token", accessKey, ".example"],
+    ] as const;
+    const hostSpellings = [
+      ["full-width", "//", fullWidth],
+      ["soft-hyphenated", "//", softHyphenated],
+      ["percent-encoded", "//", percentFullWidth],
+      ["extra-slashed", "///", fullWidth],
+    ] as const;
+
+    const reshapedCases = reshaped.flatMap(([kind, value, suffix]) =>
+      hostSpellings.flatMap(([spelling, slashes, spell]) =>
+        ["a redirect target", "an address nobody gave"].map(
+          (given) =>
+            [
+              kind,
+              spelling,
+              given,
+              `https:${slashes}${spell(value)}${suffix}/p`,
+              [value, spell(value)],
+            ] as const,
+        ),
+      ),
+    );
+
+    it.each(reshapedCases)(
+      "#690/AC-5 #690/AC-8 refuses %s in a %s host, as %s",
+      async (_kind, _spelling, given, url, values) => {
+        const t = given === "a redirect target" ? await redirectedTo(url) : turn();
+        const refusal = await t.fetch(url);
+        assert.isString(refusal, `let through: ${url}`);
+        assert.include(refusal, "secret or personal data", `${refusal}`);
+        assertHidden(refusal, t.reports, [...values, new URL(url).hostname]);
+        assert.deepEqual(t.reports, [{ reason: "sensitive", url: "[withheld]" }], url);
+      },
+    );
+
     it("#690/AC-13 names an ordinary internationalized site, and reads no punycode as a key", async () => {
       const url = "https://пример-очень-длинного-названия-сайта.example/p";
       const { fetch } = await redirectedTo(url);

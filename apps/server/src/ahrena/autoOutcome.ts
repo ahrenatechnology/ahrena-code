@@ -30,11 +30,11 @@ import {
   resultTexts,
 } from "./webMemory.ts";
 import {
+  hostReadings,
   normalizeExcerpt,
   parseWebUrl,
   percentDecoded,
   repeatingMemory,
-  unicodeHost,
   urlKey,
   urlsInPersonText,
   urlTokensIn,
@@ -1251,18 +1251,18 @@ function carriesSecretOrPersonalData(address: string): boolean {
 }
 
 // A host as written and as the parser reads it can differ (full-width letters, a soft hyphen), and
-// the parser's is the one looked up and shown.
+// the parser's, which is looked up and shown, can hide what was written.
 function carriesSecretOrPersonalDataInUrl(address: string): boolean {
   const url = parseWebUrl(address);
   return (
     carriesSecretOrPersonalData(address) ||
-    (url !== null && carriesSecretOrPersonalData(unicodeHost(url)))
+    (url !== null && hostReadings(address, url).some(carriesSecretOrPersonalData))
   );
 }
 
 interface Site {
   readonly origin: string;
-  /** The host as written and in its letters, each read for secrets and memory text. */
+  /** `hostReadings` of the address, each read for secrets and memory text. */
   readonly hosts: ReadonlyArray<string>;
   /** The host as sent, read for memory text only: a long `xn--` name looks random as a key does. */
   readonly sent: string;
@@ -1270,10 +1270,9 @@ interface Site {
 
 function siteOf(address: string): Site | null {
   const url = parseWebUrl(address);
-  const authority = /^\s*https?:\/\/([^/?#]*)/i.exec(address)?.[1];
-  return url === null || authority === undefined
+  return url === null
     ? null
-    : { origin: url.origin, hosts: [authority, unicodeHost(url)], sent: url.hostname };
+    : { origin: url.origin, hosts: hostReadings(address, url), sent: url.hostname };
 }
 
 // Each spelling of a host as an address of its own, so that the memory check reads all of it,
