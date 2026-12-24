@@ -148,7 +148,11 @@ function isScratchChild(root: Root, scratchDir: string | undefined): boolean {
 // configuration below the home, is no root: only the segments below a root are judged later, so a
 // working directory such as `~/.aws` or `~/.claude` would let every file in it through. The last
 // segment of a scratch folder's child is the chat's slug and is not judged against the secret names.
-function cleanRoot(root: Root | null, home: string, scratchDir?: string | undefined): Root | null {
+export function cleanRoot(
+  root: Root | null,
+  home: string,
+  scratchDir?: string | undefined,
+): Root | null {
   if (root === null) return null;
   const homeReal = realRoot(home)?.real ?? home;
   const ownSegments = isScratchChild(root, scratchDir)
@@ -158,7 +162,7 @@ function cleanRoot(root: Root | null, home: string, scratchDir?: string | undefi
   return hasSecretSegment(ownSegments) || belowTheHome.some(namesAgentConfig) ? null : root;
 }
 
-function scratchRoot(
+export function scratchRoot(
   cwd: string | null | undefined,
   home: string,
   scratchDir?: string | undefined,
