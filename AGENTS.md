@@ -57,7 +57,7 @@ The most common defect in this repo is a change that works on the path you teste
 
 - **Entry points.** Chat view, Settings, command palette, and keybindings. Fixing one is not fixing the feature.
 - **Clients.** Web, desktop (Electron shell/IPC), and both mobile clients (`apps/mobile` React Native and `apps/mobile-nitro` Nitro UI). Shared logic lives in `packages/client-runtime`.
-- **Providers.** Every provider adapter needs a decision, even if the decision is "not supported here".
+- **Providers.** Every agent capability works on every provider adapter, through that provider's own mechanism when it differs. "Not supported here" is allowed only when the provider has no mechanism at all, and the PR names the provider, the reason and the follow-up issue. See [capability parity](docs/internals/03_providers.md#capability-parity-across-providers).
 - **Agents.** Capabilities a user triggers should be service methods reachable by MCP tools and scheduled tasks, not inline handler code.
 - **Contracts.** Wire changes go in `packages/contracts` so server, web, mobile, and desktop follow.
 - **Reverse states.** Every way in needs a way out and a way to see it (snooze/unsnooze, close/reopen). A one-way door is a bug.
