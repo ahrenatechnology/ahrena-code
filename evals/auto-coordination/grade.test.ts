@@ -221,7 +221,7 @@ describe("casePassed, the router eval's grade", () => {
     );
   });
 
-  it("#703/AC-3 passes any specialist a name list holds and no other", () => {
+  it("#703/AC-4 passes any specialist a name list holds and no other", () => {
     const test = { action: "delegate", agentName: ["iris", "athena"], tasks: [] };
     for (const name of ["iris", "athena"])
       expect(casePassed(test, decision("delegate", { agent: name }), agent(name))).toBe(true);
@@ -399,7 +399,7 @@ describe("autoRoutePassed, the Auto target's grade", () => {
     );
   });
 
-  it("#703/AC-3 passes any specialist a name list holds and no other", () => {
+  it("#703/AC-4 passes any specialist a name list holds and no other", () => {
     const test = { route: "delegate", agentName: ["apollo", "athena"] } as const;
     for (const name of ["apollo", "athena"])
       expect(autoRoutePassed(test, route("delegate", { agent: name }), agent(name))).toBe(true);
