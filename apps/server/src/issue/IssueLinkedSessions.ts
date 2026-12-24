@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { readLinkedIssueThreads } from "./linkedThreads.ts";
+import { readLinkedIssueThreads, readLinkedIssueThreadsByKey } from "./linkedThreads.ts";
 import type { SubagentWork } from "./startDevelopment.ts";
 
 /** One thread linked to an issue, with the status of its latest run, as the read model holds it. */
@@ -31,8 +31,35 @@ export class IssueLinkedSessions extends Context.Service<
     readonly list: (
       key: ThreadIssueKey,
     ) => Effect.Effect<ReadonlyArray<LinkedSessionRecord>, IssueOperationError>;
+    /** `list` for many issues in one read, one answer per key in the order given. */
+    readonly listMany: (
+      keys: ReadonlyArray<ThreadIssueKey>,
+    ) => Effect.Effect<ReadonlyArray<ReadonlyArray<LinkedSessionRecord>>, IssueOperationError>;
   }
 >()("ahrena-code/issue/IssueLinkedSessions") {}
+
+const recordOf = ({
+  id,
+  projectId,
+  archivedAt,
+  latestRunStatus,
+  subagentWork,
+  updatedAt,
+}: Effect.Success<ReturnType<typeof readLinkedIssueThreads>>[number]): LinkedSessionRecord => ({
+  threadId: id,
+  projectId: ProjectId.make(projectId),
+  archivedAt,
+  latestRunStatus,
+  subagentWork,
+  updatedAt,
+});
+
+const loadFailure = (cause: unknown) =>
+  new IssueOperationError({
+    operation: "linkedSessions",
+    detail: "Could not load linked sessions.",
+    cause,
+  });
 
 export const layerSql = Layer.effect(
   IssueLinkedSessions,
@@ -40,35 +67,20 @@ export const layerSql = Layer.effect(
     const sql = yield* SqlClient.SqlClient;
     const list: IssueLinkedSessions["Service"]["list"] = Effect.fn("IssueLinkedSessions.list")(
       function* (key) {
-        const threads = yield* readLinkedIssueThreads(key);
-        return threads.map(
-          ({
-            id,
-            projectId,
-            archivedAt,
-            latestRunStatus,
-            subagentWork,
-            updatedAt,
-          }): LinkedSessionRecord => ({
-            threadId: id,
-            projectId: ProjectId.make(projectId),
-            archivedAt,
-            latestRunStatus,
-            subagentWork,
-            updatedAt,
-          }),
-        );
+        return (yield* readLinkedIssueThreads(key)).map(recordOf);
       },
       Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.mapError(
-        (cause) =>
-          new IssueOperationError({
-            operation: "linkedSessions",
-            detail: "Could not load linked sessions.",
-            cause,
-          }),
-      ),
+      Effect.mapError(loadFailure),
     );
-    return IssueLinkedSessions.of({ list });
+    const listMany: IssueLinkedSessions["Service"]["listMany"] = Effect.fn(
+      "IssueLinkedSessions.listMany",
+    )(
+      function* (keys) {
+        return (yield* readLinkedIssueThreadsByKey(keys)).map((threads) => threads.map(recordOf));
+      },
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(loadFailure),
+    );
+    return IssueLinkedSessions.of({ list, listMany });
   }),
 );

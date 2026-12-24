@@ -30,6 +30,7 @@ import {
   type IssueListInput,
   type IssueListProjectError,
   type IssueListResult,
+  type IssuePendency as IssuePendencyValue,
   type IssueReactionInput,
   type IssueRef,
   type IssueScopeRef,
@@ -61,6 +62,7 @@ import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import * as IssuePendency from "./IssuePendency.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
 const DEFAULT_LIST_LIMIT = 50;
@@ -218,6 +220,8 @@ export class IssueService extends Context.Service<
       input: IssueSummariesInput,
     ) => Effect.Effect<ReadonlyArray<IssueSummary>, IssueError>;
     readonly detail: (input: IssueDetailInput) => Effect.Effect<IssueDetail, IssueError>;
+    /** What an issue already read is waiting on, as a listing with `withPendency` would answer. */
+    readonly pendencyOf: (issue: IssueDetail) => Effect.Effect<IssuePendencyValue>;
     readonly linkMetadata: (input: IssueRef) => Effect.Effect<TrackerIssueLink, IssueError>;
     readonly comments: (
       input: IssueCommentsPageInput,
@@ -264,6 +268,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const bindings = yield* IssueTrackerBindings.IssueTrackerBindingsRepository;
+  const pendency = yield* IssuePendency.IssuePendency;
   const details = yield* Cache.makeWith((read: DetailRead) => read.lookup, {
     capacity: DETAIL_CACHE_CAPACITY,
     timeToLive: (exit) => (Exit.isSuccess(exit) ? DETAIL_CACHE_TTL : Duration.zero),
@@ -470,6 +475,14 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  const pendencySource = (project: SupportedProject): IssuePendency.PendencySource => ({
+    api: project.api,
+    tracker: project.tracker,
+    cwd: project.project.workspaceRoot,
+    host: project.host,
+    scope: project.scope,
+  });
+
   const list: IssueService["Service"]["list"] = Effect.fn("IssueService.list")(function* (input) {
     // Trackers name every host so a client narrowed to one can switch to another; only the
     // narrowed host's scopes are read.
@@ -490,7 +503,10 @@ const make = Effect.gen(function* () {
     const continuing = input.cursors;
     const viewers = new Map<string, string>();
     const trackers = new Map<string, IssueTrackerSummary>();
-    const entries: IssueListEntry[] = [];
+    const rows: Array<{
+      readonly entry: IssueListEntry;
+      readonly source: IssuePendency.PendencySource;
+    }> = [];
     const errors: IssueListProjectError[] = [];
     const nextCursors: Record<string, string> = {};
 
@@ -594,15 +610,17 @@ const make = Effect.gen(function* () {
             return;
           }
           usable.add(project.host);
+          const source = pendencySource(project);
           for (const item of page.success.items) {
-            entries.push({
+            const entry: IssueListEntry = {
               ...item,
               tracker: project.tracker,
               host: project.host,
               scope: project.scope,
               projectId: project.project.id,
               projectTitle: project.project.title,
-            });
+            };
+            rows.push({ entry, source });
           }
           if (page.success.nextCursor !== null) nextCursors[key] = page.success.nextCursor;
         }),
@@ -630,12 +648,20 @@ const make = Effect.gen(function* () {
       const time = Date.parse(iso);
       return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
     };
-    entries.sort((a, b) => {
+    rows.sort(({ entry: a }, { entry: b }) => {
       const aTime = parseSortTime(a[sortField]);
       const bTime = parseSortTime(b[sortField]);
       if (aTime !== bTime) return bTime > aTime ? 1 : -1;
       return b[sortField].localeCompare(a[sortField]);
     });
+    let entries = rows.map((row) => row.entry);
+    if (input.withPendency === true) {
+      const answers = yield* pendency.forIssues({
+        issues: rows.map(({ entry, source }) => ({ ...entry, source })),
+        stalledAfterHours: input.stalledAfterHours,
+      });
+      entries = entries.map((entry, at) => ({ ...entry, pendency: answers[at] }));
+    }
     return {
       viewers: Object.fromEntries(viewers),
       trackers: [...trackers.values()],
@@ -701,6 +727,17 @@ const make = Effect.gen(function* () {
         ).pipe(Effect.map((issue) => toDetail(project, issue))),
       ),
     );
+
+  const pendencyOf: IssueService["Service"]["pendencyOf"] = Effect.fn("IssueService.pendencyOf")(
+    function* (issue) {
+      const source = pendencySource(yield* requireProject(issue));
+      const [answer] = yield* pendency.forIssues({ issues: [{ ...issue, source }] });
+      // `forIssues` answers once per issue given.
+      return answer!;
+    },
+    // The issue was already read, so failing to place it again must not fail that read.
+    Effect.orElseSucceed(() => IssuePendency.UNREAD_PENDENCY),
+  );
 
   const linkMetadata: IssueService["Service"]["linkMetadata"] = (input) =>
     requireProject(input).pipe(
@@ -1079,6 +1116,7 @@ const make = Effect.gen(function* () {
     list,
     summaries,
     detail: traced("detail", detail),
+    pendencyOf,
     linkMetadata: traced("linkMetadata", linkMetadata),
     comments: traced("comments", comments),
     templates: traced("templates", templates),

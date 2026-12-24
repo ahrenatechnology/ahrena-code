@@ -263,14 +263,16 @@ const readSubagentWork = Effect.fn("readSubagentWork")(function* (
 });
 
 /**
- * The threads an issue is linked to, with the run the thread's shell presents and the pull
- * requests an issue view lists. Shared by the linked-threads read and `startDevelopment`.
- * Unlike the shell, a queued run behind a usage-limit failure reads as running here, which is
- * what starting development should reuse.
+ * The threads each issue is linked to, in one read, aligned with `keys`. Each carries the run the
+ * thread's shell presents and the pull requests an issue view lists. Unlike the shell, a queued run
+ * behind a usage-limit failure reads as running here, which is what starting development should
+ * reuse.
  */
-export const readLinkedIssueThreads = Effect.fn("readLinkedIssueThreads")(function* (
-  key: ThreadIssueKey,
+export const readLinkedIssueThreadsByKey = Effect.fn("readLinkedIssueThreadsByKey")(function* (
+  keys: ReadonlyArray<ThreadIssueKey>,
 ) {
+  if (keys.length === 0) return [];
+  const wanted = [...new Set(keys.map((key) => key.key.trim().toLowerCase()))];
   const sql = yield* SqlClient.SqlClient;
   const { presentedShellRunId } = makeShellRunSql(sql);
   // The CASE stops SQLite hoisting the side-chat check out of the link loop,
@@ -309,36 +311,63 @@ export const readLinkedIssueThreads = Effect.fn("readLinkedIssueThreads")(functi
         AND (CASE WHEN json_valid(t.payload_json)
              THEN json_type(t.payload_json, '$.issues[0]')
              END) IS NOT NULL
-        AND CASE WHEN lower(json_extract(link.value, '$.key')) = ${key.key.trim().toLowerCase()}
+        AND CASE WHEN lower(json_extract(link.value, '$.key')) IN ${sql.in(wanted)}
           THEN json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
           ELSE 0
         END
       ORDER BY "updatedAt" DESC, id ASC
     `.pipe(NodeSqliteClient.readOnly);
+  const rowsByKey = new Map<string, Array<(typeof rows)[number]>>();
+  for (const row of rows) {
+    const bucket = row.key.toLowerCase();
+    const bucketed = rowsByKey.get(bucket);
+    if (bucketed === undefined) rowsByKey.set(bucket, [row]);
+    else bucketed.push(row);
+  }
   // A thread can hold the same issue under two letter cases from before keys were canonical.
-  const linkedRows = [
+  const linkedRows = keys.map((key) => [
     ...new Map(
-      rows.filter((row) => threadIssueKeysEqual(row, key)).map((row) => [row.id, row] as const),
+      (rowsByKey.get(key.key.trim().toLowerCase()) ?? [])
+        .filter((row) => threadIssueKeysEqual(row, key))
+        .map((row) => [row.id, row] as const),
     ).values(),
-  ];
-  const subagentWork = yield* readSubagentWork(linkedRows.map((row) => row.id));
-  return yield* Effect.forEach(linkedRows, (row) =>
-    Effect.gen(function* () {
-      const pullRequests =
-        row.pullRequestsJson === null ? [] : yield* decodePullRequests(row.pullRequestsJson);
-      return {
-        id: row.id,
-        projectId: row.projectId,
-        title: row.title,
-        archivedAt: row.archivedAt,
-        settled: row.settled === 1,
-        updatedAt: row.updatedAt,
-        latestRunStatus: runStatusOf(row.latestRunStatus),
-        subagentWork: subagentWork.get(row.id) ?? "none",
-        pullRequests: visibleThreadPullRequests(pullRequests).map(linkedSessionPullRequestOf),
-      };
+  ]);
+  const threadRows = new Map(linkedRows.flat().map((row) => [row.id, row] as const));
+  const subagentWork = yield* readSubagentWork([...threadRows.keys()]);
+  const threads = new Map(
+    yield* Effect.forEach(threadRows.values(), (row) =>
+      Effect.gen(function* () {
+        const pullRequests =
+          row.pullRequestsJson === null ? [] : yield* decodePullRequests(row.pullRequestsJson);
+        const thread = {
+          id: row.id,
+          projectId: row.projectId,
+          title: row.title,
+          archivedAt: row.archivedAt,
+          settled: row.settled === 1,
+          updatedAt: row.updatedAt,
+          latestRunStatus: runStatusOf(row.latestRunStatus),
+          subagentWork: subagentWork.get(row.id) ?? "none",
+          pullRequests: visibleThreadPullRequests(pullRequests).map(linkedSessionPullRequestOf),
+        };
+        return [row.id, thread] as const;
+      }),
+    ),
+  );
+  return linkedRows.map((matching) =>
+    matching.flatMap((row) => {
+      const thread = threads.get(row.id);
+      return thread === undefined ? [] : [thread];
     }),
   );
+});
+
+/** The threads one issue is linked to. Shared by the linked-threads read and `startDevelopment`. */
+export const readLinkedIssueThreads = Effect.fn("readLinkedIssueThreads")(function* (
+  key: ThreadIssueKey,
+) {
+  const [threads = []] = yield* readLinkedIssueThreadsByKey([key]);
+  return threads;
 });
 
 /** The threads an issue is linked to, those with an active session first, then most recent. */

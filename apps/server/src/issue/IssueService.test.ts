@@ -39,6 +39,8 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
+import * as IssueLinkedSessions from "./IssueLinkedSessions.ts";
+import * as IssuePendency from "./IssuePendency.ts";
 import * as IssueService from "./IssueService.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
@@ -276,6 +278,16 @@ function makeService(input: {
     );
     const serviceLayer = IssueService.layer.pipe(
       Layer.provide(
+        IssuePendency.layer.pipe(
+          Layer.provide(
+            Layer.succeed(IssueLinkedSessions.IssueLinkedSessions, {
+              list: () => Effect.succeed([]),
+              listMany: (keys) => Effect.succeed(keys.map(() => [])),
+            }),
+          ),
+        ),
+      ),
+      Layer.provide(
         Layer.mergeAll(
           bindingsLayer,
           Layer.succeed(
@@ -298,6 +310,85 @@ function makeService(input: {
 }
 
 describe("IssueService", () => {
+  it.effect(
+    "#754/AC-4 #754/AC-5 reads a page's pull requests in bounded batches, and only when asked",
+    () =>
+      Effect.gen(function* () {
+        const batches: number[] = [];
+        const items = Array.from({ length: 200 }, (_, at) => issue(String(at + 1)));
+        const service = yield* makeService({
+          projects: [project({ id: "web", repository: "acme/web" })],
+          trackers: [
+            fakeTracker({
+              listIssues: () => Effect.succeed({ items, nextCursor: null }),
+              getIssue: () => Effect.die("no per-row read"),
+              getIssuePullRequests: ({ keys }) =>
+                Effect.sync(() => {
+                  batches.push(keys.length);
+                  return keys.map((key) => ({ key, pullRequests: [], truncated: false }));
+                }),
+            }),
+          ],
+        });
+        const plain = yield* service.list({ state: "open", limit: 200 });
+        expect(batches).toEqual([]);
+        expect(plain.entries.some((entry) => "pendency" in entry)).toBe(false);
+
+        // The same listing call carries the derivation, so no caller merges it.
+        const pending = yield* service.list({ state: "open", limit: 200, withPendency: true });
+        expect(batches.toSorted((a, b) => b - a)).toEqual([64, 64, 64, 8]);
+        expect(pending.entries.map(({ pendency: _, ...entry }) => entry)).toEqual(plain.entries);
+        expect(pending.entries.map((entry) => entry.pendency?.waitingOn)).toEqual(
+          Array.from({ length: 200 }, () => "nobody"),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("#754/AC-3 leaves a row unchanged but for a null or unknown pendency", () =>
+    Effect.gen(function* () {
+      const listIssues: IssueTrackerApi["listIssues"] = () =>
+        Effect.succeed({ items: [issue("1")], nextCursor: null });
+      const silent = yield* makeService({
+        projects: [project({ id: "web", repository: "acme/web" })],
+        trackers: [
+          fakeTracker({
+            listIssues,
+            capabilities: { ...fakeTracker().capabilities, linkedPullRequests: false },
+          }),
+        ],
+      });
+      const plain = yield* silent.list({ state: "open" });
+      const asked = yield* silent.list({ state: "open", withPendency: true });
+      expect(asked.entries).toEqual([
+        {
+          ...plain.entries[0],
+          pendency: { waitingOn: null, stalledSince: null, pullRequest: null, reason: null },
+        },
+      ]);
+
+      const failing = yield* makeService({
+        projects: [project({ id: "web", repository: "acme/web" })],
+        trackers: [
+          fakeTracker({
+            listIssues,
+            getIssuePullRequests: () =>
+              Effect.fail(
+                new IssueTrackerError({
+                  tracker: GITHUB,
+                  operation: "getIssuePullRequests",
+                  reason: "rate-limited",
+                  detail: "raw upstream words",
+                }),
+              ),
+          }),
+        ],
+      });
+      const answered = yield* failing.list({ state: "open", withPendency: true });
+      expect(answered.errors).toEqual([]);
+      expect(answered.entries.map((entry) => entry.pendency?.waitingOn)).toEqual(["unknown"]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("reads another repository on the same host but refuses to write to it", () =>
     Effect.gen(function* () {
       const writes: string[] = [];

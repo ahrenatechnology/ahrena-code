@@ -572,3 +572,56 @@ it.effect(
       );
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+it.effect("#754/AC-4 reads the sessions of a page of issues in one indexed lookup", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const at = "2026-11-01T00:00:00.000Z";
+    const fixtures = [
+      { id: "seven", issues: [linearKey] },
+      { id: "both", issues: [linearKey, { ...linearKey, key: "ENG-8" }] },
+      { id: "elsewhere", issues: [{ ...linearKey, scope: "design", key: "ENG-9" }] },
+    ];
+    for (const fixture of fixtures) {
+      const payload = yield* encodePayload({ issues: fixture.issues });
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+          created_at, updated_at, payload_json
+        ) VALUES (
+          ${fixture.id}, 'project-1', ${fixture.id}, 'codex', 'full-access', 'default',
+          ${at}, ${at}, ${payload}
+        )
+      `;
+    }
+
+    const statements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+    const sessions = yield* IssueLinkedSessions.IssueLinkedSessions.use((port) =>
+      port.listMany(["ENG-8", "ENG-9", "ENG-7"].map((key) => ({ ...linearKey, key }))),
+    ).pipe(
+      Effect.provide(IssueLinkedSessions.layerSql),
+      Effect.provideService(Statement.CurrentTransformer, (statement) => {
+        statements.push(statement.compile());
+        return Effect.succeed(statement);
+      }),
+    );
+    expect(sessions.map((linked) => linked.map((session) => session.threadId))).toEqual([
+      ["both"],
+      [],
+      ["both", "seven"],
+    ]);
+    const lookups = statements.filter(([text]) =>
+      text.includes("json_each(t.payload_json, '$.issues')"),
+    );
+    expect(lookups).toHaveLength(1);
+    const [query, params] = lookups[0]!;
+    const plan = (yield* sql.unsafe<{ readonly detail: string }>(
+      `EXPLAIN QUERY PLAN ${query}`,
+      params,
+    ))
+      .map((row) => row.detail)
+      .join("\n");
+    expect(plan).toContain("orchestration_v2_projection_threads_issues_idx");
+    expect(plan).not.toContain("TEMP B-TREE");
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
