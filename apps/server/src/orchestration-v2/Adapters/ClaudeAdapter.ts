@@ -915,8 +915,8 @@ export class ClaudeCodeRootRefusalError extends Schema.TaggedError<ClaudeCodeRoo
 }
 
 /**
- * The Claude Code process cannot block a call when a hook fails. An approval-required
- * thread needs that, so it does not start without it rather than start without the pull request gate.
+ * The Claude Code process cannot block a call when a hook fails. An approval-required thread (the
+ * pull request gate) and an Auto thread (its guard) need that, so they do not start without it.
  */
 export class ClaudeHookFailureBlockUnsupportedError extends Schema.TaggedError<ClaudeHookFailureBlockUnsupportedError>()(
   "ClaudeHookFailureBlockUnsupportedError",
@@ -925,7 +925,7 @@ export class ClaudeHookFailureBlockUnsupportedError extends Schema.TaggedError<C
   },
 ) {
   override get message(): string {
-    return "This thread asks before it creates or merges a pull request, and this version of Claude Code cannot enforce that check. Update Claude Code, then send the message again.";
+    return "This thread checks some tool calls before they run, such as creating or merging a pull request, and this version of Claude Code cannot enforce that. Update Claude Code, then send the message again.";
   }
 }
 
@@ -2824,7 +2824,18 @@ const denyCdBeforeGit: HookCallback = (hookInput) => {
   );
 };
 
-// Tool calls of a turn the runtime recorded as an Auto `answer`, refused before they run. The
+// Records what a finished call handed out for Auto's web-fetch checks; it decides nothing.
+const reportToolResult =
+  (observer: ProviderAdapter.AutoToolObserver): HookCallback =>
+  async (hookInput) => {
+    if (hookInput.hook_event_name === "PostToolUse")
+      observer.toolResult(hookInput.tool_name, hookInput.tool_input, hookInput.tool_response);
+    if (hookInput.hook_event_name === "PostToolUseFailure")
+      observer.toolFailure(hookInput.tool_name, hookInput.tool_input, hookInput.error);
+    return {};
+  };
+
+// Tool calls an Auto turn's guard refuses, refused before they run. The
 // session's query outlives turns, so the guard is read per call. It applies to every
 // PreToolUse in the session, including a subagent started in an earlier turn: it fails closed, and
 // exempting a call by `agent_id` would open a write path during an answer turn.
@@ -2854,7 +2865,9 @@ const denyToolCallUnderAnswer =
       hookSpecificOutput: {
         hookEventName: "PreToolUse" as const,
         updatedInput: verdict.updatedInput,
-        additionalContext: autoSentDraftNote(verdict.omitted),
+        ...(verdict.omitted === undefined
+          ? {}
+          : { additionalContext: autoSentDraftNote(verdict.omitted) }),
       },
     };
   };
@@ -2948,6 +2961,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
   readonly autoAnswerGuard?: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
+  readonly autoToolObserver?: ProviderAdapter.AutoToolObserver;
   readonly pullRequestGate?: ClaudePullRequestGate;
   readonly githubToolGuard?: ProviderAdapter.ProviderAdapterGitHubToolGuard;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
@@ -3160,12 +3174,24 @@ export function makeClaudeQueryOptions(input: {
       ].join("\n\n"),
     },
     hooks: {
+      ...(input.autoToolObserver === undefined
+        ? {}
+        : {
+            PostToolUse: [{ hooks: [reportToolResult(input.autoToolObserver)] }],
+            PostToolUseFailure: [{ hooks: [reportToolResult(input.autoToolObserver)] }],
+          }),
       PreToolUse: [
         { matcher: "Bash", hooks: [denyCdBeforeGit] },
         ...(ghGuard === undefined ? [] : [{ matcher: "Bash", hooks: [denyGhApiUse(ghGuard)] }]),
         ...(input.autoAnswerGuard === undefined
           ? []
-          : [{ hooks: [denyToolCallUnderAnswer(input.autoAnswerGuard, input.onAutoGuardDenial)] }]),
+          : [
+              {
+                // The guard reads the store: a hook that fails must refuse the call, not let it run.
+                onFailure: "block" as const,
+                hooks: [denyToolCallUnderAnswer(input.autoAnswerGuard, input.onAutoGuardDenial)],
+              },
+            ]),
         ...(input.pullRequestGate === undefined
           ? []
           : [
@@ -7459,8 +7485,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const queryContext = yield* Ref.make<ClaudeLiveQueryContext | null>(null);
         // The current turn's pre-call refusal guard. A turn recorded as `answer` has the full guard; a
         // consult or blocked turn has the narrower one (a file write the user-files check refuses, a
-        // shell command that is not read-only). Any other turn has none.
+        // shell command that is not read-only). Every Auto turn also has the web-fetch checks.
         let autoAnswerGuard: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
+        let autoToolObserver: ProviderAdapter.AutoToolObserver | undefined;
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.
         const resultLedgerUsage = new WeakMap<SDKMessage, ClaudeLedgerUsage>();
         const resultsReportingNewContextWindow = new WeakSet<SDKMessage>();
@@ -15056,6 +15083,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const message = input.message;
           const context = yield* Ref.get(activeTurn);
           const liveQuery = yield* Ref.get(queryContext);
+          if (message.type === "system" && message.subtype === "memory_recall")
+            autoToolObserver?.memoryRecall(message.memories);
           // The API answering again is recovery; a long text or tool input block emits nothing
           // else. Judged here, in arrival order: held and buffered frames are handled later.
           if (
@@ -16308,6 +16337,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? {
                   autoAnswerGuard: async (toolName: string, toolInput: unknown) =>
                     (await autoAnswerGuard?.(toolName, toolInput)) ?? null,
+                  autoToolObserver: {
+                    toolResult: (toolName: string, toolInput: unknown, toolResponse: unknown) =>
+                      autoToolObserver?.toolResult(toolName, toolInput, toolResponse),
+                    toolFailure: (toolName: string, toolInput: unknown, error: string) =>
+                      autoToolObserver?.toolFailure(toolName, toolInput, error),
+                    memoryRecall: (memories) => autoToolObserver?.memoryRecall(memories),
+                  },
                 }
               : {}),
             supportedDialogKinds: ["resume_return"],
@@ -16631,6 +16667,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             guardDeniedToolUseIds.clear();
             autoAnswerGuard = turnInput.autoAnswerGuard;
+            autoToolObserver = turnInput.autoToolObserver;
             yield* Ref.update(lastTurnRouteByNativeThread, (current) => {
               const updated = new Map(current);
               updated.set(nativeThreadId, {

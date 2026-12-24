@@ -8,8 +8,10 @@ import {
   AUTO_COORDINATION_ACTION_TYPES,
   AUTO_SPECIALIST_WORK_FAILURE_MESSAGE,
   hasAutoSpecialistAction,
+  makeAutoWebBarrier,
 } from "../ahrena/autoOutcome.ts";
 import { autoDecisionNote } from "../ahrena/autoCoordination.ts";
+import { personTextsOf } from "../ahrena/personTexts.ts";
 import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import {
   frameworkInstructions,
@@ -654,6 +656,31 @@ export const layerWithOptions = (
         linkOrigin !== undefined && linkOriginIsFenced(linkOrigin)
           ? linkOrigin.sessionId
           : undefined;
+      // The web-fetch checks every Auto turn carries on a provider that can enforce them, around the
+      // answer guard when the turn has one.
+      const autoTurnGuard = (
+        runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        input: { readonly threadId: ThreadId; readonly runId: string; readonly cwd: string | null },
+        answerGuard: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"],
+      ): Pick<ProviderAdapter.ProviderAdapterTurnInput, "autoAnswerGuard" | "autoToolObserver"> => {
+        if (runtime.enforcesAutoAnswerGuard !== true) return {};
+        const barrier = makeAutoWebBarrier({
+          personTexts: () => runPromise(personTextsOf(projectionStore, input.threadId)),
+          cwd: input.cwd,
+          correlationId: input.runId,
+          report: (refusal) =>
+            void runPromise(
+              Effect.logWarning("Auto web fetch refused", {
+                ...refusal,
+                threadId: input.threadId,
+                correlationId: input.runId,
+              }),
+            ),
+          memoryRoot: runtime.autoMemoryRoot,
+          memoryProject: runtime.autoMemoryProject,
+        });
+        return { autoAnswerGuard: barrier.guard(answerGuard), autoToolObserver: barrier.observer };
+      };
       const isOwnThreadOf = (autoThreadId: ThreadId) => (threadId: string) =>
         runPromise(
           Effect.all([
@@ -3241,6 +3268,7 @@ export const layerWithOptions = (
                     });
                     let decisionNote: string | undefined;
                     let autoAnswerGuard: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
+                    let autoWeb: ReturnType<typeof autoTurnGuard> = {};
                     if (selection?.id === AHRENA_AUTO_ID) {
                       const coordinated = yield* projectionStore
                         .getRun(input.threadId, input.runId)
@@ -3288,6 +3316,11 @@ export const layerWithOptions = (
                         if (runtime.driver !== PER_PROCESS_INSTRUCTION_DRIVER)
                           instructions = `${instructions ?? ""}\n${decisionNote}`;
                       }
+                      autoWeb = autoTurnGuard(
+                        runtime,
+                        { ...input, cwd: input.runtimePolicy.cwd },
+                        autoAnswerGuard,
+                      );
                     }
                     const text = frameworkTurnText(
                       runtime.driver,
@@ -3325,7 +3358,7 @@ export const layerWithOptions = (
                       .startTurn({
                         ...input,
                         agentFeedback,
-                        ...(autoAnswerGuard === undefined ? {} : { autoAnswerGuard }),
+                        ...autoWeb,
                         ...(instructions === undefined
                           ? {}
                           : { frameworkInstructions: instructions }),
@@ -3359,6 +3392,7 @@ export const layerWithOptions = (
                     Effect.gen(function* () {
                       const key = `${input.providerThread.id}:${input.runOrdinal}`;
                       let autoAnswerGuard: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
+                      let autoWeb: ReturnType<typeof autoTurnGuard> = {};
                       if (input.appThread.agentSelection?.id === AHRENA_AUTO_ID) {
                         const resumed = yield* projectionStore
                           .getRun(input.threadId, input.runId)
@@ -3400,6 +3434,11 @@ export const layerWithOptions = (
                             refusedBeforePrompt: true,
                             cause: AUTO_ANSWER_GUARD_UNENFORCED,
                           });
+                        autoWeb = autoTurnGuard(
+                          runtime,
+                          { ...input, cwd: input.runtimePolicy.cwd },
+                          autoAnswerGuard,
+                        );
                         autoRuns.set(key, {
                           threadId: input.threadId,
                           runId: input.runId,
@@ -3412,7 +3451,7 @@ export const layerWithOptions = (
                       }
                       return yield* runtime.resumeTurn!({
                         ...input,
-                        ...(autoAnswerGuard === undefined ? {} : { autoAnswerGuard }),
+                        ...autoWeb,
                       }).pipe(
                         Effect.onError(() =>
                           Effect.sync(() => {

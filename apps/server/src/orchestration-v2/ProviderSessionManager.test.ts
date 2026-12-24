@@ -4011,6 +4011,46 @@ it.effect.each([
         return;
       }
       assert.isTrue(Exit.isSuccess(resumeExit));
+      // Every Auto turn carries the web checks, fed by the person's messages.
+      const web = (yield* Ref.get(resumed))[0];
+      assert.isDefined(web?.autoToolObserver);
+      const opens = () =>
+        Effect.promise(() =>
+          web!.autoAnswerGuard!("Agent", {
+            subagent_type: "web-fetch",
+            prompt: "https://example.com/given",
+          }),
+        );
+      // An answer turn refuses the agent itself; every other turn kind reaches the web checks.
+      const before = yield* opens();
+      assert.isString(before);
+      yield* eventSink.write({
+        events: [
+          {
+            id: yield* idAllocator.allocate.event({ threadId }),
+            type: "message.updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: MessageId.make("person-link"),
+              threadId,
+              runId: null,
+              nodeId: null,
+              role: "user",
+              text: "open https://example.com/given",
+              attachments: [],
+              streaming: false,
+              createdBy: "user",
+              creationSource: "web",
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      const after = yield* opens();
+      if (typeof before === "string" && before.includes("not an address")) assert.isNull(after);
+      else assert.strictEqual(after, before);
       if ("requestedThreadSend" in scenario) {
         const seeded = {
           sibling: {},

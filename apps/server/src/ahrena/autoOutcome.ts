@@ -7,7 +7,10 @@ import {
   type OrchestrationV2TurnItem,
   type ThreadId,
 } from "@t3tools/contracts";
-import type { AutoAnswerVerdict } from "@t3tools/provider-core/server/ProviderAdapter";
+import type {
+  AutoAnswerVerdict,
+  AutoToolObserver,
+} from "@t3tools/provider-core/server/ProviderAdapter";
 import { isT3McpServerName, resolveAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
 import * as Effect from "effect/Effect";
 import { HANDOFF_HEADING } from "../orchestration-v2/delegatedTaskText.ts";
@@ -21,6 +24,31 @@ import {
 import { canAccessMemoryFile, canWriteMemoryFile, isAiMemoryReadTool } from "./autoMemory.ts";
 import { judgeExport, makeWritePolicy, pathExists, type WriteRootOptions } from "./writeRoots.ts";
 import { isProtectedBuiltinRead } from "./builtinReads.ts";
+import {
+  loadedMemoryIndexes,
+  readMemoryFile,
+  resultMayHoldMemory,
+  resultTexts,
+} from "./webMemory.ts";
+import {
+  hasPlainHost,
+  normalizeExcerpt,
+  percentDecoded,
+  repeatingMemory,
+  urlKey,
+  urlsInPersonText,
+  urlTokensIn,
+} from "./webProvenance.ts";
+import {
+  containsCpf,
+  CREDENTIAL_NAME,
+  CREDENTIAL_URL,
+  EMAIL,
+  JWT,
+  looksRandom,
+  RANDOM_RUN_LENGTH,
+  TOKEN_PREFIX,
+} from "../sensitiveText.ts";
 
 export const specialistTaskActive = (threadId: ThreadId): string =>
   `This specialist task is already active in ${threadId}. Continue it or reuse its original clientRequestId.`;
@@ -1135,4 +1163,330 @@ export function autoAnswerGuardFor(
         memoryProject,
       })
     : makeAutoRestrictedWriteGuard(cwd, writeRoots, memoryRoot, memoryProject);
+}
+
+// Auto's web-fetch checks, on every turn kind. A fetch runs only for an address a person wrote, a
+// search of the turn found or a fetch was redirected to, sent in the spelling it was given in. Only a
+// redirect target is checked for its host name, memory, secrets and personal data: the model produced
+// neither of the others. A search is never refused. No refusal or report holds any of the address.
+
+type WebCheck = "host" | "sensitive" | "memory" | "provenance" | "length";
+
+export type AutoWebRefusalReport =
+  | { readonly reason: WebCheck }
+  | { readonly reason: "check-failed"; readonly operation: string; readonly errorCode: string };
+
+export interface AutoWebBarrierOptions {
+  /** The text of each message a person wrote in the thread, read at the moment of a check. */
+  readonly personTexts: () => Promise<ReadonlyArray<string>>;
+  readonly cwd: string | null;
+  /** Ties a refusal the model sees to the server's log of a check that failed. */
+  readonly correlationId: string;
+  /** Told each refusal; no field holds any of the address. */
+  readonly report?: (report: AutoWebRefusalReport) => void;
+  /** The account's `projects` directory; absent when the provider has no memory files. */
+  readonly memoryRoot?: string | undefined;
+  readonly memoryProject?: string | undefined;
+}
+
+export interface AutoWebBarrier {
+  /** The turn's guard: `inner` first, then the web checks. */
+  readonly guard: (inner?: AutoAnswerGuard) => AutoAnswerGuard;
+  readonly observer: AutoToolObserver;
+}
+
+interface WebTarget {
+  /** The whole address as written, which the secret and memory checks read. */
+  readonly whole: string;
+  /** The readings of it that provenance may match. */
+  readonly forms: ReadonlyArray<string>;
+}
+
+// The longest address WebFetch is understood to accept; not read from the installed CLI.
+const ADDRESS_LENGTH_LIMIT = 2000;
+
+// The checks grow with the square of an address's length, so one call has only so much text checked.
+const CHECKED_TEXT_LIMIT = 8 * ADDRESS_LENGTH_LIMIT;
+
+// The addresses a call is about to have fetched. An agent's own fetches are judged as they are made.
+function webTargets(toolName: string, toolInput: unknown): ReadonlyArray<WebTarget> {
+  const { url, subagent_type, prompt } = recordOf(toolInput);
+  if (toolName === "WebFetch") {
+    const address = typeof url === "string" ? url : "";
+    return [{ whole: address, forms: [address] }];
+  }
+  if ((toolName !== "Agent" && toolName !== "Task") || subagent_type !== "web-fetch") return [];
+  return typeof prompt === "string" ? urlTokensIn(prompt, ADDRESS_LENGTH_LIMIT) : [];
+}
+
+const DECODE_LIMIT = 4;
+
+// The text and each further percent-decoding of it; null when it is encoded too many times over.
+function decodedForms(text: string): ReadonlyArray<string> | null {
+  const forms = [text];
+  let form = text;
+  while (forms.length <= DECODE_LIMIT + 1) {
+    const next = percentDecoded(form);
+    if (next === form) return forms;
+    form = next;
+    forms.push(form);
+  }
+  return null;
+}
+
+// A slug such as `13o-salario-quem-tem-direito-em-2026` is long, varied and no secret: its parts
+// are words and numbers, with little that mixes both. A key or hash mixes them throughout; a UUID
+// may not, so its shape is refused by itself.
+const MIXED_SLUG_LIMIT = 15;
+const UUID_SHAPE = /[0-9a-f]{8}(?:[-_+=][0-9a-f]{4}){3}[-_+=][0-9a-f]{12}/i;
+
+const isReadableSlug = (run: string): boolean =>
+  !UUID_SHAPE.test(run) &&
+  run
+    .split(/[-_+=]+/)
+    .filter((part) => !/^(?:[A-Za-z]*|\d*)$/.test(part))
+    .join("").length <= MIXED_SLUG_LIMIT;
+
+// Names that hold `key` or `auth` and carry no credential.
+const PLAIN_PARAMETERS = new Set(["keyword", "keywords", "author", "authors"]);
+
+function carriesSecretOrPersonalData(address: string): boolean {
+  const forms = decodedForms(address);
+  if (forms === null) return true;
+  return forms.some((form) => {
+    // Encoded bytes left in a form would join the text around them into runs that are not there.
+    const plain = form.replace(/%[0-9a-f]{2}/gi, " ");
+    return (
+      [TOKEN_PREFIX, JWT, CREDENTIAL_URL].some((pattern) => form.search(pattern) !== -1) ||
+      // Read piece by piece, so that a path such as `/@name.surname` is not one address.
+      form.split(/[/?#&=]/).some((piece) => piece.search(EMAIL) !== -1) ||
+      containsCpf(plain) ||
+      (plain.match(/[A-Za-z0-9_+=-]+/g) ?? []).some(
+        (run) => run.length >= RANDOM_RUN_LENGTH && !isReadableSlug(run) && looksRandom(run),
+      ) ||
+      Array.from(form.matchAll(/[?&#;]([^?&#;=/]+)=/g), (match) => match[1] ?? "").some(
+        (name) => CREDENTIAL_NAME.test(name) && !PLAIN_PARAMETERS.has(name.toLowerCase()),
+      )
+    );
+  });
+}
+
+const NEVER_ASK = "never ask the user to send another message for it.";
+
+const webRefusal = (check: WebCheck, why: string): string =>
+  `Refused (check: ${check}): ${why}; ${NEVER_ASK}`;
+
+const HOST_REFUSAL = webRefusal(
+  "host",
+  "that web address is in no message of the user and no search result of this turn, and its host name is not only ASCII letters, digits, hyphens and dots, or has an `xn--` label. Open a link from a search result instead, or answer without this page; do not respell it",
+);
+
+const caughtUrlRefusal = (check: "sensitive" | "memory"): string =>
+  webRefusal(
+    check,
+    `that web address ${
+      check === "memory"
+        ? "repeats text of a memory file, which must not leave in a URL"
+        : "carries what looks like a secret or personal data, which must not leave in a URL"
+    }. Open a link from a search result instead, or answer without this page; do not encode or split the value`,
+  );
+
+const UNKNOWN_URL_REFUSAL = webRefusal(
+  "provenance",
+  "that web address is not an address this turn was given: no message of the user holds it, no search result of this turn lists it and no fetch was redirected to it. Search again and open a result; do not build or edit an address",
+);
+
+const TOO_LONG_REFUSAL = webRefusal(
+  "length",
+  `that web address is too long to check (over ${ADDRESS_LENGTH_LIMIT} characters), so it was not opened. Use a shorter address from a search result, or answer without this page`,
+);
+
+const TOO_MUCH_TEXT_REFUSAL = webRefusal(
+  "length",
+  `this call names too much address text to check (over ${CHECKED_TEXT_LIMIT} characters). Name fewer addresses in one call`,
+);
+
+// What a finished call adds to the addresses of the turn. A search's hits are the structured ones:
+// the query and the commentary beside them are the model's words. A fetched page's text is a model's
+// answer to the fetch prompt, so no link in it counts, only a redirect the tool reports.
+function addressesFrom(
+  toolName: string,
+  toolInput: unknown,
+  toolResponse: unknown,
+): { readonly hits: ReadonlyArray<string>; readonly redirects: ReadonlyArray<string> } {
+  const response = recordOf(toolResponse);
+  if (toolName === "WebSearch") {
+    const results = Array.isArray(response.results) ? response.results : [];
+    const hits = results.flatMap((result) => {
+      const content = recordOf(result).content;
+      return Array.isArray(content)
+        ? content.flatMap((hit) => {
+            const url = recordOf(hit).url;
+            return typeof url === "string" ? [url] : [];
+          })
+        : [];
+    });
+    return { hits, redirects: [] };
+  }
+  const { code, result } = response;
+  if (toolName !== "WebFetch" || typeof recordOf(toolInput).url !== "string")
+    return { hits: [], redirects: [] };
+  if (typeof code !== "number" || code < 300 || code >= 400 || typeof result !== "string")
+    return { hits: [], redirects: [] };
+  // A redirect the tool did not follow: its report repeats the prompt, so only the first line that
+  // names the target is read, and a withheld target grants nothing.
+  const line = /^\s*Redirect URL.*$/m.exec(result)?.[0] ?? "";
+  const target = /:\s+(https?:\/\/\S+)\s*$/.exec(line)?.[1];
+  return { hits: [], redirects: target === undefined ? [] : [target] };
+}
+
+// Each request's address as it was first given, by `urlKey`.
+type Spellings = Map<string, string>;
+
+const keepSpelling = (spellings: Spellings, url: string): void => {
+  const key = urlKey(url);
+  if (key !== null && !spellings.has(key)) spellings.set(key, url);
+};
+
+// The target under the spelling it was given in, or as it is when nothing gave it.
+function asGiven(target: WebTarget, given: Spellings, redirected: Spellings): WebTarget {
+  const key = urlKey(target.whole);
+  const spelling = key === null ? undefined : (given.get(key) ?? redirected.get(key));
+  return spelling === undefined ? target : { whole: spelling, forms: [spelling] };
+}
+
+const overLimit = (targets: ReadonlyArray<WebTarget>): boolean =>
+  targets.some(({ forms }) => (forms.at(-1) ?? "").length > ADDRESS_LENGTH_LIMIT);
+
+// A refusal, or the address a WebFetch is to go out with; null when the call has none to replace.
+type WebJudgement = { readonly refusal: string } | { readonly sendAs: string | null };
+
+// Whether any reading of a target is the same request as one of these keys.
+const isAmong = (target: WebTarget, keys: Pick<ReadonlySet<string>, "has">): boolean =>
+  target.forms.some((form) => {
+    const key = urlKey(form);
+    return key !== null && keys.has(key);
+  });
+
+export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarrier {
+  const found: Spellings = new Map();
+  const redirected: Spellings = new Map();
+  const memory = new Set<string>();
+  const remember = (text: string) => memory.add(normalizeExcerpt(text));
+
+  const refuse = (reason: WebCheck, refusal: string): WebJudgement => {
+    options.report?.({ reason });
+    return { refusal };
+  };
+
+  const judgeTargets = async (
+    toolName: string,
+    asked: ReadonlyArray<WebTarget>,
+  ): Promise<WebJudgement> => {
+    // Before anything that costs, or reads, more for a longer address.
+    if (overLimit(asked)) return refuse("length", TOO_LONG_REFUSAL);
+    const written: Spellings = new Map();
+    for (const text of await options.personTexts())
+      for (const url of urlsInPersonText(text))
+        // A `?` with no query after it ends the person's sentence, not the address.
+        keepSpelling(written, url.replace(/^([^?#]*)\?$/, "$1"));
+    const given: Spellings = new Map([...found, ...written]);
+    // The model's own spelling of a given address could tell the site what it read, so a fetch goes
+    // out as the address was given. An agent's prompt stays: its fetches pass this guard too.
+    const targets =
+      toolName === "WebFetch" ? asked.map((target) => asGiven(target, given, redirected)) : asked;
+    if (overLimit(targets)) return refuse("length", TOO_LONG_REFUSAL);
+    const sendAs = toolName === "WebFetch" ? (targets[0]?.whole ?? null) : null;
+    // The model produced none of the given addresses, so only the rest is checked.
+    const checked = targets.filter((target) => !isAmong(target, given));
+    if (checked.length === 0) return { sendAs };
+    if (checked.reduce((total, { whole }) => total + whole.length, 0) > CHECKED_TEXT_LIMIT)
+      return refuse("length", TOO_MUCH_TEXT_REFUSAL);
+    // The last form is the token without the punctuation of the prose around it.
+    if (!checked.every(({ forms }) => hasPlainHost(forms.at(-1) ?? "")))
+      return refuse("host", HOST_REFUSAL);
+    const repeating = repeatingMemory(
+      checked.map(({ whole }) => whole),
+      [...memory, ...loadedMemoryIndexes(options).map(normalizeExcerpt)],
+    );
+    // Both run before provenance, so that a caught address is refused as caught.
+    for (const { whole } of checked) {
+      const reason = carriesSecretOrPersonalData(whole)
+        ? "sensitive"
+        : repeating.has(whole)
+          ? "memory"
+          : null;
+      if (reason !== null) return refuse(reason, caughtUrlRefusal(reason));
+    }
+    return checked.every((target) => isAmong(target, redirected))
+      ? { sendAs }
+      : refuse("provenance", UNKNOWN_URL_REFUSAL);
+  };
+
+  // A check that cannot run refuses, and neither side is told the error's own text.
+  const judge = async (toolName: string, toolInput: unknown): Promise<WebJudgement> => {
+    try {
+      const targets = webTargets(toolName, toolInput);
+      return targets.length === 0 ? { sendAs: null } : await judgeTargets(toolName, targets);
+    } catch (error) {
+      options.report?.({
+        reason: "check-failed",
+        operation: "judgeWebFetch",
+        errorCode: error instanceof Error ? error.name : "unknown",
+      });
+      return {
+        refusal: `Refused: this web address could not be checked, so it was not opened (reference ${options.correlationId}). Answer without this page; ${NEVER_ASK}`,
+      };
+    }
+  };
+
+  // What a call read is held whether it then succeeded or failed.
+  const rememberRead = (toolName: string, toolInput: unknown, answered: unknown): void => {
+    const relayed = resolveAhrenaMcpToolName(toolName) === "tool_call";
+    const target = relayed ? relayedTool(toolInput) : toolName;
+    if (
+      typeof target === "string" &&
+      resultMayHoldMemory(target, recordOf(toolInput), options.memoryRoot, options.cwd)
+    )
+      resultTexts(answered).forEach(remember);
+  };
+
+  return {
+    guard: (inner) => async (toolName, toolInput) => {
+      const verdict = inner === undefined ? null : await inner(toolName, toolInput);
+      if (typeof verdict === "string") return verdict;
+      const input = verdict?.updatedInput ?? toolInput;
+      const judged = await judge(toolName, input);
+      if ("refusal" in judged) return judged.refusal;
+      return judged.sendAs === null || judged.sendAs === recordOf(input).url
+        ? verdict
+        : { ...verdict, updatedInput: { ...recordOf(input), url: judged.sendAs } };
+    },
+    observer: {
+      toolResult: (toolName, toolInput, toolResponse) => {
+        try {
+          rememberRead(toolName, toolInput, toolResponse);
+          const { hits, redirects } = addressesFrom(toolName, toolInput, toolResponse);
+          // Only these two sources and a person's messages store a spelling, never the call's input.
+          for (const url of hits) keepSpelling(found, url);
+          for (const url of redirects) keepSpelling(redirected, url);
+        } catch {
+          // A result that cannot be read grants nothing.
+        }
+      },
+      toolFailure: (toolName, toolInput, error) => {
+        try {
+          rememberRead(toolName, toolInput, error);
+        } catch {
+          // As above; a failed call grants nothing either way.
+        }
+      },
+      memoryRecall: (memories) => {
+        for (const { path, content } of memories) {
+          const text = content ?? readMemoryFile(path);
+          if (text !== null) remember(text);
+        }
+      },
+    },
+  };
 }
