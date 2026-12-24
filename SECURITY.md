@@ -108,13 +108,14 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   thread, a search of the same turn returned, or a fetch of that turn was
   redirected to. A redirect target is also refused when its host is not plain
   ASCII (`xn--` labels included) or it carries what looks like a secret,
-  personal data, or text of a memory file the turn loaded or read. It is a
-  finding when page content or the model gets any other address fetched, or when
-  the check's refusal or log line shows a refused address or part of it.
-  Not covered: other providers' Auto turns; the threads Auto delegates tasks to
-  (Claude's own subagents inside the turn are checked); shell, browser and MCP
-  reads; which of the given addresses the model opens, and how often; and the
-  known limits under
+  personal data, or text of a memory file the turn loaded or read. The checks
+  apply to that thread's own turns, including Claude's own subagents inside
+  them. It is a finding when page content or the model gets any other address
+  fetched, or when the check's refusal or log line shows a refused address or
+  part of it.
+  Not covered: other providers' Auto turns; shell, browser and MCP reads; which
+  of the given addresses the model opens, and how often; and the known limits
+  under
   [Auto's web-read boundary](docs/internals/03_providers.md#autos-web-read-boundary).
   The text of a fetched page is not scanned for injection.
 - A compromised relay signing key can mint for linked environments. That is
