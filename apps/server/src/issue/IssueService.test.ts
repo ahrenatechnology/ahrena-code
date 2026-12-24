@@ -3,7 +3,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import {
   EventId,
@@ -664,6 +666,36 @@ describe("IssueService labels and types", () => {
       );
 
       expect([...tracker.stored.names].sort()).toEqual(["Docs", "bug", "urgent"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("holds a whole-set label write until a label change in flight has written", () =>
+    Effect.gen(function* () {
+      const reading = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const tracker = labelled(["bug"], {
+        getIssue: (input) =>
+          Deferred.succeed(reading, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as({ ...issue(input.key), labels: [label("bug")] }),
+          ),
+      });
+      const service = yield* serve(tracker.api);
+      const change = yield* service
+        .updateLabels({ ...ref, add: ["Docs"], remove: [] })
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(reading);
+
+      const replace = yield* service
+        .update({ ...ref, labels: ["urgent"] })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      // An edit without labels does not wait; by its end the one above has written or queued.
+      yield* service.update({ ...ref, title: "Renamed" });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(change);
+      yield* Fiber.join(replace);
+
+      expect(tracker.writes).toEqual([["bug"], ["bug", "Docs"], ["urgent"]]);
     }).pipe(Effect.scoped),
   );
 

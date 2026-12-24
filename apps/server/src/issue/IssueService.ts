@@ -290,7 +290,7 @@ const make = Effect.gen(function* () {
     capacity: DETAIL_CACHE_CAPACITY,
     timeToLive: (exit) => (Exit.isSuccess(exit) ? DETAIL_CACHE_TTL : Duration.zero),
   });
-  // Two label changes to one issue would each write over the set the other had read.
+  // Two label writes to one issue would each write over the set the other had read.
   const labelWrites = yield* KeyedLock.make<string>();
   /** After a write, the next read must see it. */
   const invalidateDetail = (project: ProjectTrackerBinding, key: string) =>
@@ -864,7 +864,7 @@ const make = Effect.gen(function* () {
           return Effect.fail(unsupported("update", "labels"));
         if (input.assignees !== undefined && !capabilities.assignees)
           return Effect.fail(unsupported("update", "assignees"));
-        return project.api
+        const write = project.api
           .update({
             cwd: project.project.workspaceRoot,
             host: project.host,
@@ -879,6 +879,10 @@ const make = Effect.gen(function* () {
             Effect.mapError(toIssueError("update")),
             Effect.ensuring(invalidateDetail(project, input.key)),
           );
+        // A whole label set must not land between `updateLabels`' read and its write.
+        return input.labels === undefined
+          ? write
+          : labelWrites.withLock(detailCacheKey(project, input.key), write);
       }),
     );
 
