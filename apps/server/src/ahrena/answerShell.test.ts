@@ -991,6 +991,11 @@ describe("#662 the app's own command line and the other agent CLIs on a direct a
     "docker build -t codex .",
     "vp run lint apps/server/src/ahrena",
     "npx oxfmt apps/server/src/provider/claude",
+    "git ls-files | xargs grep -l claude",
+    "timeout 60 rg claude src",
+    "timeout 60 rg foo apps/server/src/provider/claude",
+    "timeout 60 git log -- apps/server/src/provider/claude",
+    "timeout 5 pgrep -f claude",
   ])("allows %j", expectAll("allowed"));
 
   it.each([
@@ -1019,6 +1024,11 @@ describe("#662 the app's own command line and the other agent CLIs on a direct a
     "npx @anthropic-ai/claude-code -p x",
     "node_modules/.bin/claude -p x",
     "timeout 60 claude",
+    "nohup ~/.claude/local/claude -p x",
+    "timeout 60 /opt/claude/claude -p x",
+    "xargs -I file claude -p file",
+    "pnpm -w claude -p x",
+    "pnpm -w claude test",
   ])("refuses %j as starting or messaging an agent", expectAll("agent"));
 
   it.each(["ahrena environment unlink abc", "ahrena environment link https://host/pair"])(

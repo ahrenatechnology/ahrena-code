@@ -173,9 +173,13 @@ const clearsCache = (args: Words): boolean =>
       /^(cache|store)$/.test(args[index - 1]?.text ?? ""),
   );
 
+// In pnpm, `-w` is `--workspace-root` and takes no value.
+const PNPM_VALUED = new Set([...PACKAGE_VALUED].filter((option) => option !== "-w"));
+const valuedBy = (program: string) => (program === "pnpm" ? PNPM_VALUED : PACKAGE_VALUED);
+
 // `vp test`, `pnpm --filter x run test`: what follows are the test runner's filters and paths.
-function runsTests(args: Words): boolean {
-  const at = firstOperand(args, PACKAGE_VALUED);
+function runsTests(args: Words, valued: ReadonlySet<string> = PACKAGE_VALUED): boolean {
+  const at = firstOperand(args, valued);
   const [first = "", second = ""] = texts(args.slice(at, at + 2));
   return /^(t|test(:.*)?)$/.test(first) || (first === "run" && /^test(:|$)/.test(second));
 }
@@ -409,7 +413,7 @@ const PACKAGE_RUNNERS = "npm pnpm yarn bun vp uv poetry".split(" ");
 const ALSO_LAUNCHES = new Set([...PACKAGE_RUNNERS, "docker", "podman"]);
 // An image named `test` is no test subcommand, so a container host is not one of these.
 const startsTests = (program: string, args: Words): boolean =>
-  PACKAGE_RUNNERS.includes(program) && runsTests(args);
+  PACKAGE_RUNNERS.includes(program) && runsTests(args, valuedBy(program));
 const STDIN_ARGUMENTS = new Set(["xargs", "parallel"]);
 // Behind these, a runner's name is the program they start, unless an option takes it as its value.
 const LAUNCHERS = new Set([
@@ -418,6 +422,8 @@ const LAUNCHERS = new Set([
 ]);
 const NAMES_A_VALUE =
   /^(-[IpwFC]|--(package|with|with-requirements|from|workspace|filter|dir|cwd|prefix|python))$/;
+const takesNextAsValue = (program: string, option: string): boolean =>
+  NAMES_A_VALUE.test(option) && !(program === "pnpm" && option === "-w");
 
 // Package manager verbs whose words name packages.
 const NAMES_PACKAGES = new Set(
@@ -432,14 +438,22 @@ function onlyNames(program: string, args: Words, index: number): boolean {
   const { text } = args[index]!;
   if (LOOKS_UP_NAMES.has(program)) return true;
   const packages = PACKAGE_RUNNERS.includes(program) || program === "pipx";
-  if (packages && NAMES_PACKAGES.has(subcommand(args, PACKAGE_VALUED))) return true;
+  if (packages && NAMES_PACKAGES.has(subcommand(args, valuedBy(program)))) return true;
   // A folder, not a program.
-  if (text.includes("/") && !/(^|\/)bin\/[^/]+$|^@(anthropic-ai|openai)\//.test(text)) return true;
-  // Behind a prefix such as `time -p`, no option takes the program as its value.
+  const folder = text.includes("/") && !/(^|\/)bin\/[^/]+$|^@(anthropic-ai|openai)\//.test(text);
   const before = args[index - 1]?.text ?? "";
-  return (
-    !PREFIXES.has(program) && (NAMES_A_VALUE.test(before) || /^(-t|--tag|--name)$/.test(before))
-  );
+  if (!PREFIXES.has(program))
+    return folder || takesNextAsValue(program, before) || /^(-t|--tag|--name)$/.test(before);
+  // A prefix such as `timeout 60` runs its argument, so only a program before the word can make
+  // it a name. No option of the prefix takes it as a value.
+  const earlier = args
+    .slice(0, index)
+    .filter((_, at) => !NAMES_A_VALUE.test(args[at - 1]?.text ?? ""))
+    .map(programOf);
+  const reads = (name: string) =>
+    READERS.has(name) || LOOKS_UP_NAMES.has(name) || /^(find|fd|fdfind)$/.test(name);
+  // `git` takes paths too, but some of its subcommands run a bare word.
+  return earlier.some(reads) || (folder && earlier.includes("git"));
 }
 
 function launched(program: string, args: Words, input: boolean, context: Context): ShellVerdict {
@@ -454,8 +468,8 @@ function launched(program: string, args: Words, input: boolean, context: Context
     if (program === "env") verdicts.push(judgeAssignment(arg.text, context) ?? "allowed");
     const name = programOf(arg);
     const filtersFollow = RUNNERS.has(name) || startsTests(name, args.slice(index + 1));
-    if (filtersFollow && LAUNCHERS.has(program) && !NAMES_A_VALUE.test(args[index - 1]?.text ?? ""))
-      break;
+    const value = takesNextAsValue(program, args[index - 1]?.text ?? "");
+    if (filtersFollow && LAUNCHERS.has(program) && !value) break;
     const rule = ruleFor(name);
     if (rule === undefined) continue;
     if (Object.hasOwn(APP_COMMANDS, name) && onlyNames(program, args, index)) continue;
