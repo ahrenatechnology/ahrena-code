@@ -447,8 +447,8 @@ describe("Auto consult turn, query and fetch connector calls", () => {
     ["mcp__db__query", { sql: "SELECT * FROM t WHERE action = 'delete'" }],
     ["mcp__db__query", { sql: "SELECT update_time FROM t" }],
     ["mcp__db__query", { sql: 'SELECT "set", `drop`, [delete] FROM t' }],
-    ["mcp__db__query", { sql: "SELECT replace(name, 'a', 'b') FROM t -- update later" }],
-    ["mcp__db__query", { sql: "WITH a AS (SELECT 'it''s; a list') SELECT * /* drop */ FROM a" }],
+    ["mcp__db__query", { sql: "SELECT replace(name, 'a', 'b') FROM t -- tidy later" }],
+    ["mcp__db__query", { sql: "WITH a AS (SELECT 'it''s; a list') SELECT * /* all */ FROM a" }],
     ["mcp__db__query", { query: "invoices to delete this month" }],
     ["mcp__api__query", { method: "GET", body: "x" }],
     ["mcp__fetch__fetch", { url: "https://example.com/a" }],
@@ -507,6 +507,20 @@ describe("Auto consult turn, query and fetch connector calls", () => {
     ["mcp__db__query", { query: "MATCH (a) // /*\nMATCH (a)--(b) DELETE a // */" }],
     ["mcp__db__query", { sql: "SELECT 1 AS [a -- b] DELETE FROM a" }],
     ["mcp__db__query", { sql: "SELECT 1 AS [/*] DELETE FROM a -- */" }],
+    // No comment is stripped, so a write word in one refuses a plain read too.
+    ["mcp__db__query", { sql: "SELECT replace(name, 'a', 'b') FROM t -- update later" }],
+    ["mcp__db__query", { sql: "WITH a AS (SELECT 'it''s; a list') SELECT * /* drop */ FROM a" }],
+    // Nor can a write hide in or behind one.
+    ["mcp__db__query", { sql: "/* /* */ -- */ SELECT 1 DELETE FROM a" }],
+    ["mcp__db__query", { sql: "/* /* x */ */ SELECT 1 DELETE FROM a" }],
+    ["mcp__db__query", { sql: "/* a */ SELECT 1 DELETE FROM a" }],
+    ["mcp__db__query", { sql: "-- note\nSELECT 1 DELETE FROM a" }],
+    ["mcp__db__query", { sql: "# note SELECT\n1 DELETE FROM a" }],
+    ["mcp__db__query", { sql: "/*!50000 DELETE FROM a */" }],
+    // Only a quoted word that stands alone is blanked: these quotes surround a bare one.
+    ["mcp__db__query", { sql: "SELECT ''delete'' FROM a" }],
+    ["mcp__db__query", { sql: "SELECT 'a'DELETE'b' FROM a" }],
+    ["mcp__db__query", { sql: "SELECT 'x y'delete'z w' FROM a" }],
   ];
   const calls = (name: string, input: unknown): ReadonlyArray<readonly [string, unknown]> => [
     [name, input],

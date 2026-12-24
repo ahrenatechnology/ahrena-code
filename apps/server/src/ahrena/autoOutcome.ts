@@ -740,11 +740,9 @@ function hasWriteVerb(tokens: ReadonlyArray<string>): boolean {
   );
 }
 
-// A tool is refused unless its verb, the first word left once the server's own words
-// (`claude_ai_Slack` -> claude, ai, slack) are dropped from the front, is a read and no later
-// word is a write. A server word later in the name is judged like any other word. `moreReads` are
-// verbs the caller also takes as reads, first or later; a tool that opens with one has it as its
-// verb even when it is a server word (`mcp__fetch__fetch_html`).
+// Refused unless the verb, the first word after the server's own (`claude_ai_Slack`), is a read and
+// no later word, server words included, is a write. `moreReads` are verbs the caller also takes as
+// reads, first or later; a tool that opens with one has it as its verb even if it is a server word.
 function isRefusedUnderAnswer(
   toolName: string,
   memoryRoot?: string,
@@ -1076,11 +1074,9 @@ export function makeAutoAnswerGuard(
 export const AUTO_RESTRICTED_WRITE_REFUSAL =
   "Refused: this turn may read (shell lookups included) and create a new text file for the user in the places its instructions list; it may not replace or edit another file, run a command that writes, or send. Do not try the same effect through the shell or another tool. If the user asked for it, route it with ahrena_thread_send to the task's specialist or delegate_task, only where those instructions allow it. Say in one line what was not done and why, then the path forward this turn can take, such as creating a new file in one of those places; never ask the user to send another message for it.";
 
-// The pre-tool guard of a consult, blocked or administrative turn: it refuses a file write the
-// shared check refuses, a shell command that is not read-only, a connector call that is not a read
-// and a built-in read of a protected place. Every other call passes, including
-// `ahrena_thread_send` and `delegate_task`, which are the real path; the post-turn check still
-// judges those turns' other limits.
+// The pre-tool guard of a consult, blocked or administrative turn: refuses a refused file write, a
+// non-read-only shell or connector call and a built-in read of a protected place. The rest passes,
+// `ahrena_thread_send` and `delegate_task` included; the post-turn check judges the other limits.
 function makeAutoRestrictedWriteGuard(
   cwd: string | null,
   options: Omit<WriteRootOptions, "cwd"> = {},
