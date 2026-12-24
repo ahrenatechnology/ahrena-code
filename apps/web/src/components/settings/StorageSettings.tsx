@@ -747,7 +747,7 @@ export function WorktreeCleanupSection() {
               title={gt`Delete worktrees with deleted threads`}
               status={ruleStatus("worktreeOnDelete")}
               managedPaths={lockablePath("worktreeOnDelete")}
-              description={gt`Remove unused worktrees when active or archived threads are deleted. Worktrees with local changes are kept.`}
+              description={gt`Remove unused worktrees when active or archived threads are deleted.`}
               serverScoped={!isProjectScope}
               control={
                 <Switch
@@ -775,7 +775,7 @@ export function WorktreeCleanupSection() {
               title={gt`Delete inactive worktrees`}
               status={ruleStatus("worktreeAfterDays")}
               managedPaths={lockablePath("worktreeAfterDays")}
-              description={gt`Remove worktrees after their threads have been inactive for this many days. Branches and thread history are kept.`}
+              description={gt`Remove worktrees after their threads have been inactive for this many days. Thread history and unmerged branches are kept.`}
               serverScoped={!isProjectScope}
               control={
                 <RetentionControl
@@ -808,7 +808,7 @@ export function WorktreeCleanupSection() {
                     ]
                       .filter(Boolean)
                       .join(". ")}
-                    description={gt`Remove worktrees this many days after their thread settles. Set 0 days to remove them at the next cleanup. Branches and thread history are kept.`}
+                    description={gt`Remove worktrees this many days after their thread settles. Set 0 days to remove them at the next cleanup. Thread history and unmerged branches are kept.`}
                     serverScoped={!isProjectScope}
                     control={
                       <RetentionControl
@@ -836,6 +836,29 @@ export function WorktreeCleanupSection() {
                   />
                 }
               />
+              {connectedEnvironments.length > 0 &&
+                connectedEnvironments.every(
+                  (environment) =>
+                    environment.serverConfig?.environment.capabilities.dirtyWorktreeCleanup ===
+                    true,
+                ) && (
+                  <SettingsRow
+                    title={gt`Delete worktrees with uncommitted changes`}
+                    status={ruleStatus("worktreeForceRemoveDirty")}
+                    managedPaths={lockablePath("worktreeForceRemoveDirty")}
+                    description={gt`Cleanup also removes worktrees with uncommitted, untracked or ignored files. Those files cannot be recovered.`}
+                    serverScoped={!isProjectScope}
+                    control={
+                      <Switch
+                        aria-label={gt`Delete worktrees with uncommitted changes`}
+                        checked={settings.worktreeForceRemoveDirty}
+                        onCheckedChange={(worktreeForceRemoveDirty) =>
+                          updateWorktree({ worktreeForceRemoveDirty })
+                        }
+                      />
+                    }
+                  />
+                )}
               {connectedEnvironments.every(
                 (environment) =>
                   environment.serverConfig?.environment.capabilities.storageCleanupRun === true,

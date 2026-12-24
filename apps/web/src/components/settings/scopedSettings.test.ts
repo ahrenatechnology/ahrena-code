@@ -188,6 +188,7 @@ describe("scoped settings writes", () => {
             worktreeOnMerge: true,
             worktreeUnchanged: false,
             worktreeKeepWhen: "uncommitted-changes",
+            worktreeForceRemoveDirty: false,
           },
         },
       },
@@ -213,6 +214,7 @@ describe("scoped settings writes", () => {
         worktreeOnMerge: true,
         worktreeUnchanged: false,
         worktreeKeepWhen: "uncommitted-changes",
+        worktreeForceRemoveDirty: false,
       },
       {
         worktreeAfterDays: null,
@@ -221,6 +223,7 @@ describe("scoped settings writes", () => {
         worktreeOnMerge: false,
         worktreeUnchanged: false,
         worktreeKeepWhen: "uncommitted-changes",
+        worktreeForceRemoveDirty: false,
       },
     ]);
   });
@@ -375,6 +378,7 @@ describe("scoped settings writes", () => {
                 worktreeOnMerge: true,
                 worktreeUnchanged: false,
                 worktreeKeepWhen: "uncommitted-changes",
+                worktreeForceRemoveDirty: false,
               },
             },
           },
@@ -406,6 +410,7 @@ describe("scoped settings writes", () => {
               worktreeOnMerge: true,
               worktreeUnchanged: false,
               worktreeKeepWhen: "uncommitted-changes",
+              worktreeForceRemoveDirty: false,
             },
           },
         },
@@ -416,11 +421,12 @@ describe("scoped settings writes", () => {
             mode: "custom",
             rules: {
               worktreeAfterDays: 30,
-              worktreeSettledAfterDays: null,
+              worktreeSettledAfterDays: 0,
               worktreeOnDelete: true,
               worktreeOnMerge: false,
               worktreeUnchanged: false,
               worktreeKeepWhen: "uncommitted-changes",
+              worktreeForceRemoveDirty: false,
             },
           },
         },

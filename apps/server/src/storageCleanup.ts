@@ -282,6 +282,9 @@ function worktreeOwner<T extends Pick<OrchestrationV2ThreadShell, "id" | "lineag
   return owner;
 }
 
+const threadClosedAt = (thread: OrchestrationV2ThreadShell) =>
+  thread.settledAt ?? thread.archivedAt;
+
 function worktreeSettlementChain(
   thread: OrchestrationV2ThreadShell,
   byId: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>,
@@ -290,7 +293,7 @@ function worktreeSettlementChain(
 ) {
   const chain = [thread];
   let current = thread;
-  while (current.settledAt === null) {
+  while (threadClosedAt(current) === null) {
     if (
       current.lineage.relationshipToParent !== "subagent" ||
       current.settledOverride === "active" ||
@@ -1098,6 +1101,7 @@ const make = Effect.gen(function* () {
     /** Reuse the streamed index listing when submodule inspection follows. */
     gitlinks?: Gitlink[],
   ) {
+    if (rules.worktreeForceRemoveDirty) return null;
     const status = yield* git.execute({
       operation: "StorageCleanup.localChanges",
       cwd,
@@ -1293,7 +1297,11 @@ const make = Effect.gen(function* () {
           if (file.includes("\uFFFD") || !inside(root, submodule))
             return { force: false, reason: "submodules could not be inspected" };
           if (repository === cwd && nestedCheckouts?.has(file)) continue;
-          if (!populatedPaths.has(pathKey(submodule)) && (yield* fs.exists(submodule)))
+          if (
+            !rules.worktreeForceRemoveDirty &&
+            !populatedPaths.has(pathKey(submodule)) &&
+            (yield* fs.exists(submodule))
+          )
             unchecked.push(submodule);
         }
         let inspected = unchecked.length;
@@ -1337,6 +1345,38 @@ const make = Effect.gen(function* () {
         detail: result.stderr.trim().split(/\r?\n/)[0]?.slice(0, 1000) || "command failed",
       });
   });
+
+  // Drops stale worktree entries, then the removed checkout's branch if Git calls it merged.
+  // `-d` refuses any other branch, and the default branch is never offered to it.
+  const releaseRemovedWorktree = Effect.fn("StorageCleanup.releaseRemovedWorktree")(
+    function* (threadId: ThreadId, repository: string, branch: string | null) {
+      const run = (args: ReadonlyArray<string>) =>
+        git.execute({
+          operation: "StorageCleanup.releaseWorktree",
+          cwd: repository,
+          args,
+          allowNonZeroExit: true,
+        });
+      yield* run(["worktree", "prune"]);
+      if (branch === null || branch === "main" || branch === "master") return;
+      if ((yield* run(["remote"])).stdout.trim() !== "") {
+        const remote = yield* git.resolvePrimaryRemoteName(repository);
+        if (branch === (yield* git.resolveDefaultBranchName(repository, remote))) return;
+      }
+      const deleted = yield* run(["branch", "-d", "--", branch]);
+      if (deleted.exitCode !== 0)
+        yield* Effect.logDebug("storage cleanup kept the worktree branch", { threadId });
+    },
+    (effect, threadId) =>
+      effect.pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("storage cleanup could not release a removed worktree", {
+            threadId,
+            errorTag: error._tag,
+          }),
+        ),
+      ),
+  );
 
   // Git deletes a checkout before its metadata under `<repository>/.git/worktrees`. When the
   // metadata then cannot be deleted, no checkout is left for a sweep to find and Git may no longer
@@ -1485,8 +1525,8 @@ const make = Effect.gen(function* () {
       const realParent = yield* fs.realPath(path.dirname(folder));
       if ((yield* fs.realPath(folder)) !== path.join(realParent, path.basename(folder)))
         return "folder is a symbolic link";
-      // Every file here is untracked, and only "tracked-changes" lets cleanup delete those.
-      if (rules.worktreeKeepWhen !== "tracked-changes") {
+      // Every file here is untracked, which only "tracked-changes" or forcing lets cleanup delete.
+      if (rules.worktreeKeepWhen !== "tracked-changes" && !rules.worktreeForceRemoveDirty) {
         const file = (yield* fs.readDirectory(folder)).find((name) => name !== "node_modules");
         if (file !== undefined) return `has local files (${file})`;
       }
@@ -1594,7 +1634,9 @@ const make = Effect.gen(function* () {
         if (submodules.reason !== null)
           return { keep: submodules.reason, force: submodules.force, bytes };
         const force =
-          submodules.force || (yield* nestedGitlinksOnly(checkoutPath, nestedCheckouts));
+          rules.worktreeForceRemoveDirty ||
+          submodules.force ||
+          (yield* nestedGitlinksOnly(checkoutPath, nestedCheckouts));
         return {
           keep: force ? yield* localChangesReason(checkoutPath, rules, nestedCheckouts) : null,
           force,
@@ -1841,10 +1883,9 @@ const make = Effect.gen(function* () {
           !deleted &&
           settings.worktreeAfterDays !== null &&
           activityAt < now - settings.worktreeAfterDays * DAY_MS;
+        const closedAt = settledThread === undefined ? null : threadClosedAt(settledThread);
         const settledFor =
-          settledThread?.settledAt == null
-            ? null
-            : now - Math.max(DateTime.toEpochMillis(settledThread.settledAt), activityAt);
+          closedAt === null ? null : now - Math.max(DateTime.toEpochMillis(closedAt), activityAt);
         const settledDays = settledFor === null ? null : Math.floor(settledFor / DAY_MS);
         const settled =
           settledFor !== null &&
@@ -1858,7 +1899,7 @@ const make = Effect.gen(function* () {
           ? "thread was deleted"
           : old
             ? `inactive for ${formatDays(Math.floor((now - activityAt) / DAY_MS))}`
-            : `settled for ${formatDays(settledDays)}`;
+            : `${settledThread?.settledAt == null ? "archived" : "settled"} for ${formatDays(settledDays)}`;
         const notDueReason =
           !deleted && settings.worktreeAfterDays !== null
             ? `inactive for ${Math.floor((now - activityAt) / DAY_MS)} of ${formatDays(settings.worktreeAfterDays)}`
@@ -1946,6 +1987,7 @@ const make = Effect.gen(function* () {
                   previous === undefined ||
                   shell.branch !== thread.branch ||
                   !Equal.equals(shell.settledAt, previous.settledAt) ||
+                  !Equal.equals(shell.archivedAt, previous.archivedAt) ||
                   (shell.settledAt !== null &&
                     !Equal.equals(shell.updatedAt, previous.updatedAt)) ||
                   !storageCleanupThreadIdle(shell, now, serverSettings) ||
@@ -1974,6 +2016,7 @@ const make = Effect.gen(function* () {
               if (
                 latestSettlement?.id !== settledThread?.id ||
                 !Equal.equals(latestSettlement?.settledAt, settledThread?.settledAt) ||
+                !Equal.equals(latestSettlement?.archivedAt, settledThread?.archivedAt) ||
                 !Equal.equals(latestSettlement?.updatedAt, settledThread?.updatedAt)
               )
                 return "parent settlement changed since check";
@@ -2059,6 +2102,7 @@ const make = Effect.gen(function* () {
               if (yield* settingsChangedSinceCheck) return keep("settings changed since check");
               const checkoutBytes = new Map<string, number | null>();
               const adminDirs = new Map<string, string>();
+              const checkouts = new Map<string, { repository: string; branch: string | null }>();
               // Each checkout passes the checks a single worktree does, or it stays.
               const result = yield* taskFolders.remove({
                 root: taskFolder.root,
@@ -2069,6 +2113,24 @@ const make = Effect.gen(function* () {
                   worktreeAdminDir(checkout.worktreePath).pipe(
                     Effect.map((adminDir) => adminDirs.set(checkout.worktreePath, adminDir)),
                     Effect.ignore,
+                    Effect.andThen(
+                      git
+                        .execute({
+                          operation: "StorageCleanup.checkoutBranch",
+                          cwd: checkout.worktreePath,
+                          args: ["branch", "--show-current"],
+                          allowNonZeroExit: true,
+                        })
+                        .pipe(
+                          Effect.map((current) =>
+                            checkouts.set(checkout.worktreePath, {
+                              repository: checkout.repositoryPath,
+                              branch: trimAsciiWhitespace(current.stdout) || null,
+                            }),
+                          ),
+                          Effect.ignore,
+                        ),
+                    ),
                     Effect.andThen(
                       inspectCheckout(
                         checkout.worktreePath,
@@ -2099,7 +2161,14 @@ const make = Effect.gen(function* () {
                     Effect.provideService(Path.Path, path),
                   ),
               });
-              for (const removedPath of result.removed)
+              for (const removedPath of result.removed) {
+                const checkout = checkouts.get(removedPath);
+                if (checkout !== undefined)
+                  yield* releaseRemovedWorktree(
+                    thread.id,
+                    checkout.repository,
+                    checkout.branch === thread.branch ? thread.branch : null,
+                  );
                 entries.push({
                   ...entry,
                   path: removedPath,
@@ -2107,6 +2176,7 @@ const make = Effect.gen(function* () {
                   reason: sentence(removalReason),
                   bytes: checkoutBytes.get(removedPath) ?? null,
                 });
+              }
               for (const keptCheckout of result.kept) {
                 entries.push({
                   ...entry,
@@ -2148,8 +2218,10 @@ const make = Effect.gen(function* () {
           return keep("contains a project checkout");
         const changed = yield* branchChanged(worktreePath, thread.branch);
         if (changed === "unborn") return keep("branch ref is missing");
-        // Only the merge rule can show that a detached commit on no branch survives removal.
-        const detached = changed === "detached" && !eligible && settings.worktreeOnMerge;
+        // Only the merge rule can show that a detached commit on no branch survives removal,
+        // so age and settling do not make a detached worktree eligible by themselves.
+        const detached = changed === "detached" && !deleted && settings.worktreeOnMerge;
+        if (detached) eligible = false;
         const keepChanged = Effect.gen(function* () {
           // A deleted owner cannot follow, so its remaining subagents stay on its branch.
           if (!deleted) yield* followBranch(worktreePath);
@@ -2444,14 +2516,15 @@ const make = Effect.gen(function* () {
               cwd: repository,
               worktreePath,
               // Git requires force for submodules; recursive checks above cannot make removal atomic.
-              force: submodules.force,
+              force: submodules.force || settings.worktreeForceRemoveDirty,
               allowUntracked: settings.worktreeKeepWhen === "tracked-changes",
               execute: git.execute,
               run: cleanupGit,
             }).pipe(Effect.tapError(() => noteLeftover(adminDir, entry)));
             entries.push({ ...entry, outcome: "removed", reason: sentence(removalReason), bytes });
+            yield* releaseRemovedWorktree(thread.id, repository, detached ? null : thread.branch);
             yield* gitManager.invalidateStatus(project.workspaceRoot);
-            // Preserve branch/path so ProviderTurnStartService can recreate the checkout on resume.
+            // The stored path and branch stay so ProviderTurnStartService can recreate the checkout.
             yield* Effect.logInfo("storage cleanup removed worktree", { threadId: thread.id });
           }),
         );
