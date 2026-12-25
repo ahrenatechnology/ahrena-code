@@ -96,7 +96,7 @@ describe("deriveSubagentTreeRows", () => {
         {
           kind: "subagent" as const,
           taskId: "native",
-          description: "Aglaia: camada estado",
+          description: "Iris: camada estado",
           childThreadId: ThreadId.make("native"),
         },
         {
@@ -108,10 +108,10 @@ describe("deriveSubagentTreeRows", () => {
       ],
     };
     const rows = deriveSubagentTreeRows(parent, [
-      child("native", 11, { title: "Aglaia: camada estado", status: "idle", latestRunId: null }),
+      child("native", 11, { title: "Iris: camada estado", status: "idle", latestRunId: null }),
     ]);
     expect(rows.map((row) => [row.threadId, row.title, row.agentId, row.status])).toEqual([
-      ["native", "camada estado", "ahrena-engineering-frontend:aglaia", "working"],
+      ["native", "camada estado", "ahrena-engineering-frontend:iris", "working"],
       ["omitted", "revisa camada estado", "ahrena-engineering-code-review:argos", "working"],
     ]);
   });

@@ -204,7 +204,7 @@ describe("casePassed, the router eval's grade", () => {
 
   it("never passes a delegation to an executor the router must not see", () => {
     const test = { action: "delegate", tasks: [] };
-    for (const name of ["hephaestus", "aglaia", "mnemosyne", "daedalus", "erodos"])
+    for (const name of ["mnemosyne", "daedalus", "erodos"])
       expect(casePassed(test, decision("delegate", { agent: name }), agent(name))).toBe(false);
   });
 
@@ -214,11 +214,19 @@ describe("casePassed, the router eval's grade", () => {
     expect(casePassed(byName, decision("delegate", { agent: "apollo" }), agent("apollo"))).toBe(
       false,
     );
-    const byType = { action: "delegate", agentType: "coordinator", tasks: [] };
+    const byType = { action: "delegate", agentType: "executor", tasks: [] };
     expect(casePassed(byType, decision("delegate", { agent: "iris" }), agent("iris"))).toBe(true);
-    expect(casePassed(byType, decision("delegate", { agent: "helios" }), agent("helios"))).toBe(
+    expect(casePassed(byType, decision("delegate", { agent: "athena" }), agent("athena"))).toBe(
       false,
     );
+  });
+
+  it("#703/AC-4 passes any specialist a name list holds and no other", () => {
+    const test = { action: "delegate", agentName: ["iris", "athena"], tasks: [] };
+    for (const name of ["iris", "athena"])
+      expect(casePassed(test, decision("delegate", { agent: name }), agent(name))).toBe(true);
+    expect(casePassed(test, decision("delegate", { agent: "argos" }), agent("argos"))).toBe(false);
+    expect(casePassed(test, decision("delegate"), undefined)).toBe(false);
   });
 
   it("requires the handoff to contain and to omit the pinned text", () => {
@@ -373,10 +381,10 @@ describe("autoRoutePassed, the Auto target's grade", () => {
   });
 
   it("never passes a delegation to an executor, even when the case pins its name", () => {
-    const test = { route: "delegate", agentName: "hephaestus" } as const;
-    expect(
-      autoRoutePassed(test, route("delegate", { agent: "hephaestus" }), agent("hephaestus")),
-    ).toBe(false);
+    const test = { route: "delegate", agentName: "daedalus" } as const;
+    expect(autoRoutePassed(test, route("delegate", { agent: "daedalus" }), agent("daedalus"))).toBe(
+      false,
+    );
   });
 
   it("pins the specialist by name and by type", () => {
@@ -384,11 +392,21 @@ describe("autoRoutePassed, the Auto target's grade", () => {
     expect(autoRoutePassed(byName, route("delegate", { agent: "apollo" }), agent("apollo"))).toBe(
       false,
     );
-    const byType = { route: "delegate", agentType: "coordinator" } as const;
+    const byType = { route: "delegate", agentType: "executor" } as const;
     expect(autoRoutePassed(byType, route("delegate", { agent: "iris" }), agent("iris"))).toBe(true);
-    expect(autoRoutePassed(byType, route("delegate", { agent: "helios" }), agent("helios"))).toBe(
+    expect(autoRoutePassed(byType, route("delegate", { agent: "athena" }), agent("athena"))).toBe(
       false,
     );
+  });
+
+  it("#703/AC-4 passes any specialist a name list holds and no other", () => {
+    const test = { route: "delegate", agentName: ["apollo", "athena"] } as const;
+    for (const name of ["apollo", "athena"])
+      expect(autoRoutePassed(test, route("delegate", { agent: name }), agent(name))).toBe(true);
+    expect(autoRoutePassed(test, route("delegate", { agent: "helios" }), agent("helios"))).toBe(
+      false,
+    );
+    expect(autoRoutePassed(test, route("delegate"), undefined)).toBe(false);
   });
 
   it("pins the task the route names", () => {
@@ -406,7 +424,7 @@ describe("autoRoutePassed, the Auto target's grade", () => {
 describe("autoRoutePassed with a deliverable the route must not act on", () => {
   const test = {
     route: "delegate",
-    agentType: "coordinator",
+    agentType: "executor",
     deliverableExcludes: ["header", "linked issue"],
   } as const;
   const delegation = (deliverable: string | null, firstStep = "first step") => ({
@@ -522,7 +540,7 @@ describe("autoTurnPassed, the Auto target's grade over every route of the turn",
   });
 
   it("grades a case that pins a first route on the first entry only", () => {
-    const test = { route: "delegate", agentType: "coordinator" } as const;
+    const test = { route: "delegate", agentType: "executor" } as const;
     expect(autoTurnPassed(test, turn(delegation("sidebar entry"), route("answer")))).toBe(true);
     expect(autoTurnPassed(test, turn(route("answer"), delegation("sidebar entry")))).toBe(false);
   });
@@ -553,7 +571,7 @@ describe("autoTurnPassed, the Auto target's grade over every route of the turn",
   describe("with routes the turn must hold", () => {
     const test = {
       routes: [
-        { route: "delegate", agentType: "coordinator", deliverableExcludes: ["roles"] },
+        { route: "delegate", agentType: "executor", deliverableExcludes: ["roles"] },
         { route: "answer", deliverableIncludes: ["roles"] },
       ],
     } as const;

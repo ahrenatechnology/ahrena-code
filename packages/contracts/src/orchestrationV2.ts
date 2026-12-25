@@ -576,11 +576,15 @@ export function missingWorkspacePath(message: string | null | undefined): string
     : cwd;
 }
 
-import { FrameworkAgentSelection, FrameworkSpecialistSelection } from "./frameworkAgents.ts";
+import {
+  FrameworkAgentSelection,
+  FrameworkSpecialistSelection,
+  StoredFrameworkSpecialistSelection,
+} from "./frameworkAgents.ts";
 
 export const FrameworkAutoState = Schema.Struct({
-  activeAgent: FrameworkSpecialistSelection,
-  coordinatorAgent: Schema.optional(FrameworkSpecialistSelection),
+  activeAgent: StoredFrameworkSpecialistSelection,
+  coordinatorAgent: Schema.optional(StoredFrameworkSpecialistSelection),
   sourceMessageId: MessageId,
   handoffs: NonNegativeInt,
 });
@@ -1038,7 +1042,7 @@ export type AutoSendDraft = typeof AutoSendDraft.Type;
 export const AutoCoordinationProposal = Schema.Struct({
   action: Schema.Literals(["answer", "consult", "continue", "delegate"]),
   taskId: Schema.NullOr(NodeId),
-  agentSelection: Schema.NullOr(FrameworkSpecialistSelection),
+  agentSelection: Schema.NullOr(StoredFrameworkSpecialistSelection),
   handoff: TrimmedNonEmptyString,
   topics: Schema.optional(Schema.NullOr(AutoCoordinationTopics)),
   approvedSend: Schema.optional(AutoApprovedSend),
@@ -1051,6 +1055,7 @@ export type AutoCoordinationProposal = typeof AutoCoordinationProposal.Type;
 /** The router's output schema: strict structured output lists every key as required, so `topics` and `approvedDraftId` are nullable instead of optional, and `approvedSend`, `requestedThreadSend` and `requestedOperationalAction` are required. */
 export const AutoCoordinationRouterOutput = Schema.Struct({
   ...AutoCoordinationProposal.fields,
+  agentSelection: Schema.NullOr(FrameworkSpecialistSelection),
   topics: Schema.NullOr(AutoCoordinationTopics),
   approvedSend: AutoApprovedSend,
   approvedDraftId: AutoApprovedDraftId,
@@ -1348,7 +1353,7 @@ export const OrchestrationV2Subagent = Schema.Struct({
   childThreadId: Schema.NullOr(ThreadId),
   remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
   /** The specialist a remote task runs as; a task here has it on its child thread. */
-  agentSelection: Schema.optional(FrameworkSpecialistSelection),
+  agentSelection: Schema.optional(StoredFrameworkSpecialistSelection),
   /** Why the task runs here and not on the default execution machine. */
   fallback: Schema.optional(Schema.String),
   nativeTaskRef: Schema.NullOr(OrchestrationV2ProviderRef),
@@ -4297,7 +4302,7 @@ export const OrchestrationV2Command = Schema.Union([
     type: Schema.Literal("delegated_task.request"),
     lane: Schema.optional(DistinctTaskLane),
     role: Schema.optional(OrchestrationV2TaskRole),
-    agentSelection: Schema.optional(FrameworkSpecialistSelection),
+    agentSelection: Schema.optional(StoredFrameworkSpecialistSelection),
     handoff: Schema.optional(TrimmedNonEmptyString),
     fallback: Schema.optional(TrimmedNonEmptyString),
     ...OrchestrationV2CreationFields,
@@ -4540,7 +4545,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     remoteChild: OrchestrationV2RemoteTaskChild,
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
     /** The specialist the thread there runs as; Ahrena Auto counts it as a handoff. */
-    agentSelection: Schema.optional(FrameworkSpecialistSelection),
+    agentSelection: Schema.optional(StoredFrameworkSpecialistSelection),
     /** Its run there is queued: the task is pending until `delegated_task.remote.start`. */
     queued: Schema.optional(Schema.Boolean),
   }),

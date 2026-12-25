@@ -47,7 +47,7 @@ it.each([true, false])(
       autoState: {
         coordinatorAgent: ATHENA_FRAMEWORK_AGENT,
         activeAgent: {
-          id: "ahrena-engineering-frontend:aglaia" as const,
+          id: "ahrena-engineering-frontend:iris" as const,
           revision: FRAMEWORK_REVISION,
         },
         sourceMessageId: history.runs[0]!.userMessageId,
@@ -58,7 +58,10 @@ it.each([true, false])(
       ...threadWithHistory("aws-filter", 2),
       title: "AWS architecture",
       pinnedAt: "2026-01-01T00:00:00.000Z",
-      agentSelection: { id: "ahrena-engineering-aws:atlas" as const, revision: FRAMEWORK_REVISION },
+      agentSelection: {
+        id: "ahrena-engineering-devops:helios" as const,
+        revision: FRAMEWORK_REVISION,
+      },
     } as const;
     using _env = installFakeEnvironment([first, second], {
       acceptCommands: true,
@@ -160,7 +163,7 @@ it.each([true, false])(
     }
     await userEvent.click(filters);
     await userEvent.click(page.getByRole("button", { name: "Agent Any" }));
-    await userEvent.click(page.getByRole("checkbox", { name: "Atlas", exact: true }));
+    await userEvent.click(page.getByRole("checkbox", { name: "Helios", exact: true }));
     await userEvent.keyboard("{Escape}");
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() =>
@@ -203,17 +206,17 @@ it("combines catalog facets with search without changing the selected agent", as
   await userEvent.click(page.getByRole("checkbox", { name: "AWS", exact: true }));
   await userEvent.keyboard("{Escape}");
   await userEvent.click(dialog.getByRole("button", { name: "Agent", exact: true }));
-  await userEvent.click(page.getByRole("checkbox", { name: "Atlas", exact: true }));
+  await userEvent.click(page.getByRole("checkbox", { name: "Helios", exact: true }));
   await userEvent.keyboard("{Escape}");
-  await expect.element(dialog.getByRole("button", { name: /Atlas/ })).toBeVisible();
-  await expect.element(dialog.getByRole("button", { name: /Helios/ })).not.toBeInTheDocument();
+  await expect.element(dialog.getByRole("button", { name: /Helios/ })).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: /Chronos/ })).not.toBeInTheDocument();
   await userEvent.type(
     page.getByRole("textbox", { name: "Search agents or specialties" }),
     "janus",
   );
   await expect.element(page.getByText("No agents match these filters.")).toBeVisible();
   await userEvent.clear(page.getByRole("textbox", { name: "Search agents or specialties" }));
-  await expect.element(dialog.getByRole("button", { name: /Atlas/ })).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: /Helios/ })).toBeVisible();
   expect(
     dispatchedCommands().filter((command) => command.type === "thread.metadata.update"),
   ).toHaveLength(0);

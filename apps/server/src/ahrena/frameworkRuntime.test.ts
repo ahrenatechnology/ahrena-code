@@ -2,12 +2,14 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
 import { describe, it, expect } from "vite-plus/test";
 import {
   DEFAULT_FRAMEWORK_AGENT,
   ATHENA_FRAMEWORK_AGENT,
   FRAMEWORK_REVISION,
   FRAMEWORK_AGENTS,
+  FRAMEWORK_SKILLS,
   FrameworkAgentSelection,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -17,9 +19,50 @@ import {
   splitFrameworkContext,
 } from "./frameworkRuntime.ts";
 import { autoExportText } from "./autoInstructions.ts";
-import { FRAMEWORK_BUNDLE_SHA256 } from "./frameworkBundle.ts";
+import { FRAMEWORK_BUNDLE, FRAMEWORK_BUNDLE_SHA256 } from "./frameworkBundle.ts";
 
 const encodeSelection = Schema.encodeSync(FrameworkAgentSelection);
+
+const bundled: Record<string, string> = JSON.parse(
+  NodeZlib.gunzipSync(Buffer.from(FRAMEWORK_BUNDLE, "base64")).toString("utf8"),
+);
+const bundledPaths = (pattern: RegExp) =>
+  Object.keys(bundled)
+    .filter((path) => pattern.test(path))
+    .toSorted();
+const frontmatter = (path: string, key: string) =>
+  bundled[path]?.match(new RegExp(`^${key}: (.*)$`, "m"))?.[1];
+
+describe("bundled framework and catalogs", () => {
+  it("#703/AC-1 pins and bundles the framework commit with the new roster", () => {
+    expect(FRAMEWORK_REVISION).toBe("18f880442c6e8757dcbff44f831155e3cabfc191");
+    expect(FRAMEWORK_AGENTS.map((agent) => agent.source).toSorted()).toEqual(
+      bundledPaths(/(^|\/)agents\/[^/]+\.md$/),
+    );
+    for (const agent of FRAMEWORK_AGENTS) {
+      expect(agent.description, agent.id).toBe(frontmatter(agent.source, "description"));
+      expect(agent.tools, agent.id).toBe(frontmatter(agent.source, "tools"));
+      expect(agent.role, agent.id).toBe(frontmatter(agent.source, "role"));
+      const manifest = NodePath.join(
+        NodePath.dirname(NodePath.dirname(agent.source)),
+        ".claude-plugin/plugin.json",
+      );
+      expect(agent.pluginVersion, agent.id).toBe(JSON.parse(bundled[manifest]!).version);
+    }
+  });
+
+  it("#703/AC-3 catalogs exactly the skills the bundle ships, so none lacks a specialty", () => {
+    expect(FRAMEWORK_SKILLS.map((skill) => skill.source).toSorted()).toEqual(
+      bundledPaths(/(^|\/)skills\/[^/]+\/SKILL\.md$/),
+    );
+    for (const skill of FRAMEWORK_SKILLS) {
+      const root = skill.source.slice(0, skill.source.indexOf("skills/"));
+      const plugin = JSON.parse(bundled[`${root}.claude-plugin/plugin.json`]!).name;
+      expect(skill.id).toBe(`${plugin}:${skill.name}`);
+      expect(skill.name).toBe(frontmatter(skill.source, "name"));
+    }
+  });
+});
 
 describe("framework runtime binding", () => {
   it("installs a pinned snapshot once across concurrent turns without altering the compatibility path", async () => {

@@ -35,13 +35,13 @@ const cladeOf = (layer: LayerKind): Clade => {
 };
 
 const BUILDERS: Readonly<Record<Clade, string>> = {
-  frontend: "ahrena-engineering-frontend:aglaia",
-  backend: "ahrena-engineering-backend:hephaestus",
-  data: "ahrena-engineering-data:mnemosyne",
-  python: "ahrena-engineering-python:pythia",
-  typescript: "ahrena-engineering-typescript:proteus",
-  go: "ahrena-engineering-go:ariadne",
-  rust: "ahrena-engineering-rust:talos",
+  frontend: "ahrena-engineering-frontend:iris",
+  backend: "ahrena-engineering-backend:apollo",
+  data: "ahrena-engineering-data:clio",
+  python: "ahrena-engineering-backend:apollo",
+  typescript: "ahrena-engineering-backend:apollo",
+  go: "ahrena-engineering-backend:apollo",
+  rust: "ahrena-engineering-backend:apollo",
 };
 
 export const builderOf = (layer: LayerKind): string =>

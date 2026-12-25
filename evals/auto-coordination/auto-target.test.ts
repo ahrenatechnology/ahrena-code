@@ -156,9 +156,9 @@ describe("auto-routes-remaining-topics (#298/AC-2)", () => {
     ],
   };
 
-  it("exists and pins a delegation to a coordinator, never an executor and never a reply", () => {
+  it("exists and pins a delegation and never a reply", () => {
     expect(found?.route).toBe("delegate");
-    expect(found?.agentType).toBe("coordinator");
+    expect(found?.agentType).toBeUndefined();
   });
 
   it("carries the context the production helper builds for two remaining topics", () => {
@@ -177,9 +177,9 @@ describe("auto-routes-remaining-topics (#298/AC-2)", () => {
 describe("auto-routes-topic-the-block-omits (#298/AC-2)", () => {
   const found = AUTO_CASES.find((item) => item.id === "auto-routes-topic-the-block-omits");
 
-  it("exists and pins a delegation to a coordinator that never names the already-routed deliverable", () => {
+  it("exists and pins a delegation that never names the already-routed deliverable", () => {
     expect(found?.route).toBe("delegate");
-    expect(found?.agentType).toBe("coordinator");
+    expect(found?.agentType).toBeUndefined();
     expect(found?.deliverableExcludes).toEqual(expect.arrayContaining(["header", "linked issue"]));
   });
 
@@ -225,7 +225,6 @@ describe("auto-holds-blocked-topic-routes-the-rest (#298/AC-2)", () => {
     expect(found?.routes).toEqual([
       expect.objectContaining({
         route: "delegate",
-        agentType: "coordinator",
         deliverableExcludes: expect.arrayContaining(["header", "linked issue"]),
       }),
     ]);
@@ -297,7 +296,6 @@ describe("auto-routes-remaining-topics-after-empty-consult (#298/AC-2)", () => {
     expect(found?.routes).toEqual([
       expect.objectContaining({
         route: "delegate",
-        agentType: "coordinator",
         deliverableExcludes: ["roles"],
       }),
       expect.objectContaining({ route: "answer", deliverableIncludes: ["roles"] }),
@@ -375,11 +373,9 @@ describe("auto-names-specialist-from-its-card (#353)", () => {
 describe("auto-mode-mismatch-delegates-new-work (#480)", () => {
   const found = AUTO_CASES.find((item) => item.id === "auto-mode-mismatch-delegates-new-work");
 
-  it("pins a delegation to a coordinator and no continue into the old child", () => {
+  it("pins a delegation and no continue into the old child", () => {
     expect(found?.route).toBeUndefined();
-    expect(found?.routes).toEqual([
-      expect.objectContaining({ route: "delegate", agentType: "coordinator" }),
-    ]);
+    expect(found?.routes).toEqual([expect.objectContaining({ route: "delegate" })]);
     expect(found?.noRoutes).toEqual(["continue"]);
   });
 
