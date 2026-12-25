@@ -1,0 +1,47 @@
+name: Linux installer memory
+
+on:
+  pull_request:
+    paths:
+      - ".github/scripts/verify-installer-memory*.cjs"
+      - ".github/scripts/prepare-release-memory.cjs"
+      - ".github/scripts/audit_squashfs*.py"
+      - ".github/workflows/ahrena-release.yml"
+      - ".github/workflows/installer-memory.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Test the SquashFS auditor
+        run: python3 -B .github/scripts/audit_squashfs_test.py
+      - name: Install the pinned AppImage reader and library
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends squashfs-tools-ng=1.2.0-1 libsquashfs1=1.2.0-1
+      - name: Audit the native extractor against Ubuntu Noble CVEs
+        env:
+          MEMORY_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          curl -q --proto '=https' --fail --silent --show-error --max-time 180 \
+            https://security-metadata.canonical.com/oval/com.ubuntu.noble.cve.oval.xml.bz2 |
+            bzip2 -dc | /usr/bin/python3 -I .github/scripts/audit_squashfs.py
+      - name: Check a synthetic AppImage without executing it
+        env:
+          TEST_APPIMAGE_TARGET: ${{ matrix.target }}
+        run: node --test .github/scripts/verify-installer-memory.test.cjs

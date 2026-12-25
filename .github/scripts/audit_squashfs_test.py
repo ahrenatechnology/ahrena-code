@@ -1,3 +1,5 @@
+import bz2
+import hashlib
 import io
 import subprocess
 import sys
@@ -17,32 +19,42 @@ FEED = b"""<oval_definitions xmlns="http://oval.mitre.org/XMLSchema/oval-definit
 <definitions><definition id="oval:com.ubuntu.noble:def:1" class="vulnerability">
 <metadata><affected><platform>Ubuntu 24.04 LTS</platform></affected>
 <reference source="CVE" ref_id="CVE-2026-150695"/></metadata>
-<criteria><criterion test_ref="t1" comment="squashfs-tools source package in noble, might be affected and may need fixing."/></criteria>
+<criteria><criterion test_ref="t1" comment="squashfs-tools-ng source package in noble, might be affected and may need fixing."/></criteria>
 </definition></definitions>
 <tests><l:dpkginfo_test id="t1" check="at least one"><l:object object_ref="o1"/></l:dpkginfo_test></tests>
 <objects><l:dpkginfo_object id="o1"><l:name var_ref="v1"/></l:dpkginfo_object></objects>
 <states></states>
-<variables><constant_variable id="v1"><value>squashfs-tools</value></constant_variable></variables>
+<variables><constant_variable id="v1"><value>squashfs-tools-ng</value></constant_variable></variables>
 </oval_definitions>"""
 FIXED = FEED.replace(b'<l:object object_ref="o1"/>', b'<l:object object_ref="o1"/><l:state state_ref="s1"/>').replace(
-    b'<states>', b'<states><l:dpkginfo_state id="s1"><l:evr operation="less than" datatype="debian_evr_string">1:4.6.1-1build2</l:evr></l:dpkginfo_state>'
+    b'<states>', b'<states><l:dpkginfo_state id="s1"><l:evr operation="less than" datatype="debian_evr_string">1.2.0-2</l:evr></l:dpkginfo_state>'
 ).replace(b'might be affected and may need fixing.', b'is fixed')
 
 
 class AuditTests(unittest.TestCase):
     def evaluate(self, data: bytes) -> None:
-        with patch.object(audit, "MIN_DEFINITIONS", 1):
-            audit.evaluate(io.BytesIO(data), "1:4.6.1-1build1", NOW)
+        with (
+            patch.object(audit, "MIN_DEFINITIONS", 1),
+            patch.object(audit, "catalog_digest", autospec=True, return_value=hashlib.sha256(data).digest()),
+        ):
+            audit.evaluate(io.BytesIO(data), "1.2.0-1", NOW)
+
+    def test_library_presence_without_source_comment_blocks(self) -> None:
+        """#696: include the library when the feed names only the binary package."""
+        with self.assertRaisesRegex(audit.Blocked, "CVE-2026-150695"):
+            self.evaluate(FEED.replace(b"squashfs-tools-ng source package", b"source package").replace(
+                b"squashfs-tools-ng", b"libsquashfs1"
+            ))
 
     def test_unresolved_presence_rule_blocks_even_without_comment(self) -> None:
         with self.assertRaisesRegex(audit.Blocked, "CVE-2026-150695"):
-            self.evaluate(FEED.replace(b"squashfs-tools source package", b"source package"))
+            self.evaluate(FEED.replace(b"squashfs-tools-ng source package", b"source package"))
 
     def test_fixed_requires_installed_version_at_least_fix(self) -> None:
         with patch.object(audit, "at_least", autospec=True, return_value=False) as compare:
             with self.assertRaisesRegex(audit.Blocked, "CVE-2026-150695"):
                 self.evaluate(FIXED)
-            compare.assert_called_once_with("1:4.6.1-1build1", "1:4.6.1-1build2")
+            compare.assert_called_once_with("1.2.0-1", "1.2.0-2")
             compare.return_value = True
             self.evaluate(FIXED)
 
@@ -80,11 +92,11 @@ class AuditTests(unittest.TestCase):
                     FIXED.replace(b"2026-12", b"2025-12"), FIXED.replace(b'var_ref="v1"', b'var_ref="missing"'),
                     FIXED.replace(b'operation="less than"', b'operation="unknown"'),
                     FIXED.replace(b'state_ref="s1"', b'state_ref="missing"'),
-                    FIXED.replace(b'<value>squashfs-tools</value>', b'')):
+                    FIXED.replace(b'<value>squashfs-tools-ng</value>', b'')):
             with self.subTest(data=bad[-50:]), self.assertRaises(audit.Blocked):
                 self.evaluate(bad)
-        with self.assertRaises(audit.Blocked):
-            audit.evaluate(io.BytesIO(FIXED), "1:4.6.1-1build1", NOW)
+        with patch.object(audit, "catalog_digest", return_value=hashlib.sha256(FIXED).digest()), self.assertRaises(audit.Blocked):
+            audit.evaluate(io.BytesIO(FIXED), "1.2.0-1", NOW)
 
     def test_inconclusive_rule_cannot_be_overridden_by_version(self) -> None:
         with patch.object(audit, "at_least", autospec=True, return_value=True), self.assertRaises(audit.Blocked):
@@ -129,19 +141,19 @@ class AuditTests(unittest.TestCase):
           <definition id="oval:com.ubuntu.noble:def:3" class="inventory">
           <criteria><extend_definition definition_ref="oval:com.ubuntu.noble:def:4"/></criteria></definition>
           <definition id="oval:com.ubuntu.noble:def:4" class="inventory">
-          <criteria><criterion test_ref="t2" comment="squashfs-tools-ng source package"/></criteria>
+          <criteria><criterion test_ref="t2" comment="squashfs-tools source package"/></criteria>
           </definition>"""
         data = FIXED.replace(b"</definitions>", other + b"</definitions>").replace(
             b"</tests>", b'<l:other_test id="t3"/><l:dpkginfo_test id="t2"><l:object object_ref="o2"/></l:dpkginfo_test></tests>'
         ).replace(
-            b"</objects>", b'<l:dpkginfo_object id="o2"><l:name>squashfs-tools-ng</l:name></l:dpkginfo_object></objects>'
+            b"</objects>", b'<l:dpkginfo_object id="o2"><l:name>squashfs-tools</l:name></l:dpkginfo_object></objects>'
         )
         with patch.object(audit, "at_least", autospec=True, return_value=True):
             self.evaluate(data)
             with self.assertRaisesRegex(audit.Blocked, "INDIRECT_PACKAGE_RULE"):
-                self.evaluate(data.replace(b">squashfs-tools-ng<", b">squashfs-tools<"))
+                self.evaluate(data.replace(b">squashfs-tools<", b">squashfs-tools-ng<"))
             with self.assertRaisesRegex(audit.Blocked, "INDIRECT_PACKAGE_RULE"):
-                self.evaluate(data.replace(b"squashfs-tools-ng source", b"squashfs-tools source"))
+                self.evaluate(data.replace(b"squashfs-tools source", b"squashfs-tools-ng source"))
 
     def test_non_dpkg_comment_matches_only_the_full_debian_package_name(self) -> None:
         other = b"""<definition id="oval:com.ubuntu.noble:def:2" class="vulnerability">
@@ -150,11 +162,11 @@ class AuditTests(unittest.TestCase):
             b"</tests>", b'<l:other_test id="t2"/></tests>'
         )
         with patch.object(audit, "at_least", autospec=True, return_value=True):
-            for name in (b"squashfs-tools-ng", b"squashfs-tools+dbg", b"lib.squashfs-tools", b"squashfs-tools2"):
+            for name in (b"squashfs-tools", b"squashfs-tools-ng+dbg", b"lib.squashfs-tools-ng", b"squashfs-tools-ng2"):
                 with self.subTest(name=name):
                     self.evaluate(data.replace(b"NAME", name))
             with self.assertRaisesRegex(audit.Blocked, "UNSUPPORTED_TEST"):
-                self.evaluate(data.replace(b"NAME", b"squashfs-tools"))
+                self.evaluate(data.replace(b"NAME", b"squashfs-tools-ng"))
 
     def test_referencing_a_checked_package_definition_is_not_a_direct_check(self) -> None:
         data = FIXED.replace(b'</tests>', b'<l:other_test id="t2"/></tests>')
@@ -224,8 +236,9 @@ class AuditTests(unittest.TestCase):
 
     def test_unknown_xml_encoding_is_sanitized(self) -> None:
         xml = b'<?xml version="1.0" encoding="private-unknown-encoding"?>' + FEED
-        with patch.object(audit, "package_version", autospec=True, return_value="1:4.6.1-1build1"):
-            output = self.run_main(xml)
+        with patch.object(audit, "package_version", autospec=True, return_value="1.2.0-1"):
+            with patch.object(audit, "catalog_digest", return_value=hashlib.sha256(xml).digest()):
+                output = self.run_main(xml)
         self.assertRegex(output, r"^::error::code=INVALID_OVAL id=[0-9a-f-]{36}\n$")
 
     def test_subprocess_failure_is_sanitized(self) -> None:
@@ -234,15 +247,72 @@ class AuditTests(unittest.TestCase):
             output = self.run_main(FEED)
         self.assertRegex(output, r"^::error::code=VERIFICATION_FAILED id=[0-9a-f-]{36}\n$")
 
+    def test_zero_matches_require_the_complete_canonical_catalog(self) -> None:
+        unrelated = FEED.replace(b"squashfs-tools-ng", b"squashfs-tools")
+        with self.assertRaisesRegex(audit.Blocked, "INCOMPLETE_CATALOG"):
+            self.evaluate(unrelated)
+        complete = unrelated.replace(
+            b"</definitions>",
+            b'<definition id="oval:com.ubuntu.noble:def:100" class="inventory"/></definitions>',
+        ).replace(
+            b"</variables>",
+            b'<constant_variable id="v2"><value>libc6</value><value>systemd</value>'
+            b'<value>openssl</value></constant_variable></variables>',
+        )
+        with (
+            patch.object(audit, "MIN_DEFINITIONS", 1),
+            patch.object(subprocess, "check_output", autospec=True, return_value=bz2.compress(complete)),
+        ):
+            audit.evaluate(io.BytesIO(complete), audit.VERSION, NOW)
+            with self.assertRaisesRegex(audit.Blocked, "CATALOG_MISMATCH"):
+                audit.evaluate(io.BytesIO(complete.replace(b"150695", b"150696")), audit.VERSION, NOW)
+
     def test_native_installed_package_only(self) -> None:
-        for target, arch in (("linux-x64", "amd64"), ("linux-arm64", "arm64")):
-            info = f"install ok installed squashfs-tools squashfs-tools {arch} 1:4.6.1-1build1"
-            with patch.object(audit, "query", autospec=True, side_effect=[info, "squashfs-tools: /usr/bin/unsquashfs", "", ""]):
-                self.assertEqual(audit.package_version(target), "1:4.6.1-1build1")
-            for bad in ([info.replace(arch, "other")], [info, "other: /usr/bin/unsquashfs"],
-                        [info, "squashfs-tools: /usr/bin/unsquashfs", "changed"]):
-                with patch.object(audit, "query", autospec=True, side_effect=bad), self.assertRaises(audit.Blocked):
+        for target in audit.TARGETS:
+            self.check_target(target)
+
+    def check_target(self, target: str) -> None:
+        arch, machine, _, _ = audit.TARGETS[target]
+        executable = b"rdsquashfs"
+        library = b"libsquashfs"
+        pins = (arch, machine, hashlib.sha256(executable).hexdigest(), hashlib.sha256(library).hexdigest())
+        link = Path("libsquashfs.so.1.4.0")
+        info = f"install ok installed squashfs-tools-ng squashfs-tools-ng {arch} 1.2.0-1 1.2.0-1"
+        valid = [
+            arch, info, "squashfs-tools-ng: /usr/bin/rdsquashfs", "",
+            info.replace("squashfs-tools-ng", "libsquashfs1", 1),
+            f"libsquashfs1:{arch}: /usr/lib/{machine}-linux-gnu/{link}", "",
+        ]
+        with (
+            patch.dict(audit.TARGETS, {target: pins}),
+            patch.object(Path, "resolve", autospec=True, side_effect=lambda path, strict: path),
+            patch.object(Path, "is_file", autospec=True, return_value=True),
+            patch.object(Path, "readlink", autospec=True, return_value=link) as readlink,
+            patch.object(Path, "open", autospec=True) as read,
+            patch.object(audit, "query", autospec=True) as query,
+        ):
+            query.side_effect = valid
+            read.side_effect = [io.BytesIO(executable), io.BytesIO(library)]
+            self.assertEqual(audit.package_version(target), "1.2.0-1")
+            for index, bad in (
+                (0, "other"), (1, info.replace(arch, "other")), (2, "other"), (3, "changed"),
+                (4, valid[4].replace("squashfs-tools-ng", "squashfs-tools")),
+                (4, valid[4].replace("1.2.0-1", "1.2.0-2")), (5, "other"), (6, "changed"),
+            ):
+                query.side_effect = [*valid[:index], bad, *valid[index + 1:]]
+                read.side_effect = [io.BytesIO(executable), io.BytesIO(library)]
+                with self.subTest(index=index), self.assertRaises(audit.Blocked):
                     audit.package_version(target)
+            for files in ([b"changed", library], [executable, b"changed"]):
+                read.side_effect = list(map(io.BytesIO, files))
+                query.side_effect = valid
+                with self.assertRaisesRegex(audit.Blocked, "PACKAGE_CHANGED"):
+                    audit.package_version(target)
+            readlink.return_value = Path("other")
+            query.side_effect = valid
+            read.side_effect = [io.BytesIO(executable)]
+            with self.assertRaisesRegex(audit.Blocked, "INVALID_LIBRARY_LINK"):
+                audit.package_version(target)
 
 
 if __name__ == "__main__":
