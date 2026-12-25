@@ -1,3 +1,5 @@
+import * as NodeUtil from "node:util";
+
 import {
   type ChatAttachment,
   ChatAttachmentId,
@@ -49,7 +51,12 @@ import {
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
-import { mentionsGitHubQuota, withoutGitHubQuotaOutput } from "../mcp/githubQuotaOutput.ts";
+import {
+  GITHUB_QUOTA_REPORT_CARRY_CHARS,
+  holdsGitHubQuotaReport,
+  mayHoldGitHubLogins,
+  withoutGitHubQuotaOutput,
+} from "../mcp/githubQuotaOutput.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -251,6 +258,24 @@ const withoutFileText = (item: OrchestrationV2TurnItem): OrchestrationV2TurnItem
 const rowWithoutFileText = <Row extends { readonly item: OrchestrationV2TurnItem }>(
   row: Row,
 ): Row => ({ ...row, item: withoutFileText(row.item) });
+
+/** Ends a guest's live output before the first frame that completes a report field. */
+const endingAtGitHubQuotaReport = <E, R>(
+  frames: Stream.Stream<OrchestrationV2CommandOutputFrame, E, R>,
+) =>
+  Stream.suspend(() => {
+    let carried = "";
+    return frames.pipe(
+      Stream.takeWhile((frame) => {
+        // A replaced output ends with escapes, which can fall inside a field.
+        const text = NodeUtil.stripVTControlCharacters(
+          frame.kind === "replace" ? frame.text : carried + frame.text,
+        );
+        carried = text.slice(-GITHUB_QUOTA_REPORT_CARRY_CHARS);
+        return !holdsGitHubQuotaReport(text);
+      }),
+    );
+  });
 
 const make = Effect.gen(function* () {
   const observe = yield* HistoryReads.HistoryReads;
@@ -816,7 +841,6 @@ const make = Effect.gen(function* () {
   ) {
     const { thread, share, item } = yield* threadItem(session, itemId);
     if (item.type !== "command_execution") return yield* unavailable;
-    if (mentionsGitHubQuota(item)) return Stream.empty;
     const afterSequence = yield* orchestrator
       .getThreadEventSequence(thread.id)
       .pipe(Effect.mapError(() => unavailable));
@@ -834,7 +858,11 @@ const make = Effect.gen(function* () {
     const untilExpiry = Effect.sleep(
       Math.max(0, Date.parse(share.expiresAt) - DateTime.toEpochMillis(yield* DateTime.now)),
     );
-    return commandOutputs.subscribe({ threadId: item.threadId, itemId: item.id }).pipe(
+    const output = commandOutputs.subscribe(
+      { threadId: item.threadId, itemId: item.id },
+      { withholds: mayHoldGitHubLogins },
+    );
+    return endingAtGitHubQuotaReport(output).pipe(
       // A lost hub stream ends the output; the row reloads it when reopened.
       Stream.catchCause(() => Stream.empty),
       Stream.interruptWhen(Effect.raceAll([shareEnded, untilExpiry, untilRevoked(session)])),

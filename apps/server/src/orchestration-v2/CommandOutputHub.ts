@@ -64,6 +64,10 @@ export interface CommandOutputHubShape {
   ) => Effect.Effect<OrchestrationV2TurnItem>;
   readonly subscribe: (
     input: CommandOutputTarget,
+    options?: {
+      /** Asked of every version of the row; once true, the stream ends without sending more. */
+      readonly withholds?: (item: OrchestrationV2TurnItem) => boolean;
+    },
   ) => Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
 }
 
@@ -171,7 +175,7 @@ export const make = Effect.gen(function* () {
       setBounded(finished, key, tail, MAX_FINISHED_COMMANDS);
     });
 
-  const subscribe: CommandOutputHubShape["subscribe"] = (target) =>
+  const subscribe: CommandOutputHubShape["subscribe"] = (target, options) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const key = commandKey(target);
@@ -200,8 +204,13 @@ export const make = Effect.gen(function* () {
         let lost: Cause.Cause<unknown> | undefined;
         let settled: Extract<OrchestrationV2TurnItem, { type: "command_execution" }> | undefined;
         let streamObserved = false;
+        let withheld = false;
         const observe = (item: OrchestrationV2TurnItem | undefined, fromStream = false) =>
           Effect.suspend(() => {
+            if (item !== undefined && options?.withholds?.(item) === true) {
+              withheld = true;
+              return Queue.offer(wake, undefined);
+            }
             if (item === undefined || item.type !== "command_execution") return Effect.void;
             if (!isOrchestrationV2WorkActive(item.status)) {
               settled = item;
@@ -245,13 +254,15 @@ export const make = Effect.gen(function* () {
           });
         }
         const settledAtSubscribe = !streamObserved && !isOrchestrationV2WorkActive(item.status);
+        // A version seen on the stream does not spare the stored one from being checked.
+        withheld ||= options?.withholds?.(item) === true;
         if (!streamObserved) yield* observe(item);
         yield* Queue.offer(wake, undefined);
 
         let lastFrameAt: number | undefined;
         let throttle = COMMAND_OUTPUT_FRAME_INTERVAL_MS;
         const nextFrame = Effect.gen(function* (): Effect.fn.Return<
-          OrchestrationV2CommandOutputFrame,
+          OrchestrationV2CommandOutputFrame | null,
           OrchestrationV2CommandOutputError
         > {
           yield* Queue.take(wake);
@@ -268,6 +279,8 @@ export const make = Effect.gen(function* () {
           }
           lastFrameAt = yield* Clock.currentTimeMillis;
           throttle = COMMAND_OUTPUT_FRAME_INTERVAL_MS;
+          // After the wait, so a row that arrived during it still counts.
+          if (withheld) return null;
           const tail = tails.get(key) ?? finished.get(key);
           if (settled !== undefined) {
             const output =
@@ -300,6 +313,7 @@ export const make = Effect.gen(function* () {
           return { kind: "append", text, truncated: tail.truncated, running: true };
         });
         return Stream.fromEffectRepeat(nextFrame).pipe(
+          Stream.takeWhile((frame) => frame !== null),
           Stream.filter((frame) => frame.kind !== "append" || frame.text.length > 0),
           Stream.takeUntil((frame) => !frame.running),
         );
