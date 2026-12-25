@@ -112,6 +112,60 @@ function squashOffset(image) {
   return offset;
 }
 
+function checkMembers(description, files) {
+  const required = new Map();
+  for (const file of files) {
+    required.set(file, "file");
+    for (let dir = path.posix.dirname(file); dir !== "."; dir = path.posix.dirname(dir)) {
+      required.set(dir, "dir");
+    }
+  }
+  const seen = new Set();
+  for (const line of description.split("\n")) {
+    const [type, name] = line.split(" ", 2);
+    if (!required.has(name)) continue;
+    check(!seen.has(name) && required.get(name) === type);
+    seen.add(name);
+  }
+  check(seen.size === required.size);
+}
+
+function squashFile(stat, file) {
+  const lines = stat.split("\n");
+  check(lines[0] === "Name: " + path.posix.basename(file));
+  const extended = lines[1] === "Inode type: extended file";
+  check(extended || lines[1] === "Inode type: file");
+  if (extended) check(lines.includes("Hard link count: 1"));
+  const access = /^Access: 0([0-7]{1,4})$/.exec(lines[3]);
+  check(access);
+  const mode = Number.parseInt(access[1], 8);
+  const size = Number(/^File size: ([0-9]+)$/m.exec(stat)?.[1]);
+  const isLicense = file === "resources/" + license;
+  check(size > 0 && size <= (isLicense ? 1024 ** 2 : 256 * 1024 ** 2));
+  if (!isLicense) check((mode & 0o100) !== 0 && (mode & 0o6022) === 0);
+  return { mode, size };
+}
+
+function extractSquash(image, temp, files, run) {
+  // rdsquashfs 1.2 reads its superblock at byte zero and has no offset option.
+  const bytes = fs.readFileSync(image);
+  const squash = path.join(temp, "payload.squashfs");
+  fs.writeFileSync(squash, bytes.subarray(squashOffset(bytes)), { flag: "wx", mode: 0o600 });
+  const read = (args, limit) => run("/usr/bin/rdsquashfs", [...args, squash], limit);
+  checkMembers(read(["--describe"], 16 * 1024 ** 2).toString(), files);
+  const dest = path.join(temp, "payload");
+  fs.mkdirSync(dest);
+  for (const file of files) {
+    const stat = read(["--stat", file], 4 * 1024 ** 2).toString();
+    const { mode, size } = squashFile(stat, file);
+    const data = read(["--cat", file], size);
+    check(Buffer.isBuffer(data) && data.length === size);
+    const target = path.join(dest, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, data, { flag: "wx", mode: mode & 0o777 });
+  }
+}
+
 function extract(platform, arch, image, temp, run, verify) {
   const dest = path.join(temp, "payload");
   if (platform === "mac") {
@@ -127,21 +181,11 @@ function extract(platform, arch, image, temp, run, verify) {
     }
     return;
   }
+  check(["x64", "arm64"].includes(arch));
   const key = (platform === "linux" ? "linux-" : "win32-") + arch;
   const files = [license, binary(key)].map((file) => "resources/" + file);
   if (platform === "linux") {
-    const offset = squashOffset(fs.readFileSync(image));
-    run("/usr/bin/unsquashfs", [
-      "-no-progress",
-      "-no-wildcards",
-      "-strict-errors",
-      "-offset",
-      String(offset),
-      "-dest",
-      dest,
-      image,
-      ...files,
-    ]);
+    extractSquash(image, temp, files, run);
   } else {
     // Never let archive paths choose a destination on the runner.
     const unpack = (archive, names, type) => {
@@ -199,10 +243,10 @@ function main(env) {
       arch,
       image,
       temp,
-      (tool, args) =>
+      (tool, args, maxBuffer = 1024 * 1024 * 1024) =>
         execFileSync(tool, args, {
           stdio: ["ignore", "pipe", "pipe"],
-          maxBuffer: 1024 * 1024 * 1024,
+          maxBuffer,
         }),
       (resources) =>
         stage(

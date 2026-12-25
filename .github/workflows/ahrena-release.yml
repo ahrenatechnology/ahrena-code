@@ -667,15 +667,12 @@ jobs:
       - name: Require 7-Zip for NSIS and its nested architecture archive
         if: runner.os == 'Windows'
         run: Get-Command 7z.exe -ErrorAction Stop | Out-Null
-      - name: Require unsquashfs to inspect AppImage without launching it
+      - name: Install the pinned AppImage reader and library
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          if ! command -v unsquashfs >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends squashfs-tools=1:4.6.1-1build1
-          fi
-          command -v unsquashfs >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends squashfs-tools-ng=1.2.0-1 libsquashfs1=1.2.0-1
       - name: Audit the native extractor against Ubuntu Noble CVEs
         if: runner.os == 'Linux'
         env:

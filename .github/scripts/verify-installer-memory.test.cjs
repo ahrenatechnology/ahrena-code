@@ -163,47 +163,19 @@ test("#696 passes the final nested NSIS bytes to smoke staging on both architect
   }
 });
 
-test("#696 Linux installs squashfs-tools only when missing and requires unsquashfs afterwards", () => {
+test("#696 Linux installs pinned extractor and runtime before the audit", () => {
   const workflow = fs.readFileSync(path.join(__dirname, "../workflows/ahrena-release.yml"), "utf8");
   const job = workflow.split("\n  memory-smoke:\n")[1].split("\n  publish:\n")[0];
-  const step = job.split("      - name: ").find((block) => block.includes("unsquashfs"));
+  const step = job.split("      - name: ").find((block) => block.includes("apt-get install"));
   assert.match(step, /if: runner.os == 'Linux'/);
-  const script = step.split("        run: ")[1].replace(/^\|\n/, "");
-
-  const run = (state) =>
-    require("node:child_process").spawnSync(
-      "bash",
-      [
-        "--noprofile",
-        "--norc",
-        "-ec",
-        `
-    PATH=/nonexistent
-    if [[ $state == present ]]; then unsquashfs() { :; }; fi
-    sudo() {
-      echo "$*"
-      if [[ $1 == apt-get && $2 == install ]]; then
-        if [[ $state == success ]]; then unsquashfs() { :; }; fi
-      fi
-    }
-    ${script}
-  `,
-      ],
-      { env: { state }, encoding: "utf8" },
-    );
-  const present = run("present");
-  assert.equal(present.status, 0);
-  assert.equal(present.stdout, "");
-  const installed = run("success");
-  assert.equal(installed.status, 0);
-  assert.equal(
-    installed.stdout,
-    "apt-get update\napt-get install -y --no-install-recommends squashfs-tools=1:4.6.1-1build1\n",
+  assert.match(
+    step,
+    /apt-get install -y --no-install-recommends squashfs-tools-ng=1\.2\.0-1 libsquashfs1=1\.2\.0-1/,
   );
-  assert.equal(run("missing").status, 1);
+  assert.doesNotMatch(step, /command -v|unsquashfs/);
 });
 
-test("#696 Linux audits preinstalled and prepared unsquashfs before extraction", () => {
+test("#696 Linux audits rdsquashfs before extraction", () => {
   const workflow = fs.readFileSync(path.join(__dirname, "../workflows/ahrena-release.yml"), "utf8");
   const job = workflow.split("\n  memory-smoke:\n")[1].split("\n  publish:\n")[0];
   const steps = job.split("      - name: ");
@@ -214,3 +186,117 @@ test("#696 Linux audits preinstalled and prepared unsquashfs before extraction",
   assert.match(steps[audit], /set -euo pipefail/);
   assert.doesNotMatch(job, /continue-on-error/);
 });
+
+function appImage(root, payload) {
+  const file = path.join(root, "fixture.AppImage");
+  const header = Buffer.alloc(192);
+  header.write("\x7fELF\x02\x01", "latin1");
+  header.write("AI\x02", 8);
+  header.writeBigUInt64LE(128n, 40);
+  header.writeUInt16LE(64, 58);
+  header.writeUInt16LE(1, 60);
+  fs.writeFileSync(file, Buffer.concat([header, payload]), { mode: 0o600 });
+  return file;
+}
+
+const notice = Buffer.from("license");
+const executable = Buffer.from([0, 255, 128, 10]);
+const base = "resources/ai-memory/3.7.3";
+const listing = [
+  "dir resources",
+  "dir resources/ai-memory",
+  "dir " + base,
+  "dir " + base + "/linux-x64",
+  "file " + base + "/LICENSE",
+  "file " + base + "/linux-x64/ai-memory",
+]
+  .map((line) => line + " 0755 0 0\n")
+  .join("");
+
+function linuxFixture(
+  t,
+  { list = listing, metadata = "extended file", links = 1, mode = "0755", size = 4 } = {},
+) {
+  const root = fixture(t);
+  const payload = Buffer.from("hsqs-data");
+  const image = appImage(root, payload);
+  const run = (tool, args, limit) => {
+    assert.equal(tool, "/usr/bin/rdsquashfs");
+    assert.deepEqual(fs.readFileSync(args.at(-1)), payload);
+    if (args[0] === "--describe") return Buffer.from(list);
+    const isLicense = args[1] === base + "/LICENSE";
+    if (!isLicense) assert.equal(args[1], base + "/linux-x64/ai-memory");
+    if (args[0] === "--stat") {
+      return Buffer.from(
+        "Name: " +
+          path.basename(args[1]) +
+          "\nInode type: " +
+          (isLicense ? "file" : metadata) +
+          "\nInode number: 3\nAccess: " +
+          mode +
+          "\n" +
+          (isLicense ? "" : "Hard link count: " + links + "\n") +
+          "File size: " +
+          (isLicense ? notice.length : size) +
+          "\n",
+      );
+    }
+    assert.equal(args[0], "--cat");
+    assert.equal(limit, isLicense ? notice.length : size);
+    return isLicense ? notice : executable;
+  };
+  extract("linux", "x64", image, root, run, (resources) =>
+    stage(resources, path.join(root, "out"), "linux-x64", hash(executable), notice),
+  );
+}
+
+test("#696 Linux reads only the exact binary and license from the sliced image", (t) => {
+  linuxFixture(t);
+  for (const bad of [
+    listing + listing,
+    listing.replace("dir resources ", "slink resources "),
+    listing.replace("/LICENSE ", "/LICENSE.bak "),
+    listing.replace("file ", "slink "),
+  ]) {
+    assert.throws(() => linuxFixture(t, { list: bad }), /Invalid installer/);
+  }
+  assert.throws(() => linuxFixture(t, { metadata: "symbolic link" }), /Invalid installer/);
+  assert.throws(() => linuxFixture(t, { links: 2 }), /Invalid installer/);
+  assert.throws(() => linuxFixture(t, { mode: "04755" }), /Invalid installer/);
+  for (const size of [5, 2 ** 32]) {
+    assert.throws(() => linuxFixture(t, { size }), /Invalid installer/);
+  }
+});
+
+const nativeTarget = process.env.TEST_APPIMAGE_TARGET;
+test(
+  "#696 reads a native SquashFS fixture after the package audit",
+  { skip: !nativeTarget },
+  (t) => {
+    const { execFileSync } = require("node:child_process");
+    const arch = require("node:os").arch();
+    assert.equal(nativeTarget, "linux-" + arch);
+    const root = fixture(t);
+    const input = path.join(root, "input");
+    const dir = path.join(input, base, nativeTarget);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "ai-memory"), executable, { mode: 0o755 });
+    fs.writeFileSync(path.join(input, base, "LICENSE"), notice);
+    const squash = path.join(root, "native.sqfs");
+    execFileSync("/usr/bin/gensquashfs", ["--pack-dir", input, "--compressor", "xz", squash]);
+    const image = appImage(root, fs.readFileSync(squash));
+    const out = path.join(root, "out");
+    extract(
+      "linux",
+      arch,
+      image,
+      root,
+      (tool, args, maxBuffer) => execFileSync(tool, args, { maxBuffer }),
+      (resources) => stage(resources, out, nativeTarget, hash(executable), notice),
+    );
+    assert.deepEqual(
+      fs.readFileSync(path.join(out, "ai-memory/3.7.3", nativeTarget, "ai-memory")),
+      executable,
+    );
+  },
+);
