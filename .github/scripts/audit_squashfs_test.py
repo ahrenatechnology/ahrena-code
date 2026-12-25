@@ -2,7 +2,7 @@ import io
 import subprocess
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -30,9 +30,28 @@ FIXED = FEED.replace(b'<l:object object_ref="o1"/>', b'<l:object object_ref="o1"
 
 
 class AuditTests(unittest.TestCase):
-    def evaluate(self, data: bytes) -> None:
-        with patch.object(audit, "MIN_DEFINITIONS", 1):
-            audit.evaluate(io.BytesIO(data), "1:4.6.1-1build1", NOW)
+    def evaluate(self, data: bytes, accepted: dict[str, datetime] | None = None, now: datetime = NOW) -> None:
+        with patch.object(audit, "MIN_DEFINITIONS", 1), patch.object(audit, "ACCEPTED_UNTRIAGED", accepted or {}):
+            audit.evaluate(io.BytesIO(data), "1:4.6.1-1build1", now)
+
+    def test_accepted_untriaged_cve_passes_only_before_its_expiry(self) -> None:
+        until = NOW + timedelta(days=1)
+        output = io.StringIO()
+        with patch("sys.stderr", output):
+            self.evaluate(FEED, {"CVE-2026-150695": until})
+        self.assertEqual(output.getvalue(), "::warning::accepted untriaged cve=CVE-2026-150695 until=2026-12-25\n")
+        for now in (until, until + timedelta(seconds=1)):
+            with self.subTest(now=now), self.assertRaisesRegex(audit.Blocked, "CVE-2026-150695"):
+                self.evaluate(FEED.replace(b"2026-12-23", b"2026-12-24"), {"CVE-2026-150695": until}, now)
+
+    def test_acceptance_covers_only_the_named_untriaged_cve(self) -> None:
+        accepted = {"CVE-2026-150695": NOW + timedelta(days=30)}
+        with self.assertRaisesRegex(audit.Blocked, "CVE-2026-150696"):
+            self.evaluate(FEED.replace(b"CVE-2026-150695", b"CVE-2026-150696"), accepted)
+        with patch.object(audit, "at_least", autospec=True, return_value=False):
+            for data in (FIXED, FIXED.replace(b"is fixed", b"might be affected and may need fixing.")):
+                with self.subTest(data=data[-200:]), self.assertRaisesRegex(audit.Blocked, "CVE-2026-150695"):
+                    self.evaluate(data, accepted)
 
     def test_unresolved_presence_rule_blocks_even_without_comment(self) -> None:
         with self.assertRaisesRegex(audit.Blocked, "CVE-2026-150695"):

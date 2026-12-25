@@ -21,6 +21,13 @@ COMMON = "{http://oval.mitre.org/XMLSchema/oval-common-5}"
 # Noble had 42,790 definitions on 2026-12-23. Reject partial exports.
 MIN_DEFINITIONS = 40000
 MAX_OVAL_BYTES = 512 * 1024 * 1024
+# Untriaged CVEs accepted until the given instant. An entry covers only Canonical's
+# "might be affected" state: once a fixed version is published, the installed one must reach it.
+ACCEPTED_UNTRIAGED = {
+    # unsquashfs null-pointer dereference following symlinks (CVSS 3.3, local, availability
+    # only). The runner unpacks only the AppImage this workflow built, on an ephemeral VM.
+    "CVE-2026-150695": datetime(2027, 1, 24, tzinfo=timezone.utc),
+}
 
 
 class Blocked(Exception):
@@ -84,7 +91,7 @@ def evaluate(stream: BinaryIO, installed: str, now: datetime) -> None:
             timestamp = timestamp.replace(tzinfo=timezone.utc)
         if not timedelta() <= now - timestamp <= timedelta(days=7):
             raise Blocked("INVALID_TIMESTAMP")
-        check_definitions(root, installed)
+        check_definitions(root, installed, now)
     except (ET.ParseError, ValueError, KeyError) as error:
         raise Blocked("INVALID_OVAL") from error
 
@@ -103,7 +110,7 @@ def index_sections(root: ET.Element) -> dict[str, ET.Element]:
     return nodes
 
 
-def check_definitions(root: ET.Element, installed: str) -> None:
+def check_definitions(root: ET.Element, installed: str, now: datetime) -> None:
     nodes = index_sections(root)
     definitions = root.findall(f"{OVAL}definitions/{OVAL}definition")
     ids = {item.attrib["id"] for item in definitions}
@@ -124,7 +131,7 @@ def check_definitions(root: ET.Element, installed: str) -> None:
             reject_package_reference(definition, nodes)
         if definition.get("class") != "vulnerability":
             continue
-        if check_vulnerability(definition, nodes, installed):
+        if check_vulnerability(definition, nodes, installed, now):
             matched = True
     if not matched:
         raise Blocked("NO_PACKAGE_RULE")
@@ -161,7 +168,7 @@ def validate_package_criteria(criteria: ET.Element) -> None:
 
 
 def check_vulnerability(
-    definition: ET.Element, nodes: dict[str, ET.Element], installed: str
+    definition: ET.Element, nodes: dict[str, ET.Element], installed: str, now: datetime
 ) -> bool:
     matched = False
     (criteria,) = definition.findall(OVAL + "criteria")
@@ -189,9 +196,19 @@ def check_vulnerability(
         if cve is None or not re.fullmatch(r"CVE-\d{4}-\d{4,}", cve.attrib["ref_id"]):
             raise Blocked("INVALID_CVE")
         uncertain = "might be affected" in criterion.get("comment", "").lower()
+        if uncertain and not test.findall(LINUX + "state") and accepted(cve.attrib["ref_id"], now):
+            continue
         if uncertain or not fixed_for(test, nodes, installed):
             raise Blocked("UNRESOLVED_OR_AFFECTED", cve.attrib["ref_id"])
     return matched
+
+
+def accepted(cve: str, now: datetime) -> bool:
+    until = ACCEPTED_UNTRIAGED.get(cve)
+    if until is None or now >= until:
+        return False
+    print(f"::warning::accepted untriaged cve={cve} until={until.date().isoformat()}", file=sys.stderr)
+    return True
 
 
 def matches_package(test: ET.Element, nodes: dict[str, ET.Element]) -> bool:
