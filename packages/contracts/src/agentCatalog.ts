@@ -59,12 +59,12 @@ export function coordinatingAgentId(thread: {
   readonly autoState?:
     | {
         readonly coordinatorAgent?: { readonly id: string } | null | undefined;
-        readonly activeAgent: { readonly id: string };
+        readonly activeAgent?: { readonly id: string } | null | undefined;
       }
     | null
     | undefined;
 }): string | undefined {
   return thread.agentSelection?.id === "ahrena:auto"
-    ? (thread.autoState?.coordinatorAgent?.id ?? thread.autoState?.activeAgent.id)
+    ? (thread.autoState?.coordinatorAgent?.id ?? thread.autoState?.activeAgent?.id)
     : thread.agentSelection?.id;
 }

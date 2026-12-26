@@ -19,6 +19,7 @@ import {
   ATHENA_FRAMEWORK_AGENT,
   CommandId,
   MessageId,
+  type ModelSelection,
   EventId,
   EnvironmentId,
   NodeId,
@@ -88,6 +89,10 @@ declare module "node:sqlite" {
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+const NO_CANONICAL_FIT = {
+  competence: "tax law",
+  reason: "No installed specialist card covers tax law.",
+};
 const AUTO_TOPICS = [
   "Add a button that opens the linked issue from the thread header",
   "Add a Workflow entry to the sidebar",
@@ -120,6 +125,13 @@ const claudeAdapter = {
   instanceId: claudeInstanceId,
   driver: ProviderDriverKind.make("claudeAgent"),
 } as ProviderAdapter.ProviderAdapter["Service"];
+// The one driver that takes no canonical role.
+const replayInstanceId = ProviderInstanceId.make("devReplay");
+const replayAdapter = {
+  ...adapter,
+  instanceId: replayInstanceId,
+  driver: ProviderDriverKind.make("devReplay"),
+} as ProviderAdapter.ProviderAdapter["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
 const makeTestLayer = (
   wrapProjectionStore?: (
@@ -133,7 +145,7 @@ const makeTestLayer = (
     EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
     ProviderReplayHarness.layerWithRegistry(
       { name: "control-reads" },
-      ProviderAdapterRegistry.layerFromAdapters([adapter, claudeAdapter]),
+      ProviderAdapterRegistry.layerFromAdapters([adapter, claudeAdapter, replayAdapter]),
       {
         databaseLayer: layerDatabase,
         runEffectWorker: false,
@@ -3637,7 +3649,7 @@ it.effect("#459/AC-3 titles a delegation and its notice after the configured dis
 );
 
 it.effect(
-  "Ahrena Auto persists canonical handoffs in the parent chat and bounds delegation without changing permissions",
+  "#803/AC-5 #800/AC-1 Ahrena Auto persists canonical handoffs in the parent chat and bounds delegation without changing permissions",
   () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -3806,7 +3818,7 @@ it.effect(
       });
       const second = yield* projections.getThreadProjection(parentThreadId);
       assert.equal(second.messages.length, first.messages.length);
-      assert.equal(second.thread.autoState?.activeAgent.id, themis.id);
+      assert.equal(second.thread.autoState?.activeAgent?.id, themis.id);
       assert.deepEqual(second.thread.autoState?.coordinatorAgent, ATHENA_FRAMEWORK_AGENT);
       assert.deepEqual(second.thread.agentSelection, DEFAULT_FRAMEWORK_AGENT);
       assert.equal(second.thread.autoState?.handoffs, 2);
@@ -3825,8 +3837,20 @@ it.effect(
         type: "thread.metadata-updated",
         threadId: parentThreadId,
         occurredAt: now,
-        payload: { ...second.thread, autoState: { ...second.thread.autoState!, handoffs: 8 } },
+        payload: { ...second.thread, autoState: { ...second.thread.autoState!, handoffs: 7 } },
       });
+      const { agentSelection: _specialist, ...unselected } = request;
+      // An ad hoc child is the eighth handoff.
+      yield* orchestrator.dispatch({
+        ...unselected,
+        commandId: CommandId.make("auto:ad-hoc-eighth"),
+        task: "Survey prior art",
+        noCanonicalFit: NO_CANONICAL_FIT,
+      });
+      const eighth = yield* projections.getThreadProjection(parentThreadId);
+      assert.equal(eighth.thread.autoState?.handoffs, 8);
+      assert.equal(eighth.thread.autoState?.activeAgent?.id, themis.id);
+      assert.deepEqual(eighth.thread.autoState?.coordinatorAgent, ATHENA_FRAMEWORK_AGENT);
       assert.isTrue(
         Exit.isFailure(
           yield* Effect.exit(
@@ -3851,10 +3875,13 @@ it.effect.each([
   "coordination-after-provider-command",
   "coordination-after-answer-delegate-here",
   "coordination-after-answer-delegate-elsewhere",
+  "followup-ad-hoc",
+  "result-ad-hoc",
 ] as const)(
   "Ahrena Auto records a durable $0 receipt without duplicating its specialist",
   (scenario) =>
     Effect.gen(function* () {
+      const adHoc = scenario === "followup-ad-hoc" || scenario === "result-ad-hoc";
       const answerDelegation =
         scenario === "coordination-after-answer-delegate-here" ||
         scenario === "coordination-after-answer-delegate-elsewhere";
@@ -3863,7 +3890,11 @@ it.effect.each([
         scenario === "coordination-after-workspace-preparation" ||
         scenario === "coordination-after-provider-command"
           ? ("coordination" as const)
-          : scenario;
+          : scenario === "followup-ad-hoc"
+            ? ("followup" as const)
+            : scenario === "result-ad-hoc"
+              ? ("result" as const)
+              : scenario;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make(`auto-receipt-${kind}`);
@@ -3903,7 +3934,9 @@ it.effect.each([
         parentNodeId: first.rootNodeId!,
         task: "Investigate the API",
         handoff: "Read only",
-        agentSelection: ATHENA_FRAMEWORK_AGENT,
+        ...(adHoc
+          ? { noCanonicalFit: NO_CANONICAL_FIT }
+          : { agentSelection: ATHENA_FRAMEWORK_AGENT }),
         modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
@@ -4137,7 +4170,10 @@ it.effect.each([
         ...(kind === "blocked" ? { resolution: "blocked", workPending: true } : {}),
       });
       assert.lengthOf(saved.subagents, 1);
-      assert.deepEqual(saved.thread.autoState?.activeAgent, ATHENA_FRAMEWORK_AGENT);
+      assert.deepEqual(
+        saved.thread.autoState?.activeAgent,
+        adHoc ? undefined : ATHENA_FRAMEWORK_AGENT,
+      );
       assert.equal(saved.thread.autoState?.handoffs, 1);
       assert.equal(saved.thread.autoState?.sourceMessageId, first.userMessageId);
       assert.isTrue(
@@ -5395,6 +5431,7 @@ it.effect.each([
               approvedDraftId: null,
               requestedThreadSend: false,
               requestedOperationalAction: false,
+              noCanonicalFit: null,
               ...(scenario === "planner-requested-thread-send"
                 ? {
                     action: "answer",
@@ -6801,6 +6838,187 @@ it.effect.each([
     ),
   );
 });
+
+const startAutoRequest = Effect.fnUntraced(function* (
+  label: string,
+  selection: ModelSelection = modelSelection,
+) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const threadId = ThreadId.make(label);
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make(`${label}:create`),
+    threadId,
+    projectId: ProjectId.make("project:ad-hoc"),
+    title: "Auto request",
+    modelSelection: selection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    agentSelection: DEFAULT_FRAMEWORK_AGENT,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  yield* orchestrator.dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make(`${label}:first`),
+    threadId,
+    messageId: MessageId.make(`${label}:first`),
+    text: "Go ahead and research the tax rules",
+    attachments: [],
+    createdBy: "user",
+    creationSource: "web",
+    dispatchMode: { type: "start_immediately" },
+  });
+  const run = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+  const request = {
+    type: "delegated_task.request",
+    commandId: CommandId.make(`${label}:delegate`),
+    parentThreadId: threadId,
+    parentRunId: run.id,
+    parentNodeId: run.rootNodeId!,
+    task: "Research the tax rules",
+    handoff: "Only the 2026 rules.",
+    role: "research",
+    modelSelection: selection,
+    runtimeMode: "approval-required",
+    interactionMode: "plan",
+    completionWake: "always",
+    createdBy: "agent",
+    creationSource: "mcp",
+  } as const;
+  return { orchestrator, projections, threadId, run, request };
+});
+
+it.effect.each([
+  { driver: "codex", selection: modelSelection, canonical: true },
+  { driver: "claudeAgent", selection: claudeModelSelection, canonical: true },
+  {
+    driver: "devReplay",
+    selection: { instanceId: replayInstanceId, model: "replay" },
+    canonical: false,
+  },
+])(
+  "#803/AC-1 #803/AC-2 #803/AC-4 #800/AC-1 #800/AC-2 #800/AC-4 starts an ad hoc child from Auto on $driver",
+  ({ driver, selection, canonical }) =>
+    Effect.gen(function* () {
+      const { orchestrator, projections, threadId, request } = yield* startAutoRequest(
+        `ad-hoc-${driver}`,
+        selection,
+      );
+      const specialist = yield* Effect.exit(
+        orchestrator.dispatch({
+          ...request,
+          commandId: CommandId.make(`ad-hoc-${driver}:canonical`),
+          task: "Plan the implementation",
+          agentSelection: ATHENA_FRAMEWORK_AGENT,
+        }),
+      );
+      assert.equal(Exit.isSuccess(specialist), canonical, "canonical roles keep their driver gate");
+
+      yield* orchestrator.dispatch({ ...request, noCanonicalFit: NO_CANONICAL_FIT });
+
+      const parent = yield* projections.getThreadProjection(threadId);
+      const task = parent.subagents.find((item) => item.noCanonicalFit !== undefined)!;
+      assert.deepEqual(task.noCanonicalFit, NO_CANONICAL_FIT);
+      assert.equal(task.completionWake, "always");
+      assert.equal(task.status, "running");
+      const child = yield* projections.getThreadProjection(task.childThreadId!);
+      assert.isNull(child.thread.agentSelection);
+      assert.equal(child.thread.taskRole, "research");
+      assert.equal(child.thread.runtimeMode, "approval-required");
+      assert.equal(child.thread.interactionMode, "plan");
+      assert.include(child.messages[0]!.text, "Research the tax rules");
+      assert.include(child.messages[0]!.text, "Only the 2026 rules.");
+      assert.include(child.messages[0]!.text, `Parent conversation: ${threadId}`);
+      assert.equal(parent.thread.autoState?.handoffs, canonical ? 2 : 1);
+      assert.isTrue(
+        parent.turnItems.some(
+          (item) =>
+            item.type === "system_notice" &&
+            item.title === "Ahrena Auto · ad hoc agent selected" &&
+            item.message.includes(NO_CANONICAL_FIT.competence),
+        ),
+      );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("#803/AC-1 #800/AC-1 refuses an Auto delegation that records no one choice", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projections, threadId, request } =
+      yield* startAutoRequest("ad-hoc-refused");
+    const refusal = (command: Parameters<typeof orchestrator.dispatch>[0]) =>
+      orchestrator.dispatch(command).pipe(
+        Effect.flip,
+        Effect.map((error) => String((error as { readonly cause?: unknown }).cause)),
+      );
+
+    assert.include(yield* refusal(request), "needs an agentSelection or a noCanonicalFit decision");
+    assert.include(
+      yield* refusal({
+        ...request,
+        commandId: CommandId.make("ad-hoc-refused:both"),
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+        noCanonicalFit: NO_CANONICAL_FIT,
+      }),
+      "contradict each other",
+    );
+    assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 0);
+
+    yield* orchestrator.dispatch({
+      ...request,
+      commandId: CommandId.make("ad-hoc-refused:accepted"),
+      noCanonicalFit: NO_CANONICAL_FIT,
+    });
+    // The same competence, spelled differently, on the same task is already at work.
+    assert.include(
+      yield* refusal({
+        ...request,
+        commandId: CommandId.make("ad-hoc-refused:again"),
+        noCanonicalFit: { ...NO_CANONICAL_FIT, competence: "  TAX   Law " },
+      }),
+      "This ad hoc task is already active in",
+    );
+    assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 1);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("#803/AC-3 #800/AC-2 a routed delegation with a decision starts an ad hoc child", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projections, threadId, run } = yield* startAutoRequest("ad-hoc-routed");
+
+    yield* orchestrator.dispatch({
+      type: "auto.request.resolve",
+      commandId: CommandId.make(`auto-route:${run.id}`),
+      threadId,
+      runId: run.id,
+      attemptId: run.activeAttemptId!,
+      childThreadId: null,
+      proposal: {
+        action: "delegate",
+        taskId: null,
+        agentSelection: null,
+        noCanonicalFit: NO_CANONICAL_FIT,
+        handoff: "Only the 2026 rules.",
+      },
+    });
+
+    const [task] = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents;
+    assert.deepEqual(task?.noCanonicalFit, NO_CANONICAL_FIT);
+    const child = yield* projections.getThreadProjection(task!.childThreadId!);
+    assert.isNull(child.thread.agentSelection);
+    assert.equal(child.thread.taskRole, "general");
+    assert.include(child.messages[0]!.text, "Only the 2026 rules.");
+    const saved = (yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction!;
+    assert.equal(saved.kind, "handoff");
+    assert.equal(saved.runtimeDecision?.action, "delegate");
+    assert.include(saved.runtimeDecision?.context, "ad hoc agent");
+    assert.include(saved.runtimeDecision?.context, NO_CANONICAL_FIT.competence);
+    assert.include(saved.runtimeDecision?.context, "not a specialist");
+  }).pipe(Effect.provide(layerTest)),
+);
 
 const decodeModeMismatchContext = Schema.decodeUnknownEffect(
   Schema.fromJsonString(

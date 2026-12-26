@@ -583,7 +583,8 @@ import {
 } from "./frameworkAgents.ts";
 
 export const FrameworkAutoState = Schema.Struct({
-  activeAgent: StoredFrameworkSpecialistSelection,
+  /** Absent while only ad hoc children were delegated to. */
+  activeAgent: Schema.optional(StoredFrameworkSpecialistSelection),
   coordinatorAgent: Schema.optional(StoredFrameworkSpecialistSelection),
   sourceMessageId: MessageId,
   handoffs: NonNegativeInt,
@@ -4557,6 +4558,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
     /** The specialist the thread there runs as; Ahrena Auto counts it as a handoff. */
     agentSelection: Schema.optional(StoredFrameworkSpecialistSelection),
+    noCanonicalFit: Schema.optional(NoCanonicalFit),
     /** Its run there is queued: the task is pending until `delegated_task.remote.start`. */
     queued: Schema.optional(Schema.Boolean),
   }),
