@@ -1738,6 +1738,26 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           runs: [{ ...parent.runs[0]!, id: RunId.make("busy-child"), threadId: childThreadId }],
           nodes: [],
         };
+        // A parent whose only delegations were ad hoc has no `autoState`, only their tally.
+        let adHocOnly = false;
+        const adHocParent = {
+          ...parent,
+          thread: {
+            ...parent.thread,
+            autoState: null,
+            adHocAutoTally: { sourceMessageId: MessageId.make("previous-request"), handoffs: 1 },
+          },
+          subagents: [
+            {
+              ...task,
+              noCanonicalFit: {
+                competence: "tax law",
+                reason: "No installed specialist card covers tax law.",
+              },
+            },
+          ],
+        };
+        const adHocChild = { ...child, thread: { ...child.thread, agentSelection: null } };
         const defaultMachine = EnvironmentId.make("environment:default-machine");
         const sentThere = yield* Ref.make<
           Parameters<RemoteDelegation.RemoteDelegation["Service"]["delegate"]>[1] | null
@@ -1766,7 +1786,16 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             ThreadManagementService.ThreadManagementService.of({
               ...real,
               hasReceipt: () => Effect.succeed(false),
-              getThreadRecords: (id) => Effect.succeed(id === parentThreadId ? parent : child),
+              getThreadRecords: (id) =>
+                Effect.sync(() =>
+                  id === parentThreadId
+                    ? adHocOnly
+                      ? adHocParent
+                      : parent
+                    : adHocOnly
+                      ? adHocChild
+                      : child,
+                ),
               isProviderInstanceEnabledForProject: () => Effect.succeed(true),
               dispatch: (command) =>
                 Ref.update(dispatched, (commands) => [...commands, command]).pipe(
@@ -1855,6 +1884,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const there = yield* Ref.get(sentThere);
           assert.equal(there?.target.environmentId, defaultMachine);
           assert.deepInclude(there, { noCanonicalFit });
+
+          adHocOnly = true;
+          yield* service.taskStatus(scope, taskId);
+          assert.deepInclude((yield* Ref.get(dispatched)).at(-1), {
+            type: "auto.specialist.observe",
+            taskId,
+          });
         }).pipe(Effect.provide(layer));
       }),
   );

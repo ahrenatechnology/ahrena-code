@@ -6,6 +6,8 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   type ThreadId,
+  type FrameworkAutoState,
+  type FrameworkAutoTally,
 } from "@t3tools/contracts";
 import type {
   AutoAnswerVerdict,
@@ -93,9 +95,27 @@ export const activeSpecialistThread = Effect.fn("autoOutcome.activeSpecialistThr
   return undefined;
 });
 
+type AutoThread = Pick<OrchestrationV2AppThread, "autoState" | "adHocAutoTally">;
+
+export function autoTally(thread: AutoThread): FrameworkAutoTally | undefined {
+  return thread.autoState ?? thread.adHocAutoTally ?? undefined;
+}
+
+/** The thread fields that record a handoff. An ad hoc child names no agent. */
+export function countedAutoHandoff(
+  thread: AutoThread,
+  tally: FrameworkAutoTally,
+  chosen: Pick<FrameworkAutoState, "activeAgent" | "coordinatorAgent"> | undefined,
+): AutoThread {
+  if (chosen) return { autoState: { ...chosen, ...tally } };
+  return thread.autoState
+    ? { autoState: { ...thread.autoState, ...tally } }
+    : { adHocAutoTally: tally };
+}
+
 /** The person's message an Auto run answers, and the handoffs already made for it. */
 export function autoHandoffTally(
-  autoState: OrchestrationV2ThreadProjection["thread"]["autoState"],
+  autoState: FrameworkAutoTally | null | undefined,
   run: OrchestrationV2Run,
   message: OrchestrationV2ThreadProjection["messages"][number] | undefined,
 ): { readonly sourceMessageId: OrchestrationV2Run["userMessageId"]; readonly handoffs: number } {

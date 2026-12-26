@@ -3180,7 +3180,7 @@ it.effect(
         const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
         expect(parent.subagents[0]?.noCanonicalFit).toEqual(noCanonicalFit);
         expect(parent.subagents[0]?.agentSelection).toBeUndefined();
-        expect(parent.thread.autoState).toMatchObject({ handoffs: 1 });
+        expect(parent.thread.adHocAutoTally).toMatchObject({ handoffs: 1 });
 
         const again = yield* a.remote
           .delegate(scope, { ...input, clientRequestId: "ad-hoc-again" })

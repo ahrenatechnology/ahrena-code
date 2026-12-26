@@ -179,6 +179,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import { resolveDelegation } from "../ahrena/adHocDelegation.ts";
+import { autoTally } from "../ahrena/autoOutcome.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -2440,7 +2441,7 @@ const make = Effect.gen(function* () {
     let coordinationOutcome: OrchestratorMcpDelegateTaskResult["coordinationOutcome"];
     if (
       parentRecords.thread.agentSelection?.id === AHRENA_AUTO_ID &&
-      parentRecords.thread.autoState &&
+      autoTally(parentRecords.thread) &&
       (childControls.thread.agentSelection
         ? childControls.thread.agentSelection.id !== AHRENA_AUTO_ID
         : task.noCanonicalFit !== undefined)

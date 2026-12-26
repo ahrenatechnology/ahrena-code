@@ -582,12 +582,17 @@ import {
   StoredFrameworkSpecialistSelection,
 } from "./frameworkAgents.ts";
 
-export const FrameworkAutoState = Schema.Struct({
-  /** Absent while only ad hoc children were delegated to. */
-  activeAgent: Schema.optional(StoredFrameworkSpecialistSelection),
-  coordinatorAgent: Schema.optional(StoredFrameworkSpecialistSelection),
+/** The person's message being answered and the handoffs already made for it. */
+export const FrameworkAutoTally = Schema.Struct({
   sourceMessageId: MessageId,
   handoffs: NonNegativeInt,
+});
+export type FrameworkAutoTally = typeof FrameworkAutoTally.Type;
+
+export const FrameworkAutoState = Schema.Struct({
+  activeAgent: StoredFrameworkSpecialistSelection,
+  coordinatorAgent: Schema.optional(StoredFrameworkSpecialistSelection),
+  ...FrameworkAutoTally.fields,
 });
 export type FrameworkAutoState = typeof FrameworkAutoState.Type;
 
@@ -692,6 +697,11 @@ export const OrchestrationV2AppThread = Schema.Struct({
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   agentSelection: Schema.optional(Schema.NullOr(FrameworkAgentSelection)),
   autoState: Schema.optional(Schema.NullOr(FrameworkAutoState)),
+  /**
+   * The tally while only ad hoc children were delegated to. Outside `autoState`, whose
+   * `activeAgent` older clients require.
+   */
+  adHocAutoTally: Schema.optional(Schema.NullOr(FrameworkAutoTally)),
   explicitHandoff: Schema.optional(Schema.NullOr(ExplicitThreadHandoff)),
   continuationFrom: Schema.optional(ThreadId),
   taskLane: Schema.optional(DistinctTaskLane),
