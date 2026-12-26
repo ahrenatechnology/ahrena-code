@@ -18057,6 +18057,13 @@
   "9cdfdb64360d9da3": "Ejecuta flujos de trabajo de varios pasos a partir de archivos en la carpeta workflows del directorio Ahrena Code de este servidor. Ábrelos desde la paleta de comandos. Mientras está desactivado, no se ejecuta nada de esa carpeta; las ejecuciones esperan hasta que se vuelva a activar.",
   "1c1929d5704758d3": "Entornos vinculados",
   "b43641ed4dc3539a": "Flujos de trabajo",
+  "cb86ccac662a6e74": "ChatGPT rechazó el inicio de sesión con código de dispositivo para esta cuenta. Activa el inicio de sesión con código de dispositivo en la configuración de seguridad de ChatGPT e inténtalo de nuevo.",
+  "d10bba0932d837cb": [
+    "ChatGPT rechazó el inicio de sesión con código de dispositivo para esta cuenta. Inicia sesión con ",
+    ["method"],
+    " o activa el inicio de sesión con código de dispositivo en la configuración de seguridad de ChatGPT."
+  ],
+  "2a5148717b8d6446": ["Usar ", ["method"]],
   "1740c3938dd7faa9": "Cuántas ejecuciones omitidas conserva cada flujo de trabajo en su historial. Las ejecuciones omitidas más antiguas se eliminan; las que hicieron algo se conservan siempre.",
   "a8db80235fa5f820": "Restablecer las ejecuciones omitidas conservadas al valor predeterminado",
   "b02798098387a77e": "Ejecuciones omitidas conservadas",

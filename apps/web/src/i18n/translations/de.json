@@ -18136,6 +18136,13 @@
   "9cdfdb64360d9da3": "Führe mehrstufige Workflows aus Dateien im Ordner workflows des Ahrena Code-Home dieses Servers aus. Öffne sie über die Befehlspalette. Solange es aus ist, läuft nichts aus diesem Ordner; Läufe warten, bis es wieder an ist.",
   "1c1929d5704758d3": "Verknüpfte Umgebungen",
   "b43641ed4dc3539a": "Workflows",
+  "cb86ccac662a6e74": "ChatGPT hat die Anmeldung per Gerätecode für dieses Konto abgelehnt. Aktiviere die Anmeldung per Gerätecode in den Sicherheitseinstellungen von ChatGPT und versuche es erneut.",
+  "d10bba0932d837cb": [
+    "ChatGPT hat die Anmeldung per Gerätecode für dieses Konto abgelehnt. Melde dich stattdessen mit ",
+    ["method"],
+    " an oder aktiviere die Anmeldung per Gerätecode in den Sicherheitseinstellungen von ChatGPT."
+  ],
+  "2a5148717b8d6446": [["method"], " verwenden"],
   "1740c3938dd7faa9": "Wie viele übersprungene Läufe jeder Workflow in seinem Verlauf behält. Ältere übersprungene Läufe werden gelöscht; Läufe, die etwas getan haben, bleiben immer erhalten.",
   "a8db80235fa5f820": "Behaltene übersprungene Läufe auf Standard zurücksetzen",
   "b02798098387a77e": "Behaltene übersprungene Läufe",

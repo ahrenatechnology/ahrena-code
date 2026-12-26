@@ -2742,6 +2742,7 @@
   "06d3ece653f15dc6": "Dokumentacja",
   "df46d80683a60ebe": ["Enter code ", ["code"], " on the sign-in page."],
   "667cfc8bcb7590ba": "Otwórz stronę logowania",
+  "21ed11c81a6d836a": "Kopiuj link logowania",
   "f40361cc4c7c3dbf": "Allow and show the sign-in link",
   "19c9f7874920b6af": "Odpowiedź terminala",
   "589f0207741dde84": "Wyślij odpowiedź",
@@ -4965,6 +4966,13 @@
   "b1b6544a2908aef6": "Zgłoszenia",
   "883cb1fd1467ce6f": "Użycie",
   "b43641ed4dc3539a": "Workflowy",
+  "cb86ccac662a6e74": "ChatGPT odrzucił logowanie kodem urządzenia dla tego konta. Włącz logowanie kodem urządzenia w ustawieniach zabezpieczeń ChatGPT i spróbuj ponownie.",
+  "d10bba0932d837cb": [
+    "ChatGPT odrzucił logowanie kodem urządzenia dla tego konta. Zaloguj się za pomocą ",
+    ["method"],
+    " lub włącz logowanie kodem urządzenia w ustawieniach zabezpieczeń ChatGPT."
+  ],
+  "2a5148717b8d6446": ["Użyj: ", ["method"]],
   "a4656c0da1840e7b": [
     "Używanie ",
     ["names"],
@@ -13418,6 +13426,7 @@
   "0f76020eb2fe072e": ["Zaloguj się do ", ["provider"]],
   "6807a49afa0a3a1a": "Zaloguj się przez",
   "ee2a86b9e8fc959c": ["Połącz z ", ["provider"]],
+  "d1ed830af3585884": "Nie udało się skopiować linku logowania.",
   "f40cc9d7837350f8": "Ukrywa adres e-mail konta",
   "0adc7b8dee7ac46e": "Odsłania adres e-mail konta",
   "16bc6f6dc21e6167": "Wybierz połączone środowisko.",

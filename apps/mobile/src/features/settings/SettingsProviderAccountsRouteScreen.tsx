@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { readProviderSignInRecovery } from "@t3tools/client-runtime/provider-sign-in-recovery";
 import { useMessages, T, useGT, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import {
@@ -16,6 +17,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -270,9 +272,11 @@ function ProviderAccount({
   const usesCredentials =
     provider.driver === "antigravity" &&
     (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform");
+  const recovery = readProviderSignInRecovery(state, m);
+  const alternative = canSignIn ? recovery?.alternative : undefined;
   const status =
     active || state?.phase === "failed" || state?.phase === "cancelled"
-      ? state.message
+      ? (recovery?.message ?? state.message)
       : !provider.enabled
         ? gt`Turned off`
         : signedIn
@@ -459,6 +463,7 @@ function ProviderAccount({
       interaction?.type === "terminal" ||
       interaction?.type === "credentials" ||
       showCallback ||
+      alternative ||
       error ||
       auth.error ? (
         <View className="gap-2 px-4 pb-3">
@@ -468,6 +473,14 @@ function ProviderAccount({
                 Enter code <Var>{interaction.userCode}</Var> on the sign-in page.
               </T>
             </Text>
+          ) : null}
+          {alternative ? (
+            <SettingsActionRow
+              icon="person.crop.circle"
+              label={alternative.label}
+              disabled={signInDisabled}
+              onPress={() => startSignIn(alternative.methodId)}
+            />
           ) : null}
           {interaction?.type === "terminal" ? (
             <>
@@ -535,6 +548,20 @@ function ProviderAccount({
             </Text>
           ) : null}
         </View>
+      ) : null}
+      {interaction?.type === "deviceCode" ? (
+        <SettingsActionRow
+          icon="doc.on.doc"
+          label={gt`Copy sign-in link`}
+          disabled={disabled}
+          onPress={() => {
+            void tryCopyTextWithHaptic(interaction.url, { target: "sign-in link" }).then(
+              (copied) => {
+                if (!copied) setError(gt`Could not copy the sign-in link.`);
+              },
+            );
+          }}
+        />
       ) : null}
       {url ? (
         <SettingsActionRow

@@ -209,3 +209,30 @@ describe("Antigravity setup", () => {
     expect(screen.occurrences("Signed in.")).toBe(1);
   });
 });
+
+describe("refused device-code sign-in", () => {
+  it("#812/AC-2 explains the refusal and starts the alternative method", async () => {
+    resetSetup();
+    setup.auth = authState({
+      phase: "failed",
+      authorizationUrl: null,
+      message: "Server text about the refusal.",
+      methods: [
+        { id: "chatgpt", name: "ChatGPT account", description: null, type: "agent" },
+        { id: "apiKey", name: "API key", description: null, type: "credentials" },
+      ],
+      failure: { reason: "deviceCodeDisabled", alternativeMethodId: "apiKey" },
+    });
+    await using screen = await renderSetup();
+
+    expect(screen.occurrences("ChatGPT refused device-code sign-in")).toBe(1);
+    expect(screen.occurrences("Server text about the refusal.")).toBe(0);
+    expect(screen.button("Retry sign-in")).not.toBeNull();
+    await screen.click("Use API key");
+
+    expect(setup.startAuth).toHaveBeenCalledWith({
+      environmentId,
+      input: expect.objectContaining({ instanceId, methodId: "apiKey" }),
+    });
+  });
+});

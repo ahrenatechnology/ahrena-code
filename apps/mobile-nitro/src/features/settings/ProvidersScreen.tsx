@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { readProviderSignInRecovery } from "@t3tools/client-runtime/provider-sign-in-recovery";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
@@ -28,7 +29,7 @@ import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { OpenLink } from "../../ui/OpenLink.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { promptSecret, showAlert } from "../../ui/uikit.ts";
+import { copyText, promptSecret, showAlert } from "../../ui/uikit.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts.tsx";
 import { CLAUDE_DRIVER } from "./claudeAccounts.ts";
@@ -217,9 +218,11 @@ function ProviderAccount(props: {
       ),
     );
 
+  const recovery = readProviderSignInRecovery(state, m);
+  const alternative = canSignIn ? recovery?.alternative : undefined;
   const status =
     active || state?.phase === "failed" || state?.phase === "cancelled"
-      ? state.message
+      ? (recovery?.message ?? state.message)
       : !provider.enabled
         ? m(msg("Turned off"))
         : signedIn
@@ -279,6 +282,14 @@ function ProviderAccount(props: {
             <OpenLink url={url} label={m(msg("Open sign-in page"))} />
           </View>
         </>
+      ) : null}
+      {interaction?.type === "deviceCode" ? (
+        <ActionRow
+          icon="doc.on.doc"
+          title={m(msg("Copy sign-in link"))}
+          disabled={disabled}
+          onPress={() => copyText(interaction.url)}
+        />
       ) : null}
       {needsConsent ? (
         <ActionRow
@@ -381,20 +392,31 @@ function ProviderAccount(props: {
           }}
         />
       ) : null}
+      {alternative ? (
+        <ActionRow
+          icon="person.crop.circle"
+          title={alternative.label}
+          disabled={disabled}
+          onPress={() => start(alternative.methodId)}
+        />
+      ) : null}
       {canSignIn && methods.length > 1 ? (
-        methods.map((method) => (
-          <ActionRow
-            key={method.id}
-            icon="person.crop.circle"
-            title={
-              signedIn
-                ? m(msg`Change account: ${{ method: method.name }}`)
-                : m(msg`Sign in with ${{ method: method.name }}`)
-            }
-            disabled={disabled}
-            onPress={() => start(method.id)}
-          />
-        ))
+        // The alternative already has its own row above.
+        methods
+          .filter((method) => method.id !== alternative?.methodId)
+          .map((method) => (
+            <ActionRow
+              key={method.id}
+              icon="person.crop.circle"
+              title={
+                signedIn
+                  ? m(msg`Change account: ${{ method: method.name }}`)
+                  : m(msg`Sign in with ${{ method: method.name }}`)
+              }
+              disabled={disabled}
+              onPress={() => start(method.id)}
+            />
+          ))
       ) : canSignIn ? (
         <ActionRow
           icon="person.crop.circle"

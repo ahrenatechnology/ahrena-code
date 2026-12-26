@@ -2634,6 +2634,7 @@
   "06d3ece653f15dc6": "Documentación",
   "df46d80683a60ebe": ["Introduce el código ", ["code"], " en la página de inicio de sesión."],
   "667cfc8bcb7590ba": "Abrir la página de inicio de sesión",
+  "21ed11c81a6d836a": "Copiar enlace de inicio de sesión",
   "f40361cc4c7c3dbf": "Permitir y mostrar el enlace de inicio de sesión",
   "19c9f7874920b6af": "Respuesta de la terminal",
   "589f0207741dde84": "Enviar respuesta",
@@ -4819,6 +4820,13 @@
   "b1b6544a2908aef6": "Incidencias",
   "883cb1fd1467ce6f": "Uso",
   "b43641ed4dc3539a": "Flujos de trabajo",
+  "cb86ccac662a6e74": "ChatGPT rechazó el inicio de sesión con código de dispositivo para esta cuenta. Activa el inicio de sesión con código de dispositivo en la configuración de seguridad de ChatGPT e inténtalo de nuevo.",
+  "d10bba0932d837cb": [
+    "ChatGPT rechazó el inicio de sesión con código de dispositivo para esta cuenta. Inicia sesión con ",
+    ["method"],
+    " o activa el inicio de sesión con código de dispositivo en la configuración de seguridad de ChatGPT."
+  ],
+  "2a5148717b8d6446": ["Usar ", ["method"]],
   "a4656c0da1840e7b": [
     "Usar ",
     ["names"],
@@ -12377,6 +12385,7 @@
   "0f76020eb2fe072e": ["Iniciar sesión en ", ["provider"]],
   "6807a49afa0a3a1a": "Iniciar sesión con",
   "ee2a86b9e8fc959c": ["Conectar con ", ["provider"]],
+  "d1ed830af3585884": "No se pudo copiar el enlace de inicio de sesión.",
   "f40cc9d7837350f8": "Oculta el correo de la cuenta",
   "0adc7b8dee7ac46e": "Muestra el correo de la cuenta",
   "16bc6f6dc21e6167": "Selecciona un entorno conectado.",

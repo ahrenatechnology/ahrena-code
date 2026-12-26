@@ -2604,6 +2604,7 @@
   "06d3ece653f15dc6": "Doku",
   "df46d80683a60ebe": ["Gib auf der Anmeldeseite den Code ", ["code"], " ein."],
   "667cfc8bcb7590ba": "Anmeldeseite öffnen",
+  "21ed11c81a6d836a": "Anmeldelink kopieren",
   "f40361cc4c7c3dbf": "Erlauben und Anmeldelink anzeigen",
   "19c9f7874920b6af": "Terminal-Antwort",
   "589f0207741dde84": "Antwort senden",
@@ -4804,6 +4805,13 @@
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Nutzung",
   "b43641ed4dc3539a": "Workflows",
+  "cb86ccac662a6e74": "ChatGPT hat die Anmeldung per Gerätecode für dieses Konto abgelehnt. Aktiviere die Anmeldung per Gerätecode in den Sicherheitseinstellungen von ChatGPT und versuche es erneut.",
+  "d10bba0932d837cb": [
+    "ChatGPT hat die Anmeldung per Gerätecode für dieses Konto abgelehnt. Melde dich stattdessen mit ",
+    ["method"],
+    " an oder aktiviere die Anmeldung per Gerätecode in den Sicherheitseinstellungen von ChatGPT."
+  ],
+  "2a5148717b8d6446": [["method"], " verwenden"],
   "a4656c0da1840e7b": [
     ["names"],
     " erfordert ",
@@ -12397,6 +12405,7 @@
   "0f76020eb2fe072e": ["Bei ", ["provider"], " anmelden"],
   "6807a49afa0a3a1a": "Anmelden mit",
   "ee2a86b9e8fc959c": ["Mit ", ["provider"], " verbinden"],
+  "d1ed830af3585884": "Der Anmeldelink konnte nicht kopiert werden.",
   "f40cc9d7837350f8": "Blendet die Konto-E-Mail aus",
   "0adc7b8dee7ac46e": "Zeigt die Konto-E-Mail an",
   "16bc6f6dc21e6167": "Wähle eine verbundene Umgebung.",

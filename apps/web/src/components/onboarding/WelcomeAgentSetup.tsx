@@ -8,6 +8,7 @@ import type {
 } from "@t3tools/contracts";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { readProviderSignInRecovery } from "@t3tools/client-runtime/provider-sign-in-recovery";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -1043,12 +1044,14 @@ function StepBody({
           </>
         );
       }
+      const recovery = readProviderSignInRecovery(auth, m);
+      const alternative = recovery?.alternative;
       return (
         <>
           {title}
           {failed ? (
             <p role="alert" className="mt-0.5 text-destructive">
-              {startError ?? step.message ?? gt`Could not sign in.`}
+              {startError ?? recovery?.message ?? step.message ?? gt`Could not sign in.`}
             </p>
           ) : (
             <StepText>
@@ -1060,8 +1063,22 @@ function StepBody({
             </StepText>
           )}
           <StepActions>
+            {canRestart && alternative ? (
+              <Button
+                size="xs"
+                disabled={disabled}
+                onClick={() => setup.switchMethod(provider, alternative.methodId)}
+              >
+                {alternative.label}
+              </Button>
+            ) : null}
             {canRestart ? (
-              <Button size="xs" disabled={disabled} onClick={() => setup.restartSignIn(provider)}>
+              <Button
+                size="xs"
+                variant={alternative ? "outline" : "default"}
+                disabled={disabled}
+                onClick={() => setup.restartSignIn(provider)}
+              >
                 <T>Start again</T>
               </Button>
             ) : null}
@@ -1217,7 +1234,14 @@ function StepBody({
                 {gt`Open ${{ host }}`}
               </Button>
             )}
-            {copyLink}
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => copyToClipboard(step.url, undefined)}
+            >
+              {isCopied ? <CheckIcon /> : <CopyIcon />}
+              <T>Copy sign-in link</T>
+            </Button>
             {otherWays}
           </StepActions>
           {errorLine}

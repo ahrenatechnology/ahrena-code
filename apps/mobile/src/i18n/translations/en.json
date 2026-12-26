@@ -2595,6 +2595,7 @@
   "06d3ece653f15dc6": "Docs",
   "df46d80683a60ebe": ["Enter code ", ["code"], " on the sign-in page."],
   "667cfc8bcb7590ba": "Open sign-in page",
+  "21ed11c81a6d836a": "Copy sign-in link",
   "f40361cc4c7c3dbf": "Allow and show the sign-in link",
   "19c9f7874920b6af": "Terminal response",
   "589f0207741dde84": "Send response",
@@ -4729,6 +4730,13 @@
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Usage",
   "b43641ed4dc3539a": "Workflows",
+  "cb86ccac662a6e74": "ChatGPT refused device-code sign-in for this account. Turn on device-code sign-in in your ChatGPT security settings, then try again.",
+  "d10bba0932d837cb": [
+    "ChatGPT refused device-code sign-in for this account. Sign in with ",
+    ["method"],
+    " instead, or turn on device-code sign-in in your ChatGPT security settings."
+  ],
+  "2a5148717b8d6446": ["Use ", ["method"]],
   "a4656c0da1840e7b": [
     "Using ",
     ["names"],
@@ -12178,6 +12186,7 @@
   "0f76020eb2fe072e": ["Sign in to ", ["provider"]],
   "6807a49afa0a3a1a": "Sign in with",
   "ee2a86b9e8fc959c": ["Connect to ", ["provider"]],
+  "d1ed830af3585884": "Could not copy the sign-in link.",
   "f40cc9d7837350f8": "Hides the account email",
   "0adc7b8dee7ac46e": "Reveals the account email",
   "16bc6f6dc21e6167": "Select a connected environment.",

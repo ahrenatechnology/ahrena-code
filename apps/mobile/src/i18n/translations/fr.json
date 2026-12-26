@@ -2647,6 +2647,7 @@
   "06d3ece653f15dc6": "Documentation",
   "df46d80683a60ebe": ["Saisissez le code ", ["code"], " sur la page de connexion."],
   "667cfc8bcb7590ba": "Ouvrir la page de connexion",
+  "21ed11c81a6d836a": "Copier le lien de connexion",
   "f40361cc4c7c3dbf": "Autoriser et afficher le lien de connexion",
   "19c9f7874920b6af": "Réponse du terminal",
   "589f0207741dde84": "Envoyer la réponse",
@@ -4845,6 +4846,13 @@
   "b1b6544a2908aef6": "Tickets",
   "883cb1fd1467ce6f": "Utilisation",
   "b43641ed4dc3539a": "Workflows",
+  "cb86ccac662a6e74": "ChatGPT a refusé la connexion par code d’appareil pour ce compte. Activez la connexion par code d’appareil dans les paramètres de sécurité de ChatGPT, puis réessayez.",
+  "d10bba0932d837cb": [
+    "ChatGPT a refusé la connexion par code d’appareil pour ce compte. Connectez-vous plutôt avec ",
+    ["method"],
+    " ou activez la connexion par code d’appareil dans les paramètres de sécurité de ChatGPT."
+  ],
+  "2a5148717b8d6446": ["Utiliser ", ["method"]],
   "a4656c0da1840e7b": [
     ["names"],
     " nécessite ",
@@ -12423,6 +12431,7 @@
   "0f76020eb2fe072e": ["Se connecter à ", ["provider"]],
   "6807a49afa0a3a1a": "Se connecter avec",
   "ee2a86b9e8fc959c": ["Se connecter à ", ["provider"]],
+  "d1ed830af3585884": "Impossible de copier le lien de connexion.",
   "f40cc9d7837350f8": "Masque l’e-mail du compte",
   "0adc7b8dee7ac46e": "Affiche l’e-mail du compte",
   "16bc6f6dc21e6167": "Sélectionnez un environnement connecté.",

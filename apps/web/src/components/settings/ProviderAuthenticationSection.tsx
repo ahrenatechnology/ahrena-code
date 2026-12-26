@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { readProviderSignInRecovery } from "@t3tools/client-runtime/provider-sign-in-recovery";
 
 import {
   isAtomCommandInterrupted,
@@ -105,7 +106,9 @@ export function ProviderAuthenticationSection({
           : usesCredentials
             ? gt`Connect on ${{ environment: environmentLabel }} to load models.`
             : gt`Sign in on ${{ environment: environmentLabel }}.`;
-  const statusMessage = auth?.phase === "failed" ? auth.message : null;
+  const recovery = readProviderSignInRecovery(auth, m);
+  const alternative = recovery?.alternative;
+  const statusMessage = auth?.phase === "failed" ? (recovery?.message ?? auth.message) : null;
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
@@ -137,6 +140,19 @@ export function ProviderAuthenticationSection({
     pendingRef.current = false;
     setPending(false);
     return succeeded;
+  }
+
+  function startSignIn(chosenMethodId: string | undefined) {
+    void run(() =>
+      start({
+        environmentId,
+        input: {
+          instanceId,
+          callbackMode: readProviderAuthCallbackMode(environmentId),
+          ...(chosenMethodId ? { methodId: chosenMethodId } : {}),
+        },
+      }),
+    );
   }
 
   async function send(response: ProviderAuthResponse) {
@@ -305,35 +321,39 @@ export function ProviderAuthenticationSection({
                 <T>Cancel</T>
               </Button>
             ) : !active && !needsExternalSetup && provider.setup?.canAuthenticate !== false ? (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={disabled || !provider.enabled || !provider.installed || !auth}
-                onClick={() =>
-                  void run(() =>
-                    start({
-                      environmentId,
-                      input: {
-                        instanceId,
-                        callbackMode: readProviderAuthCallbackMode(environmentId),
-                        ...(methodId && auth?.methods?.some((method) => method.id === methodId)
-                          ? { methodId }
-                          : {}),
-                      },
-                    }),
-                  )
-                }
-              >
-                {signedIn
-                  ? gt`Change account`
-                  : auth?.phase === "failed" || auth?.phase === "cancelled"
-                    ? usesCredentials
-                      ? gt`Retry connection`
-                      : gt`Retry sign-in`
-                    : usesCredentials
-                      ? gt`Connect`
-                      : gt`Sign in`}
-              </Button>
+              <>
+                {alternative ? (
+                  <Button
+                    size="sm"
+                    disabled={disabled || !provider.enabled || !provider.installed}
+                    onClick={() => startSignIn(alternative.methodId)}
+                  >
+                    {alternative.label}
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={disabled || !provider.enabled || !provider.installed || !auth}
+                  onClick={() =>
+                    startSignIn(
+                      auth?.methods?.some((method) => method.id === methodId)
+                        ? methodId
+                        : undefined,
+                    )
+                  }
+                >
+                  {signedIn
+                    ? gt`Change account`
+                    : auth?.phase === "failed" || auth?.phase === "cancelled"
+                      ? usesCredentials
+                        ? gt`Retry connection`
+                        : gt`Retry sign-in`
+                      : usesCredentials
+                        ? gt`Connect`
+                        : gt`Sign in`}
+                </Button>
+              </>
             ) : null}
             {!active && signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate) ? (
               <Button

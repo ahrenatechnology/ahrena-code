@@ -19539,6 +19539,13 @@
   "9cdfdb64360d9da3": "Uruchamiaj wieloetapowe przepływy pracy z plików w folderze workflows w katalogu domowym Ahrena Code tego serwera. Otwieraj je z palety poleceń. Gdy wyłączone, nic w tym folderze się nie uruchamia; uruchomienia czekają, aż zostanie włączone ponownie.",
   "1c1929d5704758d3": "Powiązane środowiska",
   "b43641ed4dc3539a": "Workflowy",
+  "cb86ccac662a6e74": "ChatGPT odrzucił logowanie kodem urządzenia dla tego konta. Włącz logowanie kodem urządzenia w ustawieniach zabezpieczeń ChatGPT i spróbuj ponownie.",
+  "d10bba0932d837cb": [
+    "ChatGPT odrzucił logowanie kodem urządzenia dla tego konta. Zaloguj się za pomocą ",
+    ["method"],
+    " lub włącz logowanie kodem urządzenia w ustawieniach zabezpieczeń ChatGPT."
+  ],
+  "2a5148717b8d6446": ["Użyj: ", ["method"]],
   "1740c3938dd7faa9": "Ile pominiętych uruchomień każdy workflow przechowuje w swojej historii. Starsze pominięte uruchomienia są usuwane, a uruchomienia, które coś zrobiły, są zawsze przechowywane.",
   "a8db80235fa5f820": "Przywróć domyślną liczbę przechowywanych pominiętych uruchomień",
   "b02798098387a77e": "Przechowywane pominięte uruchomienia",

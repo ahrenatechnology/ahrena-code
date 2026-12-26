@@ -168,6 +168,10 @@
       "types": "./src/linkRequest.ts",
       "default": "./src/linkRequest.ts"
     },
+    "./provider-sign-in-recovery": {
+      "types": "./src/providerSignInRecovery.ts",
+      "default": "./src/providerSignInRecovery.ts"
+    },
     "./scheduled-task-destination": {
       "types": "./src/scheduledTaskDestination.ts",
       "default": "./src/scheduledTaskDestination.ts"

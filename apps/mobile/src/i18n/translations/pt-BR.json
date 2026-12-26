@@ -2638,6 +2638,7 @@
   "06d3ece653f15dc6": "Documentação",
   "df46d80683a60ebe": ["Digite o código ", ["code"], " na página de login."],
   "667cfc8bcb7590ba": "Abrir a página de login",
+  "21ed11c81a6d836a": "Copiar link de login",
   "f40361cc4c7c3dbf": "Permitir e mostrar o link de login",
   "19c9f7874920b6af": "Resposta do terminal",
   "589f0207741dde84": "Enviar resposta",
@@ -4813,6 +4814,13 @@
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Uso",
   "b43641ed4dc3539a": "Workflows",
+  "cb86ccac662a6e74": "O ChatGPT recusou o login por código de dispositivo nesta conta. Ative o login por código de dispositivo nas configurações de segurança do ChatGPT e tente de novo.",
+  "d10bba0932d837cb": [
+    "O ChatGPT recusou o login por código de dispositivo nesta conta. Entre com ",
+    ["method"],
+    " ou ative o login por código de dispositivo nas configurações de segurança do ChatGPT."
+  ],
+  "2a5148717b8d6446": ["Usar ", ["method"]],
   "a4656c0da1840e7b": [
     "Usar ",
     ["names"],
@@ -12352,6 +12360,7 @@
   "0f76020eb2fe072e": ["Entrar no ", ["provider"]],
   "6807a49afa0a3a1a": "Entrar com",
   "ee2a86b9e8fc959c": ["Conectar ao ", ["provider"]],
+  "d1ed830af3585884": "Não foi possível copiar o link de login.",
   "f40cc9d7837350f8": "Oculta o e-mail da conta",
   "0adc7b8dee7ac46e": "Mostra o e-mail da conta",
   "16bc6f6dc21e6167": "Selecione um ambiente conectado.",

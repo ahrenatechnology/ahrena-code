@@ -17961,6 +17961,13 @@
   "9cdfdb64360d9da3": "Kör arbetsflöden i flera steg från filer i mappen workflows i serverns Ahrena Code-hemkatalog. Öppna dem från kommandopaletten. När det är av körs inget i mappen; körningar väntar tills det slås på igen.",
   "1c1929d5704758d3": "Länkade miljöer",
   "b43641ed4dc3539a": "Arbetsflöden",
+  "cb86ccac662a6e74": "ChatGPT nekade inloggning med enhetskod för det här kontot. Aktivera inloggning med enhetskod i säkerhetsinställningarna för ChatGPT och försök igen.",
+  "d10bba0932d837cb": [
+    "ChatGPT nekade inloggning med enhetskod för det här kontot. Logga in med ",
+    ["method"],
+    " i stället, eller aktivera inloggning med enhetskod i säkerhetsinställningarna för ChatGPT."
+  ],
+  "2a5148717b8d6446": ["Använd ", ["method"]],
   "1740c3938dd7faa9": "Hur många överhoppade körningar varje arbetsflöde behåller i sin historik. Äldre överhoppade körningar tas bort; körningar som gjorde något behålls alltid.",
   "a8db80235fa5f820": "Återställ antal sparade överhoppade körningar till standard",
   "b02798098387a77e": "Sparade överhoppade körningar",
