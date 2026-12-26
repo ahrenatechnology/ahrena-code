@@ -3,6 +3,7 @@ import { ServerConfig } from "../config.ts";
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
+  acceptedAdHocDelegationContext,
   acceptedDelegationContext,
   acceptedFollowupContext,
   allowsDelegation,
@@ -12,6 +13,7 @@ import {
   TOPIC_DELEGATION_HANDOFF,
   withRemainingTopics,
 } from "../ahrena/autoCoordination.ts";
+import { resolveDelegation } from "../ahrena/adHocDelegation.ts";
 import {
   autoInteractionAllowsCompletion,
   autoInteractionAnswer,
@@ -21,6 +23,7 @@ import {
   autoRestrictedInstructions,
   autoHandoffTally,
   activeSpecialistThread,
+  adHocTaskActive,
   specialistTaskActive,
   hasAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
@@ -11931,6 +11934,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const auto = parentProjection.thread.agentSelection?.id === AHRENA_AUTO_ID;
       const role = FRAMEWORK_AGENTS.find((agent) => agent.id === command.agentSelection?.id);
+      const delegation = resolveDelegation({ ...command, auto });
+      const noCanonicalFit = delegation.kind === "ad_hoc" ? command.noCanonicalFit : undefined;
       let autoState = parentProjection.thread.autoState;
       if (command.agentSelection && !supportsFrameworkAgents(targetAdapter.driver, true)) {
         return yield* new OrchestratorDispatchError({
@@ -11940,6 +11945,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       if (auto) {
+        if (delegation.kind === "refused")
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: delegation.reason,
+          });
         const records = yield* projectionStore
           .getThreadRecords(command.parentThreadId, ["messages", "subagents"], {
             messageIds: [parentRun.userMessageId],
@@ -11951,8 +11962,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           records.messages[0],
         );
         if (
-          !role ||
-          !command.agentSelection ||
+          (command.agentSelection && !role) ||
           !command.handoff ||
           !modelSelectionsEqual(command.modelSelection, parentRun.modelSelection) ||
           handoffs >= AHRENA_AUTO_MAX_HANDOFFS
@@ -11961,24 +11971,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             commandId: command.commandId,
             commandType: command.type,
             cause:
-              "Ahrena Auto requires a canonical role and handoff, the same model/account, and at most eight handoffs per user request.",
+              "Ahrena Auto requires a canonical role or a noCanonicalFit decision, a handoff, the same model/account, and at most eight handoffs per user request.",
           });
         }
         const activeThreadId = yield* activeSpecialistThread({
           tasks: records.subagents,
           task: command.task,
-          agentId: command.agentSelection.id,
+          agentId: command.agentSelection?.id,
+          competence: noCanonicalFit?.competence,
           findThread,
         });
         if (activeThreadId !== undefined)
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: specialistTaskActive(activeThreadId),
+            cause: noCanonicalFit
+              ? adHocTaskActive(activeThreadId)
+              : specialistTaskActive(activeThreadId),
           });
         let coordinatorAgent =
           autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection;
-        if (!autoState?.coordinatorAgent) {
+        if (command.agentSelection && !autoState?.coordinatorAgent) {
           // Recover the original interlocutor for chats created before the coordinator was stored.
           for (const task of records.subagents.toSorted(
             (a, b) =>
@@ -11996,9 +12009,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }
           }
         }
+        // An ad hoc child is no specialist, so it leaves the chat's agents as they were.
         autoState = {
-          coordinatorAgent,
-          activeAgent: command.agentSelection,
+          ...autoState,
+          ...(command.agentSelection && coordinatorAgent
+            ? { coordinatorAgent, activeAgent: command.agentSelection }
+            : {}),
           sourceMessageId,
           handoffs: handoffs + 1,
         };
@@ -12023,6 +12039,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         task: command.task,
         parentThreadId: command.parentThreadId,
         agentSelection: command.agentSelection,
+        noCanonicalFit,
         handoff: command.handoff,
         lane: command.lane,
         placement: taskPlacement({
@@ -12073,6 +12090,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           creationSource: command.creationSource,
         }),
         ...(command.agentSelection ? { agentSelection: command.agentSelection } : {}),
+        // Without this the child would inherit Auto from its parent.
+        ...(noCanonicalFit ? { agentSelection: null } : {}),
         autoState: null,
         explicitHandoff: null,
         ...(command.lane ? { taskLane: command.lane } : {}),
@@ -12092,6 +12111,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: command.modelSelection.instanceId,
         providerThreadId: null,
         childThreadId,
+        ...(noCanonicalFit ? { noCanonicalFit } : {}),
         ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
         nativeTaskRef: null,
         prompt: delegationTask,
@@ -12179,8 +12199,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ordinal: taskTurnItem.ordinal + 1,
             type: "system_notice",
             status: "completed",
-            title: `${autoName} · specialist selected`,
-            message: `${previousRole} → ${role!.name} · ${role!.role}. ${command.title ?? command.task}`,
+            title: `${autoName} · ${role ? "specialist" : "ad hoc agent"} selected`,
+            message: `${previousRole} → ${role ? `${role.name} · ${role.role}` : `ad hoc agent · ${noCanonicalFit!.competence}`}. ${command.title ?? command.task}`,
             startedAt: now,
             completedAt: now,
             updatedAt: now,
@@ -12332,12 +12352,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.senderThreadId
     ) {
       const child = yield* projectionStore.getThread(command.threadId);
-      if (
-        child.lineage.relationshipToParent === "subagent" &&
-        child.lineage.parentThreadId === command.senderThreadId &&
+      const specialist =
         child.agentSelection &&
         child.agentSelection.id !== AHRENA_AUTO_ID &&
         FRAMEWORK_AGENTS.some((agent) => agent.id === child.agentSelection?.id)
+          ? child.agentSelection
+          : undefined;
+      if (
+        child.lineage.relationshipToParent === "subagent" &&
+        child.lineage.parentThreadId === command.senderThreadId &&
+        (specialist || !child.agentSelection)
       ) {
         const parent = yield* projectionStore.getThreadRecords(
           command.senderThreadId,
@@ -12347,7 +12371,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         );
         const owner = latestExecutedRun(parent.runs);
-        if (parent.thread.agentSelection?.id === AHRENA_AUTO_ID) {
+        const adHoc = parent.subagents.some(
+          (task) => task.childThreadId === child.id && task.noCanonicalFit !== undefined,
+        );
+        if (parent.thread.agentSelection?.id === AHRENA_AUTO_ID && (specialist || adHoc)) {
           const controls = yield* projectionStore.getThreadRecords(child.id, [
             "runs",
             "runtimeRequests",
@@ -12416,7 +12443,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ...parent.thread,
               autoState: {
                 ...parent.thread.autoState,
-                activeAgent: child.agentSelection,
+                ...(specialist ? { activeAgent: specialist } : {}),
               },
               updatedAt: message.createdAt,
             },
@@ -12892,10 +12919,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         })
         .pipe(mapDispatchError(command));
       const { sourceMessageId, handoffs } = autoHandoffTally(autoState, parentRun, messages[0]);
+      const delegation = resolveDelegation({ ...command, auto });
+      if (delegation.kind === "refused") {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: delegation.reason,
+        });
+      }
       // A linked machine may drop an agent's own mode from the options, so only these two bind.
       if (
-        command.agentSelection === undefined ||
-        !FRAMEWORK_AGENTS.some((agent) => agent.id === command.agentSelection?.id) ||
+        (command.agentSelection !== undefined &&
+          !FRAMEWORK_AGENTS.some((agent) => agent.id === command.agentSelection?.id)) ||
         command.modelSelection.instanceId !== parentRun.modelSelection.instanceId ||
         command.modelSelection.model !== parentRun.modelSelection.model ||
         handoffs >= AHRENA_AUTO_MAX_HANDOFFS
@@ -12904,26 +12939,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           commandType: command.type,
           cause:
-            "Ahrena Auto requires a canonical role, the same model/account, and at most eight handoffs per user request.",
+            "Ahrena Auto requires a canonical role or a noCanonicalFit decision, the same model/account, and at most eight handoffs per user request.",
         });
       }
       const activeThreadId = yield* activeSpecialistThread({
         tasks: parentProjection.subagents,
         task: command.task,
-        agentId: command.agentSelection.id,
+        agentId: command.agentSelection?.id,
+        competence: command.noCanonicalFit?.competence,
         findThread,
       });
       if (activeThreadId !== undefined) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: specialistTaskActive(activeThreadId),
+          cause: command.noCanonicalFit
+            ? adHocTaskActive(activeThreadId)
+            : specialistTaskActive(activeThreadId),
         });
       }
       autoState = {
-        coordinatorAgent:
-          autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection,
-        activeAgent: command.agentSelection,
+        ...autoState,
+        ...(command.agentSelection
+          ? {
+              coordinatorAgent:
+                autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection,
+              activeAgent: command.agentSelection,
+            }
+          : {}),
         sourceMessageId,
         handoffs: handoffs + 1,
       };
@@ -13001,6 +13044,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         childThreadId: null,
         remoteChild: command.remoteChild,
         ...(command.agentSelection === undefined ? {} : { agentSelection: command.agentSelection }),
+        ...(auto && command.noCanonicalFit ? { noCanonicalFit: command.noCanonicalFit } : {}),
         nativeTaskRef: null,
         prompt: command.task,
         title: command.title ?? null,
@@ -20596,7 +20640,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // Delegating the first topic only: the remaining topics stay in the coordinator's context.
         const parentNodeId = run.rootNodeId;
         const delegateTo = Effect.fn("Orchestrator.autoDelegateTo")(function* (
-          agentSelection: NonNullable<typeof command.proposal.agentSelection>,
+          chosen:
+            | { readonly agentSelection: NonNullable<typeof command.proposal.agentSelection> }
+            // The router's proposal names no role, so an ad hoc child is a general one.
+            | {
+                readonly noCanonicalFit: NonNullable<typeof command.proposal.noCanonicalFit>;
+                readonly role: "general";
+              },
         ) {
           yield* dispatchDelegatedTaskRequest(
             {
@@ -20610,7 +20660,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 message.text.trim() ||
                 "Review the attached material and clarify the requested work.",
               handoff: topics ? TOPIC_DELEGATION_HANDOFF : command.proposal.handoff,
-              agentSelection,
+              ...chosen,
               modelSelection: run.modelSelection,
               runtimeMode: projection.thread.runtimeMode,
               interactionMode: projection.thread.interactionMode,
@@ -20626,7 +20676,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               taskId: idAllocator.derive.delegatedTaskNode({ commandId: command.commandId }),
               kind: "handoff" as const,
             },
-            context: acceptedDelegationContext(agentSelection.id, topics),
+            context:
+              "agentSelection" in chosen
+                ? acceptedDelegationContext(chosen.agentSelection.id, topics)
+                : acceptedAdHocDelegationContext(chosen.noCanonicalFit.competence, topics),
           };
         });
         // The parent sees why a follow-up the child cannot take was not delivered.
@@ -20678,7 +20731,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           agent: (typeof FRAMEWORK_AGENTS)[number],
           reason: string,
         ) {
-          const delegated = yield* delegateTo({ id: agent.id, revision: FRAMEWORK_REVISION });
+          const delegated = yield* delegateTo({
+            agentSelection: { id: agent.id, revision: FRAMEWORK_REVISION },
+          });
           yield* followupNotice(child, agent, reason, "It was delegated as a new task.");
           return delegated;
         });
@@ -20801,14 +20856,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             topics,
             "resolved",
           );
-        } else if (action === "delegate" && command.proposal.agentSelection) {
+        } else if (
+          action === "delegate" &&
+          (command.proposal.agentSelection || command.proposal.noCanonicalFit)
+        ) {
           if (command.childThreadId !== null)
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,
               cause: "Auto delegation requires a canonical specialist proposal.",
             });
-          ({ interaction, context } = yield* delegateTo(command.proposal.agentSelection));
+          // A chosen card wins over a decision the router left beside it.
+          const { agentSelection, noCanonicalFit } = command.proposal;
+          ({ interaction, context } = yield* delegateTo(
+            agentSelection
+              ? { agentSelection }
+              : { noCanonicalFit: noCanonicalFit!, role: "general" },
+          ));
         } else if (specialist && action === "continue" && childGone) {
           // A deleted or archived child takes no work. A settled one is not gone: a message reopens it.
           const reason =
@@ -21018,15 +21082,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           !isActiveRun(run) ||
           !task ||
           task.origin !== "app_owned" ||
-          !child?.agentSelection ||
-          !FRAMEWORK_AGENTS.some((agent) => agent.id === child.agentSelection?.id) ||
+          !child ||
+          (task.noCanonicalFit === undefined &&
+            !FRAMEWORK_AGENTS.some((agent) => agent.id === child.agentSelection?.id)) ||
           child.lineage.parentThreadId !== command.threadId
         )
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
             cause:
-              "Auto observations require an active parent run and its canonical specialist task.",
+              "Auto observations require an active parent run and its specialist or ad hoc task.",
           });
         if (yield* stopReachedRun(command, command.threadId, run.id))
           return yield* new OrchestratorDispatchError({

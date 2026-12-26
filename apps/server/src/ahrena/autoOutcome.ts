@@ -45,20 +45,28 @@ import {
   RANDOM_RUN_LENGTH,
   TOKEN_PREFIX,
 } from "../sensitiveText.ts";
+import { competenceKey } from "./adHocDelegation.ts";
 
 export const specialistTaskActive = (threadId: ThreadId): string =>
   `This specialist task is already active in ${threadId}. Continue it or reuse its original clientRequestId.`;
 
+export const adHocTaskActive = (threadId: ThreadId): string =>
+  `This ad hoc task is already active in ${threadId}. Continue it or reuse its original clientRequestId.`;
+
 const taskBody = (text: string): string => text.split(HANDOFF_HEADING)[0]!.trim();
 
-/** The thread, here or in a linked environment, where this specialist already works on this task. */
+/**
+ * The thread, here or in a linked environment, where this specialist, or an ad hoc child for this
+ * competence, already works on this task.
+ */
 export const activeSpecialistThread = Effect.fn("autoOutcome.activeSpecialistThread")(function* <
   E,
   R,
 >(input: {
   readonly tasks: OrchestrationV2ThreadProjection["subagents"];
   readonly task: string;
-  readonly agentId: string;
+  readonly agentId?: string | undefined;
+  readonly competence?: string | undefined;
   readonly findThread: (
     threadId: ThreadId,
   ) => Effect.Effect<Pick<OrchestrationV2AppThread, "agentSelection"> | null | undefined, E, R>;
@@ -68,6 +76,14 @@ export const activeSpecialistThread = Effect.fn("autoOutcome.activeSpecialistThr
     if (task.origin !== "app_owned" || threadId === undefined) continue;
     if (!["running", "pending", "waiting"].includes(task.status)) continue;
     if (taskBody(task.prompt) !== taskBody(input.task)) continue;
+    if (input.competence !== undefined) {
+      if (
+        task.noCanonicalFit !== undefined &&
+        competenceKey(task.noCanonicalFit.competence) === competenceKey(input.competence)
+      )
+        return threadId;
+      continue;
+    }
     const agent =
       task.childThreadId === null
         ? task.agentSelection

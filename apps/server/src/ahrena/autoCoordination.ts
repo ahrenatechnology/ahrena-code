@@ -251,6 +251,20 @@ ${chosenSpecialistContext(agentId)}
 ${remainingTopicsContext(topics, "routed")}`;
 }
 
+export function acceptedAdHocDelegationContext(
+  competence: string,
+  topics: SplitTopics | null | undefined = null,
+): string {
+  const identity = "It is an ad hoc agent, not a specialist: never describe it as one.";
+  const agent = `an ad hoc agent for the competence ${JSON.stringify(competence)}`;
+  if (!topics || topics.remaining.length === 0)
+    return `The runtime accepted delegation to ${agent}. That work is pending. Do not delegate this request again.
+${identity}`;
+  return `The runtime accepted delegation of the topic on the block's first line to ${agent}. That work is pending. Do not delegate the topic on the block's first line again.
+${identity}
+${remainingTopicsContext(topics, "routed")}`;
+}
+
 export function acceptedFollowupContext(
   agentId: string,
   childThreadId: string,
@@ -343,6 +357,7 @@ export function applyConversationMode(
     approvedDraftId: _draftId,
     requestedThreadSend: _threadSend,
     requestedOperationalAction: _operationalAction,
+    noCanonicalFit: _noCanonicalFit,
     ...unapproved
   } = proposal;
   return { ...unapproved, action: "answer", taskId: null, agentSelection: null };
