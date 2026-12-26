@@ -3,11 +3,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { Finding } from "../../argosRounds/finding.ts";
+import { MAX_ARGOS_ROUNDS } from "../../argosRounds/roundBudget.ts";
 import { stop } from "../workflow.ts";
 import { agent, ask } from "../workflowAgent.ts";
 
 /** The rounds a review loop has in all, as the framework bounds it. */
-export const MAX_ROUNDS = 3;
+export const MAX_ROUNDS = MAX_ARGOS_ROUNDS;
 /** How long a question waits on a person before the run goes on as if it was refused. */
 export const ANSWER_WITHIN = "7 days";
 const LENSES_AT_ONCE = 4;
@@ -17,18 +19,6 @@ export const HeadSha = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)).a
   description: "The full output of `git rev-parse HEAD`.",
 });
 export const WebAddress = Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/));
-
-const Finding = Schema.Struct({
-  severity: Schema.Literals(["blocking", "question", "unchecked", "deferrable"]),
-  file: Schema.String,
-  line: Schema.Int,
-  condition: Schema.String,
-  problem: Schema.String.annotate({
-    description: "In Brazilian Portuguese: a person may read it.",
-  }),
-  correction: Schema.String,
-});
-type Finding = typeof Finding.Type;
 
 const Routed = Schema.Struct({
   headSha: HeadSha,
