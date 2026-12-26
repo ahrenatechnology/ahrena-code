@@ -309,7 +309,8 @@ function connectionView(
 function machineView(view: DesktopSsmMachineView, context: SsmViewContext): SsmConnectionView {
   // A tunnel holds the port while the far side answers or stays silent, whatever the state says.
   const holdsPort = view.ports.some(
-    (port) => port.probe === "responding" || port.probe === "unanswered",
+    (port) =>
+      port.localPort === view.port && (port.probe === "responding" || port.probe === "unanswered"),
   );
   const sinceMs = instantOf(view.since);
   return {

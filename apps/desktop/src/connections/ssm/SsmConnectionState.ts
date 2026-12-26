@@ -76,6 +76,15 @@ const REDACTIONS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:AKIA|ASIA|AROA|AIDA)[A-Z0-9]{12,}/g, "<access-key>"],
   [/\b((?:password|passwd|secret|token)\s*[=:]\s*)[^\s<]\S*/gi, "$1<token>"],
   [/[^\s@'"(<]+@[^\s'":)>]+/g, "<address>"],
+  // ssh's own messages name a host the desktop may not know, such as a jump host.
+  [/((?:resolve hostname|authenticated to|connect to host)\s+)(?!<)[^\s:]+/gi, "$1<host>"],
+  [/(--profile(?:=|\s+)["']?)[^\s'"<]+/g, "$1<profile>"],
+  [/(\bprofile \()[^)<]+(?=\))/g, "$1<profile>"],
+  // Full or compressed, with a zone or an IPv4 tail; a clock time has neither shape.
+  [
+    /(?<![\w:.])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:(?:[0-9a-f]{1,4}:){0,6}(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9a-f]{1,4}))?)(?:%[\w.-]+)?(?!\w|:[0-9a-f:])/gi,
+    "<ip>",
+  ],
   [/\bm?i-[0-9a-f]{8,17}\b/g, "<target>"],
   [/(?<!\d)\d{12}(?!\d)/g, "<account>"],
   [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "<ip>"],
@@ -96,32 +105,63 @@ const scanned = (line: string): string =>
     ? line
     : line.slice(0, MAX_SCANNED_LINE).replace(/(\s)\S*$/, "$1");
 
-const cleanLine = (line: string): string =>
-  REDACTIONS.reduce(
-    (text, [pattern, replacement]) => text.replace(pattern, replacement),
-    scanned(line)
-      .replace(ANSI, "")
-      .replace(/[\s\p{Cc}\p{Cf}]+/gu, " "),
-  )
+/**
+ * Names this Mac's own configuration holds, which no shape tells apart from a word: the ssh
+ * config's names for a machine's host, and the AWS profiles and sessions.
+ */
+export interface LocalNames {
+  readonly hosts: ReadonlyArray<string>;
+  readonly profiles: ReadonlyArray<string>;
+}
+
+const NO_NAMES: LocalNames = { hosts: [], profiles: [] };
+
+/** Each name as a whole word, the longest first so a name inside another cannot split it. */
+const namePattern = (
+  names: ReadonlyArray<string>,
+  to: string,
+): Array<readonly [RegExp, string]> => {
+  const sources = names
+    .filter((name) => name.length > 1)
+    .toSorted((a, b) => b.length - a.length)
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (sources.length === 0) return [];
+  return [[new RegExp(`(?<![\\w<-])(?:${sources.join("|")})(?![\\w-])`, "gi"), to]];
+};
+
+const cleanLine = (line: string, redactions: typeof REDACTIONS): string =>
+  redactions
+    .reduce(
+      (text, [pattern, replacement]) => text.replace(pattern, replacement),
+      scanned(line)
+        .replace(ANSI, "")
+        .replace(/[\s\p{Cc}\p{Cf}]+/gu, " "),
+    )
     .trim()
     .slice(0, DESKTOP_SSM_OUTPUT_LINE_LENGTH);
 
 /**
- * The last lines of a run that matched no known cause, the only part of a record that leaves the
+ * The last lines of a run that matched no known cause, or only the proxy heuristic, the only part of a record that leaves the
  * desktop: each redacted before it is cut, so a cut cannot leave half an identifier unrecognized.
  */
 export function outputTail(
   bytes: Uint8Array,
   offset: number,
-  maxBytes: number = MAX_REASON_BYTES,
+  names: LocalNames = NO_NAMES,
 ): ReadonlyArray<string> {
+  // The shapes run first: a name replaced inside an address would break its pattern.
+  const redactions = [
+    ...REDACTIONS,
+    ...namePattern(names.hosts, "<host>"),
+    ...namePattern(names.profiles, "<profile>"),
+  ];
   return (
-    recordText(bytes, offset, maxBytes)
+    recordText(bytes, offset, MAX_REASON_BYTES)
       .split(/[\r\n]+/)
       .filter((line) => line.trim() !== "")
       // Only the end is cleaned, with room for lines that hold nothing but control sequences.
       .slice(-4 * DESKTOP_SSM_OUTPUT_TAIL_LINES)
-      .map(cleanLine)
+      .map((line) => cleanLine(line, redactions))
       .filter((line) => line !== "")
       .slice(-DESKTOP_SSM_OUTPUT_TAIL_LINES)
   );
@@ -133,7 +173,7 @@ export interface Failure {
   readonly exitCode: number | null;
   /** Set when the desktop itself dropped the tunnel because this session's credentials ended. */
   readonly session: DesktopSsmExpiredSession | null;
-  /** Kept only for a run that matched no cause. */
+  /** Kept only for a run whose reason `keepsTail`. */
   readonly outputTail?: ReadonlyArray<string>;
 }
 
@@ -239,14 +279,18 @@ function errorOf(i: DeriveInput, since: string | null, nowIso: string): DesktopS
   return failureError(i.failure, null);
 }
 
-/** A run's failure as the view carries it: the output's tail only when no cause explains it. */
+/** A reason no line of the output settles: none matched, or only the proxy heuristic may have. */
+export const keepsTail = (reason: DesktopSsmReason): boolean =>
+  reason === "exit-code" || reason === "proxy-command-failed";
+
+/** A run's failure as the view carries it: the output's tail only when its reason keeps one. */
 export const failureError = (failure: Failure, holder: string | null): DesktopSsmError => ({
   reason: failure.reason,
   at: failure.at,
   exitCode: failure.exitCode,
   holder,
   session: null,
-  ...(failure.reason === "exit-code" && failure.outputTail?.length
+  ...(keepsTail(failure.reason) && failure.outputTail?.length
     ? { outputTail: failure.outputTail }
     : {}),
 });

@@ -342,6 +342,55 @@ describe("#520/AC-1 #521/AC-2 the machines of a refreshed state", () => {
   );
 });
 
+describe("#771/AC-1 every port a machine's tunnel forwards", () => {
+  const forwarding = (h: ReturnType<typeof setup>) => {
+    NodeFS.writeFileSync(
+      NodePath.join(h.home, ".ssh", "ahrena-workstation.conf"),
+      INCLUDED.replace(
+        "  ProxyCommand ~/.ssh",
+        "  LocalForward 14720 127.0.0.1:4720\n  LocalForward 18080 127.0.0.1:8080\n  ProxyCommand ~/.ssh",
+      ),
+    );
+  };
+
+  it.live("#771/AC-1 probes each forwarded port, the state staying its own port's", () =>
+    run({ session: "valid" }, (h) =>
+      Effect.gen(function* () {
+        forwarding(h);
+        h.probes.set(18080, { probe: "responding", holder: "ssh" });
+        const { ssm } = yield* h.open;
+        const listed = machine(yield* ssm.refresh, "mj-workstation");
+        assert.deepEqual(
+          listed?.ports.map((port) => [port.localPort, port.remotePort, port.probe]),
+          [
+            [14720, 4720, "outside"],
+            [18080, 8080, "responding"],
+          ],
+        );
+        assert.equal(listed?.state, "down");
+      }),
+    ),
+  );
+
+  it.live("#771/AC-2 a failed start's lines carry no name of the machine's ssh host", () =>
+    run({ session: "valid" }, (h) =>
+      Effect.gen(function* () {
+        forwarding(h);
+        h.scripts.set(START.join(" "), {
+          exitCode: 7,
+          stderr: "odd: ahrena-workstation.example via ahrena-tunnel\n",
+        });
+        const { ssm, until } = yield* h.open;
+        yield* ssm.refresh;
+        yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
+        yield* until(jobIs("mj-workstation", "failed"));
+        const shown = machine(yield* ssm.getState, "mj-workstation");
+        assert.deepEqual(shown?.lastError?.outputTail, ["odd: <host>.example via <host>"]);
+      }),
+    ),
+  );
+});
+
 describe("#520/AC-1 a machines.json entry with a refused label", () => {
   it.live("#520/AC-1 lists the other machines and warns with the index, never the label", () => {
     const secretLabel = "label-with-tab\tsentinel-text";

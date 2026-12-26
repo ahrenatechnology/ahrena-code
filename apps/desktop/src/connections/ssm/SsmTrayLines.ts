@@ -41,6 +41,8 @@ type TrayView = Pick<
 > & {
   readonly label: string;
   readonly tunnel: DesktopSsmConnectionView["tunnel"];
+  /** A machine's own port, the only one that speaks for it; absent for a saved connection. */
+  readonly ownPort?: number | null;
 };
 
 const progress = (view: TrayView): string | null => {
@@ -80,7 +82,11 @@ const reason = (view: TrayView, now: number): string | null => {
   const error = view.lastError;
   if (view.tunnel?.stopFailed === true) return m(msg("The tunnel did not stop in time"));
   if (view.state === "up") {
-    const silent = view.ports.some((port) => port.probe === "unanswered");
+    const silent = view.ports.some(
+      (port) =>
+        port.probe === "unanswered" &&
+        (view.ownPort === undefined || port.localPort === view.ownPort),
+    );
     return silent ? m(msg("Tunnel up, the far side is not answering")) : null;
   }
   if (error === null || view.state === "stopped") return null;
@@ -119,7 +125,7 @@ export const ssmTrayLines = (state: DesktopSsmState, now: number): SsmTrayLine[]
   if (state.status === "disabled") return [];
   const views: ReadonlyArray<TrayView> = [
     ...state.connections.map((view) => ({ ...view, label: view.config.label })),
-    ...(state.machines ?? []).map((view) => ({ ...view, tunnel: null })),
+    ...(state.machines ?? []).map((view) => ({ ...view, tunnel: null, ownPort: view.port })),
   ];
   return views.slice(0, 20).flatMap((view) => {
     const why = reason(view, now);

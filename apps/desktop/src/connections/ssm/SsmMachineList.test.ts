@@ -53,6 +53,8 @@ describe("#520/AC-1 #521/AC-3 the machine list", () => {
         source: "machines-json",
         port: 14720,
         remotePort: null,
+        forwards: [],
+        hostNames: [],
         start: workstation.start,
         stop: workstation.stop,
         profile: "ahrena-workstation",
@@ -72,6 +74,8 @@ describe("#520/AC-1 #521/AC-3 the machine list", () => {
         source: "ssh-config",
         port: 9000,
         remotePort: null,
+        forwards: [],
+        hostNames: [],
         start: {
           argv: [SSH, "-f", "-N", "-o", "ControlPersist=no", "-o", "ConnectTimeout=120", "lab"],
           timeoutSeconds: 180,
@@ -172,6 +176,22 @@ describe("#771/AC-1 the remote port of a machine", () => {
 
   it("is the target of the forward of the host the start command names", () => {
     assert.deepEqual(remotePorts([{ ...entry, port: 14720 }], sshConfig), [4720]);
+  });
+
+  it("lists every forward of the host, and the names it is known by", () => {
+    const [built] = buildMachines({
+      entries: [{ ...entry, port: 14720 }],
+      detected: [],
+      sshPath: SSH,
+      savedTargets: new Set<string>(),
+      takenIds: new Set<string>(),
+      sshConfig,
+    }).machines;
+    assert.deepEqual(built?.forwards, [
+      { localPort: 18080, remotePort: 18080 },
+      { localPort: 14720, remotePort: 4720 },
+    ]);
+    assert.deepEqual(built?.hostNames, ["acme-tunnel", "acme-box", "mi-0123456789abcdef0"]);
   });
 
   it("is unknown with no ssh config, no such host or no forward of that port", () => {

@@ -115,26 +115,40 @@ export function detectSsmHosts(
   return hosts;
 }
 
+export interface SshForward {
+  readonly localPort: number;
+  readonly remotePort: number;
+}
+
 /**
- * The remote port of the `LocalForward` on `localPort`, in a `Host` block that literally names one
- * of `names`: the argv of a start command, or a detected host's alias.
+ * What the `Host` blocks that literally name one of `names` (the argv of a start command, or a
+ * detected host's alias) say of that host: its forwards, the first of each local port, and every
+ * alias and HostName it goes by.
  */
-export function forwardedRemotePort(
+export function sshHostNamed(
   text: string,
   names: ReadonlyArray<string>,
-  localPort: number,
-): number | null {
+): { readonly forwards: ReadonlyArray<SshForward>; readonly hostNames: ReadonlyArray<string> } {
+  const forwards = new Map<number, SshForward>();
+  const hostNames = new Set<string>();
   let named = false;
   for (const raw of text.split(/\r?\n/)) {
     const line = lineOf(raw);
     if (line === null) continue;
-    if (line.keyword === "host")
-      named = line.value.split(/\s+/).some((alias) => names.includes(alias));
-    else if (line.keyword === "match") named = false;
+    if (line.keyword === "host") {
+      const aliases = line.value.split(/\s+/);
+      named = aliases.some((alias) => names.includes(alias));
+      if (named) for (const alias of aliases) if (!/[*?!]/.test(alias)) hostNames.add(alias);
+    } else if (line.keyword === "match") named = false;
+    else if (named && line.keyword === "hostname") hostNames.add(line.value);
     else if (named && line.keyword === "localforward") {
       const forward = forwardOf(line.value);
-      if (forward.ok && forward.localPort === localPort) return forward.remotePort;
+      if (forward.ok && !forwards.has(forward.localPort))
+        forwards.set(forward.localPort, {
+          localPort: forward.localPort,
+          remotePort: forward.remotePort,
+        });
     }
   }
-  return null;
+  return { forwards: [...forwards.values()], hostNames: [...hostNames] };
 }

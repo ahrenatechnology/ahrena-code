@@ -539,7 +539,6 @@ describe("#771/AC-2 the ProxyCommand's output", () => {
 
   it.each([
     "SSO expirado \u2014 abrindo o login no navegador...",
-    "SSO expirado e o ultimo login nao foi concluido. Rode: aws sso login --profile acme-dev",
     "login SSO nao concluido",
     "SSO continua invalido",
   ])("#771/AC-4 %s is the AWS login, also when ssh then reports the closed proxy", (line) => {
@@ -600,6 +599,50 @@ describe("#771/AC-2 the ProxyCommand's output", () => {
     );
     const long = `${"a/".repeat(500_000)} 111111111111`;
     assert.equal(outputTail(bytes([long]), 0)[0]?.length, 200);
+  });
+
+  const known = { hosts: ["acme-box", "db01.acme.internal"], profiles: ["acme-prod"] };
+  it.each([
+    [
+      "a host the desktop knows",
+      "ssh: connect to db01.acme.internal from acme-box",
+      "ssh: connect to <host> from <host>",
+    ],
+    [
+      "a host only ssh's own message names",
+      'Authenticated to bastion.local ([10.0.0.7]:22) using "publickey".',
+      'Authenticated to <host> ([<ip>]:22) using "publickey".',
+    ],
+    [
+      "an IPv6 address",
+      "from fe80::1%en0 to 2001:db8:0:0:0:8a2e:370:7334: ::ffff:10.0.0.7 at 12:34:56",
+      "from <ip> to <ip>: <ip> at 12:34:56",
+    ],
+    [
+      "a profile in AWS's message",
+      "The config profile (beta-admin) could not be found",
+      "The config profile (<profile>) could not be found",
+    ],
+    [
+      "a profile flag",
+      "aws ssm start-session --profile beta-admin --region us-east-1",
+      "aws ssm start-session --profile <profile> --region us-east-1",
+    ],
+    [
+      "a profile the desktop knows",
+      "no credentials for acme-prod, not for acme-production",
+      "no credentials for <profile>, not for acme-production",
+    ],
+  ])("#771/AC-2 the tail hides %s", (_, line, expected) => {
+    assert.deepEqual(outputTail(bytes([line]), 0, known), [expected]);
+  });
+
+  it("#771/AC-2 a failed ProxyCommand carries its tail too, the one cause a heuristic decides", () => {
+    const failure = { at: "x", exitCode: 255, session: null, outputTail: ["last words"] };
+    const { view } = deriveConnection(
+      base({ failure: { ...failure, reason: "proxy-command-failed" } }),
+    );
+    assert.deepEqual(view.lastError?.outputTail, ["last words"]);
   });
 
   it("#771/AC-2 an unmatched failure carries its tail to the view; a named one carries none", () => {

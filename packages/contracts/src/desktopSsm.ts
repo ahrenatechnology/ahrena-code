@@ -148,9 +148,9 @@ export const DESKTOP_SSM_OUTPUT_TAIL_LINES = 8;
 export const DESKTOP_SSM_OUTPUT_LINE_LENGTH = 200;
 
 /**
- * Only the code of a reason, when it has one. The one exception to "no line of a run's output" is
- * `outputTail`: the last lines of a run that matched no known cause, bounded, with control sequences
- * removed and identifiers, addresses and tokens redacted by the desktop.
+ * Codes only, but for `outputTail`: the last lines of an `exit-code` or `proxy-command-failed` run
+ * (the latter may rest on a heuristic), bounded, with control sequences, identifiers, addresses,
+ * tokens and the known or announced host and AWS profile names redacted by the desktop.
  */
 export const DesktopSsmError = Schema.Struct({
   reason: DesktopSsmReason,
@@ -161,7 +161,7 @@ export const DesktopSsmError = Schema.Struct({
   session: Schema.NullOr(DesktopSsmExpiredSession).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  /** Present only for `exit-code` from a run that wrote something. */
+  /** Present only for `exit-code` and `proxy-command-failed` from a run that wrote something. */
   outputTail: Schema.optionalKey(
     Schema.Array(Schema.String.check(Schema.isMaxLength(DESKTOP_SSM_OUTPUT_LINE_LENGTH))).check(
       Schema.isMaxLength(DESKTOP_SSM_OUTPUT_TAIL_LINES),
@@ -238,7 +238,8 @@ export const DesktopSsmMachineView = Schema.Struct({
   port: Schema.NullOr(PortSchema),
   state: DesktopSsmConnectionState,
   since: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
-  ports: Schema.Array(DesktopSsmPortView).check(Schema.isMaxLength(1)),
+  /** The machine's own `port` first, then every other one its tunnel forwards, which only report. */
+  ports: Schema.Array(DesktopSsmPortView).check(Schema.isMaxLength(64)),
   cloud: Schema.NullOr(DesktopSsmCloudLink),
   lastError: Schema.NullOr(DesktopSsmError),
   actions: DesktopSsmActions,

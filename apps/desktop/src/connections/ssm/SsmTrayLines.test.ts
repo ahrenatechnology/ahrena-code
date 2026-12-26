@@ -278,3 +278,30 @@ it("#520/AC-2 lists machines after the connections with the Console's wording", 
     ],
   );
 });
+
+it("#771/AC-1 an up machine whose other forwarded port is silent gets no reason", () => {
+  const port = {
+    localPort: 14720,
+    remotePort: 4720,
+    label: null,
+    probe: "responding",
+    holder: null,
+  } as const;
+  const state: DesktopSsmState = {
+    status: "idle",
+    connections: [],
+    machines: [
+      machineView({
+        state: "up",
+        since: ago(5),
+        ports: [port, { ...port, localPort: 18080, probe: "unanswered" }],
+      }),
+    ],
+    problem: null,
+    storeUnreadable: false,
+  };
+  assert.deepEqual(
+    ssmTrayLines(state, NOW).map((line) => line.label),
+    ["Workstation: Tunnel up for 5 min · 2 ports"],
+  );
+});

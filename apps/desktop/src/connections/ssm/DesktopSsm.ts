@@ -38,6 +38,7 @@ import { cloudLookup, credentialsLive, endOf, signInAndWait } from "./SsmCloudLi
 import { SsmConnectionStore } from "./SsmConnectionStore.ts";
 import {
   deriveConnection,
+  keepsTail,
   outputTail,
   reasonFromBytes,
   type Failure,
@@ -47,7 +48,7 @@ import { type SsmProxyRequest, type SsmProxyResponse } from "./proxy/SsmProxyPro
 import { ssmPluginPath } from "./SsmPluginPath.ts";
 import { installProxyLauncher } from "./proxy/SsmProxyLauncher.ts";
 import { SsmPortProbe, type SsmPortOutcome } from "./SsmPortProbe.ts";
-import { makeMachines } from "./SsmMachines.ts";
+import { knownNames, makeMachines } from "./SsmMachines.ts";
 import { SsmStartSession, type SsmStartSessionError } from "./SsmStartSession.ts";
 import { runTunnelProcess } from "./SsmTunnelProcess.ts";
 import { buildTunnel, sessionRequest } from "./SsmTunnelSpec.ts";
@@ -370,7 +371,14 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
           at,
           exitCode,
           session: null,
-          ...(reason === "exit-code" ? { outputTail: outputTail(output, 0) } : {}),
+          ...(keepsTail(reason)
+            ? {
+                outputTail: outputTail(output, 0, {
+                  hosts: [],
+                  profiles: [...knownNames(yield* cloud.getState)],
+                }),
+              }
+            : {}),
         });
       } else if (cause === "person") {
         // A stop that ran out of time is the person's still: it lands here when the process ends.
