@@ -1039,6 +1039,13 @@ export const AutoSendDraft = Schema.Struct({
 });
 export type AutoSendDraft = typeof AutoSendDraft.Type;
 
+/** Why a delegation starts a plain provider child: the competence needed and why no specialist card covers it. */
+export const NoCanonicalFit = Schema.Struct({
+  competence: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
+});
+export type NoCanonicalFit = typeof NoCanonicalFit.Type;
+
 export const AutoCoordinationProposal = Schema.Struct({
   action: Schema.Literals(["answer", "consult", "continue", "delegate"]),
   taskId: Schema.NullOr(NodeId),
@@ -1049,10 +1056,11 @@ export const AutoCoordinationProposal = Schema.Struct({
   approvedDraftId: Schema.optional(AutoApprovedDraftId),
   requestedThreadSend: Schema.optional(AutoRequestedThreadSend),
   requestedOperationalAction: Schema.optional(AutoRequestedOperationalAction),
+  noCanonicalFit: Schema.optional(Schema.NullOr(NoCanonicalFit)),
 });
 export type AutoCoordinationProposal = typeof AutoCoordinationProposal.Type;
 
-/** The router's output schema: strict structured output lists every key as required, so `topics` and `approvedDraftId` are nullable instead of optional, and `approvedSend`, `requestedThreadSend` and `requestedOperationalAction` are required. */
+/** The router's output schema: strict structured output lists every key as required, so `topics`, `approvedDraftId` and `noCanonicalFit` are nullable instead of optional, and `approvedSend`, `requestedThreadSend` and `requestedOperationalAction` are required. */
 export const AutoCoordinationRouterOutput = Schema.Struct({
   ...AutoCoordinationProposal.fields,
   agentSelection: Schema.NullOr(FrameworkSpecialistSelection),
@@ -1061,6 +1069,8 @@ export const AutoCoordinationRouterOutput = Schema.Struct({
   approvedDraftId: AutoApprovedDraftId,
   requestedThreadSend: AutoRequestedThreadSend,
   requestedOperationalAction: AutoRequestedOperationalAction,
+  // The runtime does not act on a routed decision yet, so the router is told not to make one.
+  noCanonicalFit: Schema.NullOr(NoCanonicalFit).annotate({ description: "Always null." }),
 });
 export type AutoCoordinationRouterOutput = typeof AutoCoordinationRouterOutput.Type;
 
@@ -1354,6 +1364,8 @@ export const OrchestrationV2Subagent = Schema.Struct({
   remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
   /** The specialist a remote task runs as; a task here has it on its child thread. */
   agentSelection: Schema.optional(StoredFrameworkSpecialistSelection),
+  /** Recorded for an ad hoc task, which has no `agentSelection`. */
+  noCanonicalFit: Schema.optional(NoCanonicalFit),
   /** Why the task runs here and not on the default execution machine. */
   fallback: Schema.optional(Schema.String),
   nativeTaskRef: Schema.NullOr(OrchestrationV2ProviderRef),
@@ -4303,6 +4315,7 @@ export const OrchestrationV2Command = Schema.Union([
     lane: Schema.optional(DistinctTaskLane),
     role: Schema.optional(OrchestrationV2TaskRole),
     agentSelection: Schema.optional(StoredFrameworkSpecialistSelection),
+    noCanonicalFit: Schema.optional(NoCanonicalFit),
     handoff: Schema.optional(TrimmedNonEmptyString),
     fallback: Schema.optional(TrimmedNonEmptyString),
     ...OrchestrationV2CreationFields,

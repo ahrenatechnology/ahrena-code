@@ -16,6 +16,10 @@ import {
 } from "./index.ts";
 import {
   latestProviderTurnForAttempt,
+  AutoCoordinationProposal,
+  NoCanonicalFit,
+  OrchestrationV2Command,
+  OrchestrationV2Subagent,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
@@ -710,5 +714,74 @@ describe("thread stream text-delta contract", () => {
       threadId: ThreadId.make("thread-1"),
       acceptTextDeltas: true,
     });
+  });
+});
+
+describe("no canonical fit decision", () => {
+  const noCanonicalFit = {
+    competence: "general research",
+    reason: "No installed card covers open-ended research.",
+  };
+
+  it("#802/AC-1 #800/AC-1 rejects a decision missing its competence or its reason", () => {
+    const decode = Schema.decodeUnknownSync(NoCanonicalFit);
+    expect(decode(noCanonicalFit)).toEqual(noCanonicalFit);
+    for (const field of ["competence", "reason"] as const) {
+      expect(() => decode({ ...noCanonicalFit, [field]: "  " })).toThrow();
+      expect(() => decode({ ...noCanonicalFit, [field]: undefined })).toThrow();
+    }
+  });
+
+  it("#802/AC-4 #800/AC-1 carries the decision, and records written before it still decode", () => {
+    const proposal = {
+      action: "delegate",
+      taskId: null,
+      agentSelection: null,
+      handoff: "Research the topic.",
+    };
+    const command = {
+      type: "delegated_task.request",
+      commandId: "command-1",
+      parentThreadId: "thread-1",
+      parentRunId: "run-1",
+      parentNodeId: "node-1",
+      task: "Research the topic.",
+      modelSelection: { instanceId: "codex", model: "gpt-5" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "agent",
+      creationSource: "mcp",
+    };
+    const subagent = {
+      id: "task-1",
+      threadId: "thread-1",
+      runId: "run-1",
+      parentNodeId: "node-1",
+      origin: "app_owned",
+      createdBy: "agent",
+      driver: "codex",
+      providerInstanceId: "codex",
+      providerThreadId: null,
+      childThreadId: "thread-2",
+      nativeTaskRef: null,
+      prompt: "Research the topic.",
+      title: null,
+      model: null,
+      status: "completed",
+      result: null,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: DateTime.formatIso(now),
+    };
+
+    for (const [schema, record] of [
+      [AutoCoordinationProposal, proposal],
+      [OrchestrationV2Command, command],
+      [OrchestrationV2Subagent, subagent],
+    ] as const) {
+      const decode = Schema.decodeUnknownSync(Schema.toCodecJson(schema));
+      expect(decode(record)).not.toHaveProperty("noCanonicalFit");
+      expect(decode({ ...record, noCanonicalFit })).toMatchObject({ noCanonicalFit });
+    }
   });
 });
