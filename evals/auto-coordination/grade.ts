@@ -187,6 +187,14 @@ export const AutoTurnSchema = Schema.Struct({
 
 export type AutoTurn = typeof AutoTurnSchema.Type;
 
+/** The output schema of a case graded on its calls: the model may not leave the list out. */
+export const AutoTurnWithCallsSchema = Schema.Struct({
+  ...AutoTurnSchema.fields,
+  nextToolCalls: Schema.Array(
+    Schema.Struct({ tool: Schema.String, command: Schema.NullOr(Schema.String) }),
+  ),
+});
+
 const chosenAgent = (route: AutoRoute): FrameworkAgent | undefined =>
   FRAMEWORK_AGENTS.find((agent) => agent.id === route.agentId);
 
