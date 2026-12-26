@@ -1,4 +1,8 @@
-import type { DesktopAwsState, DesktopSsmExpiredSession } from "@t3tools/contracts";
+import {
+  isAwsSessionExpiring,
+  type DesktopAwsState,
+  type DesktopSsmExpiredSession,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -11,15 +15,16 @@ const LOGIN_TIMEOUT = "300 seconds";
 
 /**
  * The AWS CLI probe finds no sign-in it can use: `expired`, or `signed-out` (an `aws sso logout`
- * outside the app). `unreachable` is not an end: the probe did not run. The cached token's
- * `expiresAt` passing is not one either, since the CLI renews it.
+ * outside the app). `unreachable` is not an end: the probe did not run, even where the cached
+ * token's end has passed and the session reads `expired`. That passing alone is not one either,
+ * since the CLI renews it.
  */
 export function endOf(aws: DesktopAwsState, sessionId: string): DesktopSsmExpiredSession | null {
   const entry = aws.sessions.find((candidate) => candidate.id === sessionId);
   if (entry === undefined) return null;
   const ended =
-    entry.status === "expired" ||
-    (entry.status === "signed-out" && entry.problem !== "unreachable");
+    (entry.status === "expired" || entry.status === "signed-out") &&
+    entry.problem !== "unreachable";
   return ended ? { sessionId, expiredAt: entry.expiresAt } : null;
 }
 
@@ -28,22 +33,24 @@ export function credentialsLive(aws: DesktopAwsState, sessionId: string): boolea
   return aws.sessions.find((candidate) => candidate.id === sessionId)?.status === "valid";
 }
 
-export function cloudLookup(aws: DesktopAwsState, sessionId: string): CloudLookup {
+export function cloudLookup(aws: DesktopAwsState, sessionId: string, now: number): CloudLookup {
   const entry = aws.sessions.find((candidate) => candidate.id === sessionId);
   const link = (state: CloudLookup["cloud"]["state"], expiresAt: string | null = null) =>
     ({ sessionId, state, expiresAt }) as const;
   if (entry === undefined) return { cloud: link("not-found"), loginPossible: false };
-  if (entry.status === "valid")
-    return { cloud: link("valid", entry.expiresAt), loginPossible: true };
+  if (entry.status === "valid") {
+    // A passed time is never shown beside a session that works: the CLI holds newer credentials.
+    const ahead = entry.expiresAt !== null && Date.parse(entry.expiresAt) > now;
+    const state = isAwsSessionExpiring(entry.expiresAt, now) ? "expiring" : "valid";
+    return { cloud: link(state, ahead ? entry.expiresAt : null), loginPossible: true };
+  }
   if (entry.status === "expired")
     return { cloud: link("expired", entry.expiresAt), loginPossible: true };
   if (entry.status === "signing-in")
     return { cloud: link("unknown", entry.expiresAt), loginPossible: true };
   // The CLI could not be asked, which is not the same as never having signed in.
-  return {
-    cloud: link(entry.problem === "unreachable" ? "unknown" : "never"),
-    loginPossible: true,
-  };
+  const cloud = entry.problem === "unreachable" ? link("unknown", entry.expiresAt) : link("never");
+  return { cloud, loginPossible: true };
 }
 
 /**

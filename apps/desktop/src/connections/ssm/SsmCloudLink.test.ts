@@ -3,6 +3,8 @@ import type { DesktopAwsSessionEntry, DesktopAwsState } from "@t3tools/contracts
 
 import { cloudLookup, credentialsLive, endOf, signInVerdict } from "./SsmCloudLink.ts";
 
+const NOW = Date.parse("2026-01-01T10:00:00.000Z");
+
 const entry = (
   status: DesktopAwsSessionEntry["status"],
   expiresAt: string | null = null,
@@ -34,9 +36,9 @@ describe("#444/AC-4 the linked AWS session as the connection sees it", () => {
     [state([entry("signed-out", null, "unreachable")]), "unknown", true],
     [state([entry("expired")]), "expired", true],
     [state([entry("signing-in")]), "unknown", true],
-    [state([entry("valid", "2020-01-01T00:00:00.000Z")]), "valid", true],
+    [state([entry("valid", "2099-01-01T00:00:00.000Z")]), "valid", true],
   ] as const)("#444/AC-4 %# maps to %s", (aws, wanted, loginPossible) => {
-    const found = cloudLookup(aws, "acme");
+    const found = cloudLookup(aws, "acme", NOW);
     assert.equal(found.cloud.state, wanted);
     assert.equal(found.loginPossible, loginPossible);
     assert.equal(found.cloud.sessionId, "acme");
@@ -85,5 +87,34 @@ describe("#444/AC-5 when a sign-in has finished", () => {
     [state([entry("expired")], "other"), "failed"],
   ] as const)("#444/AC-5 %# is %s", (aws, wanted) => {
     assert.equal(signInVerdict(aws, "acme"), wanted);
+  });
+});
+
+describe("#771/AC-5 the one rule for the session's time", () => {
+  it.each([
+    ["2026-01-01T10:15:00.000Z", "expiring", "2026-01-01T10:15:00.000Z"],
+    ["2026-01-01T10:00:01.000Z", "expiring", "2026-01-01T10:00:01.000Z"],
+    ["2026-01-01T10:15:01.000Z", "valid", "2026-01-01T10:15:01.000Z"],
+    ["2026-01-01T09:59:00.000Z", "valid", null],
+  ] as const)("a valid session ending at %s is %s", (expiresAt, wanted, shown) => {
+    const found = cloudLookup(state([entry("valid", expiresAt)]), "acme", NOW).cloud;
+    assert.equal(found.state, wanted);
+    assert.equal(found.expiresAt, shown);
+  });
+
+  it("a failed check keeps the last known expiry", () => {
+    const expiresAt = "2026-01-01T12:00:00.000Z";
+    const aws = state([entry("signed-out", expiresAt, "unreachable")]);
+    assert.deepEqual(cloudLookup(aws, "acme", NOW).cloud, {
+      sessionId: "acme",
+      state: "unknown",
+      expiresAt,
+    });
+  });
+
+  it("an expiry that passed with a failed check does not drop a live tunnel", () => {
+    const aws = state([entry("expired", "2026-01-01T09:00:00.000Z", "unreachable")]);
+    assert.equal(cloudLookup(aws, "acme", NOW).cloud.state, "expired");
+    assert.isNull(endOf(aws, "acme"));
   });
 });

@@ -7,7 +7,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess } from "effect/process";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { reasonFromBytes } from "./SsmConnectionState.ts";
+import { outputTail, reasonFromBytes } from "./SsmConnectionState.ts";
 
 export interface MachineRunInput {
   readonly argv: ReadonlyArray<string>;
@@ -21,6 +21,8 @@ export type MachineRunOutcome =
       readonly status: "exited";
       readonly exitCode: number;
       readonly reason: DesktopSsmReason | null;
+      /** Redacted last lines, only when the reason is `exit-code`. */
+      readonly outputTail?: ReadonlyArray<string>;
     }
   | { readonly status: "timed-out" }
   | { readonly status: "spawn-failed" };
@@ -54,7 +56,8 @@ const joined = (chunks: ReadonlyArray<Uint8Array>, size: number): Uint8Array => 
 /**
  * A timeout, a cancel or a non-zero exit signals the child's process group; an exit 0 releases it,
  * because `ssh -f` leaves its tunnel behind. Only the exit status is waited on, never the end of
- * the output, which a background child keeps open. The output is searched for a reason, then dropped.
+ * the output, which a background child keeps open. The output is searched for a reason, then dropped;
+ * only an unmatched run keeps its redacted last lines.
  */
 export const runMachineCommand = Effect.fn("SsmMachineRun.runMachineCommand")(
   function* (input: MachineRunInput) {
@@ -94,9 +97,12 @@ export const runMachineCommand = Effect.fn("SsmMachineRun.runMachineCommand")(
       return { status: "exited", exitCode, reason: null } as const;
     }
     yield* Fiber.join(drains).pipe(Effect.timeoutOption(LATE_OUTPUT));
-    const reason = reasonFromBytes(joined(chunks, size), 0);
+    const output = joined(chunks, size);
     chunks.length = 0;
-    return { status: "exited", exitCode, reason } as const;
+    const reason = reasonFromBytes(output, 0, exitCode);
+    return reason === "exit-code"
+      ? ({ status: "exited", exitCode, reason, outputTail: outputTail(output, 0) } as const)
+      : ({ status: "exited", exitCode, reason } as const);
   },
   Effect.scoped,
   (effect, input) =>

@@ -140,6 +140,26 @@ setTimeout(() => process.exit(0), 100);`,
           status: "exited",
           exitCode: 7,
           reason: "exit-code",
+          outputTail: [],
+        });
+      }),
+    ),
+  );
+
+  it.live("#771/AC-2 a failed run with unknown text returns its last lines, redacted", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dir = yield* directory;
+        const file = script(
+          dir,
+          "odd.js",
+          `console.error("something odd in account 111111111111"); process.exit(7);`,
+        );
+        assert.deepEqual(yield* run([file], dir), {
+          status: "exited",
+          exitCode: 7,
+          reason: "exit-code",
+          outputTail: ["something odd in account <account>"],
         });
       }),
     ),

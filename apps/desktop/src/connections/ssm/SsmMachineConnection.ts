@@ -1,5 +1,4 @@
 import type {
-  DesktopSsmCloudState,
   DesktopSsmConnectionState,
   DesktopSsmError,
   DesktopSsmJob,
@@ -8,7 +7,13 @@ import type {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import type { CloudLookup, Failure, Memo } from "./SsmConnectionState.ts";
+import {
+  failureError,
+  needsLogin,
+  type CloudLookup,
+  type Failure,
+  type Memo,
+} from "./SsmConnectionState.ts";
 import type { SsmPortOutcome } from "./SsmPortProbe.ts";
 
 export interface MachineDeriveInput {
@@ -17,6 +22,8 @@ export interface MachineDeriveInput {
     readonly label: string;
     readonly source: DesktopSsmMachineSource;
     readonly port: number | null;
+    /** What the ssh config forwards that port to on the far side; null when it does not say. */
+    readonly remotePort: number | null;
     readonly hasStop: boolean;
     readonly sourceUnreadable: boolean;
   };
@@ -32,13 +39,6 @@ export interface MachineDeriveInput {
   readonly now: number;
   readonly memo: Memo | null;
 }
-
-const RELOGIN_STATES: ReadonlyArray<DesktopSsmCloudState> = [
-  "expired",
-  "expiring",
-  "never",
-  "unknown",
-];
 
 const reachable = (i: MachineDeriveInput): boolean =>
   i.machine.port === null ? i.assumedUp : i.probe?.probe === "responding";
@@ -82,14 +82,7 @@ function errorOf(
   if (i.probe?.probe === "unanswered") {
     return { reason: "core-not-answering", at, exitCode: null, holder: null, session: null };
   }
-  if (i.failure === null) return null;
-  return {
-    reason: i.failure.reason,
-    at: i.failure.at,
-    exitCode: i.failure.exitCode,
-    holder: null,
-    session: null,
-  };
+  return i.failure === null ? null : failureError(i.failure, null);
 }
 
 export function deriveMachine(i: MachineDeriveInput): {
@@ -101,7 +94,8 @@ export function deriveMachine(i: MachineDeriveInput): {
   const since = sinceOf(i, state, nowIso);
   const down = state === "down" || state === "failing";
   const idle = !i.jobAlive;
-  const { port } = i.machine;
+  const { port, remotePort } = i.machine;
+  const lastError = down ? errorOf(i, since, nowIso) : null;
   const view: DesktopSsmMachineView = {
     id: i.machine.id,
     label: i.machine.label,
@@ -115,24 +109,19 @@ export function deriveMachine(i: MachineDeriveInput): {
         : [
             {
               localPort: port,
-              remotePort: port,
+              remotePort: remotePort ?? port,
               label: null,
               probe: i.probe?.probe ?? "outside",
               holder: i.probe?.holder ?? null,
             },
           ],
     cloud: i.cloud === null ? null : { ...i.cloud.cloud },
-    lastError: down ? errorOf(i, since, nowIso) : null,
+    lastError,
     actions: {
       start: idle && state !== "up",
       stop: idle && i.machine.hasStop && state === "up",
       reconnect: idle && state !== "stopped",
-      loginAndStart:
-        idle &&
-        state !== "up" &&
-        i.cloud !== null &&
-        i.cloud.loginPossible &&
-        RELOGIN_STATES.includes(i.cloud.cloud.state),
+      loginAndStart: idle && state !== "up" && i.cloud !== null && needsLogin(i.cloud, lastError),
     },
     job: i.job === null ? null : { ...i.job, steps: [...i.job.steps] },
     sourceUnreadable: i.machine.sourceUnreadable,

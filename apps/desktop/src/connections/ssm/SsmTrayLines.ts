@@ -103,6 +103,7 @@ const reason = (view: TrayView, now: number): string | null => {
       return m(msg("Tunnel down: host unknown in ~/.ssh/config"));
     case "key-refused":
       return m(msg("Tunnel down: SSH key refused"));
+    case "proxy-command-failed":
     case "exit-code":
       return error.exitCode === null
         ? m(msg("Tunnel down: the start command did not finish"))

@@ -72,6 +72,7 @@ export const DesktopSsmReason = Schema.Literals([
   "ssm-agent-offline",
   "host-unknown",
   "key-refused",
+  "proxy-command-failed",
   "exit-code",
 ]);
 export type DesktopSsmReason = typeof DesktopSsmReason.Type;
@@ -115,6 +116,16 @@ export const DesktopSsmCloudState = Schema.Literals([
 ]);
 export type DesktopSsmCloudState = typeof DesktopSsmCloudState.Type;
 
+/** How close to the cached `expiresAt` a session that still works reads as `expiring`. */
+export const AWS_SESSION_EXPIRING_MS = 15 * 60_000;
+
+/** The one rule of `expiring`, for the SSM link and the IAM Identity Center row alike. */
+export const isAwsSessionExpiring = (expiresAt: string | null, nowMs: number): boolean => {
+  if (expiresAt === null) return false;
+  const left = Date.parse(expiresAt) - nowMs;
+  return left > 0 && left <= AWS_SESSION_EXPIRING_MS;
+};
+
 export const DesktopSsmCloudLink = Schema.Struct({
   sessionId: DesktopAwsSessionId,
   state: DesktopSsmCloudState,
@@ -132,7 +143,15 @@ export const DesktopSsmExpiredSession = Schema.Struct({
 });
 export type DesktopSsmExpiredSession = typeof DesktopSsmExpiredSession.Type;
 
-/** Only the code of a reason, when it has one. No line of any log is ever part of this. */
+/** The most lines, and characters per line, of an unmatched run's output that leave the desktop. */
+export const DESKTOP_SSM_OUTPUT_TAIL_LINES = 8;
+export const DESKTOP_SSM_OUTPUT_LINE_LENGTH = 200;
+
+/**
+ * Only the code of a reason, when it has one. The one exception to "no line of a run's output" is
+ * `outputTail`: the last lines of a run that matched no known cause, bounded, with control sequences
+ * removed and identifiers, addresses and tokens redacted by the desktop.
+ */
 export const DesktopSsmError = Schema.Struct({
   reason: DesktopSsmReason,
   at: Schema.String.check(Schema.isMaxLength(40)),
@@ -141,6 +160,12 @@ export const DesktopSsmError = Schema.Struct({
   /** For `sso-expired` read by the desktop itself; null when the reason came from a run's record. */
   session: Schema.NullOr(DesktopSsmExpiredSession).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  /** Present only for `exit-code` from a run that wrote something. */
+  outputTail: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(DESKTOP_SSM_OUTPUT_LINE_LENGTH))).check(
+      Schema.isMaxLength(DESKTOP_SSM_OUTPUT_TAIL_LINES),
+    ),
   ),
 });
 export type DesktopSsmError = typeof DesktopSsmError.Type;

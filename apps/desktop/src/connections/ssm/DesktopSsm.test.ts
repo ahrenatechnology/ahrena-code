@@ -204,6 +204,7 @@ function setup(options: Options = {}) {
       refresh: Effect.sync(() => aws),
       configure: Effect.void,
       subscribe: (listener) => Effect.sync(() => void listeners.push(listener)),
+      preferProbeProfiles: () => Effect.void,
       profileOf: () => Effect.succeed({ name: "acme-admin", region: "us-east-1" }),
       control: (action) =>
         Effect.sync(() => {

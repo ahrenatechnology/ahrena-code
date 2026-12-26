@@ -38,6 +38,7 @@ import { cloudLookup, credentialsLive, endOf, signInAndWait } from "./SsmCloudLi
 import { SsmConnectionStore } from "./SsmConnectionStore.ts";
 import {
   deriveConnection,
+  outputTail,
   reasonFromBytes,
   type Failure,
   type Memo,
@@ -246,6 +247,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     home: environment.homeDirectory,
     sshPath: options.sshPath,
     aws: cloud.getState,
+    preferProbeProfiles: cloud.preferProbeProfiles,
     login: (sessionId) => loginForCloudProfile(sessionId),
     cancelLogin: (sessionId) => cloud.control({ action: "cancel", sessionId }).pipe(Effect.asVoid),
     saved: () => connections.values(),
@@ -287,7 +289,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
             : null,
       },
       ports: portViews(runtime.started ?? config, runtime),
-      cloud: cloudLookup(aws, config.sessionId),
+      cloud: cloudLookup(aws, config.sessionId, now),
       now,
       memo: runtime.memo,
     });
@@ -360,11 +362,15 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       runtime.stopCause = null;
       runtime.probes = new Map();
       if (cause === null) {
+        const output = outputBytes(runtime);
+        const exitCode = Exit.isSuccess(exit) ? exit.value : null;
+        const reason = reasonFromBytes(output, 0, exitCode);
         recordFailure(runtime, {
-          reason: reasonFromBytes(outputBytes(runtime), 0),
+          reason,
           at,
-          exitCode: Exit.isSuccess(exit) ? exit.value : null,
+          exitCode,
           session: null,
+          ...(reason === "exit-code" ? { outputTail: outputTail(output, 0) } : {}),
         });
       } else if (cause === "person") {
         // A stop that ran out of time is the person's still: it lands here when the process ends.

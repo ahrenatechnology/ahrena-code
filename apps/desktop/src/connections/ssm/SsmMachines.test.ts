@@ -122,6 +122,7 @@ function setup(
 
   let aws = awsState(options.session ?? "expired");
   const events: string[] = [];
+  const preferred: Array<ReadonlyArray<string>> = [];
   const spawned: Array<{ argv: string[]; options: Record<string, unknown> }> = [];
   const killed: string[] = [];
   const scripts = new Map<string, Script>();
@@ -135,6 +136,7 @@ function setup(
     DesktopAwsCloud.of({
       getState: Effect.sync(() => aws),
       refresh: Effect.sync(() => aws),
+      preferProbeProfiles: (names) => Effect.sync(() => void preferred.push(names)),
       configure: Effect.void,
       subscribe: () => Effect.void,
       profileOf: () => Effect.succeed({ name: "ahrena-workstation", region: "us-east-1" }),
@@ -248,6 +250,7 @@ function setup(
   });
   return {
     open,
+    preferred,
     events,
     spawned,
     killed,
@@ -284,6 +287,20 @@ const run = <A, E>(
 };
 
 describe("#520/AC-1 #521/AC-2 the machines of a refreshed state", () => {
+  it.live("#771/AC-4 hands each machine's own profile to the session probe", () =>
+    run({ session: "valid" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        const state = yield* ssm.refresh;
+        assert.include(h.preferred.at(-1) ?? [], "ahrena-workstation");
+        assert.deepEqual(
+          machine(state, "mj-workstation")?.ports.map((port) => port.localPort),
+          [14720],
+        );
+      }),
+    ),
+  );
+
   it.live(
     "#520/AC-1 lists Workstation once, skips its ssh block and lists lab from ssh config",
     () =>

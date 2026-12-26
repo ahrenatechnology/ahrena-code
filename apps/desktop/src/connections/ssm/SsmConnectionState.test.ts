@@ -9,7 +9,7 @@ import type {
 
 import {
   deriveConnection,
-  LOG_PATTERNS,
+  outputTail,
   reasonFromBytes,
   type CloudLookup,
   type DeriveInput,
@@ -348,7 +348,6 @@ describe("#444/AC-4 the patterns, only in the bytes the run wrote", () => {
   ];
 
   it("#444/AC-4 each pattern of the list maps to its reason; nothing matched is exit-code", () => {
-    assert.equal(LOG_PATTERNS.length, 5);
     const earlier = "earlier run: nothing here\n";
     for (const [line, want] of samples) {
       assert.equal(reasonFromBytes(bytes(`${earlier}${line}\n`), earlier.length), want, line);
@@ -375,7 +374,7 @@ describe("#444/AC-4 the patterns, only in the bytes the run wrote", () => {
   it("#444/AC-4 only the last part of a long run is searched", () => {
     const head = "Permission denied (publickey).\n";
     const filler = "x".repeat(64);
-    assert.equal(reasonFromBytes(bytes(head + filler), 0, filler.length), "exit-code");
+    assert.equal(reasonFromBytes(bytes(head + filler), 0, null, filler.length), "exit-code");
     assert.equal(reasonFromBytes(bytes(head + filler), 0), "key-refused");
   });
 });
@@ -531,5 +530,90 @@ describe("#445/AC-2 one state when the session a live tunnel started with has ex
     ).map((line) => line.label);
     assert.isTrue(tray.some((line) => line.includes("SSO expired")));
     assert.isFalse(tray.some((line) => line.includes("did not stop")));
+  });
+});
+
+describe("#771/AC-2 the ProxyCommand's output", () => {
+  const bytes = (lines: ReadonlyArray<string>) => new TextEncoder().encode(`${lines.join("\n")}\n`);
+  const KEX = "kex_exchange_identification: Connection closed by remote host";
+
+  it.each([
+    "SSO expirado \u2014 abrindo o login no navegador...",
+    "SSO expirado e o ultimo login nao foi concluido. Rode: aws sso login --profile acme-dev",
+    "login SSO nao concluido",
+    "SSO continua invalido",
+  ])("#771/AC-4 %s is the AWS login, also when ssh then reports the closed proxy", (line) => {
+    assert.equal(reasonFromBytes(bytes([line]), 0, 1), "sso-expired");
+    assert.equal(
+      reasonFromBytes(bytes([line, KEX, "Connection closed by UNKNOWN port 65535"]), 0, 255),
+      "sso-expired",
+    );
+  });
+
+  it.each([
+    [KEX, 255],
+    ["Connection closed by UNKNOWN port 65535", 255],
+    ["/bin/sh: /home/dev/.ssh/acme-ssm-proxy.sh: No such file or directory", 255],
+  ] as const)("#771/AC-2 %s is a failed ProxyCommand", (line, exitCode) => {
+    assert.equal(reasonFromBytes(bytes([line]), 0, exitCode), "proxy-command-failed");
+  });
+
+  it("#771/AC-2 a line that only names a proxy is no cause without ssh's exit 255", () => {
+    assert.equal(reasonFromBytes(bytes(["using the proxy"]), 0, 1), "exit-code");
+  });
+
+  it("#771/AC-2 waiting for another connection's login is not by itself a failure of the login", () => {
+    const waiting = "login SSO ja em andamento em outra conexao \u2014 aguardando...";
+    assert.equal(
+      reasonFromBytes(bytes([waiting, "dev@host: Permission denied (publickey)."]), 0, 255),
+      "key-refused",
+    );
+  });
+
+  it("#771/AC-2 the tail keeps the last eight lines, each at most 200 characters", () => {
+    const lines = Array.from({ length: 12 }, (_, index) => `line ${index}`);
+    assert.deepEqual(outputTail(bytes(lines), 0), lines.slice(4));
+    assert.deepEqual(outputTail(bytes(["word ".repeat(100)]), 0)[0]?.length, 200);
+    assert.deepEqual(outputTail(bytes(["", "   "]), 0), []);
+  });
+
+  it("#771/AC-2 the tail holds no control sequence, identifier or token", () => {
+    const secret = "IQoJb3JpZ2luX2VjEXAMPLEexampleEXAMPLE0123456789";
+    const [line] = outputTail(
+      bytes([
+        "\u001b[31mfail\u001b[0m\u0007 111111111111 arn:aws:iam::111111111111:role/Admin " +
+          `AKIAABCDEFGHIJKLMNOP ${secret} mi-0123456789abcdef0 dev@10.0.0.7 ` +
+          "https://acme.awsapps.com/start/#/device?user_code=ABCD-EFGH ABCD-EFGH /Users/ada/.ssh/config",
+      ]),
+      0,
+    );
+    assert.equal(
+      line,
+      "fail <account> <arn> <access-key> <token> <target> <address> <url> <code> ~/.ssh/config",
+    );
+  });
+
+  it("#771/AC-2 the tail hides an SSM session id, and redacts only the start of a very long line", () => {
+    assert.deepEqual(
+      outputTail(bytes(["Starting session with SessionId: ada-0123456789abcdef0"]), 0),
+      ["Starting session with SessionId: <session>"],
+    );
+    const long = `${"a/".repeat(500_000)} 111111111111`;
+    assert.equal(outputTail(bytes([long]), 0)[0]?.length, 200);
+  });
+
+  it("#771/AC-2 an unmatched failure carries its tail to the view; a named one carries none", () => {
+    const failure = { at: "x", exitCode: 1, session: null, outputTail: ["last words"] };
+    const unmatched = deriveConnection(base({ failure: { ...failure, reason: "exit-code" } }));
+    assert.deepEqual(unmatched.view.lastError?.outputTail, ["last words"]);
+    const named = deriveConnection(base({ failure: { ...failure, reason: "key-refused" } }));
+    assert.notInclude(JSON.stringify(named.view), "last words");
+  });
+
+  it("#771/AC-4 a login the run's own output found expired offers login and start", () => {
+    const { view } = deriveConnection(
+      base({ failure: { reason: "sso-expired", at: "x", exitCode: 255, session: null } }),
+    );
+    assert.isTrue(view.actions.loginAndStart);
   });
 });

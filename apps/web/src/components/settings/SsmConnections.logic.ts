@@ -185,6 +185,7 @@ function reasonOf(
       return { kind: "key-refused" };
     case "core-not-answering":
       return { kind: "core-not-answering" };
+    case "proxy-command-failed":
     case "exit-code":
       return { kind: "exit-code", code: error.exitCode };
   }

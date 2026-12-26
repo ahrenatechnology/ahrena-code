@@ -3,7 +3,7 @@ import {
   DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH,
 } from "@t3tools/contracts";
 import type { MachineCommand, MachineEntry } from "./SsmMachinesFile.ts";
-import type { DetectedHost } from "./SsmSshDetect.ts";
+import { forwardedRemotePort, type DetectedHost } from "./SsmSshDetect.ts";
 
 export type MachineSource = "machines-json" | "ssh-config";
 
@@ -12,6 +12,7 @@ export interface MachineSpec {
   readonly label: string;
   readonly source: MachineSource;
   readonly port: number | null;
+  readonly remotePort: number | null;
   readonly start: MachineCommand & { readonly timeoutSeconds: number };
   readonly stop: MachineCommand | null;
   readonly profile: string | null;
@@ -41,6 +42,8 @@ export function buildMachines(input: {
   readonly sshPath: string;
   readonly savedTargets: ReadonlySet<string>;
   readonly takenIds: ReadonlySet<string>;
+  /** The flattened ssh config, which says where each forwarded port goes; null when there is none. */
+  readonly sshConfig?: string | null;
 }): {
   readonly machines: ReadonlyArray<MachineSpec>;
   readonly dropped: ReadonlyArray<DroppedReason>;
@@ -48,6 +51,8 @@ export function buildMachines(input: {
   const machines: MachineSpec[] = [];
   const dropped: DroppedReason[] = [];
   const used = new Set(input.takenIds);
+  const remotePortOf = (names: ReadonlyArray<string>, port: number | null) =>
+    port === null || !input.sshConfig ? null : forwardedRemotePort(input.sshConfig, names, port);
   const place = (spec: MachineSpec) => {
     if (used.has(spec.id)) dropped.push("id-collision");
     else if (machines.length >= MAX_MACHINES) dropped.push("too-many");
@@ -65,6 +70,7 @@ export function buildMachines(input: {
       label: entry.label,
       source: "machines-json",
       port: entry.port,
+      remotePort: remotePortOf(entry.start.argv, entry.port),
       start: entry.start,
       stop: entry.stop,
       profile: entry.cloudProfile,
@@ -82,6 +88,7 @@ export function buildMachines(input: {
       label: alias.slice(0, DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH),
       source: "ssh-config",
       port: host.port,
+      remotePort: remotePortOf([alias], host.port),
       start: {
         argv: [
           input.sshPath,

@@ -35,6 +35,7 @@ import {
   awsConfigPath,
   parseAwsConfig,
   type AwsConfig,
+  type AwsConfigProfile,
   type AwsConfigSession,
 } from "./AwsConfig.ts";
 import { readSsoCache, type SsoCacheReading } from "./AwsSsoCache.ts";
@@ -66,6 +67,11 @@ export class DesktopAwsCloud extends Context.Service<
     ) => Effect.Effect<void>;
     /** The profile the app signs a session's AWS calls with: the first one the config lists for it. */
     readonly profileOf: (sessionId: string) => Effect.Effect<AwsUsableProfile | null>;
+    /**
+     * The profiles this Mac's machines name, most preferred first: a session is checked with the
+     * first of them it holds, else with its first profile.
+     */
+    readonly preferProbeProfiles: (profiles: ReadonlyArray<string>) => Effect.Effect<void>;
   }
 >()("@t3tools/desktop/cloud/DesktopAwsCloud") {}
 
@@ -78,6 +84,7 @@ const DISABLED: DesktopAwsState = {
 };
 
 interface Probed {
+  readonly profile: string;
   readonly result: AwsProbeResult;
   readonly atMs: number;
 }
@@ -96,14 +103,31 @@ interface ActiveFlow {
 const EMPTY_CONFIG: AwsConfig = { sessions: [], outOfScope: [] };
 const NO_CACHE: SsoCacheReading = { exists: false, expiresAt: null };
 
+const probeProfileOf = (
+  session: AwsConfigSession,
+  preferred: ReadonlyArray<string>,
+): AwsConfigProfile | undefined => {
+  for (const name of preferred) {
+    const found = session.profiles.find((profile) => profile.name === name);
+    if (found !== undefined) return found;
+  }
+  return session.profiles[0];
+};
+
+/** Whether a cached token's end is known and behind `nowMs`. */
+const hasPassed = (expiresAt: string | null, nowMs: number): boolean =>
+  expiresAt !== null && Date.parse(expiresAt) <= nowMs;
+
 const entryOf = (
   session: AwsConfigSession,
   probe: Probed | undefined,
   cache: SsoCacheReading,
   flow: ActiveFlow | null,
   problem: DesktopAwsProblem | undefined,
+  nowMs: number,
 ): DesktopAwsSessionEntry => {
-  const state = sessionStateOf(probe?.result ?? null, cache.exists);
+  const ended = hasPassed(cache.expiresAt, nowMs);
+  const state = sessionStateOf(probe?.result ?? null, cache.exists, ended);
   const status =
     flow?.sessionId === session.name
       ? "signing-in"
@@ -112,23 +136,26 @@ const entryOf = (
         : state === "expired"
           ? "expired"
           : "signed-out";
-  const first = session.profiles[0];
-  const unreachable = state === "unknown" && probe !== undefined;
+  const checked = session.profiles.find((profile) => profile.name === probe?.profile);
+  const unchecked =
+    probe?.result === "unknown" && (status === "signed-out" || status === "expired");
+  // Kept after a failed check; never a passed time beside `valid`, nor a coming one beside `expired`.
+  const contradicts = (status === "valid" && ended) || (status === "expired" && !ended);
   return {
     id: session.name,
     setup: { startUrl: session.startUrl, region: session.region },
     status,
-    expiresAt: state === "valid" || state === "expired" ? cache.expiresAt : null,
+    expiresAt: state === "never" || contradicts ? null : cache.expiresAt,
     profiles: session.profiles.map((p) => ({
       name: p.name,
       accountId: p.accountId,
       roleName: p.roleName,
     })),
     activeProfile:
-      state === "valid" && first !== undefined
-        ? { accountId: first.accountId, roleName: first.roleName }
+      state === "valid" && checked !== undefined
+        ? { accountId: checked.accountId, roleName: checked.roleName }
         : null,
-    problem: problem ?? (unreachable && status === "signed-out" ? "unreachable" : null),
+    problem: problem ?? (unchecked ? "unreachable" : null),
   };
 };
 
@@ -167,6 +194,7 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
   let cliInfo: AwsCliInfo | null = null;
   let loaded = false;
   let flow: ActiveFlow | null = null;
+  let preferred: ReadonlyArray<string> = [];
   const probes = new Map<string, Probed>();
   const caches = new Map<string, SsoCacheReading>();
   const problems = new Map<string, DesktopAwsProblem>();
@@ -203,21 +231,22 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
   ) {
     const cache = yield* readCache(session);
     caches.set(session.name, cache);
-    const first = session.profiles[0];
+    const profile = probeProfileOf(session, preferred);
     const nowMs = yield* Clock.currentTimeMillis;
     const known = probes.get(session.name);
     // The probe stays the authority (the CLI may renew a token), but a token whose end has passed since
     // the last probe is looked at again at once, so a session that ended is not shown as valid.
     const endedSince = hasEndedSince(probes.get(session.name), cache, nowMs);
-    if (
-      first === undefined ||
-      (!force && !endedSince && known !== undefined && nowMs - known.atMs < PROBE_EVERY_MS)
-    )
-      return;
-    const probe = yield* cli.probe(first.name);
+    const fresh =
+      known !== undefined && known.profile === profile?.name && nowMs - known.atMs < PROBE_EVERY_MS;
+    if (profile === undefined || (!force && !endedSince && fresh)) return;
+    const probe = yield* cli.probe(profile.name);
+    // The CLI may have renewed the token while answering.
+    caches.set(session.name, yield* readCache(session));
     const stored = probes.get(session.name);
-    if (stored === undefined || stored.atMs <= nowMs)
-      probes.set(session.name, { result: probe.result, atMs: nowMs });
+    const superseded = probeProfileOf(session, preferred)?.name !== profile.name;
+    if (!superseded && (stored === undefined || stored.atMs <= nowMs))
+      probes.set(session.name, { profile: profile.name, result: probe.result, atMs: nowMs });
   });
 
   /** Reads the config, detects the CLI, and probes what is due. */
@@ -244,6 +273,7 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
       const problem = cliInfo.state === "missing" ? "cli-missing" : "cli-unsupported";
       return { ...DISABLED, problem } satisfies DesktopAwsState;
     }
+    const nowMs = yield* Clock.currentTimeMillis;
     return {
       status: flow === null ? "idle" : "signing-in",
       sessions: config.sessions.map((session) =>
@@ -253,6 +283,7 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
           caches.get(session.name) ?? NO_CACHE,
           flow,
           problems.get(session.name),
+          nowMs,
         ),
       ),
       outOfScope: config.outOfScope,
@@ -402,6 +433,16 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
   const reloadIfOn = enabled.pipe(
     Effect.flatMap((on) => (on && loaded ? reload(false) : Effect.void)),
   );
+  const preferProbeProfiles = Effect.fn("DesktopAwsCloud.preferProbeProfiles")(function* (
+    profiles: ReadonlyArray<string>,
+  ) {
+    const same =
+      profiles.length === preferred.length &&
+      profiles.every((name, index) => name === preferred[index]);
+    if (same) return;
+    preferred = [...profiles];
+    yield* reloadIfOn;
+  });
   // A missing config directory or a watch the platform refuses only means the file is not followed.
   const watchConfig = Effect.suspend(() =>
     fileSystem.watch(path.dirname(configPath())).pipe(
@@ -432,6 +473,7 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
     configure,
     subscribe,
     profileOf,
+    preferProbeProfiles,
   });
 });
 

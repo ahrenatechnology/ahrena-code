@@ -132,6 +132,7 @@ describe("searchSsmMachines", () => {
       // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the session is read, never signed in
       Layer.mock(DesktopAwsCloud)({
         getState: Effect.succeed(aws),
+        preferProbeProfiles: () => Effect.void,
         profileOf: () => Effect.succeed({ name: "acme-admin", region: null }),
       }),
       Layer.succeed(SsmMachineLister, {

@@ -43,6 +43,8 @@ export interface MachinesDeps {
   readonly home: string;
   readonly sshPath: string;
   readonly aws: Effect.Effect<DesktopAwsState>;
+  /** The profiles the machines name, so the session probe checks those. */
+  readonly preferProbeProfiles: (profiles: ReadonlyArray<string>) => Effect.Effect<void>;
   /** The one way a machine's session is signed in: today the app's own sign-in. */
   readonly login: (sessionId: string) => Effect.Effect<"valid" | "failed" | "timed-out">;
   readonly cancelLogin: (sessionId: string) => Effect.Effect<void>;
@@ -230,7 +232,11 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
         saved.flatMap((config) => ("targetId" in config ? [config.targetId] : [])),
       ),
       takenIds: new Set(saved.map((config) => config.id)),
+      sshConfig: lastSshText,
     });
+    yield* deps.preferProbeProfiles(
+      built.machines.flatMap((machine) => (machine.profile === null ? [] : [machine.profile])),
+    );
     const problem = listingProblem(reading, built.dropped);
     const issue =
       problem === null
@@ -273,6 +279,7 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
           label: spec.label,
           source: spec.source,
           port: spec.port,
+          remotePort: spec.remotePort,
           hasStop: spec.stop !== null,
           sourceUnreadable: unreadable.has(spec.source),
         },
@@ -282,7 +289,7 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
         failure: runtime.failure,
         probe: runtime.probe,
         assumedUp: runtime.assumedUp,
-        cloud: sessionId === null ? null : cloudLookup(aws, sessionId),
+        cloud: sessionId === null ? null : cloudLookup(aws, sessionId, now),
         now,
         memo: runtime.memo,
       });
@@ -358,6 +365,7 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
         at: when,
         exitCode: outcome.exitCode,
         session: null,
+        ...(outcome.outputTail === undefined ? {} : { outputTail: outcome.outputTail }),
       });
     } else if (step === "start" || outcome.status === "spawn-failed") {
       record(runtime, { reason: "exit-code", at: when, exitCode: null, session: null });

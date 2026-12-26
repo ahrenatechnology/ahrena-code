@@ -114,3 +114,27 @@ export function detectSsmHosts(
   }
   return hosts;
 }
+
+/**
+ * The remote port of the `LocalForward` on `localPort`, in a `Host` block that literally names one
+ * of `names`: the argv of a start command, or a detected host's alias.
+ */
+export function forwardedRemotePort(
+  text: string,
+  names: ReadonlyArray<string>,
+  localPort: number,
+): number | null {
+  let named = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = lineOf(raw);
+    if (line === null) continue;
+    if (line.keyword === "host")
+      named = line.value.split(/\s+/).some((alias) => names.includes(alias));
+    else if (line.keyword === "match") named = false;
+    else if (named && line.keyword === "localforward") {
+      const forward = forwardOf(line.value);
+      if (forward.ok && forward.localPort === localPort) return forward.remotePort;
+    }
+  }
+  return null;
+}
