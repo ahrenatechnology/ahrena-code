@@ -3,6 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { FRAMEWORK_REVISION } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -136,6 +138,14 @@ const play = Effect.fnUntraced(function* (
     readonly checks?: (steps: ReadonlyArray<string>) => "success" | "failure" | "none";
     /** The budget's rows, shared by the runs given the same one. */
     readonly rounds?: ArgosRoundStore["Service"];
+    /** The budget itself, for a test that asks it what it still holds after the run. */
+    readonly budget?: ArgosRounds.ArgosRounds["Service"];
+    /** Steps whose agent turn ends in failure. */
+    readonly fails?: (step: string) => boolean;
+    /** What else happens while a step's agent is at work. */
+    readonly during?: (step: string) => Effect.Effect<void>;
+    /** The run is cancelled once this step's agent is at work, which never ends by itself. */
+    readonly cancelAt?: string;
   } = {},
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -163,10 +173,13 @@ const play = Effect.fnUntraced(function* (
   const launched = new Map<string, unknown>();
   const outputs = new Map<string, Schema.Json>();
   let commit = 0;
+  const atWork = yield* Deferred.make<void>();
+  const stepOf = new Map<string, string>();
   const agents = WorkflowAgents.of({
     start: (turn) =>
       Effect.sync(() => {
         const { step } = turn.origin;
+        stepOf.set(turn.key, step);
         if (!outputs.has(turn.key)) {
           steps.push(step);
           prompts.set(step, turn.prompt);
@@ -177,12 +190,19 @@ const play = Effect.fnUntraced(function* (
         return { threadId: turn.thread ?? turn.key, turnId: turn.key };
       }),
     result: (turn) =>
-      Effect.sync(() => ({
-        ending: "completed" as const,
-        detail: "",
-        reply: "",
-        output: outputs.get(turn.turnId) ?? null,
-      })),
+      Effect.suspend(() => {
+        const step = stepOf.get(turn.turnId) ?? "";
+        const during = options.during?.(step) ?? Effect.void;
+        const ended = {
+          ending: options.fails?.(step) ? ("failed" as const) : ("completed" as const),
+          detail: "",
+          reply: "",
+          output: outputs.get(turn.turnId) ?? null,
+        };
+        return step === options.cancelAt
+          ? Effect.andThen(Deferred.succeed(atWork, undefined), Effect.never)
+          : Effect.as(during, ended);
+      }),
     interrupt: () => Effect.succeed("ended" as const),
   });
   const forge = WorkflowForge.of({
@@ -215,9 +235,11 @@ const play = Effect.fnUntraced(function* (
     Layer.provide(Layer.succeed(WorkflowAgents, agents)),
     Layer.provide(Layer.succeed(WorkflowForge, forge)),
     Layer.provide(
-      ArgosRounds.layer.pipe(
-        Layer.provide(Layer.succeed(ArgosRoundStore, options.rounds ?? inMemoryRoundStore())),
-      ),
+      options.budget === undefined
+        ? ArgosRounds.layer.pipe(
+            Layer.provide(Layer.succeed(ArgosRoundStore, options.rounds ?? inMemoryRoundStore())),
+          )
+        : Layer.succeed(ArgosRounds.ArgosRounds, options.budget),
     ),
     Layer.provide(database),
     Layer.provide(NodeCrypto.layer),
@@ -226,6 +248,10 @@ const play = Effect.fnUntraced(function* (
     const workflows = yield* Workflows.Workflows;
     const { runId } = yield* workflows.start(workflow, input, { idempotencyKey: "one" });
     const answered = new Set<string>();
+    if (options.cancelAt !== undefined) {
+      yield* Deferred.await(atWork);
+      yield* workflows.cancel(runId);
+    }
     while (true) {
       const run = yield* workflows.waitFor(
         runId,
@@ -1050,6 +1076,68 @@ flow("#704/AC-8 a fourth head is refused and escalated with the open findings", 
     });
     assert.strictEqual(change.run.status, "stopped");
     assert.deepStrictEqual(change.steps, ["change/1", "? escalation"]);
+  }),
+);
+
+/** A budget with one round left on `feat/7`, which the run under test claims. */
+const lastRound = Effect.gen(function* () {
+  const store = yield* reviewedElsewhere("feat/7", 91, 92);
+  return yield* ArgosRounds.ArgosRounds.pipe(
+    Effect.provide(ArgosRounds.layer.pipe(Layer.provide(Layer.succeed(ArgosRoundStore, store)))),
+  );
+});
+const another = {
+  repository: "me/app",
+  branch: "feat/7",
+  headSha: sha(93),
+  source: "codex",
+};
+const inLens = "review/1/lens/ahrena-engineering-quality:reviewing-diffs";
+
+/** Another path gets the last round, and not because the run's claim had expired. */
+const assertRoundFree = Effect.fnUntraced(function* (budget: ArgosRounds.ArgosRounds["Service"]) {
+  assert.isBelow(yield* Clock.currentTimeMillis, 60 * 60 * 1000);
+  assert.deepStrictEqual(yield* budget.claim(another), { granted: true, round: 3 });
+});
+
+flow("#704/AC-8 a run cancelled after its claim gives the round back", () =>
+  Effect.gen(function* () {
+    const budget = yield* lastRound;
+    const { run, steps } = yield* play("review-change", pullRequest, { budget, cancelAt: inLens });
+    assert.strictEqual(run.status, "cancelled", run.detail ?? "");
+    assert.include(steps, inLens);
+    yield* assertRoundFree(budget);
+  }),
+);
+
+flow("#704/AC-8 a run that fails after its claim gives the round back", () =>
+  Effect.gen(function* () {
+    const budget = yield* lastRound;
+    const { run } = yield* play("review-change", pullRequest, {
+      budget,
+      fails: (step) => step === inLens,
+    });
+    assert.strictEqual(run.status, "paused", run.detail ?? "");
+    yield* assertRoundFree(budget);
+  }),
+);
+
+flow("#704/AC-8 a run waiting on its review keeps its round", () =>
+  Effect.gen(function* () {
+    const budget = yield* lastRound;
+    const whileWaiting: Array<boolean> = [];
+    const { run } = yield* play("review-change", pullRequest, {
+      budget,
+      during: (step) =>
+        step === inLens
+          ? budget.claim(another).pipe(
+              Effect.tap((grant) => Effect.sync(() => whileWaiting.push(grant.granted))),
+              Effect.orDie,
+            )
+          : Effect.void,
+    });
+    assert.strictEqual(run.status, "completed", run.detail ?? "");
+    assert.deepStrictEqual(whileWaiting, [false]);
   }),
 );
 

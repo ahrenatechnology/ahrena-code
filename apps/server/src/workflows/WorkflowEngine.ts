@@ -1482,6 +1482,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         Effect.gen(function* () {
           if (!(yield* store.runEnded(runId, "cancelled", reason ?? null, null))) return false;
           if (engine !== undefined) yield* withEngine(engine.interrupt(runId));
+          yield* rounds.releaseRun(runId);
           yield* ended(runId);
           yield* placesFreed;
           return true;

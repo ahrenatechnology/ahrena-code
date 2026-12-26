@@ -2,6 +2,7 @@
 // here before it does, and publishes its verdict here after.
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Random from "effect/Random";
@@ -33,13 +34,15 @@ export const RoundGrantSchema = Schema.Union([
   }),
 ]);
 
-export interface HeadKey extends BudgetKey {
-  readonly headSha: string;
-}
+/** How long a claim nobody publishes or releases holds its round. */
+const HELD_CLAIM_TTL = Duration.hours(1);
 
-export interface Claim extends HeadKey {
+export interface Claim extends BudgetKey {
+  readonly headSha: string;
   /** Who asks: `workflow`, `claude-code`, `codex`... */
   readonly source: string;
+  /** The workflow run a claim is for, so the engine can release it when the run leaves it. */
+  readonly runId?: string | undefined;
 }
 
 export interface Verdict extends Claim {
@@ -58,12 +61,17 @@ export interface BudgetStatus {
 export class ArgosRounds extends Context.Service<
   ArgosRounds,
   {
-    /** Ask before reviewing a head. A granted head holds its round until published or released. */
+    /**
+     * Ask before reviewing a head. A granted head holds its round until it is published or
+     * released, and for `HELD_CLAIM_TTL` at most.
+     */
     readonly claim: (claim: Claim) => Effect.Effect<RoundGrant, ArgosRoundStoreError>;
     /** Record a head's verdict. Refused, and not recorded, when the budget has no round for it. */
     readonly publish: (verdict: Verdict) => Effect.Effect<RoundGrant, ArgosRoundStoreError>;
-    /** Give back the round of a claimed head whose review settled nothing. */
-    readonly release: (head: HeadKey) => Effect.Effect<void, ArgosRoundStoreError>;
+    /** Give back the round the claimer holds for a head whose review settled nothing. */
+    readonly release: (claim: Claim) => Effect.Effect<void, ArgosRoundStoreError>;
+    /** Give back every round a workflow run still holds: it paused, ended or was cancelled. */
+    readonly releaseRun: (runId: string) => Effect.Effect<void>;
     /** A person's act: only the client-only RPC may call it, never MCP or a workflow. */
     readonly reset: (
       input: BudgetKey & { readonly by: string },
@@ -84,6 +92,7 @@ export const unavailable = ArgosRounds.of({
   claim: unwired,
   publish: unwired,
   release: unwired,
+  releaseRun: Effect.fn("ArgosRounds.releaseNone")(() => Effect.void),
   reset: unwired,
   status: unwired,
 });
@@ -105,8 +114,12 @@ const published = ({ rounds, resets }: BudgetRecord): ReadonlyArray<ArgosRound> 
 interface Held {
   readonly headSha: string;
   readonly source: string;
+  readonly runId: string | undefined;
   readonly reviewedAt: string;
 }
+
+/** One claim per claimer and head, so releasing one leaves another claimer's in place. */
+const holderOf = ({ headSha, source, runId }: Claim) => `${runId ?? source}\n${headSha}`;
 
 /**
  * The record a claim is judged against: the published rounds, and one for each head still being
@@ -115,9 +128,15 @@ interface Held {
 const withHeld = (record: BudgetRecord, held: ReadonlyArray<Held>): BudgetRecord => {
   const rounds = published(record);
   const findings = rounds.at(-1)?.findings ?? [];
-  const pending = held
+  const pending = [...new Map(held.map((claim) => [claim.headSha, claim])).values()]
     .filter((claim) => !rounds.some((round) => round.headSha === claim.headSha))
-    .map((claim): ArgosRound => ({ ...claim, verdict: "comment", findings }));
+    .map(({ headSha, source, reviewedAt }): ArgosRound => ({
+      headSha,
+      source,
+      reviewedAt,
+      verdict: "comment",
+      findings,
+    }));
   return { rounds: [...rounds, ...pending], resets: [] };
 };
 
@@ -161,20 +180,32 @@ const make = Effect.gen(function* () {
     held.set(idOf(key), claims);
     return claims;
   };
+  /** The claims still holding a round on `key`; the expired ones are dropped. */
+  const liveOn = Effect.fnUntraced(function* (key: BudgetKey) {
+    const claims = heldOn(key);
+    const at = DateTime.toEpochMillis(yield* DateTime.now);
+    for (const [holder, claim] of claims) {
+      if (at - Date.parse(claim.reviewedAt) >= Duration.toMillis(HELD_CLAIM_TTL)) {
+        claims.delete(holder);
+      }
+    }
+    return claims;
+  });
   const now = Effect.map(DateTime.now, DateTime.formatIso);
 
   const claim = Effect.fn("ArgosRounds.claim")(function* (input: Claim) {
     const key = normalized(input);
-    const { headSha, source } = input;
+    const { headSha, source, runId } = input;
+    const holder = holderOf(input);
     return yield* alone(
       key,
       Effect.gen(function* () {
-        const claims = heldOn(key);
+        const claims = yield* liveOn(key);
         const grant = yield* store.transact(key, (record) => ({
           result: roundFor(withHeld(record, [...claims.values()]), headSha),
         }));
-        if (grant.granted && !claims.has(headSha)) {
-          claims.set(headSha, { headSha, source, reviewedAt: yield* now });
+        if (grant.granted && !claims.has(holder)) {
+          claims.set(holder, { headSha, source, runId, reviewedAt: yield* now });
         }
         return grant;
       }),
@@ -187,8 +218,8 @@ const make = Effect.gen(function* () {
     return yield* alone(
       key,
       Effect.gen(function* () {
-        const claims = heldOn(key);
-        const reviewedAt = claims.get(headSha)?.reviewedAt ?? (yield* now);
+        const claims = yield* liveOn(key);
+        const reviewedAt = claims.get(holderOf(input))?.reviewedAt ?? (yield* now);
         const round = { headSha, source, verdict, findings, reviewedAt };
         const grant = yield* store.transact(key, (record): BudgetDecision<RoundGrant> => {
           // Another process may have filled the budget since this head was claimed here, so
@@ -201,18 +232,31 @@ const make = Effect.gen(function* () {
             : { result: open };
         });
         if (!grant.granted) return grant;
-        claims.delete(headSha);
+        // The head is saved now, so nobody's claim on it holds anything more.
+        for (const [holder, claim] of claims) {
+          if (claim.headSha === headSha) claims.delete(holder);
+        }
         return grant;
       }),
     );
   });
 
-  const release = Effect.fn("ArgosRounds.release")(function* (input: HeadKey) {
+  const release = Effect.fn("ArgosRounds.release")(function* (input: Claim) {
     const key = normalized(input);
     yield* alone(
       key,
-      Effect.sync(() => void heldOn(key).delete(input.headSha)),
+      Effect.sync(() => void heldOn(key).delete(holderOf(input))),
     );
+  });
+
+  const releaseRun = Effect.fn("ArgosRounds.releaseRun")(function* (runId: string) {
+    yield* Effect.sync(() => {
+      for (const claims of held.values()) {
+        for (const [holder, claim] of claims) {
+          if (claim.runId === runId) claims.delete(holder);
+        }
+      }
+    });
   });
 
   const reset = Effect.fn("ArgosRounds.reset")(function* (
@@ -238,7 +282,7 @@ const make = Effect.gen(function* () {
     } satisfies BudgetStatus;
   });
 
-  return ArgosRounds.of({ claim, publish, release, reset, status });
+  return ArgosRounds.of({ claim, publish, release, releaseRun, reset, status });
 });
 
 export const layer = Layer.effect(ArgosRounds, make);

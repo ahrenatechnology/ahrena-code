@@ -28,6 +28,10 @@ const spend = Effect.fnUntraced(function* (input: ReviewRoundInput) {
   const rounds = yield* ArgosRounds.ArgosRounds;
   const head = { repository, branch, headSha, source: yield* caller };
   if (action === "claim") return yield* rounds.claim(head);
+  if (action === "release") {
+    yield* rounds.release(head);
+    return yield* status(input);
+  }
   if (verdict === undefined || findings === undefined) {
     return yield* refused("`publish` needs the `verdict` and the `findings`, empty when clean.");
   }

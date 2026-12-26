@@ -99,6 +99,18 @@ it.effect("#704/AC-8 a claim released unpublished gives its round back", () =>
   }).pipe(Effect.provide(layer())),
 );
 
+it.effect("#704/AC-8 a claim not published within an hour stops counting", () =>
+  Effect.gen(function* () {
+    const rounds = yield* ArgosRounds.ArgosRounds;
+    for (const n of [1, 2]) yield* reviewed(n);
+    yield* rounds.claim(head(3));
+    yield* TestClock.adjust("59 minutes");
+    assert.isFalse((yield* rounds.claim(head(4))).granted);
+    yield* TestClock.adjust("1 minute");
+    assert.deepStrictEqual(yield* rounds.claim(head(4)), { granted: true, round: 3 });
+  }).pipe(Effect.provide(layer())),
+);
+
 it.effect("#704/AC-8 one repository under two spellings has one budget", () =>
   Effect.gen(function* () {
     const rounds = yield* ArgosRounds.ArgosRounds;

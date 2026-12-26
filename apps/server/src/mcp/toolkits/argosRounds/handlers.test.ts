@@ -125,12 +125,26 @@ it.effect("#704/AC-8 the round is recorded under the caller's provider, not one 
   }).pipe(Effect.provide(layerRounds())),
 );
 
-it("#704/AC-8 no agent tool resets or releases the budget", () => {
+it.effect("#704/AC-8 a caller releases its own claim, and no other caller's", () =>
+  Effect.gen(function* () {
+    yield* reviewed(1, "codex");
+    yield* reviewed(2, "codex");
+    const third = { ...branch, headSha: sha(3) };
+    const fourth = { action: "claim", ...branch, headSha: sha(4) } as const;
+    yield* call({ action: "claim", ...third }, agent("claudeAgent"));
+    yield* call({ action: "release", ...third }, agent("codex"));
+    assert.deepInclude(yield* call(fourth), { granted: false });
+    assert.deepInclude(yield* call({ action: "release", ...third }, agent("claudeAgent")), {
+      used: 2,
+    });
+    assert.deepStrictEqual(yield* call(fourth), { granted: true, round: 3 });
+  }).pipe(Effect.provide(layerRounds())),
+);
+
+it("#704/AC-8 no agent tool resets the budget", () => {
   assert.deepStrictEqual(Object.keys(ArgosRoundsToolkit.tools), ["ahrena_review_round"]);
   const decode = Schema.decodeUnknownSync(ReviewRoundInput);
-  for (const action of ["reset", "release"]) {
-    assert.throws(() => decode({ action, ...branch }));
-  }
+  assert.throws(() => decode({ action: "reset", ...branch }));
   const publish = {
     action: "publish",
     ...branch,

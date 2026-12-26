@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import * as ArgosRounds from "../../argosRounds/ArgosRounds.ts";
 import { Finding } from "../../argosRounds/finding.ts";
 import { MAX_ARGOS_ROUNDS } from "../../argosRounds/roundBudget.ts";
-import { step, stop } from "../workflow.ts";
+import { RunContext, step, stop } from "../workflow.ts";
 import { agent, ask } from "../workflowAgent.ts";
 
 /** How long a question waits on a person before the run goes on as if it was refused. */
@@ -83,12 +83,15 @@ export const listed = (findings: ReadonlyArray<Finding>): string =>
 // The helpers here and in delivery.ts are untraced: a run waits for days and replays, so a span
 // around one would measure neither.
 export const review = Effect.fnUntraced(function* (at: string, target: ReviewTarget) {
+  const { runId } = yield* RunContext;
   const head = {
     repository: target.repository,
     branch: target.branch,
     headSha: target.headSha,
     source: "workflow",
+    runId,
   };
+  // The engine releases the claim if the run pauses, ends or is cancelled before `record`.
   const claimed = yield* step(
     `${at}/claim`,
     { returns: ArgosRounds.RoundGrantSchema },

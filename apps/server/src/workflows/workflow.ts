@@ -84,6 +84,8 @@ export class RunContext extends Context.Service<
     readonly placeLeft: (name: string) => Effect.Effect<void>;
     /** Hands out the places a pause gave back. */
     readonly placesFreed: Effect.Effect<void>;
+    /** Gives back the Argos rounds the run holds, unpublished, when it pauses. */
+    readonly roundsFreed: Effect.Effect<void>;
   }
 >()("ahrena-code/workflows/workflow/RunContext") {}
 
@@ -230,7 +232,9 @@ export const journaled = <A, I, E>(
       Effect.tapError((error) =>
         Effect.andThen(
           run.store.stepEnded(run.runId, name, "failed", error.reason),
-          Effect.andThen(run.store.runPaused(run.runId, error.message, held), run.placesFreed),
+          run.store
+            .runPaused(run.runId, error.message, held)
+            .pipe(Effect.andThen(run.roundsFreed), Effect.andThen(run.placesFreed)),
         ),
       ),
       (attempt) => Effect.andThen(unlessPaused, attempt),
@@ -889,9 +893,9 @@ export interface WorkflowDefinition<P = never, A = unknown> {
   /** Types only: what a run is started with and what it returns, for `start` and `invoke`. */
   readonly "~types"?: { readonly payload: (payload: P) => void; readonly returns: A };
   readonly name: string;
-  /** Names it had before, which still start it. No file may take one. */
   /** The name the screen shows. */
   readonly label?: string | undefined;
+  /** Names it had before, which still start it. No file may take one. */
   readonly aliases?: ReadonlyArray<string>;
   readonly version: number;
   readonly payload: Schema.Codec<unknown, unknown>;
@@ -1232,13 +1236,16 @@ export const layerDefinition = (definition: WorkflowDefinition, engine: EngineWo
               if (link.current !== undefined) yield* link.current.placeLeft(runId, name);
             }),
             placesFreed: Effect.suspend(() => link.current?.placesFreed ?? Effect.void),
+            roundsFreed: rounds.releaseRun(runId),
           }),
         ),
       );
       yield* Activity.make({
         name: "run/end",
         execute: Effect.andThen(
-          store.runEnded(runId, outcome.outcome, outcome.reason ?? null, outcome.value),
+          store
+            .runEnded(runId, outcome.outcome, outcome.reason ?? null, outcome.value)
+            .pipe(Effect.andThen(rounds.releaseRun(runId))),
           // What it still held, as a run that stops inside `within` does, goes to the next.
           Effect.suspend(() => link.current?.placesFreed ?? Effect.void),
         ),
@@ -1257,7 +1264,9 @@ export const layerDefinition = (definition: WorkflowDefinition, engine: EngineWo
           : Effect.gen(function* () {
               const store = yield* WorkflowStore.WorkflowStore;
               const link = yield* EngineLink;
+              const rounds = yield* Effect.serviceOption(ArgosRounds.ArgosRounds);
               yield* store.runPaused(runId, text(Cause.squash(cause)));
+              if (Option.isSome(rounds)) yield* rounds.value.releaseRun(runId);
               if (link.current !== undefined) yield* link.current.placesFreed;
             }),
       ),
