@@ -117,7 +117,7 @@ export const DesktopSsmCloudState = Schema.Literals([
 export type DesktopSsmCloudState = typeof DesktopSsmCloudState.Type;
 
 /** How close to the cached `expiresAt` a session that still works reads as `expiring`. */
-export const AWS_SESSION_EXPIRING_MS = 15 * 60_000;
+const AWS_SESSION_EXPIRING_MS = 15 * 60_000;
 
 /** The one rule of `expiring`, for the SSM link and the IAM Identity Center row alike. */
 export const isAwsSessionExpiring = (expiresAt: string | null, nowMs: number): boolean => {

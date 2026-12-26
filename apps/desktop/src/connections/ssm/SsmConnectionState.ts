@@ -20,7 +20,7 @@ import * as DateTime from "effect/DateTime";
  */
 
 /** The closed list of patterns searched in a failed start's own record, in order. */
-export const LOG_PATTERNS: ReadonlyArray<readonly [RegExp, DesktopSsmReason]> = [
+const LOG_PATTERNS: ReadonlyArray<readonly [RegExp, DesktopSsmReason]> = [
   [/TargetNotConnected/, "ssm-agent-offline"],
   [/Could not resolve hostname/, "host-unknown"],
   [/Permission denied \(publickey/, "key-refused"],
