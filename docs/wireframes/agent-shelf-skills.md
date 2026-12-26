@@ -1,6 +1,6 @@
 # Wireframe: skills by specialty on the agent shelf
 
-Issue: #705, part of #702. Layer: wireframe. Round 2. Status: **awaiting approval** by the design owner.
+Issue: #705, part of #702. Layer: wireframe. Round 3. Status: **awaiting approval** by the design owner.
 
 This fixes structure, states and flow, not colour, type or motion. UI text is pt-BR; identifiers and
 this prose are English. Full page: [agent-shelf-skills.wireframe.html](agent-shelf-skills.wireframe.html)
@@ -10,6 +10,27 @@ this prose are English. Full page: [agent-shelf-skills.wireframe.html](agent-she
 
 Round 1 listed every loading agent inside the skill card, which breaks card alignment. The card now
 has two fixed lines, and the agent list moves to a side panel.
+
+## Change from round 2
+
+The design owner asked for the selected agent's skills to be listed where its description is. The
+`Agente selecionado` panel of the agents view now lists them. Nothing from round 2 is removed.
+
+## Skills in the selected agent panel
+
+- A total (`20 skills`), then `Sempre` and `Conforme o trabalho`, each with its count and the same hint
+  as the skill panel. An empty group is omitted. Rows are skill names, one line each, not controls.
+- Grouped by load, not by specialty: both panels then answer the same question the same way, and
+  Apollo would need seven specialty headings, although most names already say the language.
+- Order in the panel: header, description, `Ver prompt do agente`, skills, the two closing notes.
+- The portrait shrinks from 96px to 48px and sits beside the name and role, so skills show without
+  scrolling. This changes the existing panel and needs the owner's yes.
+- The panel takes the list's height and scrolls as a whole. The scroll region must be keyboard
+  focusable.
+- `Ahrena · compatibilidade` and `Auto` have no skills of their own and say so under `Skills`.
+  Every agent in the pinned catalog loads at least 3.
+- Narrow window: the agents view stays stacked as today (list, then panel), and the dialog body
+  scrolls to the skills. Selecting an agent does not swap the list away, unlike selecting a skill.
 
 ## Pattern: count on the card, list in the detail panel
 
@@ -40,7 +61,23 @@ Existing pieces: `Dialog`, `InputGroup`, `ahrena-agent-card`, the selected panel
 | ------------------------------------ | --------------------------------------------- |
 | ![Flow](agent-shelf-skills/flow.png) | ![Agents view](agent-shelf-skills/agents.png) |
 
-### Populated, nothing selected
+### Selected agent, worst case: Apollo, 20 skills (5 always, 15 by work)
+
+![Apollo selected](agent-shelf-skills/agent-skills.png)
+
+![Apollo panel, whole](agent-shelf-skills/agent-skills-full.png)
+
+### Selected entry with no skills: compatibility, Auto
+
+![Compatibility](agent-shelf-skills/agent-no-skills.png)
+
+![Auto](agent-shelf-skills/agent-auto.png)
+
+### Narrow window with an agent selected
+
+![Narrow agent](agent-shelf-skills/narrow-agent.png)
+
+### Skills view: populated, nothing selected
 
 ![Populated](agent-shelf-skills/populated.png)
 
