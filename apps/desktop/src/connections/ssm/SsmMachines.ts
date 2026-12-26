@@ -369,11 +369,15 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
     command: NonNullable<MachineSpec["stop"]>,
     spec: MachineSpec,
   ) {
-    const profiles = knownNames(yield* deps.aws);
+    const aws = yield* deps.aws;
     return yield* runMachineCommand({
       known: {
         hosts: spec.hostNames,
-        profiles: [...profiles, ...(spec.profile === null ? [] : [spec.profile])],
+        profiles: [
+          ...knownNames(aws),
+          ...aws.outOfScope,
+          ...(spec.profile === null ? [] : [spec.profile]),
+        ],
       },
       argv: command.argv,
       cwd: deps.home,

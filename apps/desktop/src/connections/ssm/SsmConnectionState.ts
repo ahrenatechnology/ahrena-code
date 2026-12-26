@@ -69,6 +69,9 @@ const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)
 
 /** Each shape that could identify an account, a machine or a person, or carry a credential. */
 const REDACTIONS: ReadonlyArray<readonly [RegExp, string]> = [
+  // A shell's trace of an assignment: the value is whatever the person's script holds.
+  [/\b(AWS_PROFILE=)(?:"[^"]*"|'[^']*'|\S+)/g, "$1<profile>"],
+  [/\b([A-Z_][A-Z0-9_]*=)(?!<profile>)(?:"[^"]*"|'[^']*'|\S+)/g, "$1<value>"],
   [/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "<url>"],
   [/\barn:[^\s"']+/g, "<arn>"],
   // An SSM session id starts with the signed-in user's name.
@@ -77,7 +80,11 @@ const REDACTIONS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b((?:password|passwd|secret|token)\s*[=:]\s*)[^\s<]\S*/gi, "$1<token>"],
   [/[^\s@'"(<]+@[^\s'":)>]+/g, "<address>"],
   // ssh's own messages name a host the desktop may not know, such as a jump host.
-  [/((?:resolve hostname|authenticated to|connect to host)\s+)(?!<)[^\s:]+/gi, "$1<host>"],
+  // An IPv6 literal is left whole for its own pattern: cut at its first colon, the rest would stay.
+  [
+    /((?:resolve hostname|authenticated to|connect to host|connecting to)\s+)(?!<|[0-9a-f]{0,4}:[0-9a-f]{0,4}:)[^\s:]+/gi,
+    "$1<host>",
+  ],
   [/(--profile(?:=|\s+)["']?)[^\s'"<]+/g, "$1<profile>"],
   [/(\bprofile \()[^)<]+(?=\))/g, "$1<profile>"],
   // Full or compressed, with a zone or an IPv4 tail; a clock time has neither shape.
@@ -85,6 +92,10 @@ const REDACTIONS: ReadonlyArray<readonly [RegExp, string]> = [
     /(?<![\w:.])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:(?:[0-9a-f]{1,4}:){0,6}(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9a-f]{1,4}))?)(?:%[\w.-]+)?(?!\w|:[0-9a-f:])/gi,
     "<ip>",
   ],
+  // AWS's private host name carries the private IPv4 address.
+  [/\bip-(?:\d{1,3}-){3}\d{1,3}(?:\.[\w-]+)*/g, "<host>"],
+  // Any dotted name ending in letters. A file name has the same shape and is hidden with it.
+  [/(?<![\w-])(?:[\w-]+\.)+[a-z]{2,63}(?![\w-])/gi, "<host>"],
   [/\bm?i-[0-9a-f]{8,17}\b/g, "<target>"],
   [/(?<!\d)\d{12}(?!\d)/g, "<account>"],
   [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "<ip>"],

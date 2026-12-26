@@ -65,6 +65,11 @@ if ((process.env.AWS_SSM_START_SESSION_RESPONSE ?? "").includes("exit-3")) {
   grandchild.kill();
   process.exit(3);
 }
+if ((process.env.AWS_SSM_START_SESSION_RESPONSE ?? "").includes("exit-9")) {
+  console.error("no credentials for static-keys");
+  grandchild.kill();
+  process.exit(9);
+}
 console.log("READY");
 setInterval(() => {}, 1000);
 `;
@@ -148,7 +153,7 @@ const awsState = (status: SessionStatus, signingIn = false): DesktopAwsState => 
       problem: null,
     },
   ],
-  outOfScope: [],
+  outOfScope: ["static-keys"],
   flow: signingIn ? { sessionId: "acme", step: "device-code", deviceCode: null } : null,
   problem: null,
 });
@@ -570,6 +575,21 @@ describe("#444/AC-4 a tunnel that ends on its own", () => {
           assert.equal(yield* ssm.heldOutputBytes, 0);
         }),
       ),
+  );
+});
+
+describe("#771/AC-2 a tunnel's unmatched output", () => {
+  it.live("#771/AC-2 carries no name of a profile outside SSO", () =>
+    run({ initial: [portForward], startSessionId: "exit-9", probeAs: "outside" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(jobIs("api", "failed"));
+        assert.deepEqual(view(yield* ssm.getState, "api")?.lastError?.outputTail, [
+          "no credentials for <profile>",
+        ]);
+      }),
+    ),
   );
 });
 

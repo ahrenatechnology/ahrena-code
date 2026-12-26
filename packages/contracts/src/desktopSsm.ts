@@ -150,7 +150,8 @@ export const DESKTOP_SSM_OUTPUT_LINE_LENGTH = 200;
 /**
  * Codes only, but for `outputTail`: the last lines of an `exit-code` or `proxy-command-failed` run
  * (the latter may rest on a heuristic), bounded, with control sequences, identifiers, addresses,
- * tokens and the known or announced host and AWS profile names redacted by the desktop.
+ * tokens, dotted host-like names, environment values and the known or announced host and AWS
+ * profile names redacted by the desktop.
  */
 export const DesktopSsmError = Schema.Struct({
   reason: DesktopSsmReason,

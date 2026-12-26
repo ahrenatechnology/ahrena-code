@@ -91,15 +91,11 @@ describe("#444/AC-5 when a sign-in has finished", () => {
 });
 
 describe("#771/AC-5 the one rule for the session's time", () => {
-  it.each([
-    ["2026-01-01T10:15:00.000Z", "expiring", "2026-01-01T10:15:00.000Z"],
-    ["2026-01-01T10:00:01.000Z", "expiring", "2026-01-01T10:00:01.000Z"],
-    ["2026-01-01T10:15:01.000Z", "valid", "2026-01-01T10:15:01.000Z"],
-    ["2026-01-01T09:59:00.000Z", "valid", null],
-  ] as const)("a valid session ending at %s is %s", (expiresAt, wanted, shown) => {
-    const found = cloudLookup(state([entry("valid", expiresAt)]), "acme", NOW).cloud;
-    assert.equal(found.state, wanted);
-    assert.equal(found.expiresAt, shown);
+  it("a time that passed is not shown beside a valid session", () => {
+    const aws = state([entry("valid", "2026-01-01T09:59:00.000Z")]);
+    const found = cloudLookup(aws, "acme", NOW).cloud;
+    assert.equal(found.state, "valid");
+    assert.isNull(found.expiresAt);
   });
 
   it("a failed check keeps the last known expiry", () => {

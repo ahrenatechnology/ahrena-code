@@ -633,6 +633,57 @@ describe("#771/AC-2 the ProxyCommand's output", () => {
       "no credentials for acme-prod, not for acme-production",
       "no credentials for <profile>, not for acme-production",
     ],
+    [
+      "an AWS private DNS name",
+      "connecting to ip-10-0-1-23.ec2.internal on 22",
+      "connecting to <host> on 22",
+    ],
+    ["a bare AWS private host name", "no route from ip-10-0-1-23", "no route from <host>"],
+    [
+      "the host ssh -v is connecting to",
+      "debug1: Connecting to db01.corp.example [10.0.0.7] port 22.",
+      "debug1: Connecting to <host> [<ip>] port 22.",
+    ],
+    [
+      "a single-label host ssh -v is connecting to",
+      "debug1: Connecting to jumpbox [10.0.0.7] port 22.",
+      "debug1: Connecting to <host> [<ip>] port 22.",
+    ],
+    [
+      "a dotted host name in any message",
+      "tunnel via bastion.local, then 10.0.0.7.nip.io and my_db.corp.example.",
+      "tunnel via <host>, then <host> and <host>.",
+    ],
+    [
+      "the AWS profile variable",
+      "+ export AWS_PROFILE=beta-admin",
+      "+ export AWS_PROFILE=<profile>",
+    ],
+    [
+      "a quoted AWS profile variable",
+      '+ AWS_PROFILE="beta admin" aws sso login',
+      "+ AWS_PROFILE=<profile> aws sso login",
+    ],
+    [
+      "any environment value",
+      "+ AWS_SESSION_TOKEN=abc123 AWS_REGION='us east' _HOST=db01 run",
+      "+ AWS_SESSION_TOKEN=<value> AWS_REGION=<value> _HOST=<value> run",
+    ],
+    [
+      "an IPv6 address ssh names as the host",
+      "debug1: Connecting to 2001:db8::5 [2001:db8::5] port 22.",
+      "debug1: Connecting to <ip> [<ip>] port 22.",
+    ],
+    [
+      "nothing in a line without an identifier",
+      "kex_exchange_identification: Connection closed by remote host",
+      "kex_exchange_identification: Connection closed by remote host",
+    ],
+    [
+      "nothing in the script's own line",
+      "SSO expirado. Login SSO nao concluido (e.g. timeout).",
+      "SSO expirado. Login SSO nao concluido (e.g. timeout).",
+    ],
   ])("#771/AC-2 the tail hides %s", (_, line, expected) => {
     assert.deepEqual(outputTail(bytes([line]), 0, known), [expected]);
   });

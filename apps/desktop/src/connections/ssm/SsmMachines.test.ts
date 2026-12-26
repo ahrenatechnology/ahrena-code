@@ -94,7 +94,7 @@ const awsState = (status: "valid" | "expired" | "signed-out"): DesktopAwsState =
       problem: null,
     },
   ],
-  outOfScope: [],
+  outOfScope: ["static-keys"],
   flow: null,
   problem: null,
 });
@@ -378,14 +378,14 @@ describe("#771/AC-1 every port a machine's tunnel forwards", () => {
         forwarding(h);
         h.scripts.set(START.join(" "), {
           exitCode: 7,
-          stderr: "odd: ahrena-workstation.example via ahrena-tunnel\n",
+          stderr: "odd: ahrena-workstation via ahrena-tunnel for static-keys\n",
         });
         const { ssm, until } = yield* h.open;
         yield* ssm.refresh;
         yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
         yield* until(jobIs("mj-workstation", "failed"));
         const shown = machine(yield* ssm.getState, "mj-workstation");
-        assert.deepEqual(shown?.lastError?.outputTail, ["odd: <host>.example via <host>"]);
+        assert.deepEqual(shown?.lastError?.outputTail, ["odd: <host> via <host> for <profile>"]);
       }),
     ),
   );

@@ -366,6 +366,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
         const output = outputBytes(runtime);
         const exitCode = Exit.isSuccess(exit) ? exit.value : null;
         const reason = reasonFromBytes(output, 0, exitCode);
+        const aws = yield* cloud.getState;
         recordFailure(runtime, {
           reason,
           at,
@@ -375,7 +376,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
             ? {
                 outputTail: outputTail(output, 0, {
                   hosts: [],
-                  profiles: [...knownNames(yield* cloud.getState)],
+                  profiles: [...knownNames(aws), ...aws.outOfScope],
                 }),
               }
             : {}),
