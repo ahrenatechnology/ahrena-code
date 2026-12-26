@@ -23,7 +23,24 @@ describe("built-in workflows list", () => {
     await expect
       .element(page.getByText("Takes an issue or a request through plan, build, review and merge."))
       .toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: /develop-issue/ }));
+    await userEvent.click(page.getByRole("button", { name: /Develop issue/ }));
     expect(opened).toEqual(["develop-issue"]);
+  });
+
+  it("#704/AC-1 names each one in the reader's language, else by the server's label, else by id", async () => {
+    await using _screen = await render(
+      <WorkflowBuiltInList
+        builtIns={[
+          { name: "develop-issue", label: "Develop issue", version: 1, payload: {} },
+          { name: "ship-release", label: "Ship a release", version: 1, payload: {} },
+          { name: "triage-inbox", version: 1, payload: {} },
+        ]}
+        onOpen={() => undefined}
+      />,
+      { locale: "pt-BR" },
+    );
+    await expect.element(page.getByText("Desenvolver issue", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Ship a release", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("triage-inbox", { exact: true })).toBeVisible();
   });
 });

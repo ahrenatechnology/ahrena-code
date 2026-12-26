@@ -14,6 +14,9 @@ const DESCRIPTIONS = new Map<string, string | Msg>([
   ["review-change", msg`Reviews a pull request, fixes what it finds and publishes the verdict.`],
 ]);
 
+/** Display names the client translates; any other built-in shows the server's label. */
+const NAMES = new Map<string, string | Msg>([["develop-issue", msg`Develop issue`]]);
+
 /** The workflows that ship with the server, above the files of one's own. */
 export function WorkflowBuiltInList({
   builtIns,
@@ -27,7 +30,9 @@ export function WorkflowBuiltInList({
   return (
     <ul className="divide-y rounded-lg border">
       {builtIns.map((builtIn) => {
-        const description = DESCRIPTIONS.get(startFormOf(builtIn.name) ?? builtIn.name);
+        const key = startFormOf(builtIn.name) ?? builtIn.name;
+        const displayName = NAMES.get(key);
+        const description = DESCRIPTIONS.get(key);
         return (
           <li key={builtIn.name}>
             <button
@@ -37,7 +42,9 @@ export function WorkflowBuiltInList({
             >
               <WorkflowIcon className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-mono text-sm">{builtIn.name}</span>
+                <span className="block truncate text-sm">
+                  {displayName === undefined ? (builtIn.label ?? builtIn.name) : m(displayName)}
+                </span>
                 {description === undefined ? null : (
                   <span className="block truncate text-xs text-muted-foreground">
                     {m(description)}

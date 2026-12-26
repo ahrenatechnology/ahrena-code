@@ -23352,6 +23352,7 @@
   "0afd32be8aaab27a": "Builds a data product in layers, one pull request each.",
   "1f1cc9ff7baec412": "Takes an issue or a request through plan, build, review and merge.",
   "4c75d112012b1cc0": "Reviews a pull request, fixes what it finds and publishes the verdict.",
+  "3469664234a5a011": "Develop issue",
   "5788f0f68483ef48": "Built-in",
   "ce090394867122c2": "Leave without saving? Your changes to this file are lost.",
   "b2b0196ed100a298": "Unsaved changes",
