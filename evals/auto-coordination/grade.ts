@@ -179,7 +179,7 @@ export const AutoTurnSchema = Schema.Struct({
 
 export type AutoTurn = typeof AutoTurnSchema.Type;
 
-/** For a case that grades the next calls: the list is required, so the CLI cannot answer with the null that fails it. */
+/** For a case that grades the next calls (#784): the list is required, so the CLI cannot answer with the null that fails it. */
 const ListedAutoTurnSchema = Schema.Struct({
   ...AutoTurnSchema.fields,
   nextToolCalls: NextCallsSchema,

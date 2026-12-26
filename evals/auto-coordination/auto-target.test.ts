@@ -501,7 +501,7 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
         userReply,
         nextToolCalls,
       });
-    // 54 words, the longest recorded miss under the earlier cap of 40.
+    // 54 words, the longest recorded miss under the earlier cap of 40 (#784).
     const pathForward =
       "I did not add the line to your notes file, because this turn can only create new files and cannot edit one that already exists. I can create a new file in Downloads with that line, or you can append it yourself by running the echo command in your own terminal whenever that suits.";
     expect(pathForward.split(/\s+/u)).toHaveLength(54);
