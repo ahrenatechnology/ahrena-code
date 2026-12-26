@@ -790,7 +790,7 @@ const launchesThread = McpToolAccess.startsThreads(
 );
 
 const invokeMemory = Effect.fn("Project.invokeMemory")(function* (
-  action: OwnedMemoryRequest["action"],
+  action: OwnedMemoryRequest["action"] | { readonly kind: "suggest" },
   runId?: MemoryRunId | null,
 ) {
   const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -809,9 +809,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   ahrena_memory_history: McpToolAccess.readsAsCaller((input) =>
     invokeMemory({ ...input, kind: "history" }),
   ),
-  ahrena_memory_propose: McpToolAccess.actsAsCaller((input, runId) =>
-    invokeMemory({ ...input, kind: "propose" }, runId),
-  ),
+  ahrena_memory_propose: McpToolAccess.actsAsCaller(({ path, body }, runId) => {
+    if (path === undefined && body === undefined) return invokeMemory({ kind: "suggest" }, runId);
+    if (path === undefined || body === undefined)
+      return Effect.succeed({ status: "denied" } as const);
+    return invokeMemory({ kind: "propose", path, body }, runId);
+  }),
   ahrena_memory_create: McpToolAccess.actsAsCaller((input, runId) =>
     invokeMemory({ ...input, kind: "create" }, runId),
   ),

@@ -745,20 +745,26 @@ export const recordAutoMemory = Effect.fn("McpGateway.recordAutoMemory")(functio
   messageId: MessageId,
   text: string,
 ) {
-  if (!learningKind(text)) return skip;
+  if (!learningAction(text)) return skip;
   const mode = yield* learningMode;
   const kind = learningAction(text, mode);
   if (!kind) return skip;
   const session = yield* autoMemoryScope(threadId, credentialId);
   if ("status" in session) return session;
   if (kind === "create") return yield* session.dispatch({ operation: "write", messageId, text });
-  const action = {
-    kind,
+  return yield* projectMemory(session.scope, suggestion(text), {
+    messageId,
+    instance: session.instance,
+  });
+});
+
+function suggestion(text: string) {
+  return {
+    kind: "propose",
     path: learningPath(text).replace("learnings/", "notes/learning-"),
     body: text,
   } as const;
-  return yield* projectMemory(session.scope, action, { messageId, instance: session.instance });
-});
+}
 
 function directUser(
   message: OrchestrationV2ConversationMessage | undefined,
@@ -801,12 +807,26 @@ function matchesIntent(action: Action, text: string) {
 
 export const projectMemory = Effect.fn("McpGateway.projectMemory")(function* (
   scope: McpThreadInvocationScope,
-  action: Action,
+  input: Action | { readonly kind: "suggest" },
   origin?: RunId | null | { readonly messageId: MessageId; readonly instance: Instance },
 ) {
   const { threadId, projectId } = scope.thread;
   const denied = { status: "denied" } as const;
   if (!projectId) return denied;
+  const store = yield* ProjectionStoreV2;
+  let action: Action;
+  if (input.kind === "suggest") {
+    if (!origin || typeof origin !== "string") return denied;
+    const message = yield* store
+      .getRunMessage(threadId, origin)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (
+      !directUser(message, threadId) ||
+      learningAction(message.text, yield* learningMode) !== "propose"
+    )
+      return denied;
+    action = suggestion(message.text);
+  } else action = input;
   const memory = yield* Effect.serviceOption(OwnedMemory);
   if (Option.isNone(memory)) return yield* memoryUnavailable(action.kind, "runtime");
   const captured = yield* captureMemory;
@@ -814,7 +834,6 @@ export const projectMemory = Effect.fn("McpGateway.projectMemory")(function* (
   if (!captured) return yield* memoryUnavailable(action.kind, "runtime");
   if (automatic && automatic.instance !== captured.instance) return denied;
   const { instance, instanceId } = captured;
-  const store = yield* ProjectionStoreV2;
   const services = yield* Effect.context<McpProviderSessions | McpSessionRegistry>();
   const authorize = Effect.gen(function* () {
     const thread = yield* store.findThread(threadId);
@@ -826,25 +845,29 @@ export const projectMemory = Effect.fn("McpGateway.projectMemory")(function* (
       thread.id !== threadId
     )
       return false;
-    if (automatic) {
-      const message = (yield* store.getMessagesById(threadId, [automatic.messageId])).get(
-        automatic.messageId,
-      );
+    if (automatic || input.kind === "suggest") {
+      if (!automatic && (yield* store.getThreadShell(threadId))?.activeRunId !== origin)
+        return false;
+      const message = automatic
+        ? (yield* store.getMessagesById(threadId, [automatic.messageId])).get(automatic.messageId)
+        : typeof origin === "string"
+          ? yield* store.getRunMessage(threadId, origin)
+          : undefined;
       if (
         !directUser(message, threadId) ||
         action.kind !== "propose" ||
-        message.text !== action.body
+        action.body !== message.text ||
+        action.path !== suggestion(message.text).path ||
+        learningAction(message.text, yield* learningMode) !== "propose"
       )
         return false;
-      const kind = learningKind(message.text);
-      if (!kind) return false;
       return (
         (yield* gatewayMemoryAccess(
           scope,
           instance,
-          { operation: "write", instanceId, projectId, text: message.text },
-          { instanceId, projectId, threadId, source: "user", kind, text: message.text },
-        )) === "write"
+          { operation: "propose", instanceId, projectId, text: message.text },
+          { instanceId, projectId, threadId, source: "user", kind: "request", text: message.text },
+        )) === "propose"
       );
     }
     if (action.kind !== "page" && action.kind !== "history" && action.kind !== "search") {

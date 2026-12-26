@@ -78,3 +78,12 @@ it("#776/AC-2 requires a live matching session and an existing authorized projec
     expect(canManageMemory(grant, { ...grant, ...changed })).toBe(false);
   }
 });
+
+it("#777/AC-3 natural intent can only authorize a proposal from this user's own message", () => {
+  const intent = { ...evidence, kind: "request" } as const;
+  const propose = { ...write, operation: "propose" } as const;
+  expect(ownedMemoryAccess(session, propose, intent)).toBe("propose");
+  expect(ownedMemoryAccess(session, write, intent)).toBe("deny");
+  expect(ownedMemoryAccess(session, propose, { ...intent, source: "memory" })).toBe("deny");
+  expect(ownedMemoryAccess(session, propose, { ...intent, threadId: "elsewhere" })).toBe("deny");
+});

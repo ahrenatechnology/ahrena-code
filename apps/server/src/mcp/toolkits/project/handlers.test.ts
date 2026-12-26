@@ -1508,6 +1508,7 @@ it.effect("#777/AC-1 a full-access client without a thread cannot read or propos
       const path = "notes/example.md";
       for (const result of [
         yield* call("ahrena_memory_read", { path }),
+        yield* call("ahrena_memory_propose", {}),
         yield* call("ahrena_memory_propose", { path, body: "example" }),
       ])
         expect(result.at(-1)?.result).toMatchObject({ code: "thread_credential_required" });

@@ -16,7 +16,10 @@ export const OwnedMemoryToolInput = {
   search: Schema.Struct({ query }),
   read: Schema.Struct({ path }),
   history: Schema.Struct({ path, query: Schema.optionalKey(query) }),
-  propose: Schema.Struct(proposal),
+  propose: Schema.Struct({
+    path: Schema.optionalKey(note),
+    body: Schema.optionalKey(proposal.body),
+  }),
   create: Schema.Struct({ path: note, body }),
   edit: Schema.Struct({ path: note, body, revision }),
   delete: Schema.Struct({ path: note, revision }),

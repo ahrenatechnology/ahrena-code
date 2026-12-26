@@ -1240,6 +1240,8 @@ it.effect("#777/AC-1 binds each mutation to the active human message and recheck
     const revision = "01960000-0000-7000-8000-000000000001";
     const base = yield* McpSessionRegistry.McpSessionRegistry;
     let text = "Memory create: notes/sample.md\nexample";
+    let forwarded = false;
+    let tool = false;
     let active = true;
     let agent = false;
     const calls: string[] = [];
@@ -1272,6 +1274,8 @@ it.effect("#777/AC-1 binds each mutation to the active human message and recheck
           getRunMessage: () =>
             Effect.sync(() => ({
               ...message,
+              ...(forwarded ? { senderThreadId: threadB } : {}),
+              ...(tool ? { creationSource: "mcp" as const } : {}),
               text,
               createdBy: agent ? ("agent" as const) : ("user" as const),
             })),
@@ -1288,6 +1292,34 @@ it.effect("#777/AC-1 binds each mutation to the active human message and recheck
     assert.equal(yield* execute(create), "denied");
     agent = false;
     assert.deepEqual(calls, []);
+    const original = text;
+    text = "Remember that our services use events.";
+    const suggest = { kind: "suggest" } as const;
+    agent = true;
+    assert.equal(yield* execute(suggest), "denied");
+    agent = false;
+    forwarded = true;
+    assert.equal(yield* execute(suggest), "denied");
+    forwarded = false;
+    tool = true;
+    assert.equal(yield* execute(suggest), "denied");
+    tool = false;
+    assert.equal(yield* execute(suggest, RunId.make("old")), "denied");
+    assert.equal(yield* execute({ ...create, body: text }), "denied");
+    assert.equal(yield* execute(remove), "denied");
+    assert.equal(yield* execute({ kind: "propose", path, body: text }), "denied");
+    assert.equal(
+      yield* execute(suggest).pipe(
+        Effect.provide(
+          ConfigProvider.layer(ConfigProvider.fromUnknown({ AHRENA_MEMORY_LEARNING: "manual" })),
+        ),
+      ),
+      "denied",
+    );
+    assert.equal(yield* execute(suggest), "proposed");
+    assert.equal(yield* execute(suggest), "duplicate");
+    assert.deepEqual(calls, []);
+    text = original;
     assert.equal(yield* execute(create), "saved");
     text = `Confirmo excluir memória: ${path} ${revision}`;
     assert.equal(yield* execute(remove), "deleted");

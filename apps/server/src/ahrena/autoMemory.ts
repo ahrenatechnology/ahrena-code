@@ -24,13 +24,14 @@ export function autoMemoryRequest(
 
 export function allowsAutoMemory(
   status: OwnedMemoryStatus,
-  operation: "read" | "write",
+  operation: "read" | "write" | "propose",
   guarded: boolean,
 ): boolean {
   if (status.enabled !== true || status.state !== "ready") return false;
   if (status.mode === "shared") return true;
   return (
-    (status.mode === undefined || status.mode === "protected") && (operation === "write" || guarded)
+    (status.mode === undefined || status.mode === "protected") &&
+    (operation === "write" || operation === "propose" || guarded)
   );
 }
 
@@ -114,9 +115,32 @@ export function autoActivity(
     .map(({ lookupId, at, pageCount }) => ({ lookupId, at, pageCount }));
 }
 
+// Only a single direct statement may become a review item. Keep the original wording as evidence.
+function requestsReview(text: string): boolean {
+  const statement = text.trim().replace(/ +/g, " ");
+  if (/[\r\n\u2028\u2029?¿"“”‘’`<>;]|[.!]\s|(?:^|\s)'/u.test(text)) return false;
+  if (/,? (?:né|certo|right|correct)[.!]?$/iu.test(statement)) return false;
+  if (
+    /\b(?:não|nunca|nem|not|never|don't|do not|won't|isn't|tool|forwarded|encaminhado)\b/iu.test(
+      statement,
+    )
+  )
+    return false;
+  return (
+    /^(?:por favor,? )?(?:(?:lembra|lembre|guarda|guarde|salva|salve|anota|anote)(?: como (?:uma )?decisão(?: de arquitetura)?(?: (?:deste|desse|do) projeto)?)? que|meu feedback é que) \p{L}/iu.test(
+      statement,
+    ) ||
+    /^(?:please,? )?(?:(?:remember|save|record|note)(?: as an? (?:architecture )?decision(?: for this project)?)? that|remember this:|my feedback is that) \p{L}/iu.test(
+      statement,
+    )
+  );
+}
+
 export function learningAction(text: string, mode = "assisted"): "propose" | "create" | undefined {
-  if (!learningKind(text) || text.length > 8000) return undefined;
+  if (text.length > 8000 || (mode !== "assisted" && mode !== "automatic")) return undefined;
+  if (!learningKind(text)) return requestsReview(text) ? "propose" : undefined;
+  if (/[?¿]|:\s+["“‘'`>]/u.test(text)) return undefined;
   if (mode === "automatic" && /^feedback: (?:concise answers|respostas curtas)$/iu.test(text))
     return "create";
-  return mode === "assisted" || mode === "automatic" ? "propose" : undefined;
+  return "propose";
 }

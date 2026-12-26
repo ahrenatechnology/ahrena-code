@@ -4876,7 +4876,9 @@ it.effect.each([
       const text = answer
         ? "What does https://example.com/given say?"
         : share && !followUp
-          ? "Decision: keep the orchard"
+          ? lookup === "shared"
+            ? "Lembra que todos os nossos projetos utilizam TypeScript e Effect"
+            : "Guarda como uma decisão de arquitetura desse projeto que toda comunicação entre serviços deve utilizar eventos"
           : "What was decided?";
       const status = {
         ...(shared
@@ -5025,7 +5027,7 @@ it.effect.each([
                 attachments: [],
                 streaming: false,
                 createdBy: "user",
-                creationSource: "web",
+                creationSource: lookup === "shared" ? "mobile" : "web",
                 createdAt: now,
                 updatedAt: now,
               },
@@ -5138,6 +5140,8 @@ it.effect.each([
           );
           if (queue.status !== "suggestions") throw new Error("missing proposals");
           assert.equal(queue.proposals[0]?.body, text);
+          assert.match(queue.proposals[0]?.author ?? "", /^[a-f0-9]{64}$/);
+          assert.equal(queue.retention, "runtime");
         }
         if (!answer) {
           if (!enforced) assert.isUndefined(startedTurn.autoAnswerGuard);

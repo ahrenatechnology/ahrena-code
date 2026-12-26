@@ -319,7 +319,7 @@ const MemoryProposeTool = Tool.make("ahrena_memory_propose", {
   ...memoryTool,
   parameters: OwnedMemoryToolInput.propose,
   description:
-    "Queue a temporary suggestion for human review only. Requires a direct user message: Memory propose: PATH then newline and exact body.",
+    "Use no arguments for a direct request to remember something in Portuguese or English. The server uses the original human message to suggest it for review in this project only. Supply both path and body only for an exact manual proposal. Never claim it was saved.",
 })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
   .annotate(Tool.Readonly, false)

@@ -699,3 +699,12 @@ describe("the question hint in the routing prompt", () => {
     expect(prompt).not.toContain('"taskId":"a1"');
   });
 });
+
+it("#777/AC-2 leaves natural memory requests with the runtime for review", () => {
+  const instructions = autoInstructions("/root", "person-facing");
+  expect(instructions).toContain("Do not search the disk or call memory tools");
+  expect(instructions).toContain("temporary suggestion for human review in the current project");
+  expect(instructions).toContain(
+    "Never claim a request was saved or queued without runtime confirmation",
+  );
+});

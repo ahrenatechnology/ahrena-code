@@ -11,14 +11,14 @@ type Request = Scope &
   (
     | { readonly operation: "read" }
     | {
-        readonly operation: "write";
+        readonly operation: "write" | "propose";
         readonly text: string;
       }
   );
 
 interface Evidence extends Conversation {
   readonly source: "user" | "memory";
-  readonly kind: "feedback" | "correction" | "decision" | "message";
+  readonly kind: "feedback" | "correction" | "decision" | "request" | "message";
   readonly text: string;
 }
 
@@ -36,7 +36,7 @@ export function ownedMemoryAccess(
   session: (Conversation & { readonly available: boolean }) | null,
   request: Request,
   evidence?: Evidence,
-): "deny" | "skip" | "context-only" | "write" {
+): "deny" | "skip" | "context-only" | "write" | "propose" {
   if (
     !session ||
     !validId(session.instanceId) ||
@@ -49,7 +49,7 @@ export function ownedMemoryAccess(
   if (session.available !== true) return "skip";
   if (request.operation === "read") return "context-only";
   if (
-    request.operation !== "write" ||
+    (request.operation !== "write" && request.operation !== "propose") ||
     evidence?.source !== "user" ||
     !matchesScope(session, evidence) ||
     session.threadId !== evidence.threadId ||
@@ -59,6 +59,7 @@ export function ownedMemoryAccess(
   ) {
     return "deny";
   }
+  if (request.operation === "propose") return evidence.kind === "request" ? "propose" : "deny";
   return evidence.kind === "correction" ||
     evidence.kind === "feedback" ||
     evidence.kind === "decision"
