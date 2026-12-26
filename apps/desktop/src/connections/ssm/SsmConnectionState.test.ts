@@ -685,6 +685,26 @@ describe("#771/AC-2 the ProxyCommand's output", () => {
       "debug1: Connecting to <ip> [<ip>] port 22.",
     ],
     [
+      "the forward target ssh -v declares",
+      "debug1: Local connections to LOCALHOST:15432 forwarded to remote address pgbox:5432",
+      "debug1: Local connections to LOCALHOST:15432 forwarded to remote address <host>:5432",
+    ],
+    [
+      "the forward target of a requested connection",
+      "debug1: Connection to port 15432 forwarding to pgbox port 5432 requested.",
+      "debug1: Connection to port 15432 forwarding to <host> port 5432 requested.",
+    ],
+    [
+      "the forward target of a freed channel",
+      "debug1: channel 3: free: direct-tcpip: listening port 15432 for pgbox port 5432, x",
+      "debug1: channel 3: free: direct-tcpip: listening port 15432 for <host> port 5432, x",
+    ],
+    [
+      "the target of a local forward ssh names",
+      "debug1: Requesting forwarding of local forward 127.0.0.1:15432 -> pgbox:5432",
+      "debug1: Requesting forwarding of local forward <ip>:15432 -> <host>:5432",
+    ],
+    [
       "nothing in a line without an identifier",
       "kex_exchange_identification: Connection closed by remote host",
       "kex_exchange_identification: Connection closed by remote host",
