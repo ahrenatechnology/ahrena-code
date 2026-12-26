@@ -22,7 +22,13 @@ import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGeneration
 import { serializeAssistantCitation } from "../../packages/shared/src/assistantCitations.ts";
 import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordination.ts";
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt } from "./auto-target.ts";
-import { AutoTurnSchema, DEFAULT_TASK_ID, autoTurnPassed, casePassed } from "./grade.ts";
+import {
+  AutoTurnSchema,
+  DEFAULT_TASK_ID,
+  autoTurnPassed,
+  autoTurnSchemaFor,
+  casePassed,
+} from "./grade.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -827,14 +833,19 @@ const program = Effect.gen(function* () {
     GIT_CEILING_DIRECTORIES: path.dirname(scratch),
   };
   const routerSchema = yield* encodeJson(toJsonSchemaObject(AutoCoordinationRouterOutput));
-  const autoSchema = yield* encodeJson(toJsonSchemaObject(AutoTurnSchema));
+  const autoRuns = yield* Effect.forEach(selectedAuto, (test) =>
+    Effect.map(encodeJson(toJsonSchemaObject(autoTurnSchemaFor(test))), (schema) => ({
+      test,
+      schema,
+    })),
+  );
   const runsFor = (persona: AutoPersona): ReadonlyArray<EvalRun> =>
     target === "auto"
-      ? selectedAuto.map((test) => ({
+      ? autoRuns.map(({ test, schema }) => ({
           id: test.id,
           persona,
           systemPrompt: autoSystemPrompt(persona),
-          schema: autoSchema,
+          schema,
           input: autoTurnPrompt(test),
           grade: Effect.fn("gradeAutoRoute")(function* (output: unknown) {
             const turn = yield* decodeTurn(output);

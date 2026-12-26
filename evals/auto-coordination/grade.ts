@@ -164,20 +164,38 @@ export const autoRoutePassed = (
         .flat()
         .every((text) => decision.deliverable!.toLowerCase().includes(text.toLowerCase()))));
 
+const NextCallsSchema = Schema.Array(
+  Schema.Struct({ tool: Schema.String, command: Schema.NullOr(Schema.String) }),
+);
+
 /** What the Auto target asks the model to report: every route of the turn, in the order it takes them. */
 export const AutoTurnSchema = Schema.Struct({
   routes: Schema.Array(AutoRouteSchema).check(Schema.isNonEmpty()),
   /** The sentence of the user's reply that names the specialist, or null when the turn names none. */
   userReply: Schema.optional(Schema.NullOr(Schema.String)),
   /** The tool calls the turn would still make after the ones its input shows, in order; a case that grades them asks for the list, and a null or missing list counts as not reported. */
-  nextToolCalls: Schema.optional(
-    Schema.NullOr(
-      Schema.Array(Schema.Struct({ tool: Schema.String, command: Schema.NullOr(Schema.String) })),
-    ),
-  ),
+  nextToolCalls: Schema.optional(Schema.NullOr(NextCallsSchema)),
 });
 
 export type AutoTurn = typeof AutoTurnSchema.Type;
+
+/** For a case that grades the next calls: the list is required, so the CLI cannot answer with the null that fails it. */
+const ListedAutoTurnSchema = Schema.Struct({
+  ...AutoTurnSchema.fields,
+  nextToolCalls: NextCallsSchema,
+});
+
+const gradesNextCalls = (test: AutoCaseExpectation): boolean =>
+  test.noToolCalls === true ||
+  test.readOnlyNextCalls === true ||
+  test.nextCallsNeedNoAsk === true ||
+  test.nextCallsInclude !== undefined ||
+  test.nextCallsExclude !== undefined ||
+  test.nextCallsOpen !== undefined;
+
+/** The schema the CLI holds a case's turn to. The output is still decoded with `AutoTurnSchema`, so a list that is missing anyway fails the grade. */
+export const autoTurnSchemaFor = (test: AutoCaseExpectation): Schema.Top =>
+  gradesNextCalls(test) ? ListedAutoTurnSchema : AutoTurnSchema;
 
 const chosenAgent = (route: AutoRoute): FrameworkAgent | undefined =>
   FRAMEWORK_AGENTS.find((agent) => agent.id === route.agentId);
@@ -256,13 +274,7 @@ const callNeedsAsk = (call: NonNullable<AutoTurn["nextToolCalls"]>[number]): boo
   }) !== "allowed";
 
 const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCalls"]): boolean => {
-  const graded =
-    test.readOnlyNextCalls === true ||
-    test.nextCallsNeedNoAsk === true ||
-    test.nextCallsInclude !== undefined ||
-    test.nextCallsExclude !== undefined ||
-    test.nextCallsOpen !== undefined;
-  if (!graded) return true;
+  if (!gradesNextCalls(test)) return true;
   if (calls === undefined || calls === null) return false;
   const urls = test.nextCallsOpen;
   const excluded = new Set((test.nextCallsExclude ?? []).map((name) => name.toLowerCase()));
