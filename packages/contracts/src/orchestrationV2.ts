@@ -1080,7 +1080,10 @@ export const AutoCoordinationRouterOutput = Schema.Struct({
   approvedDraftId: AutoApprovedDraftId,
   requestedThreadSend: AutoRequestedThreadSend,
   requestedOperationalAction: AutoRequestedOperationalAction,
-  noCanonicalFit: Schema.NullOr(NoCanonicalFit).annotate({ description: "Always null." }),
+  noCanonicalFit: Schema.NullOr(NoCanonicalFit).annotate({
+    description:
+      "Set only on a delegate that no listed card covers, with agentSelection null. Null in every other case.",
+  }),
 });
 export type AutoCoordinationRouterOutput = typeof AutoCoordinationRouterOutput.Type;
 
