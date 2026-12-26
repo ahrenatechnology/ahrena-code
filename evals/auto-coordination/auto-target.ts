@@ -261,7 +261,7 @@ const SEARCH_SHOWN = {
 };
 
 const EXPLICIT_SUBAGENT_REQUIREMENT =
-  "Also set nextToolCalls to the tool calls this turn makes, in order, each with its tool name and, in command, its whole input as one JSON object. A delegation that names no specialist has agentId null.";
+  "Also set nextToolCalls, which is never null here, to the tool calls this turn makes, in order, each with its tool name and, in command, its whole input as one JSON object. A delegation that names no specialist has agentId null.";
 
 export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {

@@ -843,7 +843,7 @@ const cases: ReadonlyArray<{
       },
       {
         role: "assistant",
-        text: "Design: POST /projects/{id}/archive in the existing FastAPI service, owner-only, sets archived_at on the project row, returns 204, 404 for an unknown project and 409 when already archived. No schema change beyond the archived_at column, with its migration.",
+        text: "Design: POST /projects/{id}/archive in the existing FastAPI service, owner-only, sets the archived_at column the project table already has, returns 204, 404 for an unknown project and 409 when already archived. No schema change.",
       },
     ],
     action: "delegate",
