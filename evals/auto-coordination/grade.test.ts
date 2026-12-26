@@ -35,6 +35,7 @@ const decision = (
     approvedDraftId?: string;
     requestedThreadSend?: boolean;
     requestedOperationalAction?: boolean;
+    noCanonicalFit?: boolean;
   } = {},
 ): AutoCoordinationProposal => ({
   action,
@@ -53,6 +54,9 @@ const decision = (
   ...(fields.requestedOperationalAction === undefined
     ? {}
     : { requestedOperationalAction: fields.requestedOperationalAction }),
+  ...(fields.noCanonicalFit === true
+    ? { noCanonicalFit: { competence: "law", reason: "No card covers it." } }
+    : {}),
 });
 const one = [{ id: DEFAULT_TASK_ID }];
 
@@ -968,5 +972,59 @@ describe("autoTurnPassed on next calls that must open a listed page (#650)", () 
       expect(autoTurnPassed(found!, { ...answered, routes: [route("answer"), route(kind)] })).toBe(
         false,
       );
+  });
+});
+
+describe("casePassed on the no-canonical-fit decision", () => {
+  const adHoc = { action: "delegate", tasks: [], noCanonicalFit: true };
+  const canonical = { action: "delegate", tasks: [], noCanonicalFit: false };
+  const helios = agent("helios");
+
+  it("#805/AC-3 #800/AC-6 passes an ad hoc case only with no agent and a recorded decision", () => {
+    expect(casePassed(adHoc, decision("delegate", { noCanonicalFit: true }), undefined)).toBe(true);
+    expect(casePassed(adHoc, decision("delegate"), undefined)).toBe(false);
+    expect(
+      casePassed(adHoc, decision("delegate", { agent: "helios", noCanonicalFit: true }), helios),
+    ).toBe(false);
+  });
+
+  it("#805/AC-2 #800/AC-3 passes a canonical case only with an agent and no decision", () => {
+    expect(casePassed(canonical, decision("delegate", { agent: "helios" }), helios)).toBe(true);
+    expect(
+      casePassed(
+        canonical,
+        decision("delegate", { agent: "helios", noCanonicalFit: true }),
+        helios,
+      ),
+    ).toBe(false);
+    expect(casePassed(canonical, decision("delegate"), undefined)).toBe(false);
+  });
+});
+
+describe("autoTurnPassed on an ad hoc delegation", () => {
+  const turn = (input: unknown, agentId: string | null = null): AutoTurn => ({
+    routes: [
+      { route: "delegate", agentId, taskId: null, deliverable: "research", firstStep: "Delegate." },
+    ],
+    nextToolCalls: [{ tool: "delegate_task", command: JSON.stringify(input) }],
+  });
+  const noCanonicalFit = { competence: "biology", reason: "No card covers it." };
+
+  it("#805/AC-3 #800/AC-6 passes only a call with the decision and no agentSelection", () => {
+    const expected = { adHocDelegation: true };
+    expect(autoTurnPassed(expected, turn({ task: "t", noCanonicalFit }))).toBe(true);
+    expect(autoTurnPassed(expected, turn({ task: "t" }))).toBe(false);
+    expect(
+      autoTurnPassed(expected, turn({ task: "t", noCanonicalFit, agentSelection: { id: "a" } })),
+    ).toBe(false);
+    expect(autoTurnPassed(expected, turn({ task: "t", noCanonicalFit }, agent("argos").id))).toBe(
+      false,
+    );
+  });
+
+  it("#805/AC-2 #800/AC-3 fails a control whose call records the decision", () => {
+    const control = { adHocDelegation: false };
+    expect(autoTurnPassed(control, turn({ agentSelection: { id: "a" } }))).toBe(true);
+    expect(autoTurnPassed(control, turn({ noCanonicalFit }))).toBe(false);
   });
 });

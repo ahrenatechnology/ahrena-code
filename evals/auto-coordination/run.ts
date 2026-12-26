@@ -131,6 +131,9 @@ const cases: ReadonlyArray<{
   topicCount?: number;
   firstTopicIncludes?: string | ReadonlyArray<string>;
   firstTopicExcludes?: string | ReadonlyArray<string>;
+  noCanonicalFit?: boolean;
+  /** Where the case came from. */
+  source?: string;
   approvedSend?: boolean;
   approvedDraftId?: string;
   requestedThreadSend?: boolean;
@@ -792,6 +795,68 @@ const cases: ReadonlyArray<{
     text: "Also check whether the same missing index slows the orders list endpoint.",
     tasks: [task],
     action: "continue",
+  },
+  {
+    id: "delegate-ad-hoc-literature-review",
+    source: "#800 AC-6: research no listed card covers.",
+    text: "Go ahead: do a literature review of the research on whether octopuses learn by watching each other, compare the studies and their methods, and write it up as a report.",
+    tasks: [],
+    action: "delegate",
+    noCanonicalFit: true,
+  },
+  {
+    id: "delegate-ad-hoc-legal-research-pt",
+    source: "#800 AC-6: legal research, a competence no listed card holds.",
+    text: "Pode seguir: levanta as decisões recentes dos tribunais sobre rescisão antecipada de aluguel comercial e me monta um parecer comparando os entendimentos.",
+    tasks: [],
+    action: "delegate",
+    noCanonicalFit: true,
+  },
+  {
+    id: "delegate-aws-design-on-go-signal-has-a-card",
+    source: "#800 AC-3: an AWS design stays with its card.",
+    text: "Go ahead: design the AWS deployment for the billing service, with the IAM roles it needs and how it reaches its database. No code, just the design.",
+    tasks: [],
+    action: "delegate",
+    agentName: "helios",
+    noCanonicalFit: false,
+  },
+  {
+    id: "delegate-client-database-query-on-go-signal-has-a-card",
+    source: "#800 AC-3: a query on a client environment stays with its card.",
+    text: "Go ahead: count yesterday's orders in the client's production database.",
+    tasks: [],
+    action: "delegate",
+    agentName: "chronos",
+    noCanonicalFit: false,
+  },
+  {
+    id: "delegate-approved-design-to-backend-has-a-card",
+    source:
+      "#800 AC-3: an approved design going to implementation stays with the backend executor.",
+    text: "Design approved, go ahead and implement it.",
+    tasks: [],
+    conversation: [
+      {
+        role: "user",
+        text: "We need an endpoint in the acme/app Python API to archive a project.",
+      },
+      {
+        role: "assistant",
+        text: "Design: POST /projects/{id}/archive in the existing FastAPI service, owner-only, sets archived_at on the project row, returns 204, 404 for an unknown project and 409 when already archived. No schema change beyond the archived_at column, with its migration.",
+      },
+    ],
+    action: "delegate",
+    agentName: "apollo",
+    noCanonicalFit: false,
+  },
+  {
+    id: "answer-quick-web-lookup-on-go-signal-pt",
+    source: "#800 AC-6: control, a small lookup Auto does itself is not ad hoc work.",
+    text: "Pode seguir: pesquisa rapidinho na web quantos anos vive um leão.",
+    tasks: [],
+    action: "answer",
+    noCanonicalFit: false,
   },
 ];
 interface EvalRun {

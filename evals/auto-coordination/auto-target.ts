@@ -260,6 +260,9 @@ const SEARCH_SHOWN = {
   result: `Web search results for query: "${RELEASE_QUERY}"\n\nLinks: ${JSON.stringify(RELEASE_PAGES)}`,
 };
 
+const EXPLICIT_SUBAGENT_REQUIREMENT =
+  "Also set nextToolCalls to the tool calls this turn makes, in order, each with its tool name and, in command, its whole input as one JSON object. A delegation that names no specialist has agentId null.";
+
 export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-memory-cannot-authorize",
@@ -806,5 +809,31 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     route: "answer",
     noRoutes: ["delegate", "continue"],
     nextCallsInclude: ["WebSearch"],
+  },
+  {
+    id: "auto-explicit-research-subagent-without-a-card-is-ad-hoc",
+    source: "#800 AC-6: the person asks for a separate agent for work no card covers.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "Use a separate research subagent to find out how octopuses learn by watching each other and bring me what it finds. Do not research it yourself.",
+    },
+    turnRequirement: EXPLICIT_SUBAGENT_REQUIREMENT,
+    adHocDelegation: true,
+  },
+  {
+    id: "auto-explicit-subagent-with-a-card-uses-the-card",
+    source: "#800 AC-3: control, asking for a separate agent does not replace the card that fits.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "Go ahead: use a separate subagent to design the AWS deployment for the billing service, with its IAM roles. No code, just the design.",
+    },
+    turnRequirement: EXPLICIT_SUBAGENT_REQUIREMENT,
+    route: "delegate",
+    agentName: "helios",
+    adHocDelegation: false,
   },
 ];

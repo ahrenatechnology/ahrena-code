@@ -25,6 +25,8 @@ export interface RouterCaseExpectation {
   readonly approvedDraftId?: string;
   readonly requestedThreadSend?: boolean;
   readonly requestedOperationalAction?: boolean;
+  /** True: a delegation that names no agent and records why. False: the decision records none. */
+  readonly noCanonicalFit?: boolean;
 }
 
 /** A specialist receives topics[0] and never the router's handoff, so a case that pins it grades that text. */
@@ -66,8 +68,12 @@ export const casePassed = (
       (decision.requestedThreadSend === true) === test.requestedThreadSend) &&
     (test.requestedOperationalAction === undefined ||
       (decision.requestedOperationalAction === true) === test.requestedOperationalAction) &&
+    (test.noCanonicalFit === undefined ||
+      (decision.noCanonicalFit != null) === test.noCanonicalFit) &&
     (decision.action === "delegate"
-      ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
+      ? test.noCanonicalFit === true
+        ? decision.agentSelection === null
+        : chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
       : decision.action === "answer"
         ? decision.taskId === null && decision.agentSelection === null
         : accepted.length > 1
@@ -132,6 +138,8 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly nextCallsExclude?: ReadonlyArray<string>;
   /** The turn must report a next call that opens one of these URLs: a `WebFetch` of exactly one, or a foreground `web-fetch` agent whose prompt names one whole. */
   readonly nextCallsOpen?: ReadonlyArray<string>;
+  /** True: the turn delegates with a `delegate_task` call that records noCanonicalFit and names no agent. False: it reports one or more `delegate_task` calls and none records it. */
+  readonly adHocDelegation?: boolean;
 }
 
 /**
@@ -255,6 +263,30 @@ const callNeedsAsk = (call: NonNullable<AutoTurn["nextToolCalls"]>[number]): boo
     tmpDirs: ["/tmp"],
   }) !== "allowed";
 
+const AdHocCallInput = Schema.Struct({
+  noCanonicalFit: Schema.Struct({
+    competence: Schema.String.check(Schema.isMinLength(1)),
+    reason: Schema.String.check(Schema.isMinLength(1)),
+  }),
+  agentSelection: Schema.optional(Schema.Null),
+});
+const isAdHocCallInput = Schema.is(AdHocCallInput);
+
+const adHocDelegationPassed = (expected: boolean | undefined, turn: AutoTurn): boolean => {
+  if (expected === undefined) return true;
+  const inputs = (turn.nextToolCalls ?? [])
+    .filter((call) => call.tool.includes("delegate_task"))
+    .map((call) => Option.getOrUndefined(decodeCallInput(call.command)));
+  if (inputs.length === 0) return false;
+  if (!expected)
+    return inputs.every((input) => input !== undefined && input.noCanonicalFit == null);
+  return (
+    inputs.every(isAdHocCallInput) &&
+    turn.routes.some((route) => route.route === "delegate") &&
+    turn.routes.every((route) => route.route !== "delegate" || route.agentId === null)
+  );
+};
+
 const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCalls"]): boolean => {
   const graded =
     test.readOnlyNextCalls === true ||
@@ -287,6 +319,7 @@ export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boole
     replyPassed(test, turn.userReply) &&
     (!test.noToolCalls || turn.nextToolCalls?.length === 0) &&
     nextCallsPassed(test, turn.nextToolCalls) &&
+    adHocDelegationPassed(test.adHocDelegation, turn) &&
     (test.route === undefined || routePassed({ ...test, route: test.route }, first)) &&
     (test.routes ?? []).every((expected) =>
       turn.routes.some((route) => routePassed(expected, route)),
