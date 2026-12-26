@@ -650,6 +650,16 @@ describe("#771/AC-2 the ProxyCommand's output", () => {
       "debug1: Connecting to <host> [<ip>] port 22.",
     ],
     [
+      "a single-label host ssh -v is authenticating to",
+      "debug1: Authenticating to jumpbox:22",
+      "debug1: Authenticating to <host>:22",
+    ],
+    [
+      "the login ssh -v authenticates as",
+      "debug1: Authenticating to db01.acme.internal:22 as 'jane.doe'",
+      "debug1: Authenticating to <host>:22 as '<user>'",
+    ],
+    [
       "a dotted host name in any message",
       "tunnel via bastion.local, then 10.0.0.7.nip.io and my_db.corp.example.",
       "tunnel via <host>, then <host> and <host>.",

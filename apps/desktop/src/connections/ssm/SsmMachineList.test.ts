@@ -194,6 +194,108 @@ describe("#771/AC-1 the remote port of a machine", () => {
     assert.deepEqual(built?.hostNames, ["acme-tunnel", "acme-box", "mi-0123456789abcdef0"]);
   });
 
+  const machineOf = (argv: ReadonlyArray<string>, lines: ReadonlyArray<string>) => {
+    const [built] = buildMachines({
+      entries: [{ ...entry, port: 14720, start: { argv, timeoutSeconds: 180 } }],
+      detected: [],
+      sshPath: SSH,
+      savedTargets: new Set<string>(),
+      takenIds: new Set<string>(),
+      sshConfig: lines.join("\n"),
+    }).machines;
+    return { remotePort: built?.remotePort, hostNames: built?.hostNames };
+  };
+
+  it.each(["prod-*", "prod-d?", "* !staging-*"])(
+    "knows the name a `Host %s` block matches, and reads its forward",
+    (patterns) => {
+      const built = machineOf(
+        [SSH, "-f", "-N", "prod-db"],
+        [`Host ${patterns}`, "  LocalForward 14720 127.0.0.1:4720"],
+      );
+      assert.deepEqual(built, { remotePort: 4720, hostNames: ["prod-db"] });
+    },
+  );
+
+  it.each(["staging-*", "prod-d", "* !prod-*", "prod-db !*-db"])(
+    "takes nothing from a `Host %s` block, which does not match",
+    (patterns) => {
+      const built = machineOf(
+        [SSH, "-f", "-N", "prod-db"],
+        [`Host ${patterns}`, "  LocalForward 14720 prod-rds:4720"],
+      );
+      assert.deepEqual(built, { remotePort: null, hostNames: [] });
+    },
+  );
+
+  it.each([
+    [["-fN", "-p", "22", "-o", "User=dev", "prod-db"]],
+    [["-p22", "-oUser=dev", "-l", "dev", "prod-db", "-N"]],
+    [["dev@prod-db"]],
+    [["ssh://dev@prod-db:22"]],
+  ])("matches patterns against the destination of `ssh %j` only", (args) => {
+    const built = machineOf([SSH, ...args], ["Host *", "  HostName %h-internal"]);
+    assert.deepEqual(built.hostNames, ["prod-db", "prod-db-internal"]);
+  });
+
+  it("matches no pattern against the words of a command that is not ssh", () => {
+    const built = machineOf(["/opt/bin/connect", "up"], ["Host *", "  HostName db01"]);
+    assert.deepEqual(built.hostNames, []);
+  });
+
+  it("knows the target of every forward that leaves the machine, listed or not", () => {
+    const built = machineOf(
+      [SSH, "-N", "prod-db"],
+      [
+        "Host prod-db",
+        "  LocalForward 14720 127.0.0.1:4720",
+        "  LocalForward 15432 prod-rds:5432",
+        "  LocalForward 16379 [::1]:6379",
+        "  LocalForward 13306 localhost:3306",
+        "  LocalForward 0.0.0.0:18443 vault:8200",
+      ],
+    );
+    assert.deepEqual(built.hostNames, ["prod-db", "prod-rds", "vault"]);
+  });
+
+  it("applies the lines before the first `Host` to the destination", () => {
+    const built = machineOf(
+      [SSH, "-N", "prod-db"],
+      ["LocalForward 14720 127.0.0.1:4720", "LocalForward 15432 prod-rds:5432"],
+    );
+    assert.deepEqual(built, { remotePort: 4720, hostNames: ["prod-db", "prod-rds"] });
+  });
+
+  it("accumulates the forwards of every matching block, the first of each local port", () => {
+    const workstationConfig = [
+      "Host ahrena-tunnel",
+      "  LocalForward 18080 127.0.0.1:18080",
+      "Host ahrena-workstation ahrena-tunnel",
+      "  HostName mi-0123456789abcdef0",
+      "Host ahrena-*",
+      "  LocalForward 14720 127.0.0.1:4720",
+      "  LocalForward 18080 127.0.0.1:9999",
+    ];
+    const [built] = buildMachines({
+      entries: [{ ...workstation, port: 14720 }],
+      detected: [],
+      sshPath: SSH,
+      savedTargets: new Set<string>(),
+      takenIds: new Set<string>(),
+      sshConfig: workstationConfig.join("\n"),
+    }).machines;
+    assert.equal(built?.remotePort, 4720);
+    assert.deepEqual(built?.forwards, [
+      { localPort: 18080, remotePort: 18080 },
+      { localPort: 14720, remotePort: 4720 },
+    ]);
+    assert.deepEqual(built?.hostNames, [
+      "ahrena-tunnel",
+      "ahrena-workstation",
+      "mi-0123456789abcdef0",
+    ]);
+  });
+
   it("is unknown with no ssh config, no such host or no forward of that port", () => {
     assert.deepEqual(remotePorts([{ ...entry, port: 14720 }], null), [null]);
     assert.deepEqual(remotePorts([{ ...entry, port: 9999 }], sshConfig), [null]);

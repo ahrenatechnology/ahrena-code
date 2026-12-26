@@ -82,9 +82,11 @@ const REDACTIONS: ReadonlyArray<readonly [RegExp, string]> = [
   // ssh's own messages name a host the desktop may not know, such as a jump host.
   // An IPv6 literal is left whole for its own pattern: cut at its first colon, the rest would stay.
   [
-    /((?:resolve hostname|authenticated to|connect to host|connecting to)\s+)(?!<|[0-9a-f]{0,4}:[0-9a-f]{0,4}:)[^\s:]+/gi,
+    /((?:resolve hostname|authenticat(?:ed|ing) to|connect to host|connecting to)\s+)(?!<|[0-9a-f]{0,4}:[0-9a-f]{0,4}:)[^\s:]+/gi,
     "$1<host>",
   ],
+  // The login `ssh -v` authenticates as.
+  [/(\bas\s+')[^'<]+(?=')/g, "$1<user>"],
   [/(--profile(?:=|\s+)["']?)[^\s'"<]+/g, "$1<profile>"],
   [/(\bprofile \()[^)<]+(?=\))/g, "$1<profile>"],
   // Full or compressed, with a zone or an IPv4 tail; a clock time has neither shape.

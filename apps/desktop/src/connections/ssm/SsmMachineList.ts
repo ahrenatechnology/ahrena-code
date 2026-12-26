@@ -3,7 +3,12 @@ import {
   DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH,
 } from "@t3tools/contracts";
 import type { MachineCommand, MachineEntry } from "./SsmMachinesFile.ts";
-import { sshHostNamed, type DetectedHost, type SshForward } from "./SsmSshDetect.ts";
+import {
+  sshDestination,
+  sshHostNamed,
+  type DetectedHost,
+  type SshForward,
+} from "./SsmSshDetect.ts";
 
 export type MachineSource = "machines-json" | "ssh-config";
 
@@ -55,8 +60,12 @@ export function buildMachines(input: {
   const machines: MachineSpec[] = [];
   const dropped: DroppedReason[] = [];
   const used = new Set(input.takenIds);
-  const sshFields = (names: ReadonlyArray<string>, port: number | null) => {
-    const host = sshHostNamed(input.sshConfig ?? "", names);
+  const sshFields = (
+    names: ReadonlyArray<string>,
+    destination: string | null,
+    port: number | null,
+  ) => {
+    const host = sshHostNamed(input.sshConfig ?? "", names, destination);
     const own = host.forwards.find((forward) => forward.localPort === port);
     return { remotePort: own?.remotePort ?? null, ...host };
   };
@@ -77,7 +86,7 @@ export function buildMachines(input: {
       label: entry.label,
       source: "machines-json",
       port: entry.port,
-      ...sshFields(entry.start.argv, entry.port),
+      ...sshFields(entry.start.argv, sshDestination(entry.start.argv), entry.port),
       start: entry.start,
       stop: entry.stop,
       profile: entry.cloudProfile,
@@ -95,7 +104,7 @@ export function buildMachines(input: {
       label: alias.slice(0, DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH),
       source: "ssh-config",
       port: host.port,
-      ...sshFields([alias], host.port),
+      ...sshFields([alias], alias, host.port),
       start: {
         argv: [
           input.sshPath,
