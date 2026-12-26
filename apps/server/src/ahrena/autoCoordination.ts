@@ -253,7 +253,7 @@ ${chosenSpecialistContext(agentId)}
 ${remainingTopicsContext(topics, "routed")}`;
 }
 
-export function acceptedAdHocDelegationContext(
+function acceptedAdHocDelegationContext(
   competence: string,
   topics: SplitTopics | null | undefined = null,
 ): string {
