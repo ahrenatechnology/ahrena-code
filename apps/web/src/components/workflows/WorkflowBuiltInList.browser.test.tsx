@@ -5,7 +5,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { WorkflowBuiltInList } from "./WorkflowBuiltInList";
 
-const names = ["build-frontend", "build-backend", "build-data", "deliver-issue", "review-change"];
+const names = ["build-frontend", "build-backend", "build-data", "develop-issue", "review-change"];
 
 describe("built-in workflows list", () => {
   it("#658/AC-1 lists each one with the badge and opens it, with nothing to edit or delete", async () => {
@@ -20,7 +20,10 @@ describe("built-in workflows list", () => {
     expect(page.getByText("Built-in").elements()).toHaveLength(names.length);
     // The only controls are the rows themselves.
     expect(page.getByRole("button").elements()).toHaveLength(names.length);
-    await userEvent.click(page.getByRole("button", { name: /deliver-issue/ }));
-    expect(opened).toEqual(["deliver-issue"]);
+    await expect
+      .element(page.getByText("Takes an issue or a request through plan, build, review and merge."))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: /develop-issue/ }));
+    expect(opened).toEqual(["develop-issue"]);
   });
 });
