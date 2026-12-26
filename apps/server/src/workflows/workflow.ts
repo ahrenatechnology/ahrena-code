@@ -890,6 +890,8 @@ export interface WorkflowDefinition<P = never, A = unknown> {
   readonly "~types"?: { readonly payload: (payload: P) => void; readonly returns: A };
   readonly name: string;
   /** Names it had before, which still start it. No file may take one. */
+  /** The name the screen shows. */
+  readonly label?: string | undefined;
   readonly aliases?: ReadonlyArray<string>;
   readonly version: number;
   readonly payload: Schema.Codec<unknown, unknown>;

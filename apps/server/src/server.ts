@@ -1044,7 +1044,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
-    Ws.layer,
+    Ws.layer.pipe(Layer.provide(layerArgosRounds)),
     speechStreamRouteLayer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ),
@@ -1061,6 +1061,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   McpHttpServer.layer.pipe(
+    Layer.provide(layerArgosRounds),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),

@@ -1227,3 +1227,23 @@ it.effect("#656/AC-3 a built-in is neither saved over nor deleted", () =>
     }).pipe(Effect.provide(runtime), Effect.scoped);
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
+
+it.effect("#704/AC-1 the screen is given the built-in develop-issue as Desenvolver issue", () =>
+  Effect.gen(function* () {
+    const { runtime } = yield* setup({ builtIn: builtInWorkflows });
+    yield* Effect.gen(function* () {
+      const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      const { builtIn } = yield* definitions.read;
+      assert.deepStrictEqual(
+        Object.fromEntries(builtIn?.map(({ name, label }) => [name, label]) ?? []),
+        {
+          "build-frontend": "Construir frontend",
+          "build-backend": "Construir backend",
+          "build-data": "Construir dados",
+          "develop-issue": "Desenvolver issue",
+          "review-change": "Revisar mudança",
+        },
+      );
+    }).pipe(Effect.provide(runtime), Effect.scoped);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);

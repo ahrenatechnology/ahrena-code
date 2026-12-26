@@ -114,6 +114,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // A start, an answer, a resume and a cancel each decide what a run's agents do next.
   [WS_METHODS.workflowsStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsAnswer]: AuthOrchestrationOperateScope,
+  // A person's act: MCP tokens cannot open the WebSocket RPC surface.
+  [WS_METHODS.argosRoundsReset]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsResume]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsCancel]: AuthOrchestrationOperateScope,
   // The server runs this file: saving it is running code there, as a terminal does.

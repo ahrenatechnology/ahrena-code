@@ -1,0 +1,45 @@
+import { OrchestratorMcpFailure, TrimmedNonEmptyString } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { Tool, Toolkit } from "effect/ai";
+
+import * as ArgosRounds from "../../../argosRounds/ArgosRounds.ts";
+import { Finding } from "../../../argosRounds/finding.ts";
+import { ArgosRound } from "../../../argosRounds/roundBudget.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import { HeadSha, Repository } from "../../../workflows/builtin/review.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+
+export const ReviewRoundInput = Schema.Struct({
+  action: Schema.Literals(["claim", "publish", "status"]),
+  repository: Repository,
+  branch: TrimmedNonEmptyString,
+  headSha: Schema.optional(HeadSha),
+  verdict: Schema.optional(ArgosRound.fields.verdict),
+  findings: Schema.optional(Schema.Array(Finding)),
+});
+export type ReviewRoundInput = typeof ReviewRoundInput.Type;
+
+const Status = Schema.Struct({
+  used: Schema.Int,
+  max: Schema.Int,
+  heads: Schema.Array(Schema.String),
+  lastVerdict: Schema.optional(ArgosRound),
+});
+
+export const ReviewRoundResult = Schema.Union([ArgosRounds.RoundGrantSchema, Status]);
+
+export const ArgosRoundsToolkit = Toolkit.make(
+  Tool.make("ahrena_review_round", {
+    description:
+      "The Argos review budget of a branch: three distinct heads, shared with the workflow review loop. Before reviewing a head, `claim` it; after, `publish` its verdict and findings. `granted: false` means the budget is spent: do not review, and take `openFindings` to a person, who alone can reopen it in the app. `status` reads what is spent. `headSha` is the full output of `git rev-parse HEAD`.",
+    parameters: ReviewRoundInput,
+    success: ReviewRoundResult,
+    failure: OrchestratorMcpFailure,
+    failureMode: "return",
+    dependencies: [
+      ArgosRounds.ArgosRounds,
+      McpInvocationContext.McpInvocationContext,
+      ThreadManagementService.ThreadManagementService,
+    ],
+  }).annotate(Tool.Destructive, false),
+);

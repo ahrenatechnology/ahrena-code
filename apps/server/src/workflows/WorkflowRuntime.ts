@@ -1023,8 +1023,9 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
           const gone = [...held]
             .filter(([name]) => !files.some((file) => file.name === name))
             .flatMap(([, problems]) => problems);
-          const builtIn = shipped.map(({ name, version, payload }) => ({
+          const builtIn = shipped.map(({ name, label, version, payload }) => ({
             name,
+            label,
             version,
             payload: jsonSchemaOf(payload),
           }));

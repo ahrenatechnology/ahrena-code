@@ -64,6 +64,7 @@ const buildFlow = <const Kinds extends ReadonlyArray<LayerKind>>(
   lead: string,
 ) => ({
   graph: buildGraph(name, kinds),
+  label,
   ...workflow(
     name,
     {
@@ -362,6 +363,11 @@ export const builtInWorkflows: ReadonlyArray<WorkflowDefinition> = [
     DATA,
     "write the data contract the capability must satisfy: schema, types, keys, freshness and pinned source.",
   ),
-  { ...developIssue, aliases: ["deliver-issue"], graph: developIssueGraph(LAYER_KINDS) },
-  { ...reviewChange, graph: reviewChangeGraph },
+  {
+    ...developIssue,
+    label: "Desenvolver issue",
+    aliases: ["deliver-issue"],
+    graph: developIssueGraph(LAYER_KINDS),
+  },
+  { ...reviewChange, label: "Revisar mudança", graph: reviewChangeGraph },
 ];

@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ArgosRounds } from "../argosRounds/ArgosRounds.ts";
+import { ArgosRounds, withoutReset } from "../argosRounds/ArgosRounds.ts";
 
 import { checkOptions } from "./options.ts";
 import { type StepReferences, stepReferences } from "./runReferences.ts";
@@ -235,7 +235,7 @@ export const forStep = (
   const sent = new Map<string, number>();
   return Context.make(KeyValues, keyValues).pipe(
     Context.add(WorkflowForge, forge),
-    Context.add(ArgosRounds, rounds),
+    Context.add(ArgosRounds, withoutReset(rounds)),
     Context.merge(stepReferences(store, runId, name)),
     Context.add(
       Signals,

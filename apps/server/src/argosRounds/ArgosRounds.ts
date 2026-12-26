@@ -242,3 +242,15 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(ArgosRounds, make);
+
+/** The budget as agents and workflow steps hold it: everything but a person's reset. */
+export const withoutReset = (rounds: ArgosRounds["Service"]): ArgosRounds["Service"] =>
+  ArgosRounds.of({
+    ...rounds,
+    reset: Effect.fn("ArgosRounds.refuseReset")(function* () {
+      return yield* new ArgosRoundStoreError({
+        operation: "reset",
+        cause: "Only a person resets the Argos rounds.",
+      });
+    }),
+  });

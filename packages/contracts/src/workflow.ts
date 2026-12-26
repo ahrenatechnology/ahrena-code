@@ -256,6 +256,8 @@ export type WorkflowDefinitionFile = typeof WorkflowDefinitionFile.Type;
 /** A workflow that ships with the server: listed, started and drawn, never written or deleted. */
 export const WorkflowBuiltInDefinition = Schema.Struct({
   name: Schema.String,
+  /** The name the screen shows. An older server sends none. */
+  label: Schema.optional(Schema.String),
   version: Schema.Number,
   /** What a run of it is started with, as a JSON Schema document. */
   payload: Schema.Json,
