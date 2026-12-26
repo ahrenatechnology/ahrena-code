@@ -1,6 +1,7 @@
 import { instanceClaudeConfigDirs } from "../ahrena/readRoots.ts";
 import { autoMemoryRequest } from "../ahrena/autoMemory.ts";
 import {
+  autoTally,
   autoAnswerGuardFor,
   autoOffersUserFiles,
   autoInteractionAllowsCompletion,
@@ -3926,7 +3927,7 @@ export const layerWithOptions = (
                     }
                     if (interaction?.workPending === true)
                       return autoInteractionAllowsCompletion(interaction);
-                    if (thread.autoState?.sourceMessageId === auto.messageId) return true;
+                    if (autoTally(thread)?.sourceMessageId === auto.messageId) return true;
                     if (autoInteractionAllowsCompletion(interaction)) return true;
                     if (records.messages.some((message) => message.delegatedCompletion != null))
                       return true;
@@ -3943,7 +3944,7 @@ export const layerWithOptions = (
                       if (source === undefined) return false;
                       if (source.autoSpecialistInteraction?.workPending === true) return false;
                       if (
-                        source.userMessageId === thread.autoState?.sourceMessageId ||
+                        source.userMessageId === autoTally(thread)?.sourceMessageId ||
                         autoInteractionAllowsCompletion(source.autoSpecialistInteraction, false)
                       )
                         return true;

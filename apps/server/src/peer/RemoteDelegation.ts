@@ -51,6 +51,7 @@ import {
   activeSpecialistThread,
   adHocTaskActive,
   autoHandoffTally,
+  autoTally,
   specialistTaskActive,
 } from "../ahrena/autoOutcome.ts";
 import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
@@ -378,7 +379,7 @@ const make = Effect.gen(function* () {
                 }),
             ),
           );
-        const { handoffs } = autoHandoffTally(parent.thread.autoState, parentRun, messages[0]);
+        const { handoffs } = autoHandoffTally(autoTally(parent.thread), parentRun, messages[0]);
         if (handoffs >= AHRENA_AUTO_MAX_HANDOFFS) {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",

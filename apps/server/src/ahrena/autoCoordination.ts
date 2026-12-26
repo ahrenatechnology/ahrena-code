@@ -256,11 +256,34 @@ export function acceptedAdHocDelegationContext(
   topics: SplitTopics | null | undefined = null,
 ): string {
   const identity = "It is an ad hoc agent, not a specialist: never describe it as one.";
-  const agent = `an ad hoc agent for the competence ${JSON.stringify(competence)}`;
+  const agent = adHocAgent(competence);
   if (!topics || topics.remaining.length === 0)
     return `The runtime accepted delegation to ${agent}. That work is pending. Do not delegate this request again.
 ${identity}`;
   return `The runtime accepted delegation of the topic on the block's first line to ${agent}. That work is pending. Do not delegate the topic on the block's first line again.
+${identity}
+${remainingTopicsContext(topics, "routed")}`;
+}
+
+const adHocAgent = (competence: string) =>
+  `an ad hoc agent for the competence ${JSON.stringify(competence)}`;
+
+/** Runtime text written about a specialist, reworded for a task an ad hoc child holds. */
+export function adHocWording(text: string): string {
+  return text.replaceAll("specialist", "ad hoc agent");
+}
+
+export function acceptedAdHocFollowupContext(
+  competence: string,
+  childThreadId: string,
+  topics: SplitTopics | null | undefined = null,
+): string {
+  const identity = "It is an ad hoc agent, not a specialist: never describe it as one.";
+  const child = `child ${childThreadId}, ${adHocAgent(competence)}`;
+  if (!topics || topics.remaining.length === 0)
+    return `The runtime accepted this request in existing ${child}. Work remains pending. Do not send it again.
+${identity}`;
+  return `The runtime accepted the topic on the block's first line in existing ${child}. Work remains pending. Do not send the topic on the block's first line again.
 ${identity}
 ${remainingTopicsContext(topics, "routed")}`;
 }

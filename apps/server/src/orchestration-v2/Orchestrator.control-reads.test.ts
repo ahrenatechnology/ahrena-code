@@ -37,6 +37,9 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+  OrchestrationV2AppThread,
+  StoredFrameworkSpecialistSelection,
+  NonNegativeInt,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Schema from "effect/Schema";
@@ -4170,12 +4173,11 @@ it.effect.each([
         ...(kind === "blocked" ? { resolution: "blocked", workPending: true } : {}),
       });
       assert.lengthOf(saved.subagents, 1);
-      assert.deepEqual(
-        saved.thread.autoState?.activeAgent,
-        adHoc ? undefined : ATHENA_FRAMEWORK_AGENT,
-      );
-      assert.equal(saved.thread.autoState?.handoffs, 1);
-      assert.equal(saved.thread.autoState?.sourceMessageId, first.userMessageId);
+      const tally = saved.thread.autoState ?? saved.thread.adHocAutoTally;
+      if (adHoc) assert.isNotOk(saved.thread.autoState);
+      else assert.deepEqual(saved.thread.autoState?.activeAgent, ATHENA_FRAMEWORK_AGENT);
+      assert.equal(tally?.handoffs, 1);
+      assert.equal(tally?.sourceMessageId, first.userMessageId);
       assert.isTrue(
         Exit.isFailure(
           yield* Effect.exit(
@@ -5139,6 +5141,7 @@ it.effect.each([
   "planner-compatible",
   "planner-missing-worktree",
   "planner-short-reply",
+  "planner-short-reply-ad-hoc",
   "planner-question-hint",
   "queued-intake",
   "steer-restart",
@@ -5457,7 +5460,13 @@ it.effect.each([
                         requestedThreadSend: true,
                         requestedOperationalAction: true,
                       }
-                    : initial.proposal),
+                    : scenario === "planner-short-reply-ad-hoc"
+                      ? {
+                          ...initial.proposal,
+                          agentSelection: null,
+                          noCanonicalFit: NO_CANONICAL_FIT,
+                        }
+                      : initial.proposal),
             }),
           ).pipe(
             Effect.mapError(
@@ -5640,7 +5649,7 @@ it.effect.each([
           ?.action,
         "delegate",
       );
-      if (scenario === "planner-short-reply" || scenario === "planner-question-hint") {
+      if (scenario.startsWith("planner-short-reply") || scenario === "planner-question-hint") {
         const asked = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
         yield* projections.apply({
           id: EventId.make("runtime:asked"),
@@ -5667,7 +5676,8 @@ it.effect.each([
           commandId: CommandId.make("runtime:short-reply"),
           threadId,
           messageId: MessageId.make("runtime:short-reply"),
-          text: scenario === "planner-short-reply" ? "todos" : "pode fazer a pesquisa sobre leões",
+          text:
+            scenario === "planner-question-hint" ? "pode fazer a pesquisa sobre leões" : "todos",
           attachments: [],
           createdBy: "user",
           creationSource: "web",
@@ -5692,6 +5702,10 @@ it.effect.each([
         assert.equal(proposals, 1);
         assert.equal(routed?.runtimeDecision?.action, "continue");
         assert.equal(routed?.taskId, asked.id);
+        if (scenario === "planner-short-reply-ad-hoc") {
+          assert.equal(routed?.kind, "followup", "#803/AC-2 #800/AC-2 the reply reaches the child");
+          assert.include(routed?.runtimeDecision?.context, "ad hoc agent");
+        }
         assert.isUndefined(
           routed?.runtimeDecision?.approvedSend,
           "#571/AC-1 the short-reply bypass builds its own proposal and never carries an approved send",
@@ -6933,7 +6947,14 @@ it.effect.each([
       assert.include(child.messages[0]!.text, "Research the tax rules");
       assert.include(child.messages[0]!.text, "Only the 2026 rules.");
       assert.include(child.messages[0]!.text, `Parent conversation: ${threadId}`);
-      assert.equal(parent.thread.autoState?.handoffs, canonical ? 2 : 1);
+      assert.equal(
+        (parent.thread.autoState ?? parent.thread.adHocAutoTally)?.handoffs,
+        canonical ? 2 : 1,
+      );
+      // A client built before ad hoc children requires `activeAgent` wherever `autoState` is.
+      const shell = (yield* projections.getThreadShell(threadId))!;
+      for (const autoState of [parent.thread.autoState, shell.autoState])
+        yield* decodeBaseAutoState(yield* encodeAutoState(autoState ?? null));
       assert.isTrue(
         parent.turnItems.some(
           (item) =>
@@ -6943,6 +6964,20 @@ it.effect.each([
         ),
       );
     }).pipe(Effect.provide(layerTest)),
+);
+
+const encodeAutoState = Schema.encodeUnknownEffect(
+  Schema.NullOr(OrchestrationV2AppThread.fields.autoState.schema.members[0]),
+);
+const decodeBaseAutoState = Schema.decodeUnknownEffect(
+  Schema.NullOr(
+    Schema.Struct({
+      activeAgent: StoredFrameworkSpecialistSelection,
+      coordinatorAgent: Schema.optional(StoredFrameworkSpecialistSelection),
+      sourceMessageId: MessageId,
+      handoffs: NonNegativeInt,
+    }),
+  ),
 );
 
 it.effect("#803/AC-1 #800/AC-1 refuses an Auto delegation that records no one choice", () =>
@@ -6982,6 +7017,196 @@ it.effect("#803/AC-1 #800/AC-1 refuses an Auto delegation that records no one ch
       "This ad hoc task is already active in",
     );
     assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 1);
+
+    // Ad hoc children alone spend the same budget of eight handoffs.
+    const { thread } = yield* projections.getThreadRecords(threadId, []);
+    yield* projections.apply({
+      id: EventId.make("ad-hoc-refused:budget"),
+      type: "thread.metadata-updated",
+      threadId,
+      occurredAt: yield* DateTime.now,
+      payload: { ...thread, adHocAutoTally: { ...thread.adHocAutoTally!, handoffs: 8 } },
+    });
+    assert.include(
+      yield* refusal({
+        ...request,
+        commandId: CommandId.make("ad-hoc-refused:ninth"),
+        task: "Survey prior art",
+        noCanonicalFit: NO_CANONICAL_FIT,
+      }),
+      "at most eight handoffs",
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["continue", "consult", "gone"] as const)(
+  "#803/AC-2 #800/AC-2 a routed follow-up reaches an ad hoc task: %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const { orchestrator, projections, threadId, run, request } = yield* startAutoRequest(
+        `ad-hoc-followup-${scenario}`,
+      );
+      yield* orchestrator.dispatch({
+        ...request,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        noCanonicalFit: NO_CANONICAL_FIT,
+      });
+      const [task] = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents;
+      const childThreadId = task!.childThreadId!;
+      const now = yield* DateTime.now;
+      yield* projections.apply({
+        id: EventId.make(`ad-hoc-followup-${scenario}:parent-done`),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...run, status: "completed", completedAt: now },
+      });
+      if (scenario === "gone")
+        yield* projections.apply({
+          id: EventId.make("ad-hoc-followup:gone"),
+          type: "thread.metadata-updated",
+          threadId: childThreadId,
+          occurredAt: now,
+          payload: { ...(yield* projections.getThread(childThreadId)), archivedAt: now },
+        });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`ad-hoc-followup-${scenario}:second`),
+        threadId,
+        messageId: MessageId.make(`ad-hoc-followup-${scenario}:second`),
+        text: "Add the 2025 rules, go ahead",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const second = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+        (item) => item.id !== run.id,
+      )!;
+      const consult = scenario === "consult";
+      yield* orchestrator.dispatch({
+        type: "auto.request.resolve",
+        commandId: CommandId.make(`ad-hoc-followup-${scenario}:route`),
+        threadId,
+        runId: second.id,
+        attemptId: second.activeAttemptId!,
+        childThreadId: consult ? null : childThreadId,
+        proposal: {
+          action: consult ? "consult" : "continue",
+          taskId: task!.id,
+          agentSelection: null,
+          handoff: "Cover 2025 too.",
+        },
+      });
+      const saved = (yield* projections.getRun(threadId, second.id))!.autoSpecialistInteraction!;
+      const context = saved.runtimeDecision!.context;
+      const { subagents, turnItems } = yield* projections.getThreadRecords(threadId, [
+        "subagents",
+        "turnItems",
+      ]);
+      const followups = (yield* projections.getThreadRecords(childThreadId, [
+        "messages",
+      ])).messages.filter((item) => item.id.startsWith("auto-followup:"));
+      assert.include(context, "ad hoc agent");
+      assert.include(context, NO_CANONICAL_FIT.competence);
+      assert.notInclude(context, '"specialist":');
+      if (scenario === "continue") {
+        assert.equal(saved.kind, "followup");
+        assert.equal(saved.taskId, task!.id);
+        assert.lengthOf(followups, 1);
+        assert.include(context, "not a specialist");
+        return;
+      }
+      assert.lengthOf(followups, 0);
+      if (consult) {
+        assert.equal(saved.runtimeDecision?.action, "consult");
+        assert.equal(saved.taskId, task!.id);
+        assert.lengthOf(subagents, 1);
+        return;
+      }
+      assert.equal(saved.runtimeDecision?.action, "delegate");
+      const fresh = subagents.find((item) => item.id !== task!.id)!;
+      assert.equal(saved.taskId, fresh.id);
+      assert.deepEqual(fresh.noCanonicalFit, NO_CANONICAL_FIT);
+      const child = yield* projections.getThread(fresh.childThreadId!);
+      assert.isNull(child.agentSelection);
+      assert.equal(child.taskRole, "research");
+      const notice = turnItems.find((item) => item.id === `auto-followup:${second.id}:notice`);
+      assert.equal(notice?.type, "system_notice");
+      if (notice?.type !== "system_notice") return;
+      assert.include(notice.message, `ad hoc agent for ${JSON.stringify("tax law")}`);
+      assert.include(notice.message, "It was delegated as a new task.");
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("#803/AC-2 #800/AC-2 switching to Auto leaves a plain child's follow-ups alone", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("pre-auto-plain-child");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("pre-auto:create"),
+      threadId,
+      projectId: ProjectId.make("project:ad-hoc"),
+      title: "Manual thread",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("pre-auto:first"),
+      threadId,
+      messageId: MessageId.make("pre-auto:first"),
+      text: "Delegate the research",
+      attachments: [],
+      createdBy: "user",
+      creationSource: "web",
+      dispatchMode: { type: "start_immediately" },
+    });
+    const run = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+    yield* orchestrator.dispatch({
+      type: "delegated_task.request",
+      commandId: CommandId.make("pre-auto:delegate"),
+      parentThreadId: threadId,
+      parentRunId: run.id,
+      parentNodeId: run.rootNodeId!,
+      task: "Research the tax rules",
+      modelSelection: { instanceId, model: "gpt-5.1-codex-mini" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    const [task] = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents;
+    const { thread } = yield* projections.getThreadRecords(threadId, []);
+    yield* projections.apply({
+      id: EventId.make("pre-auto:switch"),
+      type: "thread.metadata-updated",
+      threadId,
+      occurredAt: yield* DateTime.now,
+      payload: { ...thread, agentSelection: DEFAULT_FRAMEWORK_AGENT },
+    });
+
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("pre-auto:send"),
+      threadId: task!.childThreadId!,
+      senderThreadId: threadId,
+      messageId: MessageId.make("pre-auto:send"),
+      text: "Include 2025",
+      attachments: [],
+      createdBy: "agent",
+      creationSource: "mcp",
+      dispatchMode: { type: "queue_after_active" },
+    });
+    assert.isUndefined((yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction);
   }).pipe(Effect.provide(layerTest)),
 );
 
