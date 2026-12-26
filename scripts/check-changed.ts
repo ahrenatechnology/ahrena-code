@@ -338,8 +338,7 @@ export const docReaderTests = (files: ReadonlyArray<string>) =>
     ? ["apps/server/src/cloud/ConnectReachability.test.ts"]
     : [];
 
-// Server tests that read files other than the ones beside them, such as the
-// manageable settings in @t3tools/contracts, so no changed file selects them.
+/** Server tests that read files other than the ones beside them, such as the manageable settings in @t3tools/contracts, so no changed file selects them. */
 export const crossFileTests = (affected: ReadonlyArray<string>): ReadonlyArray<string> =>
   affected.includes("ahrena-code")
     ? [
