@@ -15,7 +15,13 @@ const DESCRIPTIONS = new Map<string, string | Msg>([
 ]);
 
 /** Display names the client translates; any other built-in shows the server's label. */
-const NAMES = new Map<string, string | Msg>([["develop-issue", msg`Develop issue`]]);
+const NAMES = new Map<string, string | Msg>([
+  ["build-frontend", msg`Build frontend`],
+  ["build-backend", msg`Build backend`],
+  ["build-data", msg`Build data`],
+  ["develop-issue", msg`Develop issue`],
+  ["review-change", msg`Review change`],
+]);
 
 /** The workflows that ship with the server, above the files of one's own. */
 export function WorkflowBuiltInList({
