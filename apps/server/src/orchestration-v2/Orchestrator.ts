@@ -3,17 +3,14 @@ import { ServerConfig } from "../config.ts";
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
-  acceptedAdHocDelegationContext,
-  acceptedAdHocFollowupContext,
-  adHocWording,
-  acceptedDelegationContext,
-  acceptedFollowupContext,
   allowsDelegation,
   AUTO_UNAPPLIED_PROPOSAL_CONTEXT,
   autoRecoveryText,
   splitTopics,
   TOPIC_DELEGATION_HANDOFF,
   withRemainingTopics,
+  autoWorker,
+  type AutoWorker,
 } from "../ahrena/autoCoordination.ts";
 import { resolveDelegation } from "../ahrena/adHocDelegation.ts";
 import {
@@ -58,7 +55,6 @@ import {
   AHRENA_AUTO_MAX_HANDOFFS,
   type AutoSendDraft,
   supportsFrameworkAgents,
-  type OrchestrationV2TaskRole,
 } from "@t3tools/contracts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
@@ -20605,9 +20601,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (agent) => agent.id === taskChild?.agentSelection?.id,
         );
         const worker = taskAgent
-          ? ({ agent: taskAgent } as const)
+          ? autoWorker({ agentSelection: { id: taskAgent.id, revision: FRAMEWORK_REVISION } })
           : task?.noCanonicalFit && !taskChild?.agentSelection
-            ? ({ noCanonicalFit: task.noCanonicalFit } as const)
+            ? autoWorker({
+                noCanonicalFit: task.noCanonicalFit,
+                role: taskChild?.taskRole ?? "general",
+              })
             : undefined;
         const target =
           task &&
@@ -20619,8 +20618,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? { task, child: taskChild, worker }
             : undefined;
         // The runtime's texts name the worker they are about.
-        const worded = (text: string) =>
-          target && "noCanonicalFit" in target.worker ? adHocWording(text) : text;
+        const worded = (text: string) => (target ? target.worker.worded(text) : text);
         const topics = splitTopics(command.proposal.topics);
         const childGone =
           target !== undefined &&
@@ -20660,15 +20658,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
         // Delegating the first topic only: the remaining topics stay in the coordinator's context.
         const parentNodeId = run.rootNodeId;
-        const delegateTo = Effect.fn("Orchestrator.autoDelegateTo")(function* (
-          chosen:
-            | { readonly agentSelection: NonNullable<typeof command.proposal.agentSelection> }
-            // The router's proposal names no role, so an ad hoc child is a general one.
-            | {
-                readonly noCanonicalFit: NonNullable<typeof command.proposal.noCanonicalFit>;
-                readonly role: OrchestrationV2TaskRole;
-              },
-        ) {
+        const delegateTo = Effect.fn("Orchestrator.autoDelegateTo")(function* (chosen: AutoWorker) {
           yield* dispatchDelegatedTaskRequest(
             {
               type: "delegated_task.request",
@@ -20681,7 +20671,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 message.text.trim() ||
                 "Review the attached material and clarify the requested work.",
               handoff: topics ? TOPIC_DELEGATION_HANDOFF : command.proposal.handoff,
-              ...chosen,
+              ...chosen.delegation,
               modelSelection: run.modelSelection,
               runtimeMode: projection.thread.runtimeMode,
               interactionMode: projection.thread.interactionMode,
@@ -20697,10 +20687,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               taskId: idAllocator.derive.delegatedTaskNode({ commandId: command.commandId }),
               kind: "handoff" as const,
             },
-            context:
-              "agentSelection" in chosen
-                ? acceptedDelegationContext(chosen.agentSelection.id, topics)
-                : acceptedAdHocDelegationContext(chosen.noCanonicalFit.competence, topics),
+            context: chosen.delegatedContext(topics),
           };
         });
         // The parent sees why a follow-up the child cannot take was not delivered.
@@ -20737,7 +20724,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "system_notice",
               status: "completed",
               title: "Follow-up not delivered",
-              message: `The request could not be sent to ${"agent" in worker ? worker.agent.id : `the ad hoc agent for "${worker.noCanonicalFit.competence}"`} (child ${child.id}): ${reason.replace(/[.!?\s]+$/, "")}. ${outcome}`,
+              message: `The request could not be sent to ${worker.label} (child ${child.id}): ${reason.replace(/[.!?\s]+$/, "")}. ${outcome}`,
               startedAt: now,
               completedAt: now,
               updatedAt: now,
@@ -20750,12 +20737,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           chosen: NonNullable<typeof target>,
           reason: string,
         ) {
-          const { child, worker } = chosen;
-          const delegated = yield* delegateTo(
-            "agent" in worker
-              ? { agentSelection: { id: worker.agent.id, revision: FRAMEWORK_REVISION } }
-              : { noCanonicalFit: worker.noCanonicalFit, role: child.taskRole ?? "general" },
-          );
+          const delegated = yield* delegateTo(chosen.worker);
           yield* followupNotice(chosen, reason, "It was delegated as a new task.");
           return delegated;
         });
@@ -20767,13 +20749,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const reference =
             task.result === null
               ? ""
-              : `\n${"agent" in worker ? "Specialist" : "Ad hoc agent"} task, for reference: ${yield* encodeAutoCoordinationContext(
+              : `\n${worker.referenceName} task, for reference: ${yield* encodeAutoCoordinationContext(
                   {
                     taskId: task.id,
                     childThreadId: child.id,
-                    ...("agent" in worker
-                      ? { specialist: worker.agent.id }
-                      : { adHocCompetence: worker.noCanonicalFit.competence }),
+                    ...worker.subject,
                     result: task.result.slice(0, 4000),
                   },
                 ).pipe(mapDispatchError(command))}`;
@@ -20891,10 +20871,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             });
           // A chosen card wins over a decision the router left beside it.
           const { agentSelection, noCanonicalFit } = command.proposal;
+          // The router's proposal names no role, so an ad hoc child is a general one.
           ({ interaction, context } = yield* delegateTo(
-            agentSelection
-              ? { agentSelection }
-              : { noCanonicalFit: noCanonicalFit!, role: "general" },
+            autoWorker(
+              agentSelection
+                ? { agentSelection }
+                : { noCanonicalFit: noCanonicalFit!, role: "general" },
+            ),
           ));
         } else if (target && action === "continue" && childGone) {
           // A deleted or archived child takes no work. A settled one is not gone: a message reopens it.
@@ -20986,14 +20969,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             if (refusalReason === undefined) {
               yield* recordSubagentFollowup(followup, events).pipe(mapDispatchError(command));
               interaction = { taskId: task.id, kind: "followup" };
-              context =
-                "agent" in worker
-                  ? acceptedFollowupContext(worker.agent.id, child.id, topics)
-                  : acceptedAdHocFollowupContext(
-                      worker.noCanonicalFit.competence,
-                      child.id,
-                      topics,
-                    );
+              context = worker.followupContext(child.id, topics);
             } else {
               ({ action, interaction, context } = yield* rerouteFollowup(target, refusalReason));
             }
@@ -21008,9 +20984,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               action,
               taskId: task.id,
               childThreadId: child.id,
-              ...("agent" in worker
-                ? { specialist: child.agentSelection!.id }
-                : { adHocCompetence: worker.noCanonicalFit.competence }),
+              ...worker.subject,
               status: task.status,
               result: task.result?.slice(0, 4000) ?? null,
               workAccepted: false,
