@@ -13,6 +13,7 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   changedInputCategories,
   compactStepOutput,
+  crossFileTests,
   runSteps,
   type InputCategoryDigests,
   type Step,
@@ -106,6 +107,16 @@ describe("check:changed", () => {
     }
     // A script-only change still builds the app it opens.
     assert.isTrue(decide(["scripts/smoke-desktop-app.ts"], packages, false).outputs.build);
+  });
+
+  it("selects the managed policy baseline for a contracts settings change (#783/AC-1)", () => {
+    const packages = readWorkspace();
+    const selected = (file: string) => crossFileTests(decide([file], packages, false).affected);
+    assert.include(
+      selected("packages/contracts/src/settings.ts"),
+      "apps/server/src/policy/ManagedPolicy.test.ts",
+    );
+    assert.deepStrictEqual(selected("apps/marketing/src/pages/index.astro"), []);
   });
 });
 
