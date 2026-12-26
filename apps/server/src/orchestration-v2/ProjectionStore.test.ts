@@ -17812,15 +17812,17 @@ it.effect("#804/AC-1 counts a child once however many follow-up tasks it took", 
     const task = { chat: "chat:a", competence: "legal review" };
     yield* recordDelegatedTask({ ...task, id: "t1", child: "child:1", day: 11 });
     yield* recordDelegatedTask({ ...task, id: "t2", child: "child:1", day: 12 });
+    const respelled = { ...task, competence: "Legal  Review" };
+    yield* recordDelegatedTask({ ...respelled, id: "t3", child: "child:1", day: 13 });
     assert.deepStrictEqual(yield* listedCompetences, []);
 
-    yield* recordDelegatedTask({ ...task, id: "t3", child: "child:2", day: 11 });
+    yield* recordDelegatedTask({ ...task, id: "t4", child: "child:2", day: 11 });
     assert.deepStrictEqual(yield* listedCompetences, [
       {
         key: "legal review",
-        competence: "legal review",
+        competence: "Legal  Review",
         count: 2,
-        lastUsedAt: "2026-12-12T12:00:00.000Z",
+        lastUsedAt: "2026-12-13T12:00:00.000Z",
       },
     ]);
   }).pipe(Effect.provide(layerTest)),

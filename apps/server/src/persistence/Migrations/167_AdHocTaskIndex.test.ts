@@ -3,12 +3,13 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { AD_HOC_TASK_CONDITION } from "../../orchestration-v2/adHocTaskCondition.ts";
 import { runMigrations } from "../Migrations.ts";
 
 const layer = it.layer(NodeSqliteClient.layer({ filename: ":memory:" }));
 
 layer("167_AdHocTaskIndex", (it) => {
-  it.effect("#804/AC-1 indexes only the ad hoc tasks, past an unreadable row", () =>
+  it.effect("#804/AC-1 restricts the index to ad hoc tasks, past an unreadable row", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runMigrations({ toMigrationInclusive: 166 });
@@ -30,11 +31,11 @@ layer("167_AdHocTaskIndex", (it) => {
 
       yield* runMigrations({ toMigrationInclusive: 167 });
 
-      const [index] = yield* sql<{ readonly partial: number }>`
-        SELECT partial FROM pragma_index_list('orchestration_v2_projection_subagents')
+      const [index] = yield* sql<{ readonly sql: string }>`
+        SELECT sql FROM sqlite_master
         WHERE name = 'orchestration_v2_projection_subagents_ad_hoc_idx'
       `;
-      assert.strictEqual(index?.partial, 1);
+      assert.include(index?.sql, `WHERE ${AD_HOC_TASK_CONDITION}`);
     }),
   );
 });
