@@ -42,7 +42,7 @@ export const softwareJsonLd = (description: string): JsonLd => ({
   downloadUrl: absoluteUrl("/download"),
   applicationCategory: "DeveloperApplication",
   operatingSystem: "macOS, Windows, Linux, iOS, Android",
-  license: "https://opensource.org/license/mit",
+  license: `${GITHUB_REPOSITORY_URL}/blob/main/NOTICE`,
   isAccessibleForFree: true,
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
   publisher: { "@id": ORGANIZATION_ID },

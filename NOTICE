@@ -1,0 +1,36 @@
+Ahrena Code
+https://github.com/ahrenatechnology/ahrena-code
+
+Source license and attribution
+
+Ahrena grants the Apache License, Version 2.0 (LICENSE-APACHE-2.0), for
+original contributions to Ahrena Code over which Ahrena holds the necessary
+copyright and licensing rights. This grant applies to those portions only,
+including original Ahrena changes previously released under permissive terms;
+it does not withdraw or replace licenses already granted.
+
+Ahrena Code is an independent, unofficial derivative of T3 Code
+(https://github.com/pingdotgg/t3code). The inherited T3 Code material remains
+under its original MIT License (LICENSE), including the original copyright:
+Copyright (c) 2026 T3 Tools Inc.
+
+Where a file contains both inherited code and Ahrena-owned contributions,
+the respective terms apply to each portion. Git authorship, upstream-main,
+and explicit file-level license notices help identify provenance; a file's
+location or rebranding alone does not establish ownership. Third-party
+contributions, code, assets, dependencies, and vendored material remain under
+their applicable original licenses and notices. They are not relicensed by
+this notice. The MIT and Apache grants are not an either/or license for the
+entire combined application.
+
+New contributions are submitted under Apache-2.0 for the contributor's
+original material unless explicitly agreed otherwise with the maintainer;
+inherited and third-party material must retain its existing notices and terms.
+See CONTRIBUTING.md.
+
+No trademark rights are granted by these source-code licenses. Ahrena Code
+is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
+See TRADEMARK.md for the original T3 brand policy.
+
+This notice does not replace third-party notices or impose additional
+restrictions on any open-source license.

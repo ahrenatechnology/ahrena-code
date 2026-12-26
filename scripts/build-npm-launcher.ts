@@ -40,7 +40,7 @@ export function npmLauncherPackageManifest(version: string, databaseMigration: n
     license: serverPackageJson.license,
     repository: serverPackageJson.repository,
     bin: { ahrena: "./bin/ahrena.mjs" },
-    files: ["bin", "dist"],
+    files: ["bin", "dist", "LICENSE", "LICENSE-APACHE-2.0", "NOTICE"],
     engines: { node: ">=20.11" },
     ahrenaCode: { databaseMigration },
     t3code: { databaseMigration },
@@ -87,6 +87,10 @@ export const buildNpmLauncher = Effect.fn("buildNpmLauncher")(function* (input: 
   yield* fs.copyFile(path.join(sourceDir, "ahrena.mjs"), path.join(stageDir, "bin/ahrena.mjs"));
   yield* fs.chmod(path.join(stageDir, "bin/ahrena.mjs"), 0o755);
   yield* fs.copyFile(path.join(sourceDir, "bin.mjs"), path.join(stageDir, "dist/bin.mjs"));
+  const repoRoot = yield* path.fromFileUrl(new URL("../", import.meta.url));
+  for (const file of ["LICENSE", "LICENSE-APACHE-2.0", "NOTICE"]) {
+    yield* fs.copyFile(path.join(repoRoot, file), path.join(stageDir, file));
+  }
   const readme = yield* path.fromFileUrl(new URL("../apps/server/README.md", import.meta.url));
   if (yield* fs.exists(readme)) {
     yield* fs.copyFile(readme, path.join(stageDir, "README.md"));

@@ -7,7 +7,9 @@ with, endorsed by, or maintained by T3 Tools, Inc.
 ## Ownership boundaries
 
 Keep `LICENSE`, `TRADEMARK.md`, original copyright notices, author metadata and
-upstream Git ancestry intact. Attribute inherited capabilities to T3 Code. Describe
+upstream Git ancestry intact. Preserve `LICENSE-APACHE-2.0` and `NOTICE` in
+Ahrena releases and retain source-specific licensing; never relicense inherited
+or third-party material through an upstream merge. Attribute inherited capabilities to T3 Code. Describe
 Ahrena changes as adaptations of this fork rather than claiming authorship of the
 underlying platform. Public product names, artwork, distribution identifiers and
 new package publishing targets use Ahrena. Do not publish to upstream-owned npm

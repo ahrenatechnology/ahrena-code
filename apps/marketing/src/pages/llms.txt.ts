@@ -12,7 +12,7 @@ import { absoluteUrl, SITE_TAGLINE } from "../lib/seo";
 export const GET: APIRoute = () => {
   const body = `# Ahrena Code
 
-> ${SITE_TAGLINE}. Ahrena Code is an independent, MIT-licensed fork of T3 Code. Original source attribution and licensing remain in the repository.
+> ${SITE_TAGLINE}. Ahrena Code is an independent fork of T3 Code. Its inherited source remains MIT; original contributions Ahrena holds licensing rights to are Apache-2.0. Original source attribution and licensing remain in the repository's NOTICE.
 
 ## Ahrena links
 

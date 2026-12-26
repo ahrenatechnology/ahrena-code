@@ -684,6 +684,9 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
 
   yield* Effect.log(`[cli-archive] Staging ${stem}...`);
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
+  for (const file of ["LICENSE", "LICENSE-APACHE-2.0", "NOTICE"]) {
+    yield* fs.copyFile(path.join(repoRoot, file), path.join(contentDir, file));
+  }
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   const memory = yield* readBuildMemory(serverDir);
   const memoryKey = cliArchivePlatformKey(input.platform, input.arch);

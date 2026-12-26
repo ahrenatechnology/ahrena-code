@@ -133,6 +133,7 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         );
         assert.equal(manifest.name, "ahrena-code");
         assert.equal(manifest.version, VERSION);
+        assert.equal(manifest.license, "(MIT AND Apache-2.0)");
         assert.deepStrictEqual(manifest.bin, {
           ahrena: "./bin/ahrena.mjs",
         });
@@ -148,6 +149,13 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         });
         assert.equal(unpack.exitCode, 0, unpack.stderr);
         const packageDir = path.join(installed, "package");
+        const repoRoot = yield* path.fromFileUrl(new URL("../", import.meta.url));
+        for (const file of ["LICENSE", "LICENSE-APACHE-2.0", "NOTICE"]) {
+          assert.equal(
+            yield* fs.readFileString(path.join(packageDir, file)),
+            yield* fs.readFileString(path.join(repoRoot, file)),
+          );
+        }
 
         const release = yield* serveFakeRelease(root);
         // regression: #32897

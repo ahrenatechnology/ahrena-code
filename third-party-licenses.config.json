@@ -1,6 +1,13 @@
 {
   "customNotices": [
     {
+      "bundles": ["desktop", "mobile", "web"],
+      "license": "MIT AND Apache-2.0",
+      "name": "Ahrena Code source licensing and attribution",
+      "sourceUrl": "https://github.com/ahrenatechnology/ahrena-code/blob/main/NOTICE",
+      "noticeFiles": ["NOTICE", "LICENSE", "LICENSE-APACHE-2.0"]
+    },
+    {
       "bundles": ["desktop", "mobile"],
       "license": "MIT",
       "name": "Apple Speech engine (adapted from @react-native-ai/apple)",

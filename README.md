@@ -12,6 +12,10 @@ The coding-agent interface, provider integrations, remote capabilities and other
 
 Ahrena-specific work includes its distribution identity, account-setting adaptations, and agent coordination and chat-organization additions. Changes and their authors are recorded in Git; a feature appearing in this fork is not, by itself, an Ahrena contribution.
 
+## Licensing
+
+Ahrena's original contributions for which it holds the necessary licensing rights are available under [Apache License 2.0](LICENSE-APACHE-2.0). Inherited T3 Code remains under the [original MIT License](LICENSE). Both licenses apply to their respective portions of the combined source, not as alternatives for the whole repository. Existing grants, third-party notices, trademarks, attribution, and upstream Git history are preserved. See [NOTICE](NOTICE) for the scope and contribution policy.
+
 T3-hosted services and third-party integrations retain their own ownership and terms. This fork does not operate the official T3 websites, packages or app-store listings.
 
 ## Fork structure
@@ -44,4 +48,4 @@ git merge upstream-main
 
 Review conflicts and run focused checks before merging into `main`. Do not mirror-push all refs or tags. Keep branding changes small and separate from provider implementation.
 
-See [upstream documentation](docs/README.md), [MIT license](LICENSE), and [upstream trademark policy](TRADEMARK.md).
+See [upstream documentation](docs/README.md), [upstream MIT license](LICENSE), [Ahrena Apache 2.0 license](LICENSE-APACHE-2.0), [license scope and attribution](NOTICE), and [upstream trademark policy](TRADEMARK.md).
