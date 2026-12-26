@@ -3,9 +3,11 @@ import {
   type AutoPersona,
   FRAMEWORK_REVISION,
   isOrchestrationV2WorkActive,
+  type NoCanonicalFit,
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Subagent,
+  type OrchestrationV2TaskRole,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { autoPersonaEntryPreference } from "./autoPersona.ts";
@@ -299,6 +301,53 @@ ${chosenSpecialistContext(agentId)}`;
   return `The runtime accepted the topic on the block's first line in existing specialist ${agentId}, child ${childThreadId}. Work remains pending. Do not send the topic on the block's first line again.
 ${chosenSpecialistContext(agentId)}
 ${remainingTopicsContext(topics, "routed")}`;
+}
+
+/** What a delegation request says about who runs it. */
+export type AutoWorkerDelegation =
+  | { readonly agentSelection: NonNullable<AutoCoordinationProposal["agentSelection"]> }
+  | { readonly noCanonicalFit: NoCanonicalFit; readonly role: OrchestrationV2TaskRole };
+
+/** Who runs an Auto task, a specialist or an ad hoc agent, and what the runtime writes about it. */
+export interface AutoWorker {
+  readonly delegation: AutoWorkerDelegation;
+  /** How a notice to the user names the worker. */
+  readonly label: string;
+  readonly referenceName: "Specialist" | "Ad hoc agent";
+  /** The coordination context field that identifies the worker. */
+  readonly subject: { readonly specialist: string } | { readonly adHocCompetence: string };
+  readonly delegatedContext: (topics: SplitTopics | null) => string;
+  readonly followupContext: (childThreadId: string, topics: SplitTopics | null) => string;
+  /** Runtime text about a specialist, worded for this worker. */
+  readonly worded: (text: string) => string;
+}
+
+export function autoWorker(delegation: AutoWorkerDelegation): AutoWorker {
+  if ("agentSelection" in delegation) {
+    const agentId = delegation.agentSelection.id;
+    return {
+      delegation,
+      label: agentId,
+      referenceName: "Specialist",
+      subject: { specialist: agentId },
+      delegatedContext: (topics: SplitTopics | null) => acceptedDelegationContext(agentId, topics),
+      followupContext: (childThreadId: string, topics: SplitTopics | null) =>
+        acceptedFollowupContext(agentId, childThreadId, topics),
+      worded: (text: string) => text,
+    };
+  }
+  const { competence } = delegation.noCanonicalFit;
+  return {
+    delegation,
+    label: `the ad hoc agent for "${competence}"`,
+    referenceName: "Ad hoc agent",
+    subject: { adHocCompetence: competence },
+    delegatedContext: (topics: SplitTopics | null) =>
+      acceptedAdHocDelegationContext(competence, topics),
+    followupContext: (childThreadId: string, topics: SplitTopics | null) =>
+      acceptedAdHocFollowupContext(competence, childThreadId, topics),
+    worded: adHocWording,
+  };
 }
 
 export function autoRecoveryText(activeContext: string, originalRequest: string): string {
