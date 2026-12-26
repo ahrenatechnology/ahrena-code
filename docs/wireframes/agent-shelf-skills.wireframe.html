@@ -1,0 +1,2002 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" />
+  <title>Wireframe #705: skills na prateleira de agentes</title>
+  <style>
+    :root {
+      --bg: oklch(99.2% 0 0);
+      --fg: oklch(21% 0.006 285.885);
+      --card: #fff;
+      --primary: oklch(0.488 0.217 264);
+      --muted: oklch(98.5% 0 0);
+      --mfg: oklch(55.2% 0.016 285.938);
+      --accent: oklch(96.7% 0.001 286.375);
+      --border: oklch(92% 0.004 286.32);
+      --input: oklch(87.1% 0.006 286.286);
+      --err: oklch(63.7% 0.237 25.331);
+      --errfg: oklch(50.5% 0.213 27.518);
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font:
+        14px/1.45 -apple-system,
+        BlinkMacSystemFont,
+        "Inter Variable",
+        "Segoe UI",
+        system-ui,
+        sans-serif;
+      color: var(--fg);
+      background: var(--accent);
+      padding: 24px;
+    }
+    .state {
+      margin: 0 auto 40px;
+      max-width: 960px;
+    }
+    .state > .label {
+      font-size: 12px;
+      color: var(--mfg);
+      margin-bottom: 8px;
+    }
+    body:has(.state:target) .state:not(:target),
+    body:has(.state:target) .intro {
+      display: none;
+    }
+    .intro {
+      max-width: 960px;
+      margin: 0 auto 24px;
+    }
+    .dialog {
+      position: relative;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 24px 64px -24px #0006;
+      overflow: hidden;
+    }
+    header {
+      padding: 24px 24px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    h2 {
+      font-size: 20px;
+    }
+    header p,
+    .muted {
+      color: var(--mfg);
+      font-size: 13px;
+    }
+    .x {
+      position: absolute;
+      right: 16px;
+      top: 12px;
+      font-size: 20px;
+      color: var(--mfg);
+    }
+    .body {
+      padding: 0 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .toggle {
+      display: flex;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--input) 40%, transparent);
+      width: fit-content;
+      margin-top: 4px;
+    }
+    .toggle b {
+      font-size: 12px;
+      font-weight: 500;
+      padding: 3px 10px;
+      border-radius: 6px;
+      color: var(--mfg);
+    }
+    .toggle b.on {
+      background: #fff;
+      color: var(--fg);
+      box-shadow: 0 1px 2px #0002;
+    }
+    .input {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 34px;
+      border: 1px solid var(--input);
+      border-radius: 8px;
+      background: #fff;
+      padding: 0 10px;
+    }
+    .input svg {
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: var(--mfg);
+      stroke-width: 2;
+    }
+    .input span {
+      flex: 1;
+    }
+    .input em {
+      font-style: normal;
+      color: var(--mfg);
+    }
+    .ph {
+      color: var(--mfg);
+    }
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--mfg);
+    }
+    .legend .chip-work {
+      margin-left: 12px;
+    }
+    .scroll {
+      max-height: 460px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      padding: 2px;
+    }
+    body:has(#populated-full:target) .state:not(#populated) {
+      display: none;
+    }
+    body:has(#populated-full:target) .scroll {
+      max-height: none;
+    }
+    body:has(#populated-full:target) .intro {
+      display: none;
+    }
+    h3 {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    h3:after {
+      content: "";
+      height: 1px;
+      flex: 1;
+      background: var(--border);
+      order: 1;
+    }
+    h3 span {
+      order: 2;
+      font-weight: 400;
+      color: var(--mfg);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      align-content: start;
+    }
+    .card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+      padding: 16px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--card);
+    }
+    .card > strong {
+      overflow-wrap: anywhere;
+    }
+    .load {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .load ul {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      list-style: none;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: var(--accent);
+      padding: 1px 6px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .chip-work {
+      background: transparent;
+      border: 1px dashed var(--input);
+    }
+    .none {
+      font-size: 12px;
+      color: var(--mfg);
+    }
+    .portrait {
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background-size: cover;
+      flex: none;
+    }
+    .big {
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+    }
+    .huge {
+      width: 96px;
+      height: 96px;
+      border-radius: 12px;
+    }
+    .agent .row {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+    small {
+      display: block;
+      color: #df285d;
+      font-size: 12px;
+    }
+    .sel {
+      border-color: #f47720;
+      box-shadow: inset 0 0 0 1px #f47720;
+    }
+    .wide {
+      grid-column: 1/-1;
+    }
+    .cats {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .split {
+      display: grid;
+      grid-template-columns: 1fr 260px;
+      gap: 20px;
+    }
+    aside {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 16px 24px;
+      border-top: 1px solid var(--border);
+      background: var(--muted);
+    }
+    .btn {
+      display: inline-block;
+      border: 1px solid var(--input);
+      border-radius: 8px;
+      background: #fff;
+      padding: 4px 10px;
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .btn.on {
+      background: var(--accent);
+    }
+    .btn.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .skel {
+      display: block;
+      height: 12px;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--mfg) 15%, transparent);
+    }
+    .w20 {
+      width: 20%;
+    }
+    .w40 {
+      width: 40%;
+    }
+    .w60 {
+      width: 60%;
+    }
+    .w80 {
+      width: 80%;
+    }
+    .empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-height: 256px;
+      text-align: center;
+    }
+    .empty h4 {
+      font-size: 17px;
+    }
+    .empty p {
+      color: var(--mfg);
+      font-size: 13px;
+    }
+    .alert {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      border: 1px solid color-mix(in srgb, var(--err) 32%, transparent);
+      background: color-mix(in srgb, var(--err) 8%, transparent);
+      border-radius: 12px;
+      padding: 12px 14px;
+      color: var(--errfg);
+    }
+    .narrow {
+      max-width: 390px;
+      margin: 0 auto;
+      border-radius: 0;
+    }
+    .narrow .grid {
+      grid-template-columns: 1fr;
+    }
+    .flow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+    }
+    .node {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: #fff;
+      padding: 14px;
+      font-size: 13px;
+    }
+    .arrow {
+      font-size: 12px;
+      color: var(--mfg);
+      text-align: center;
+    }
+    .trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid #f47720;
+      border-radius: 8px;
+      padding: 3px 8px;
+      margin-top: 6px;
+    }
+
+    button.card {
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      width: 100%;
+    }
+    .skill {
+      height: 76px;
+      gap: 6px;
+      padding: 14px 16px;
+    }
+    .skill strong,
+    .skill .meta {
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 20px;
+    }
+    .skill .meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--mfg);
+      line-height: 18px;
+    }
+    .check {
+      font-style: normal;
+      color: var(--primary);
+      font-weight: 700;
+    }
+    .split.skills {
+      align-items: stretch;
+    }
+    .split.skills .grid {
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    }
+    .split.skills .scroll {
+      max-height: 470px;
+      min-width: 0;
+    }
+    .split.skills aside {
+      max-height: 470px;
+      overflow-y: auto;
+    }
+    aside h4 {
+      font-size: 16px;
+      overflow-wrap: anywhere;
+    }
+    .total {
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .total:empty {
+      display: none;
+    }
+    .load h5 {
+      font-size: 12px;
+    }
+    .load p {
+      font-size: 11px;
+      color: var(--mfg);
+    }
+    .load ul {
+      flex-direction: column;
+      flex-wrap: nowrap;
+    }
+    .load li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .mid {
+      width: 24px;
+      height: 24px;
+    }
+    .back {
+      width: fit-content;
+    }
+    .narrow .scroll {
+      max-height: 460px;
+    }
+    .p-apollo {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+    .p-argos {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+    .p-athena {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+    .p-chronos {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+    .p-claudionor {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+    .p-clio {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+    .p-daedalus {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+    .p-erodos {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+    .p-helios {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+    .p-iris {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+    .p-janus {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+    .p-mnemosyne {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+    .p-themis {
+      background-image: url(data:image/jpeg;base64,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);
+    }
+  </style>
+  <body>
+    <div class="intro">
+      <h1>Wireframe #705: skills na prateleira de agentes</h1>
+      <p class="muted">
+        Rodada 2, aguardando aprovação. Catálogo 18f880442c. Fixa estrutura, estados e fluxo, não o
+        visual final.
+      </p>
+    </div>
+    <div class="state" id="flow">
+      <p class="label">1. Fluxo</p>
+      <div class="flow">
+        <div class="node">
+          Composer<br /><span class="trigger"
+            ><i class="portrait p-athena"></i>Agentes · Athena</span
+          >
+        </div>
+        <div class="arrow">clica →<br />← × / Esc</div>
+        <div class="node">Prateleira<br /><b>Agentes</b><br />(abre sempre aqui)</div>
+        <div class="arrow">“Skills” →<br />← “Agentes”</div>
+        <div class="node">
+          Prateleira<br /><b>Skills</b><br />carregando → preenchido | vazio | erro
+        </div>
+        <div class="arrow">toque, clique,<br />Enter ou Espaço<br />no card →</div>
+        <div class="node">
+          Lista de agentes<br />da skill<br /><span class="muted"
+            >painel ao lado; na janela<br />estreita, troca a lista</span
+          >
+        </div>
+      </div>
+    </div>
+    <div class="state" id="agents">
+      <p class="label">2. Ponto de entrada: visão Agentes (novo: só o seletor Agentes / Skills)</p>
+      <div class="dialog">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Escolha quem trabalha neste chat. Sua conta, modelo e conversa são mantidos.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="on">Agentes</b><b class="">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <div class="input">
+            <svg viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" /></svg
+            ><span class="ph">Buscar agentes ou especialidades</span>
+          </div>
+          <div class="cats">
+            <b class="btn on">Todos</b><b class="btn">Coordenação</b
+            ><b class="btn">Desenvolvimento</b><b class="btn">Especialistas</b>
+          </div>
+          <div class="split">
+            <div class="grid">
+              <div class="card wide">
+                <strong>Auto</strong>
+                <p class="muted">
+                  Escolhe e delega ao agente adequado para cada etapa, preservando o contexto.
+                </p>
+              </div>
+              <div class="card agent sel">
+                <div class="row">
+                  <i class="portrait big p-athena"></i>
+                  <div><strong>Athena</strong><small>tech lead</small></div>
+                </div>
+              </div>
+              <div class="card agent">
+                <div class="row">
+                  <i class="portrait big p-apollo"></i>
+                  <div><strong>Apollo</strong><small>backend engineer</small></div>
+                </div>
+              </div>
+              <div class="card agent">
+                <div class="row">
+                  <i class="portrait big p-argos"></i>
+                  <div><strong>Argos</strong><small>review orchestrator</small></div>
+                </div>
+              </div>
+              <div class="card agent">
+                <div class="row">
+                  <i class="portrait big p-chronos"></i>
+                  <div><strong>Chronos</strong><small>database specialist</small></div>
+                </div>
+              </div>
+            </div>
+            <aside>
+              <p class="muted">Agente selecionado</p>
+              <i class="portrait huge p-athena"></i>
+              <h4>Athena</h4>
+              <small>tech lead</small>
+              <p class="muted">(painel atual, sem mudanças)</p>
+            </aside>
+          </div>
+        </div>
+        <footer>
+          <b class="btn">Tornar padrão deste projeto</b><b class="btn primary">Usar neste chat</b>
+        </footer>
+      </div>
+    </div>
+    <div class="state" id="populated">
+      <p class="label">
+        3. Skills preenchido, nenhuma selecionada (a lista rola dentro do diálogo)
+      </p>
+      <div class="dialog">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Veja as skills de cada especialidade e quais agentes carregam cada uma.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="">Agentes</b><b class="on">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <div class="input">
+            <svg viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" /></svg
+            ><span class="ph">Buscar skills, especialidades ou agentes</span>
+          </div>
+          <div class="split skills">
+            <div class="scroll" role="group" aria-label="Skills por especialidade">
+              <section class="group">
+                <h3>AWS<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="designing-on-aws"
+                  >
+                    <strong>designing-on-aws</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="diagnosing-aws-deployments"
+                  >
+                    <strong>diagnosing-aws-deployments</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-aws"
+                  >
+                    <strong>reviewing-aws</strong><span class="meta">1 agente</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Azure<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="designing-on-azure"
+                  >
+                    <strong>designing-on-azure</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="diagnosing-azure-deployments"
+                  >
+                    <strong>diagnosing-azure-deployments</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-azure"
+                  >
+                    <strong>reviewing-azure</strong><span class="meta">1 agente</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Backend<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="building-backend-inside-out"
+                  >
+                    <strong>building-backend-inside-out</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="driving-with-tdd"
+                  >
+                    <strong>driving-with-tdd</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="specifying-with-bdd"
+                  >
+                    <strong>specifying-with-bdd</strong><span class="meta">1 agente</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Banco de dados<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="designing-persistence"
+                  >
+                    <strong>designing-persistence</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="diagnosing-database"
+                  >
+                    <strong>diagnosing-database</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-persistence"
+                  >
+                    <strong>reviewing-persistence</strong><span class="meta">1 agente</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Dados<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="building-data-contract-first"
+                  >
+                    <strong>building-data-contract-first</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="modeling-data-contracts"
+                  >
+                    <strong>modeling-data-contracts</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="testing-data"
+                  >
+                    <strong>testing-data</strong><span class="meta">1 agente</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>DevOps<span>6 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="debugging-pipelines"
+                  >
+                    <strong>debugging-pipelines</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="planning-deployments"
+                  >
+                    <strong>planning-deployments</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-pipelines"
+                  >
+                    <strong>reviewing-pipelines</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-pipelines"
+                  >
+                    <strong>writing-pipelines</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-observability"
+                  >
+                    <strong>reviewing-observability</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-reliability"
+                  >
+                    <strong>reviewing-reliability</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Documentos<span>6 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="configuring-github-capabilities"
+                  >
+                    <strong>configuring-github-capabilities</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="creating-artifacts"
+                  >
+                    <strong>creating-artifacts</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-artifacts"
+                  >
+                    <strong>reviewing-artifacts</strong><span class="meta">2 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="rewriting-ai-prose"
+                  >
+                    <strong>rewriting-ai-prose</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-hooks"
+                  >
+                    <strong>writing-hooks</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-system-prompts"
+                  >
+                    <strong>writing-system-prompts</strong><span class="meta">1 agente</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Engenharia<span>6 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="installing-the-agency"
+                  >
+                    <strong>installing-the-agency</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="orchestrating-development"
+                  >
+                    <strong>orchestrating-development</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="routing-concern"
+                  >
+                    <strong>routing-concern</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="provisioning-the-code-graph"
+                  >
+                    <strong>provisioning-the-code-graph</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="querying-the-code-graph"
+                  >
+                    <strong>querying-the-code-graph</strong
+                    ><span class="meta">5 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reading-the-component-map"
+                  >
+                    <strong>reading-the-component-map</strong><span class="meta">8 agentes</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Entrega<span>12 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="installing-issue-forms"
+                  >
+                    <strong>installing-issue-forms</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="opening-issues"
+                  >
+                    <strong>opening-issues</strong><span class="meta">2 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="planning-changes"
+                  >
+                    <strong>planning-changes</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="running-the-quality-gate"
+                  >
+                    <strong>running-the-quality-gate</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="stacking-pull-requests"
+                  >
+                    <strong>stacking-pull-requests</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-acceptance-criteria"
+                  >
+                    <strong>writing-acceptance-criteria</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-decision-records"
+                  >
+                    <strong>writing-decision-records</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reporting-issue-costs"
+                  >
+                    <strong>reporting-issue-costs</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="closing-the-round"
+                  >
+                    <strong>closing-the-round</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="dispatching-sessions"
+                  >
+                    <strong>dispatching-sessions</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="opening-the-round"
+                  >
+                    <strong>opening-the-round</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="renewing-a-coordinator"
+                  >
+                    <strong>renewing-a-coordinator</strong><span class="meta">2 agentes</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Frontend<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="building-frontend-outside-in"
+                  >
+                    <strong>building-frontend-outside-in</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="designing-wireframes"
+                  >
+                    <strong>designing-wireframes</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="testing-frontend"
+                  >
+                    <strong>testing-frontend</strong><span class="meta">2 agentes</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Go<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="debugging-go"
+                  >
+                    <strong>debugging-go</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-go"
+                  >
+                    <strong>reviewing-go</strong><span class="meta">5 agentes</span></button
+                  ><button type="button" class="card skill" aria-pressed="false" title="writing-go">
+                    <strong>writing-go</strong><span class="meta">6 agentes</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Google Cloud<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="designing-on-gcp"
+                  >
+                    <strong>designing-on-gcp</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="diagnosing-gcp-deployments"
+                  >
+                    <strong>diagnosing-gcp-deployments</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-gcp"
+                  >
+                    <strong>reviewing-gcp</strong><span class="meta">1 agente</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Python<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="debugging-python"
+                  >
+                    <strong>debugging-python</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-python"
+                  >
+                    <strong>reviewing-python</strong><span class="meta">5 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-python"
+                  >
+                    <strong>writing-python</strong><span class="meta">6 agentes</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Qualidade<span>7 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="applying-fixes"
+                  >
+                    <strong>applying-fixes</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="detecting-contract-breaks"
+                  >
+                    <strong>detecting-contract-breaks</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="landing-approved-changes"
+                  >
+                    <strong>landing-approved-changes</strong
+                    ><span class="meta">2 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="publishing-review-verdicts"
+                  >
+                    <strong>publishing-review-verdicts</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="refactoring-safely"
+                  >
+                    <strong>refactoring-safely</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-diffs"
+                  >
+                    <strong>reviewing-diffs</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-prompts"
+                  >
+                    <strong>reviewing-prompts</strong><span class="meta">1 agente</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Rust<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="debugging-rust"
+                  >
+                    <strong>debugging-rust</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-rust"
+                  >
+                    <strong>reviewing-rust</strong><span class="meta">5 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-rust"
+                  >
+                    <strong>writing-rust</strong><span class="meta">6 agentes</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Segurança<span>6 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-access"
+                  >
+                    <strong>reviewing-access</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-model-use"
+                  >
+                    <strong>reviewing-model-use</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-secrets"
+                  >
+                    <strong>reviewing-secrets</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-sensitive-data"
+                  >
+                    <strong>reviewing-sensitive-data</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-supply-chain"
+                  >
+                    <strong>reviewing-supply-chain</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-untrusted-input"
+                  >
+                    <strong>reviewing-untrusted-input</strong><span class="meta">1 agente</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Sistemas com LLM<span>4 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="debugging-llm-systems"
+                  >
+                    <strong>debugging-llm-systems</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="designing-llm-systems"
+                  >
+                    <strong>designing-llm-systems</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-llm-systems"
+                  >
+                    <strong>reviewing-llm-systems</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-llm-systems"
+                  >
+                    <strong>writing-llm-systems</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Terraform<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="debugging-terraform"
+                  >
+                    <strong>debugging-terraform</strong><span class="meta">2 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-terraform"
+                  >
+                    <strong>reviewing-terraform</strong><span class="meta">6 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-terraform"
+                  >
+                    <strong>writing-terraform</strong><span class="meta">7 agentes</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>TypeScript<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="debugging-typescript"
+                  >
+                    <strong>debugging-typescript</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-typescript"
+                  >
+                    <strong>reviewing-typescript</strong><span class="meta">5 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-typescript"
+                  >
+                    <strong>writing-typescript</strong><span class="meta">6 agentes</span>
+                  </button>
+                </div>
+              </section>
+            </div>
+            <aside aria-live="polite">
+              <p class="muted">Skill selecionada</p>
+              <p class="muted">Selecione uma skill para ver quais agentes a carregam.</p>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="state" id="many-agents">
+      <p class="label">
+        4. Lista de agentes aberta, pior caso: reading-the-component-map, 8 agentes
+      </p>
+      <div class="dialog">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Veja as skills de cada especialidade e quais agentes carregam cada uma.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="">Agentes</b><b class="on">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <div class="input">
+            <svg viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" /></svg
+            ><span class="ph">Buscar skills, especialidades ou agentes</span>
+          </div>
+          <div class="split skills">
+            <div class="scroll" role="group" aria-label="Skills por especialidade">
+              <section class="group">
+                <h3>Engenharia<span>6 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="installing-the-agency"
+                  >
+                    <strong>installing-the-agency</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="orchestrating-development"
+                  >
+                    <strong>orchestrating-development</strong
+                    ><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="routing-concern"
+                  >
+                    <strong>routing-concern</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="provisioning-the-code-graph"
+                  >
+                    <strong>provisioning-the-code-graph</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="querying-the-code-graph"
+                  >
+                    <strong>querying-the-code-graph</strong
+                    ><span class="meta">5 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill sel"
+                    aria-pressed="true"
+                    title="reading-the-component-map"
+                  >
+                    <strong>reading-the-component-map</strong
+                    ><span class="meta">8 agentes<em class="check">✓</em></span>
+                  </button>
+                </div>
+              </section>
+            </div>
+            <aside aria-live="polite">
+              <p class="muted">Skill selecionada</p>
+              <h4>reading-the-component-map</h4>
+              <small>Engenharia</small>
+              <p class="total">8 agentes</p>
+              <div class="load">
+                <h5>Sempre · 8</h5>
+                <p>O agente carrega toda vez.</p>
+                <ul>
+                  <li><i class="portrait mid p-apollo"></i><span>Apollo</span></li>
+                  <li><i class="portrait mid p-clio"></i><span>Clio</span></li>
+                  <li><i class="portrait mid p-mnemosyne"></i><span>Mnemosyne</span></li>
+                  <li><i class="portrait mid p-chronos"></i><span>Chronos</span></li>
+                  <li><i class="portrait mid p-athena"></i><span>Athena</span></li>
+                  <li><i class="portrait mid p-daedalus"></i><span>Daedalus</span></li>
+                  <li><i class="portrait mid p-iris"></i><span>Iris</span></li>
+                  <li><i class="portrait mid p-janus"></i><span>Janus</span></li>
+                </ul>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="state" id="by-work">
+      <p class="label">
+        5. Lista aberta, maior caso Conforme o trabalho: writing-terraform, 7 agentes
+      </p>
+      <div class="dialog">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Veja as skills de cada especialidade e quais agentes carregam cada uma.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="">Agentes</b><b class="on">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <div class="input">
+            <svg viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" /></svg
+            ><span class="ph">Buscar skills, especialidades ou agentes</span>
+          </div>
+          <div class="split skills">
+            <div class="scroll" role="group" aria-label="Skills por especialidade">
+              <section class="group">
+                <h3>Terraform<span>3 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="debugging-terraform"
+                  >
+                    <strong>debugging-terraform</strong><span class="meta">2 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-terraform"
+                  >
+                    <strong>reviewing-terraform</strong><span class="meta">6 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill sel"
+                    aria-pressed="true"
+                    title="writing-terraform"
+                  >
+                    <strong>writing-terraform</strong
+                    ><span class="meta">7 agentes<em class="check">✓</em></span>
+                  </button>
+                </div>
+              </section>
+            </div>
+            <aside aria-live="polite">
+              <p class="muted">Skill selecionada</p>
+              <h4>writing-terraform</h4>
+              <small>Terraform</small>
+              <p class="total">7 agentes</p>
+              <div class="load">
+                <h5>Conforme o trabalho · 7</h5>
+                <p>Só quando a tarefa pede.</p>
+                <ul>
+                  <li><i class="portrait mid p-apollo"></i><span>Apollo</span></li>
+                  <li><i class="portrait mid p-clio"></i><span>Clio</span></li>
+                  <li><i class="portrait mid p-mnemosyne"></i><span>Mnemosyne</span></li>
+                  <li><i class="portrait mid p-chronos"></i><span>Chronos</span></li>
+                  <li><i class="portrait mid p-helios"></i><span>Helios</span></li>
+                  <li><i class="portrait mid p-iris"></i><span>Iris</span></li>
+                  <li><i class="portrait mid p-erodos"></i><span>Erodos</span></li>
+                </ul>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="state" id="no-agent">
+      <p class="label">
+        6. Nome mais longo (configuring-github-capabilities, 31 caracteres), sem agente
+      </p>
+      <div class="dialog">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Veja as skills de cada especialidade e quais agentes carregam cada uma.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="">Agentes</b><b class="on">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <div class="input">
+            <svg viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" /></svg
+            ><span>documentos</span><em>×</em>
+          </div>
+          <div class="split skills">
+            <div class="scroll" role="group" aria-label="Skills por especialidade">
+              <section class="group">
+                <h3>Documentos<span>6 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill sel"
+                    aria-pressed="true"
+                    title="configuring-github-capabilities"
+                  >
+                    <strong>configuring-github-capabilities</strong
+                    ><span class="meta"
+                      >Nenhum agente carrega esta skill<em class="check">✓</em></span
+                    ></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="creating-artifacts"
+                  >
+                    <strong>creating-artifacts</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-artifacts"
+                  >
+                    <strong>reviewing-artifacts</strong><span class="meta">2 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="rewriting-ai-prose"
+                  >
+                    <strong>rewriting-ai-prose</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-hooks"
+                  >
+                    <strong>writing-hooks</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-system-prompts"
+                  >
+                    <strong>writing-system-prompts</strong><span class="meta">1 agente</span>
+                  </button>
+                </div>
+              </section>
+            </div>
+            <aside aria-live="polite">
+              <p class="muted">Skill selecionada</p>
+              <h4>configuring-github-capabilities</h4>
+              <small>Documentos</small>
+              <p class="total"></p>
+              <p class="muted">Nenhum agente carrega esta skill</p>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="state" id="alignment">
+      <p class="label">7. Alinhamento: cards com 0, 1 e vários agentes têm a mesma altura</p>
+      <div class="dialog">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Veja as skills de cada especialidade e quais agentes carregam cada uma.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="">Agentes</b><b class="on">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <div class="input">
+            <svg viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" /></svg
+            ><span class="ph">Buscar skills, especialidades ou agentes</span>
+          </div>
+          <div class="split skills">
+            <div class="scroll" role="group" aria-label="Skills por especialidade">
+              <section class="group">
+                <h3>Documentos<span>6 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="configuring-github-capabilities"
+                  >
+                    <strong>configuring-github-capabilities</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="creating-artifacts"
+                  >
+                    <strong>creating-artifacts</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-artifacts"
+                  >
+                    <strong>reviewing-artifacts</strong><span class="meta">2 agentes</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="rewriting-ai-prose"
+                  >
+                    <strong>rewriting-ai-prose</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-hooks"
+                  >
+                    <strong>writing-hooks</strong><span class="meta">1 agente</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-system-prompts"
+                  >
+                    <strong>writing-system-prompts</strong><span class="meta">1 agente</span>
+                  </button>
+                </div>
+              </section>
+              <section class="group">
+                <h3>Sistemas com LLM<span>4 skills</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="debugging-llm-systems"
+                  >
+                    <strong>debugging-llm-systems</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="designing-llm-systems"
+                  >
+                    <strong>designing-llm-systems</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="reviewing-llm-systems"
+                  >
+                    <strong>reviewing-llm-systems</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span></button
+                  ><button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="writing-llm-systems"
+                  >
+                    <strong>writing-llm-systems</strong
+                    ><span class="meta">Nenhum agente carrega esta skill</span>
+                  </button>
+                </div>
+              </section>
+            </div>
+            <aside aria-live="polite">
+              <p class="muted">Skill selecionada</p>
+              <p class="muted">Selecione uma skill para ver quais agentes a carregam.</p>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="state" id="single">
+      <p class="label">8. Especialidade com uma única skill (resultado de busca)</p>
+      <div class="dialog">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Veja as skills de cada especialidade e quais agentes carregam cada uma.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="">Agentes</b><b class="on">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <div class="input">
+            <svg viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" /></svg
+            ><span>wireframes</span><em>×</em>
+          </div>
+          <div class="split skills">
+            <div class="scroll" role="group" aria-label="Skills por especialidade">
+              <section class="group">
+                <h3>Frontend<span>1 skill</span></h3>
+                <div class="grid">
+                  <button
+                    type="button"
+                    class="card skill"
+                    aria-pressed="false"
+                    title="designing-wireframes"
+                  >
+                    <strong>designing-wireframes</strong><span class="meta">1 agente</span>
+                  </button>
+                </div>
+              </section>
+            </div>
+            <aside aria-live="polite">
+              <p class="muted">Skill selecionada</p>
+              <p class="muted">Selecione uma skill para ver quais agentes a carregam.</p>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="state" id="no-results">
+      <p class="label">9. Busca sem resultado</p>
+      <div class="dialog">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Veja as skills de cada especialidade e quais agentes carregam cada uma.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="">Agentes</b><b class="on">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <div class="input">
+            <svg viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" /></svg
+            ><span>kubernetes</span><em>×</em>
+          </div>
+          <div class="empty">
+            <h4>Nenhuma skill encontrada</h4>
+            <p>Busque pelo nome de uma skill, especialidade ou agente.</p>
+            <b class="btn">Limpar pesquisa</b>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="state" id="loading">
+      <p class="label">10. Carregando</p>
+      <div class="dialog">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Veja as skills de cada especialidade e quais agentes carregam cada uma.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="">Agentes</b><b class="on">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <p class="muted" role="status">Carregando skills…</p>
+          <i class="skel w20"></i>
+          <div class="grid">
+            <div class="card">
+              <i class="skel w60"></i><i class="skel w40"></i><i class="skel w80"></i>
+            </div>
+            <div class="card">
+              <i class="skel w60"></i><i class="skel w40"></i><i class="skel w80"></i>
+            </div>
+          </div>
+          <i class="skel w20"></i>
+          <div class="grid">
+            <div class="card">
+              <i class="skel w60"></i><i class="skel w40"></i><i class="skel w80"></i>
+            </div>
+            <div class="card">
+              <i class="skel w60"></i><i class="skel w40"></i><i class="skel w80"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="state" id="empty">
+      <p class="label">11. Catálogo vazio</p>
+      <div class="dialog">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Veja as skills de cada especialidade e quais agentes carregam cada uma.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="">Agentes</b><b class="on">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <div class="empty">
+            <h4>Nenhuma skill neste catálogo</h4>
+            <p>Atualize o Ahrena Code neste ambiente para receber o catálogo de skills.</p>
+            <b class="btn">Voltar aos agentes</b>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="state" id="error">
+      <p class="label">12. Erro com nova tentativa</p>
+      <div class="dialog">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Veja as skills de cada especialidade e quais agentes carregam cada uma.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="">Agentes</b><b class="on">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <div class="alert" role="alert">
+            <div>
+              <strong>Não foi possível carregar as skills</strong>
+              <p>Verifique a conexão com o ambiente e tente de novo.</p>
+            </div>
+            <b class="btn">Tentar novamente</b>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="state" id="narrow">
+      <p class="label">13. Janela estreita: uma coluna</p>
+      <div class="dialog narrow">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Veja as skills de cada especialidade e quais agentes carregam cada uma.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="">Agentes</b><b class="on">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <div class="input">
+            <svg viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" /></svg
+            ><span class="ph">Buscar skills, especialidades ou agentes</span>
+          </div>
+          <div class="scroll">
+            <section class="group">
+              <h3>Documentos<span>6 skills</span></h3>
+              <div class="grid">
+                <button
+                  type="button"
+                  class="card skill"
+                  aria-pressed="false"
+                  title="configuring-github-capabilities"
+                >
+                  <strong>configuring-github-capabilities</strong
+                  ><span class="meta">Nenhum agente carrega esta skill</span></button
+                ><button
+                  type="button"
+                  class="card skill"
+                  aria-pressed="false"
+                  title="creating-artifacts"
+                >
+                  <strong>creating-artifacts</strong><span class="meta">1 agente</span></button
+                ><button
+                  type="button"
+                  class="card skill"
+                  aria-pressed="false"
+                  title="reviewing-artifacts"
+                >
+                  <strong>reviewing-artifacts</strong><span class="meta">2 agentes</span></button
+                ><button
+                  type="button"
+                  class="card skill"
+                  aria-pressed="false"
+                  title="rewriting-ai-prose"
+                >
+                  <strong>rewriting-ai-prose</strong
+                  ><span class="meta">Nenhum agente carrega esta skill</span></button
+                ><button
+                  type="button"
+                  class="card skill"
+                  aria-pressed="false"
+                  title="writing-hooks"
+                >
+                  <strong>writing-hooks</strong><span class="meta">1 agente</span></button
+                ><button
+                  type="button"
+                  class="card skill"
+                  aria-pressed="false"
+                  title="writing-system-prompts"
+                >
+                  <strong>writing-system-prompts</strong><span class="meta">1 agente</span>
+                </button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="state" id="narrow-agents">
+      <p class="label">14. Janela estreita: lista de agentes aberta (8 agentes)</p>
+      <div class="dialog narrow">
+        <span class="x">×</span>
+        <header>
+          <h2>Prateleira de agentes</h2>
+          <p>Veja as skills de cada especialidade e quais agentes carregam cada uma.</p>
+          <div class="toggle" role="group" aria-label="Visão da prateleira">
+            <b class="">Agentes</b><b class="on">Skills</b>
+          </div>
+        </header>
+        <div class="body">
+          <b class="btn back">← Voltar às skills</b>
+          <aside>
+            <p class="muted">Skill selecionada</p>
+            <h4>reading-the-component-map</h4>
+            <small>Engenharia</small>
+            <p class="total">8 agentes</p>
+            <div class="load">
+              <h5>Sempre · 8</h5>
+              <p>O agente carrega toda vez.</p>
+              <ul>
+                <li><i class="portrait mid p-apollo"></i><span>Apollo</span></li>
+                <li><i class="portrait mid p-clio"></i><span>Clio</span></li>
+                <li><i class="portrait mid p-mnemosyne"></i><span>Mnemosyne</span></li>
+                <li><i class="portrait mid p-chronos"></i><span>Chronos</span></li>
+                <li><i class="portrait mid p-athena"></i><span>Athena</span></li>
+                <li><i class="portrait mid p-daedalus"></i><span>Daedalus</span></li>
+                <li><i class="portrait mid p-iris"></i><span>Iris</span></li>
+                <li><i class="portrait mid p-janus"></i><span>Janus</span></li>
+              </ul>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
