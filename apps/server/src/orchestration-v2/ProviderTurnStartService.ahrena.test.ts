@@ -28,6 +28,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -1471,7 +1472,14 @@ effectIt.effect.each([true, false])(
   (willRetry) =>
     Effect.gen(function* () {
       const harness = makeLocalCommandHarness({ text: "Continue", resumeFailure: threadInUse });
-      yield* willRetry ? harness.startWithRetry : harness.start;
+      const asked = yield* Deferred.make<void>();
+      harness.resumeThread.mockImplementation(() => void Deferred.doneUnsafe(asked, Effect.void));
+      const starting = yield* Effect.forkChild(willRetry ? harness.startWithRetry : harness.start);
+      yield* Deferred.await(asked);
+      yield* TestClock.adjust("999 millis");
+      expect(harness.resumeThread).toHaveBeenCalledTimes(1);
+      yield* TestClock.adjust("1 millis");
+      yield* Fiber.join(starting);
       expect(harness.resumeThread).toHaveBeenCalledTimes(2);
       expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
       expect(harness.settledRuns).toEqual(["failed"]);
@@ -1494,11 +1502,48 @@ effectIt.effect(
         previousMessages: ["Earlier work"],
         resumeFailure: threadInUse,
       });
-      yield* harness.startWithRetry;
+      const asked = yield* Deferred.make<void>();
+      harness.resumeThread.mockImplementation(() => void Deferred.doneUnsafe(asked, Effect.void));
+      const starting = yield* Effect.forkChild(harness.startWithRetry);
+      yield* Deferred.await(asked);
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(starting);
       expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
       expect(harness.projection().runs.at(-1)?.status).toBe("completed");
       expect(harness.projection().turnItems).toMatchObject([
         { type: "compaction", status: "cancelled" },
       ]);
     }),
+);
+
+// A turn start reloads the thread, and the adapter or a layer above may wrap the refusal.
+const refusedTurnStart = new ProviderAdapter.ProviderAdapterTurnStartError({
+  driver: ProviderDriverKind.make("codex"),
+  threadId: ThreadId.make("thread"),
+  providerThreadId: ProviderThreadId.make("new-provider-thread"),
+  runId: RunId.make("run"),
+  cause: threadInUse,
+});
+
+effectIt.effect("#813/AC-3 retries a turn start refused as in use once, after a pause", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue the task",
+      sideChat: { contextRun: "delivered" },
+    });
+    const asked = yield* Deferred.make<void>();
+    harness.startTurn.mockImplementation(
+      () =>
+        Deferred.succeed(asked, undefined).pipe(
+          Effect.andThen(Effect.fail(refusedTurnStart)),
+        ) as never,
+    );
+    const starting = yield* Effect.forkChild(Effect.exit(harness.start));
+    yield* Deferred.await(asked);
+    yield* TestClock.adjust("999 millis");
+    expect(harness.startTurn).toHaveBeenCalledTimes(1);
+    yield* TestClock.adjust("1 second");
+    yield* Fiber.join(starting);
+    expect(harness.startTurn).toHaveBeenCalledTimes(2);
+  }),
 );

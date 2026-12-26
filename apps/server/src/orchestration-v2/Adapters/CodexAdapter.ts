@@ -13,12 +13,8 @@ import {
   revertCodexThreadAfterTurn,
   revertCodexThreadFromKnownTurns,
 } from "../../provider/CodexThreadRevert.ts";
-import {
-  CodexOwnSessions,
-  type CodexOwnSession,
-  readCodexThreadHolder,
-  UNKNOWN_THREAD_HOLDER,
-} from "../../provider/CodexThreadHolder.ts";
+import * as CodexAppServers from "../../provider/CodexAppServers.ts";
+import { readCodexThreadHolder, UNKNOWN_THREAD_HOLDER } from "../../provider/CodexThreadHolder.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import {
@@ -429,6 +425,7 @@ const CODEX_THREAD_IN_USE_MESSAGES: Record<
   string
 > = {
   chatgpt_app: `This conversation is open in another Codex client: the ChatGPT app. ${CODEX_ONE_WRITER} Quit the ChatGPT app (ending only its Codex process restarts it), then send your message again.`,
+  codex_app: `This conversation is open in another Codex client: the Codex app. ${CODEX_ONE_WRITER} Quit the Codex app, then send your message again.`,
   codex_cli: `This conversation is open in another Codex client: the Codex CLI. ${CODEX_ONE_WRITER} Quit it, then send your message again.`,
   ide: `This conversation is open in another Codex client: an IDE extension. ${CODEX_ONE_WRITER} Close it in the IDE, then send your message again.`,
   ahrena_code: `This conversation is still held by an Ahrena Code session. ${CODEX_ONE_WRITER} Send your message again once that session finishes.`,
@@ -2300,8 +2297,14 @@ export const openCodexAppServerClient: (
     ...client,
     appServerProcess: {
       pid: Number(handle.pid),
-      runCommand: (executable: string, commandArgs: ReadonlyArray<string>) =>
-        spawner.string(ChildProcess.make(executable, commandArgs)),
+      runCommand: (
+        executable: string,
+        commandArgs: ReadonlyArray<string>,
+        env?: Record<string, string>,
+      ) =>
+        spawner.string(
+          ChildProcess.make(executable, commandArgs, env ? { env, extendEnv: true } : {}),
+        ),
     },
   };
   const jobPids = agentScope.windowsJobPids;
@@ -2447,6 +2450,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
+  const appServers = yield* CodexAppServers.CodexAppServers;
+  // Without the shared registry, threads still move between this instance's own sessions.
+  const ownSessions = appServers?.sessions ?? new Set<CodexAppServers.CodexOwnSession>();
   const continuationRequests = adapterOptions.continuationRequests;
   return ProviderAdapter.ProviderAdapter.of({
     instanceId: adapterOptions.instanceId,
@@ -2492,14 +2498,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     }),
                 ),
               );
-        const ownSessions = yield* CodexOwnSessions;
-        let own: CodexOwnSession | undefined;
+        let own: CodexAppServers.CodexOwnSession | undefined;
+        let forgetAppServer: Effect.Effect<void> = Effect.void;
         const appServerGone = yield* Deferred.make<void>();
         // Added before the app-server is spawned, so it runs after the process is gone.
         yield* Effect.addFinalizer(() =>
           Effect.suspend(() => {
             if (own !== undefined) ownSessions.delete(own);
-            return Deferred.succeed(appServerGone, undefined);
+            return forgetAppServer.pipe(Effect.andThen(Deferred.succeed(appServerGone, undefined)));
           }),
         );
         const client = yield* clientFactory.open({
@@ -2510,6 +2516,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           settings: resolvedRuntime?.config ?? adapterOptions.settings,
           environment: resolvedRuntime?.environment ?? adapterOptions.environment,
         });
+        if (appServers !== null && client.appServerProcess !== undefined) {
+          const { pid, runCommand } = client.appServerProcess;
+          forgetAppServer = yield* appServers.record(pid, runCommand);
+        }
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
         const additionalContextByThread = yield* Ref.make(
@@ -9072,11 +9082,19 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   run: appServer.runCommand,
                   fileSystem,
                 });
+          // Stopped here, so the one retry of the refused start finds the thread free.
+          const orphaned =
+            holder.clientKind !== "ahrena_code" &&
+            holder.pid !== null &&
+            appServers !== null &&
+            appServer !== undefined &&
+            (yield* appServers.stopOrphan(holder.pid, appServer.runCommand));
+          const named = orphaned ? { ...holder, clientKind: "ahrena_code" as const } : holder;
           return new ProviderAdapter.ProviderAdapterThreadInUseError({
             driver: CODEX_PROVIDER,
             providerThreadId: providerThread.id,
-            detail: CODEX_THREAD_IN_USE_MESSAGES[holder.clientKind],
-            holder,
+            detail: CODEX_THREAD_IN_USE_MESSAGES[named.clientKind],
+            holder: named,
             cause,
           });
         });
@@ -9156,6 +9174,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               // Only a fresh load drops the removed server's override or changes async compaction.
               // Like withLoadedThread, resume with the thread's saved model and cwd.
               if (!released) yield* unsubscribeNativeThread(threadId);
+              // A refused resume leaves it unloaded, so the next start must load it again.
+              releasedThreads.add(threadId);
               loadedConfig.delete(threadId);
               const names = mcpServerNames ?? NO_CODEX_MCP_SERVER_NAMES;
               yield* resumeNativeThread(threadId, names, {
@@ -10025,15 +10045,27 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             },
             (effect, turnInput) =>
               effect.pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new ProviderAdapter.ProviderAdapterTurnStartError({
-                      driver: CODEX_PROVIDER,
-                      threadId: turnInput.threadId,
-                      providerThreadId: turnInput.providerThread.id,
-                      runId: turnInput.runId,
-                      cause,
-                    }),
+                Effect.catch(
+                  (
+                    cause,
+                  ): Effect.Effect<
+                    never,
+                    | ProviderAdapter.ProviderAdapterThreadInUseError
+                    | ProviderAdapter.ProviderAdapterTurnStartError
+                  > =>
+                    isCodexActiveWriterError(cause)
+                      ? threadInUseError(turnInput.providerThread, cause).pipe(
+                          Effect.flatMap(Effect.fail),
+                        )
+                      : Effect.fail(
+                          new ProviderAdapter.ProviderAdapterTurnStartError({
+                            driver: CODEX_PROVIDER,
+                            threadId: turnInput.threadId,
+                            providerThreadId: turnInput.providerThread.id,
+                            runId: turnInput.runId,
+                            cause,
+                          }),
+                        ),
                 ),
               ),
           ),
@@ -11456,7 +11488,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           loadedConfig.delete(threadId);
           releasedThreads.add(threadId);
         });
-        const registered: CodexOwnSession = {
+        const registered: CodexAppServers.CodexOwnSession = {
           pid: client.appServerProcess?.pid,
           // A release that fails leaves the lock, and the resume reports who holds it.
           release: (threadId) =>

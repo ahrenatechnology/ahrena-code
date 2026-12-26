@@ -1,7 +1,6 @@
 import type { OrchestrationV2ProviderThreadHolder } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -12,6 +11,7 @@ import type * as PlatformError from "effect/PlatformError";
 export type CommandOutput = (
   command: string,
   args: ReadonlyArray<string>,
+  env?: Record<string, string>,
 ) => Effect.Effect<string, PlatformError.PlatformError>;
 
 export const UNKNOWN_THREAD_HOLDER: OrchestrationV2ProviderThreadHolder = {
@@ -21,53 +21,27 @@ export const UNKNOWN_THREAD_HOLDER: OrchestrationV2ProviderThreadHolder = {
   since: null,
 };
 
-/** One of this server's Codex app-server connections, as far as writer locks go. */
-export interface CodexOwnSession {
-  readonly pid: number | undefined;
-  /** Lets go of the native thread unless this connection is still working in it. */
-  readonly release: (nativeThreadId: string) => Effect.Effect<void>;
-}
-
-/**
- * The live app-server connections of every Codex instance. A thread resumed on one must first be
- * let go by any other, or Codex refuses it as if a stranger held it.
- */
-export const CodexOwnSessions = Context.Reference<Set<CodexOwnSession>>(
-  "t3/provider/CodexOwnSessions",
-  { defaultValue: () => new Set() },
-);
-
 type ClientKind = OrchestrationV2ProviderThreadHolder["clientKind"];
 
 // The id becomes part of a path.
 const NATIVE_THREAD_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
-const CHATGPT_APP = /[\\/](?:ChatGPT|Codex)\.app[\\/]/u;
+const CHATGPT_APP = /[\\/]ChatGPT\.app[\\/]/u;
+const CODEX_APP = /[\\/]Codex\.app[\\/]/u;
 const IDE =
   /[\\/]\.(?:vscode|vscode-insiders|vscode-server|cursor|cursor-server|windsurf)[\\/]extensions[\\/]|[\\/]JetBrains[\\/]/u;
 const CODEX_EXECUTABLE = /(?:^|[\\/])codex(?:\.js)?(?:\s|$)/u;
-const APP_SERVER = /\sapp-server(?:\s|$)/u;
-// How this server launches an app-server; see codexLaunchArgs.
-const AHRENA_LAUNCH_MARKER = "thread_unload_delay_secs=0";
-// The app bundle or the executable itself; a path that only mentions Ahrena proves nothing.
-const AHRENA_PARENT = /Ahrena Code[^\\/]*\.app[\\/]|^(?:\S*[\\/])?ahrena(?:-code)?(?:\s|$)/iu;
+export const APP_SERVER = /\sapp-server(?:\s|$)/u;
 
 /**
- * Names the client that runs `command`. `ancestors` are the command lines of its parents, nearest
- * first; an orphan has none.
+ * Names the client that runs `command`. A command line never proves a process is this server's:
+ * only its own sessions and the app-servers it recorded are `ahrena_code`.
  */
-export function classifyCodexHolder(command: string, ancestors: ReadonlyArray<string>): ClientKind {
+export function classifyCodexHolder(command: string): ClientKind {
   if (CHATGPT_APP.test(command)) return "chatgpt_app";
+  if (CODEX_APP.test(command)) return "codex_app";
   if (IDE.test(command)) return "ide";
+  // The CLI's background daemon listens on a socket; any other app-server could be anyone's.
   if (APP_SERVER.test(command)) {
-    // An app-server left by an earlier run of this server is orphaned or still under it. Other
-    // T3 Code builds launch theirs the same way, so the marker alone proves nothing.
-    if (
-      command.includes(AHRENA_LAUNCH_MARKER) &&
-      (ancestors.length === 0 || ancestors.some((parent) => AHRENA_PARENT.test(parent)))
-    ) {
-      return "ahrena_code";
-    }
-    // The CLI's background daemon.
     return /--listen\s+unix:/u.test(command) ? "codex_cli" : "unknown";
   }
   return CODEX_EXECUTABLE.test(command) ? "codex_cli" : "unknown";
@@ -144,14 +118,10 @@ export const readCodexThreadHolder = Effect.fn("CodexThreadHolder.read")(
       );
     const holder = yield* describe(pid);
     const executable = yield* run("ps", ["-ww", "-o", "comm=", "-p", String(pid)]);
-    const ancestors: Array<string> = [];
-    let parent = Number(holder?.[1] ?? 0);
-    while (parent > 1 && ancestors.length < 6) {
-      const next = yield* describe(parent);
-      if (next === null) break;
-      ancestors.push(next[3]!);
-      parent = Number(next[1]);
-    }
+    // An npm install runs the native app-server under the process this server spawned.
+    const own =
+      input.ownPids.has(pid) ||
+      (holder !== null && APP_SERVER.test(holder[3]!) && input.ownPids.has(Number(holder[1])));
 
     // The lock is newer than both its holder and, unless an earlier one left it behind, its file.
     const elapsedMs = holder === null ? undefined : parseElapsedMs(holder[2]!);
@@ -165,11 +135,11 @@ export const readCodexThreadHolder = Effect.fn("CodexThreadHolder.read")(
     const name = executable.split(/[\\/]/u).at(-1)!.slice(0, 128);
 
     return {
-      clientKind: input.ownPids.has(pid)
+      clientKind: own
         ? "ahrena_code"
         : holder === null
           ? "unknown"
-          : classifyCodexHolder(holder[3]!, ancestors),
+          : classifyCodexHolder(holder[3]!),
       pid,
       processName: name || null,
       since:

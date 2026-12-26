@@ -41,6 +41,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Struct from "effect/Struct";
@@ -108,6 +109,7 @@ import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2M
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
   ContextHandoffBackgroundWorkError,
+  isProviderThreadInUse,
   knownProviderFailureMessage,
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
@@ -323,7 +325,17 @@ const PROMPT_REFUSAL_TAGS = [
   "ClaudeMcpRegistrationTimeoutError",
 ] as const;
 
+// The holder can be letting go. Once only: the outbox does not retry this either.
+const retryThreadInUse = <A, E, R>(start: Effect.Effect<A, E, R>) =>
+  Effect.retry(start, {
+    schedule: Schedule.spaced("1 second"),
+    times: 1,
+    while: isProviderThreadInUse,
+  });
+
 const refusedBeforePrompt = (error: unknown): boolean =>
+  // Loading the thread was refused, so nothing reached it.
+  Predicate.isTagged(error, "ProviderAdapterThreadInUseError") ||
   PROMPT_REFUSAL_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||
   (isProviderAdapterTurnStartError(error) && error.refusedBeforePrompt === true) ||
   (isProviderAdapterProtocolError(error) &&
@@ -1994,7 +2006,7 @@ export const layer: Layer.Layer<
       ) {
         const loaded = yield* Effect.result(load);
         if (loaded._tag === "Success") return loaded.success;
-        const threadInUse = loaded.failure._tag === "ProviderAdapterThreadInUseError";
+        const threadInUse = isProviderThreadInUse(loaded.failure);
         // A compaction Ahrena sent ahead of a message is not worth a second error: skip it, and
         // the message behind it reports the thread once.
         if (threadInUse && idleCompactionOf(providerMessage) !== undefined) {
@@ -2933,13 +2945,7 @@ export const layer: Layer.Layer<
                     ? {}
                     : { restartContinuationRunId: run.id }),
                 }),
-              ).pipe(
-                // The holder can be letting go. Once only: the outbox does not retry this either.
-                Effect.retry({
-                  times: 1,
-                  while: (error) => error._tag === "ProviderAdapterThreadInUseError",
-                }),
-              ),
+              ).pipe(retryThreadInUse),
         );
         if (resumed._tag === "Success" && nativeSessionLacksKeptTurns) {
           const {
@@ -3385,6 +3391,23 @@ export const layer: Layer.Layer<
           ],
         });
       });
+      // A turn start reloads a thread let go since the resume, and can be refused the same way.
+      const turnSession: typeof session = {
+        ...session,
+        startTurn: (input) => Effect.suspend(() => session.startTurn(input)).pipe(retryThreadInUse),
+        ...(session.resumeTurn === undefined
+          ? {}
+          : {
+              resumeTurn: (input) =>
+                Effect.suspend(() => session.resumeTurn!(input)).pipe(retryThreadInUse),
+            }),
+        ...(session.compactThread === undefined
+          ? {}
+          : {
+              compactThread: (input) =>
+                Effect.suspend(() => session.compactThread!(input)).pipe(retryThreadInUse),
+            }),
+      };
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
       const inlineDeliveryLock = yield* Semaphore.make(1);
@@ -3425,7 +3448,7 @@ export const layer: Layer.Layer<
             persist: persistHandoff,
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
-          const start = compact ? session.compactThread! : session.startTurn;
+          const start = compact ? turnSession.compactThread! : turnSession.startTurn;
           const activeSideChatHandoff = sideChatHandoffForThread(targetThread);
           const pendingSideChatHandoff =
             activeSideChatHandoff === undefined
@@ -3476,7 +3499,7 @@ export const layer: Layer.Layer<
           const text = slashCommand ? userText : withInlineContext(context, requestText);
           const operation =
             turnInput.resume && !prompted
-              ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
+              ? (turnSession.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
                 Effect.fail(
                   new ProviderAdapter.ProviderResumeUnsupportedError({
                     driver: session.driver,
@@ -3687,8 +3710,8 @@ export const layer: Layer.Layer<
         ),
       );
       const pendingContextSession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+        ? makeDeliverySession(turnSession, startWithHandoffs)
+        : turnSession;
       // Queued runs and provider-native retries must read the policy again at delivery time.
       const deliverySession: typeof session = {
         ...pendingContextSession,
@@ -3736,6 +3759,7 @@ export const layer: Layer.Layer<
         appThread: projection.thread,
         providerSessionId,
         session: deliverySession,
+        cancelsRefusedCompaction: idleCompactionOf(providerMessage) !== undefined,
         run: runningRun,
         recoveryNotice: projection.turnItems.find(
           (item): item is Extract<OrchestrationV2TurnItem, { type: "system_notice" }> =>

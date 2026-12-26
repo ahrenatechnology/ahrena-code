@@ -36,18 +36,17 @@ const read = (platform: NodeJS.Platform, ownPids: ReadonlyArray<number> = []) =>
 
 describe("CodexThreadHolder", () => {
   it.each([
-    ["/Applications/ChatGPT.app/Contents/Resources/codex app-server", [], "chatgpt_app"],
-    ["/home/u/.vscode-server/extensions/openai.chatgpt-1/bin/codex app-server", [], "ide"],
-    ["/usr/local/bin/codex resume", ["-zsh"], "codex_cli"],
-    ["node /opt/lib/node_modules/@openai/codex/bin/codex.js exec", [], "codex_cli"],
-    ["codex app-server --listen unix:///tmp/codex.sock", [], "codex_cli"],
-    [OWN, [], "ahrena_code"],
-    [OWN, ["/Applications/Ahrena Code.app/Contents/MacOS/Ahrena Code"], "ahrena_code"],
-    [OWN, ["/Applications/T3 Code.app/Contents/MacOS/T3 Code"], "unknown"],
-    [OWN, ["node /home/u/Workspace/ahrena/ahrena-code/probe.mjs"], "unknown"],
-    ["/usr/bin/vim notes", [], "unknown"],
-  ] as const)("#813/AC-4 classifies %s under %j as %s", (command, ancestors, kind) => {
-    assert.equal(classifyCodexHolder(command, ancestors), kind);
+    ["/Applications/ChatGPT.app/Contents/Resources/codex app-server", "chatgpt_app"],
+    ["/Applications/Codex.app/Contents/Resources/codex app-server", "codex_app"],
+    ["/home/u/.vscode-server/extensions/openai.chatgpt-1/bin/codex app-server", "ide"],
+    ["/usr/local/bin/codex resume", "codex_cli"],
+    ["node /opt/lib/node_modules/@openai/codex/bin/codex.js exec", "codex_cli"],
+    ["codex app-server --listen unix:///tmp/codex.sock", "codex_cli"],
+    // Looks like one of this server's, but nothing records it.
+    [OWN, "unknown"],
+    ["/usr/bin/vim notes", "unknown"],
+  ] as const)("#813/AC-4 classifies %s as %s", (command, kind) => {
+    assert.equal(classifyCodexHolder(command), kind);
   });
 
   it.effect("#813/AC-4 reads the holder from open descriptors and dates it", () =>
@@ -60,6 +59,8 @@ describe("CodexThreadHolder", () => {
         since: "1969-12-29T23:59:55.000Z",
       });
       assert.equal((yield* read("linux", [4242])).clientKind, "ahrena_code");
+      // An npm install runs the native app-server under the process this server spawned.
+      assert.equal((yield* read("linux", [1])).clientKind, "codex_cli");
     }),
   );
 

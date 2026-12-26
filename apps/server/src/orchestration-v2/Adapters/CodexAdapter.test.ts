@@ -41,6 +41,7 @@ import {
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
+import * as CodexAppServers from "../../provider/CodexAppServers.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexReplay from "effect-codex-app-server/replay";
@@ -3739,6 +3740,13 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
     "#813/AC-1 #813/AC-2 releases this server's earlier session, so a compacted thread starts its next turn",
     () =>
       Effect.gen(function* () {
+        const appServers = yield* CodexAppServers.make({
+          directory: yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
+        });
+        const openShared = (options: Parameters<typeof openCodexHarness>[0]) =>
+          openCodexHarness(options).pipe(
+            Effect.provideService(CodexAppServers.CodexAppServers, appServers),
+          );
         // One writer per native thread, as Codex's lock enforces across app-servers.
         let writer: string | undefined;
         const calls: Array<string> = [];
@@ -3787,7 +3795,7 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
               .pipe(Effect.as({}));
           },
         });
-        const earlier = yield* openCodexHarness({
+        const earlier = yield* openShared({
           scenario: "compacted-earlier-session",
           client: appServer("earlier"),
         });
@@ -3795,7 +3803,7 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
           (yield* (yield* earlier.thread.compact("/compact")).awaitTerminal()).status,
           "completed",
         );
-        const restarted = yield* openCodexHarness({
+        const restarted = yield* openShared({
           scenario: "compacted-restarted-session",
           client: appServer("restarted"),
           ensureThread: false,
@@ -3865,6 +3873,138 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
       Effect.provide(layerAdapterTest),
       Effect.provideService(HostProcess.Platform, "darwin"),
     ),
+  );
+
+  it.effect(
+    "#813/AC-3 #813/AC-4 names the holder when the reload before a compaction is refused",
+    () =>
+      Effect.gen(function* () {
+        const { thread } = yield* openCodexHarness({
+          scenario: "codex-compaction-thread-in-use",
+          client: {
+            onRequest: (method, _params, _ctrl, fallback) => {
+              if (method === "thread/compact/start") {
+                return Effect.fail(codexRpcError(method, -32600, "thread not found: gone"));
+              }
+              return method === "thread/resume"
+                ? Effect.fail(
+                    codexRpcError(method, -32600, "thread gone already has an active writer"),
+                  )
+                : fallback();
+            },
+          },
+        });
+        const error = yield* Effect.flip(thread.compact("/compact"));
+        assert(error._tag === "ProviderAdapterThreadInUseError");
+        assert.isDefined(error.holder);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#813/AC-3 reloads again after a reload before a turn was refused", () =>
+    Effect.gen(function* () {
+      let backgroundCompaction = false;
+      let resumes = 0;
+      const { thread } = yield* openCodexHarness({
+        scenario: "codex-reload-thread-in-use",
+        backgroundCompaction: Effect.sync(() => backgroundCompaction),
+        client: {
+          onRequest: (method, params, ctrl, fallback) => {
+            const threadId = (params as { readonly threadId?: string } | undefined)?.threadId;
+            if (method === "thread/unsubscribe") {
+              return ctrl
+                .schedule(ctrl.emitNotification("thread/closed", { threadId: threadId! }))
+                .pipe(Effect.as({ status: "unsubscribed" }));
+            }
+            if (method !== "thread/resume") return fallback();
+            resumes += 1;
+            return Effect.fail(
+              codexRpcError(method, -32600, `thread ${threadId} already has an active writer`),
+            );
+          },
+        },
+      });
+      backgroundCompaction = true;
+      yield* Effect.flip(thread.turn("carry on"));
+      const error = yield* Effect.flip(thread.turn("carry on"));
+      assert.equal(error._tag, "ProviderAdapterThreadInUseError");
+      assert.equal(resumes, 2);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "#813/AC-2 stops the app-server an earlier run of this server left holding a thread",
+    () =>
+      Effect.gen(function* () {
+        const nativeId = "01a2a5cd-14f8-7c70-81b1-fd079ca8db0d";
+        const started = new Map([
+          [process.pid, "Sat Dec 26 10:00:00 2026"],
+          [700, "Sat Dec 26 10:01:00 2026"],
+          [900, "Sat Dec 26 11:00:00 2026"],
+        ]);
+        const signals: Array<string> = [];
+        const options = {
+          directory: yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
+          signal: (pid: number, signal: NodeJS.Signals | 0) => {
+            if (!started.has(pid)) throw new Error("ESRCH");
+            if (signal === 0) return;
+            signals.push(`${signal} ${pid}`);
+            started.delete(pid);
+          },
+        };
+        const appServerProcess = (pid: number) => ({
+          pid,
+          runCommand: (command: string, args: ReadonlyArray<string>) => {
+            const target = Number(args[args.indexOf("-p") + 1]);
+            if (command.endsWith("lsof")) return Effect.succeed("p700\n");
+            if (args.includes("lstart=")) return Effect.succeed(started.get(target) ?? "");
+            if (args.includes("comm=")) return Effect.succeed("codex\n");
+            return Effect.succeed("1 00:05 codex app-server -c thread_unload_delay_secs=0\n");
+          },
+        });
+        const open = (scenario: string, pid: number) =>
+          openCodexHarness({
+            scenario,
+            appServerProcess: appServerProcess(pid),
+            client: {
+              onRequest: (method, _params, _ctrl, fallback) => {
+                if (method === "thread/start") {
+                  return fallback().pipe(
+                    Effect.map((response) => {
+                      const opened = response as { readonly thread: object };
+                      return { ...opened, thread: { ...opened.thread, id: nativeId } };
+                    }),
+                  );
+                }
+                return method === "thread/resume"
+                  ? Effect.fail(
+                      codexRpcError(
+                        method,
+                        -32600,
+                        `thread ${nativeId} already has an active writer`,
+                      ),
+                    )
+                  : fallback();
+              },
+            },
+          }).pipe(
+            Effect.provideServiceEffect(
+              CodexAppServers.CodexAppServers,
+              CodexAppServers.make(options),
+            ),
+          );
+        yield* open("codex-orphan-earlier-run", 700);
+        // That server is gone and left its app-server running.
+        started.set(process.pid, "Sat Dec 26 10:30:00 2026");
+        const restarted = yield* open("codex-orphan-restarted", 900);
+        const error = yield* Effect.flip(restarted.thread.resume());
+        assert(error._tag === "ProviderAdapterThreadInUseError");
+        assert.equal(error.holder?.clientKind, "ahrena_code");
+        assert.deepEqual(signals, ["SIGTERM 700"]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerAdapterTest),
+        Effect.provideService(HostProcess.Platform, "darwin"),
+      ),
   );
 
   // Codex can run a connector or app tool without a per-turn approval, so it cannot hold a turn to

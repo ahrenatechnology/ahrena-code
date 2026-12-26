@@ -115,6 +115,10 @@ Codex allows one writer per thread, through an OS lock on an empty file in
 in the shared home and reports who holds the lock. A home of its own would hide every existing
 thread. A home that keeps only the locks private would let two processes write one rollout.
 
+An app-server can outlive an Ahrena server that crashed, still holding its lock. Ahrena stops one only
+when it recorded that process at spawn, the start time still matches, and the recording server is
+gone. A command line or binary path never proves ownership: other builds launch Codex the same way.
+
 ## Auto's web-read boundary
 
 Auto picks the URLs it fetches while the turn may hold private text, and a page can steer it. So an

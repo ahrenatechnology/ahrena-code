@@ -400,6 +400,9 @@ function threadInUseCause(cause: unknown) {
   return undefined;
 }
 
+/** Whether another process holds the native conversation this failure is about. */
+export const isProviderThreadInUse = (error: unknown) => threadInUseCause(error) !== undefined;
+
 const decodeVerificationUrl = Schema.decodeUnknownOption(GoogleAccountVerificationUrl);
 
 export function makeProviderFailure(input: {

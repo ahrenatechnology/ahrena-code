@@ -2165,7 +2165,14 @@ export const PROVIDER_THREAD_IN_USE_FAILURE_CODE = "thread_in_use";
 /** The process holding a native conversation. A null field could not be determined. */
 export const OrchestrationV2ProviderThreadHolder = Schema.Struct({
   /** `ahrena_code` is this app's own session, which it can take back itself. */
-  clientKind: Schema.Literals(["chatgpt_app", "codex_cli", "ide", "ahrena_code", "unknown"]),
+  clientKind: Schema.Literals([
+    "chatgpt_app",
+    "codex_app",
+    "codex_cli",
+    "ide",
+    "ahrena_code",
+    "unknown",
+  ]),
   pid: Schema.NullOr(PositiveInt),
   /** The executable's name, never its path. */
   processName: Schema.NullOr(Schema.String.check(Schema.isMaxLength(128))),
