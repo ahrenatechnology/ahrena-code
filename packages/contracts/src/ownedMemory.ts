@@ -10,6 +10,8 @@ const body = Schema.String.check(Schema.isMaxLength(64000), Schema.isPattern(/\S
 const revision = Schema.String.check(Schema.isUUID());
 const title = Schema.String.check(Schema.isMaxLength(512));
 const digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
+const proposal = { path: note, body: body.check(Schema.isMaxLength(8000)) };
+const query = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
 const scope = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("personal") }),
   Schema.Struct({
@@ -38,9 +40,11 @@ export const OwnedMemoryRequest = Schema.Struct({
     }),
     Schema.Struct({
       kind: Schema.Literal("search"),
-      query: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+      query,
     }),
-    Schema.Struct({ kind: Schema.Literals(["page", "relations", "history"]), path }),
+    Schema.Struct({ kind: Schema.Literals(["page", "relations"]), path }),
+    Schema.Struct({ kind: Schema.Literal("history"), path, query: Schema.optionalKey(query) }),
+    Schema.Struct({ kind: Schema.Literal("propose"), ...proposal }),
     Schema.Struct({ kind: Schema.Literal("create"), path: note, body }),
     Schema.Struct({ kind: Schema.Literal("edit"), path: note, body, revision }),
     Schema.Struct({
@@ -66,6 +70,41 @@ export const OwnedMemoryRequest = Schema.Struct({
 export type OwnedMemoryRequest = typeof OwnedMemoryRequest.Type;
 export const OwnedMemoryResult = Schema.Union([
   Schema.Struct({
+    status: Schema.Literal("activity"),
+    retention: Schema.Literal("runtime"),
+    source: Schema.Literal("auto"),
+    stage: Schema.Literals(["retrieval", "adapterAccepted"]),
+    events: Schema.Array(
+      Schema.Struct({
+        lookupId: revision,
+        at: NonNegativeInt,
+        pageCount: NonNegativeInt.check(Schema.isLessThanOrEqualTo(3)),
+      }),
+    ).check(Schema.isMaxLength(20)),
+  }),
+  Schema.Struct({
+    status: Schema.Literal("history"),
+    coverage: Schema.Literal("matches"),
+    path,
+    versions: Schema.Array(Schema.Struct({ revision, title, superseded: Schema.Boolean })).check(
+      Schema.isMaxLength(20),
+    ),
+  }),
+  Schema.Struct({
+    status: Schema.Literal("proposed"),
+    revision,
+    retention: Schema.Literal("runtime"),
+  }),
+  Schema.Struct({ status: Schema.Literal("rejected"), revision }),
+  Schema.Struct({
+    status: Schema.Literal("suggestions"),
+    retention: Schema.Literal("runtime"),
+    proposals: Schema.Array(Schema.Struct({ ...proposal, author: digest, revision })).check(
+      Schema.isMaxLength(10),
+    ),
+  }),
+  Schema.Struct({ status: Schema.Literal("full") }),
+  Schema.Struct({
     status: Schema.Literals(["denied", "unsupported", "missing", "conflict", "duplicate", "ready"]),
   }),
   Schema.Struct({ status: Schema.Literal("unavailable"), correlationId: revision }),
@@ -86,7 +125,7 @@ export const OwnedMemoryResult = Schema.Union([
     title,
     body,
     revision,
-    origin: Schema.Literals(["manual", "markdown", "unknown"]),
+    origin: Schema.Literals(["manual", "markdown", "proposal", "unknown"]),
     author: Schema.NullOr(digest),
     editor: Schema.NullOr(digest),
   }),

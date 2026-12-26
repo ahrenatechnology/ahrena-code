@@ -1,3 +1,7 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Opaque correlation IDs for in-process memory receipts.
+import * as NodeCrypto from "node:crypto";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import type { Instance, OwnedMemoryStatus } from "./OwnedMemory.ts";
@@ -56,4 +60,56 @@ export function learningKind(text: string): "correction" | "decision" | "feedbac
   if (/^feedback: [^\s].*$/iu.test(text)) return "feedback";
   if (/^(?:decision|decisão): [^\s].*$/iu.test(text)) return "decision";
   return undefined;
+}
+
+interface Receipt {
+  readonly projectId: string;
+  readonly lookupId: string;
+  readonly pageCount: number;
+  readonly at: number;
+  readonly stage: "retrieval" | "adapterAccepted";
+}
+const activity = new WeakMap<Instance, Receipt[]>();
+// Only the same array that passed final authorization can confirm an adapter handoff.
+const pendingDelivery = new WeakMap<object, { instance: Instance; receipt: Receipt }>();
+function append(instance: Instance, receipt: Receipt) {
+  const events = activity.get(instance) ?? [];
+  events.unshift(receipt);
+  if (events.length > 200) events.pop();
+  activity.set(instance, events);
+}
+export const recordRetrieval = Effect.fnUntraced(function* (
+  instance: Instance,
+  projectId: string,
+  pages: ReadonlyArray<unknown>,
+) {
+  const receipt: Receipt = {
+    projectId,
+    lookupId: NodeCrypto.randomUUID(),
+    at: yield* Clock.currentTimeMillis,
+    pageCount: pages.length,
+    stage: "retrieval",
+  };
+  append(instance, receipt);
+  if (pages.length) pendingDelivery.set(pages, { instance, receipt });
+});
+export const confirmAutoDelivery = Effect.fnUntraced(function* (pages: object) {
+  const pending = pendingDelivery.get(pages);
+  if (!pending) return;
+  pendingDelivery.delete(pages);
+  append(pending.instance, {
+    ...pending.receipt,
+    stage: "adapterAccepted",
+    at: yield* Clock.currentTimeMillis,
+  });
+});
+export function autoActivity(
+  instance: Instance,
+  projectId: string,
+  stage: Receipt["stage"],
+): ReadonlyArray<Pick<Receipt, "lookupId" | "at" | "pageCount">> {
+  return (activity.get(instance) ?? [])
+    .filter((event) => event.projectId === projectId && event.stage === stage)
+    .slice(0, 20)
+    .map(({ lookupId, at, pageCount }) => ({ lookupId, at, pageCount }));
 }

@@ -20,7 +20,12 @@ import * as Ref from "effect/Ref";
 import { OwnedMemory, type Instance } from "../ahrena/OwnedMemory.ts";
 import { learningPath, ownedMemoryScope } from "../ahrena/ownedMemoryScope.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-import { allowsAutoMemory, autoMemoryAccess, learningKind } from "../ahrena/autoMemory.ts";
+import {
+  allowsAutoMemory,
+  autoMemoryAccess,
+  learningKind,
+  recordRetrieval,
+} from "../ahrena/autoMemory.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import { McpSessionRegistry } from "./McpSessionRegistry.ts";
@@ -697,6 +702,7 @@ export const lookupAutoMemory = Effect.fn("McpGateway.lookupAutoMemory")(functio
   }
   const projectId = session.scope.thread.projectId;
   if (!projectId) return;
+  yield* recordRetrieval(session.instance, projectId, pages);
   const context = yield* Effect.context<McpProviderSessions | McpSessionRegistry>();
   return Effect.gen(function* () {
     const source = yield* Effect.serviceOption(ImportedMemory);

@@ -162,3 +162,96 @@ it.effect("#776/AC-3 keeps the original author and origin on conditional edits",
     });
   }),
 );
+
+it.effect("#776/AC-3 keeps proposals isolated and only accepts their exact revision once", () =>
+  Effect.gen(function* () {
+    const writes: unknown[] = [];
+    const service = fixture((name, args) => {
+      writes.push([name, args]);
+      return response({ path, page_id: revision });
+    });
+    const proposal = yield* manageMemory(service, {
+      scope,
+      action: { kind: "propose", path, body: "original" },
+    });
+    if (proposal.status !== "proposed") throw new Error("missing proposal");
+    const action = { kind: "review", revision: proposal.revision, decision: "accept" } as const;
+    expect(
+      yield* manageMemory(service, {
+        scope: { kind: "project", projectId: ProjectId.make("other") },
+        action,
+      }),
+    ).toMatchObject({ status: "missing" });
+    expect(yield* manageMemory(service, { scope, action: { kind: "suggestions" } })).toMatchObject({
+      status: "suggestions",
+      proposals: [{ path, body: "original" }],
+    });
+    expect(writes).toEqual([]);
+    expect(yield* manageMemory({ ...service, actor: "reviewer" }, { scope, action })).toMatchObject(
+      { status: "saved" },
+    );
+    expect(yield* manageMemory(service, { scope, action })).toMatchObject({ status: "missing" });
+    expect(writes).toMatchObject([
+      [
+        "memory_write_page",
+        {
+          path,
+          body: "original",
+          create_only: true,
+          tags: expect.arrayContaining(["origin-proposal"]),
+        },
+      ],
+    ]);
+  }),
+);
+it.effect("#776/AC-1 returns only exact page revisions from project history matches", () =>
+  Effect.gen(function* () {
+    const service = fixture((_name, args) => {
+      expect(args).toMatchObject({ include_superseded: true, global: false, path_prefix: path });
+      const hit = { path, id: revision, title: "test", superseded: true };
+      return response({
+        hits: [
+          hit,
+          { ...hit, path: path + ".md" },
+          { ...hit, workspace: "other", project: "elsewhere" },
+        ],
+      });
+    });
+    expect(
+      yield* manageMemory(service, { scope, action: { kind: "history", path, query: "hello" } }),
+    ).toEqual({
+      status: "history",
+      coverage: "matches",
+      path,
+      versions: [{ revision, title: "test", superseded: true }],
+    });
+  }),
+);
+
+it.effect(
+  "#776/AC-3 keeps failed proposals pending, rejects without writing and expires on replacement",
+  () =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const service = fixture(() => {
+        attempts++;
+        return Effect.fail("precondition_failed" as const);
+      });
+      const proposal = yield* manageMemory(service, {
+        scope,
+        action: { kind: "propose", path, body: "candidate" },
+      });
+      if (proposal.status !== "proposed") throw new Error("missing proposal");
+      const action = { kind: "review", revision: proposal.revision, decision: "accept" } as const;
+      const replacement = fixture(() => Effect.die("unexpected write"));
+      expect(yield* manageMemory(replacement, { scope, action })).toEqual({ status: "missing" });
+      expect(yield* manageMemory(service, { scope, action })).toEqual({ status: "conflict" });
+      expect(
+        yield* manageMemory(service, { scope, action: { ...action, decision: "reject" } }),
+      ).toMatchObject({ status: "rejected" });
+      expect(
+        yield* manageMemory(service, { scope, action: { kind: "suggestions" } }),
+      ).toMatchObject({ proposals: [] });
+      expect(attempts).toBe(1);
+    }),
+);

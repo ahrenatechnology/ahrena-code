@@ -63,6 +63,7 @@ import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as Memory from "../ahrena/OwnedMemory.ts";
+import { manageMemory } from "../ahrena/ownedMemoryManagement.ts";
 import { makeClaudeMemorySessions } from "../ahrena/claudeMemorySessions.ts";
 import {
   gatewayMemoryAccess,
@@ -5060,6 +5061,28 @@ it.effect.each([
           return;
         }
         assert.isTrue(Exit.isSuccess(exit), JSON.stringify(exit));
+        const activity = Effect.fnUntraced(function* (kind: "retrieval" | "delivery") {
+          const result = yield* manageMemory(
+            {
+              getInstance: Effect.succeedSome(instance),
+              actor: "fixture",
+              authorize: () => Effect.succeed(true),
+            },
+            {
+              scope: { kind: "project", projectId: ProjectId.make("auto-memory") },
+              action: { kind },
+            },
+          );
+          if (result.status !== "activity") throw new Error("missing memory activity");
+          return result.events;
+        });
+        const deliveries = yield* activity("delivery");
+        assert.lengthOf(deliveries, hasPages ? 1 : 0);
+        if (hasPages || lookup === "delivery-timeout") {
+          const retrieved = yield* activity("retrieval");
+          assert.lengthOf(retrieved, 1);
+          if (hasPages) assert.equal(deliveries[0]?.lookupId, retrieved[0]?.lookupId);
+        }
         const startedTurn = (yield* Ref.get(started))[0]!;
         const excerpt = followUp ? "Decision: keep the orchard" : "private orchard instructions";
         assert.equal(startedTurn.message.text.includes(excerpt), hasPages);

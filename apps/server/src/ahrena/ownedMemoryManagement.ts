@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { Instance, OwnedMemory } from "./OwnedMemory.ts";
+import { autoActivity } from "./autoMemory.ts";
 import { ownedMemoryScope } from "./ownedMemoryScope.ts";
 
 interface Service extends Pick<OwnedMemory["Service"], "getInstance"> {
@@ -44,6 +45,7 @@ const hits = Schema.Struct({
       id: Schema.String,
       path: Schema.String,
       title: Schema.String,
+      superseded: Schema.optionalKey(Schema.Boolean),
       scope: Schema.optionalKey(Schema.Never),
       workspace: Schema.optionalKey(Schema.String),
       project: Schema.optionalKey(Schema.String),
@@ -94,7 +96,7 @@ function scopedTools(instance: Instance, projectId: ProjectId, allowed: Effect.E
     if (page.path !== path) return yield* Effect.fail("unavailable" as const);
     return page;
   });
-  return { coordinates, call, read };
+  return { coordinates, call, read, instance, projectId, allowed };
 }
 type Tools = ReturnType<typeof scopedTools>;
 type Action = OwnedMemoryRequest["action"];
@@ -103,11 +105,13 @@ function provenance(page: typeof pageSchema.Type) {
   const actor = (prefix: string) =>
     tags.find((tag) => tag.startsWith(prefix))?.slice(prefix.length) ?? null;
   return {
-    origin: tags.includes("origin-markdown")
-      ? "markdown"
-      : tags.includes("origin-manual")
-        ? "manual"
-        : "unknown",
+    origin: tags.includes("origin-proposal")
+      ? "proposal"
+      : tags.includes("origin-markdown")
+        ? "markdown"
+        : tags.includes("origin-manual")
+          ? "manual"
+          : "unknown",
     author: actor("author-"),
     editor: actor("editor-"),
   };
@@ -163,9 +167,108 @@ const change = Effect.fnUntraced(function* (
   if (result.path !== path) return yield* Effect.fail("unavailable" as const);
   return yield* validate({ status: "saved", path, revision: result.page_id });
 });
+interface Proposal {
+  readonly path: string;
+  readonly body: string;
+  readonly author: string;
+  readonly revision: string;
+  readonly projectId: ProjectId;
+  reviewing: boolean;
+}
+// Pending text must never enter the searchable wiki before a reviewer accepts it.
+const pending = new WeakMap<Instance, Map<string, Proposal>>();
+const proposals = Effect.fnUntraced(function* (tools: Tools, action: Action, actor: string) {
+  const { instance, projectId, allowed } = tools;
+  if (!(yield* allowed)) return yield* Effect.fail("denied" as const);
+  const queue = pending.get(instance) ?? new Map<string, Proposal>();
+  const local = Array.from(queue.values()).filter((item) => item.projectId === projectId);
+  if (action.kind === "suggestions")
+    return yield* validate({
+      status: "suggestions",
+      retention: "runtime",
+      proposals: local.map(({ path, body, author, revision }) => ({
+        path,
+        body,
+        author,
+        revision,
+      })),
+    });
+  if (action.kind === "propose") {
+    if (local.some((item) => item.path === action.path))
+      return yield* validate({ status: "duplicate" });
+    if (local.length >= 10 || queue.size >= 100) return yield* validate({ status: "full" });
+    const revision = NodeCrypto.randomUUID();
+    queue.set(revision, {
+      revision,
+      projectId,
+      path: action.path,
+      body: action.body,
+      author: actor,
+      reviewing: false,
+    });
+    pending.set(instance, queue);
+    return yield* validate({ status: "proposed", revision, retention: "runtime" });
+  }
+  if (action.kind !== "review") return yield* Effect.fail("denied" as const);
+  const item = queue.get(action.revision);
+  if (!item || item.projectId !== projectId) return yield* validate({ status: "missing" });
+  if (item.reviewing) return yield* validate({ status: "conflict" });
+  if (action.decision === "reject") {
+    queue.delete(item.revision);
+    return yield* validate({ status: "rejected", revision: item.revision });
+  }
+  return yield* Effect.acquireUseRelease(
+    Effect.sync(() => {
+      if (item.reviewing || queue.get(item.revision) !== item) return false;
+      item.reviewing = true;
+      return true;
+    }),
+    Effect.fnUntraced(function* (locked) {
+      if (!locked) return yield* Effect.fail("conflict" as const);
+      const result = yield* tools.call(
+        "memory_write_page",
+        {
+          ...tools.coordinates,
+          path: item.path,
+          body: item.body,
+          create_only: true,
+          tags: [
+            "origin-proposal",
+            `proposal-${item.revision}`,
+            `author-${item.author}`,
+            `editor-${actor}`,
+          ],
+        },
+        decodeSaved,
+      );
+      if (result.path !== item.path) return yield* Effect.fail("unavailable" as const);
+      queue.delete(item.revision);
+      return yield* validate({ status: "saved", path: item.path, revision: result.page_id });
+    }),
+    (locked) =>
+      Effect.sync(() => {
+        if (locked) item.reviewing = false;
+      }),
+  );
+});
 const execute = Effect.fnUntraced(function* (tools: Tools, action: Action, actor: string) {
   const { coordinates, call, read } = tools;
   switch (action.kind) {
+    case "propose":
+    case "review":
+    case "suggestions":
+      return yield* proposals(tools, action, actor);
+    case "retrieval":
+    case "delivery": {
+      const stage = action.kind === "delivery" ? "adapterAccepted" : "retrieval";
+      return yield* validate({
+        status: "activity",
+        source: "auto",
+        retention: "runtime",
+        stage,
+        events: autoActivity(tools.instance, tools.projectId, stage),
+      });
+    }
     case "health":
       return yield* validate({ status: "ready" });
     case "overview": {
@@ -182,6 +285,40 @@ const execute = Effect.fnUntraced(function* (tools: Tools, action: Action, actor
         versions: counts.pages_all,
         sessions: counts.sessions,
         observations: counts.observations,
+      });
+    }
+    case "history": {
+      const query = action.query ?? (yield* read(action.path)).title.trim().slice(0, 256);
+      if (!query) return yield* Effect.fail("unavailable" as const);
+      const result = yield* call(
+        "memory_query",
+        {
+          scopes: [coordinates],
+          global: false,
+          path_prefix: action.path,
+          include_superseded: true,
+          query,
+          limit: 20,
+        },
+        decodeHits,
+      );
+      const versions = result.hits
+        .filter(
+          (hit) =>
+            hit.path === action.path &&
+            ((hit.workspace === undefined && hit.project === undefined) ||
+              (hit.workspace === coordinates.workspace && hit.project === coordinates.project)),
+        )
+        .map((hit) => ({
+          title: hit.title,
+          revision: hit.id,
+          superseded: hit.superseded ?? false,
+        }));
+      return yield* validate({
+        status: "history",
+        path: action.path,
+        coverage: "matches",
+        versions,
       });
     }
     case "pages":

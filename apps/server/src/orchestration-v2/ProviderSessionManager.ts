@@ -1,5 +1,5 @@
 import { instanceClaudeConfigDirs } from "../ahrena/readRoots.ts";
-import { autoMemoryRequest } from "../ahrena/autoMemory.ts";
+import { autoMemoryRequest, confirmAutoDelivery } from "../ahrena/autoMemory.ts";
 import {
   autoAnswerGuardFor,
   autoOffersUserFiles,
@@ -3501,6 +3501,9 @@ export const layerWithOptions = (
                             }),
                       })
                       .pipe(
+                        Effect.tap(() =>
+                          pages?.length ? confirmAutoDelivery(pages) : Effect.void,
+                        ),
                         Effect.onError(() =>
                           Effect.sync(() => {
                             autoRuns.delete(autoKey);

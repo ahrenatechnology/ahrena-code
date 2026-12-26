@@ -173,6 +173,21 @@ describe("owned memory management", () => {
     expect(accepts({ kind: "search", query: "x".repeat(257) })).toBe(false);
     expect(accepts({ kind: "tool", name: "memory_status" })).toBe(false);
   });
+  it("#776/AC-1 and #776/AC-3 bound project history and review actions", () => {
+    const path = "notes/example.md";
+    expect(accepts({ kind: "history", path, query: "old" })).toBe(true);
+    expect(accepts({ kind: "history", path, query: "x".repeat(257) })).toBe(false);
+    expect(accepts({ kind: "propose", path, body: "candidate" })).toBe(true);
+    expect(accepts({ kind: "propose", path, body: "x".repeat(8001) })).toBe(false);
+    expect(accepts({ kind: "review", decision: "accept" })).toBe(false);
+    expect(
+      accepts({
+        kind: "review",
+        decision: "reject",
+        revision: "12345678-1234-4234-8234-123456789012",
+      }),
+    ).toBe(true);
+  });
   it("#776/AC-2 requires management access", () => {
     expect(CLIENT_GUARDED_RPC_SCOPES).toMatchObject({
       "server.manageOwnedMemory": AuthSettingsWriteScope,
