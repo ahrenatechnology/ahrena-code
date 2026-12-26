@@ -108,6 +108,36 @@ it.effect("#704/AC-8 one repository under two spellings has one budget", () =>
   }).pipe(Effect.provide(layer())),
 );
 
+it.effect("#704/AC-8 two processes on one store never save a fourth head", () =>
+  Effect.gen(function* () {
+    const store = inMemoryRoundStore();
+    const process = ArgosRounds.ArgosRounds.pipe(
+      Effect.provide(
+        Layer.fresh(ArgosRounds.layer).pipe(Layer.provide(Layer.succeed(ArgosRoundStore, store))),
+      ),
+    );
+    const first = yield* process;
+    const second = yield* process;
+    for (const n of [1, 2]) {
+      yield* TestClock.adjust("1 second");
+      yield* first.publish({ ...head(n), verdict: "approve", findings: [] });
+    }
+    yield* TestClock.adjust("1 second");
+    // Each process holds its own claim, so both may review.
+    yield* first.claim(head(3));
+    yield* second.claim(head(4));
+    const grants = yield* Effect.all(
+      [
+        first.publish({ ...head(3), verdict: "approve", findings: [] }),
+        second.publish({ ...head(4), verdict: "approve", findings: [] }),
+      ],
+      { concurrency: "unbounded" },
+    );
+    assert.deepStrictEqual(grants.map((grant) => grant.granted).toSorted(), [false, true]);
+    assert.strictEqual((yield* first.status(key)).used, 3);
+  }),
+);
+
 const broken = (operation: string) =>
   Effect.fail(
     new ArgosRoundStoreError({ operation, cause: new Error("SQLITE_ERROR near /srv/db") }),
@@ -134,6 +164,7 @@ it.effect("#704/AC-8 a store failure reaches the caller without the store's own 
             load: () => broken("load"),
             saveRound: () => broken("save a round of"),
             saveReset: () => broken("reset"),
+            transact: () => broken("decide on"),
           }),
         ),
       ),

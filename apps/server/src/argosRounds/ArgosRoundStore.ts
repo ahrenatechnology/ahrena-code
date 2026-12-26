@@ -18,15 +18,32 @@ export interface BudgetKey {
   readonly branch: string;
 }
 
+/** What a decision on a budget yields, and the round it has the store save, if any. */
+export interface BudgetDecision<A> {
+  readonly result: A;
+  readonly save?: ArgosRound | undefined;
+}
+
 export class ArgosRoundStore extends Context.Service<
   ArgosRoundStore,
   {
     readonly load: (key: BudgetKey) => Effect.Effect<BudgetRecord, ArgosRoundStoreError>;
-    /** One row per head: a second save of a head replaces the first. */
+    /**
+     * One row per head: a second save replaces the first, keeping the date the head first had
+     * since the latest reset.
+     */
     readonly saveRound: (
       key: BudgetKey,
       round: ArgosRound,
     ) => Effect.Effect<void, ArgosRoundStoreError>;
+    /**
+     * Read, decide and save as one write transaction, so no other writer of the budget, in this
+     * process or another, comes between what `decide` saw and what it saves. `decide` is pure.
+     */
+    readonly transact: <A>(
+      key: BudgetKey,
+      decide: (record: BudgetRecord) => BudgetDecision<A>,
+    ) => Effect.Effect<A, ArgosRoundStoreError>;
     /** A person's act: no agent or MCP path may reach it. */
     readonly saveReset: (
       key: BudgetKey,

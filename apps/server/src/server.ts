@@ -85,6 +85,8 @@ import * as IssueTrackerBindings from "./persistence/IssueTrackerBindings.ts";
 import * as IssueTrackerRegistry from "./issue/IssueTrackerRegistry.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as PullRequestFilesViewed from "./persistence/PullRequestFilesViewed.ts";
+import * as ArgosRoundStore from "./persistence/ArgosRoundStore.ts";
+import * as ArgosRounds from "./argosRounds/ArgosRounds.ts";
 import * as PullRequestReviewGuides from "./persistence/PullRequestReviewGuides.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -717,7 +719,11 @@ const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(layerGitWorkflow),
 );
 
+// The one Argos round budget, over the server's database.
+const layerArgosRounds = ArgosRounds.layer.pipe(Layer.provide(ArgosRoundStore.layer));
+
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
+  Layer.provide(layerArgosRounds),
   Layer.provide(
     WorkflowForge.layer.pipe(
       Layer.provide(layerIssueService),

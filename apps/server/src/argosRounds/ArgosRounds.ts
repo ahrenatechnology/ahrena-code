@@ -8,7 +8,12 @@ import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
-import { ArgosRoundStore, ArgosRoundStoreError, type BudgetKey } from "./ArgosRoundStore.ts";
+import {
+  ArgosRoundStore,
+  ArgosRoundStoreError,
+  type BudgetDecision,
+  type BudgetKey,
+} from "./ArgosRoundStore.ts";
 import { Finding } from "./finding.ts";
 import {
   type ArgosRound,
@@ -134,12 +139,13 @@ const withheld = <A>(effect: Effect.Effect<A, ArgosRoundStoreError>) =>
 
 const make = Effect.gen(function* () {
   const port = yield* ArgosRoundStore;
-  const store: ArgosRoundStore["Service"] = {
+  const store: Omit<ArgosRoundStore["Service"], "saveRound"> = {
     load: (key) => withheld(port.load(key)),
-    saveRound: (key, round) => withheld(port.saveRound(key, round)),
+    transact: (key, decide) => withheld(port.transact(key, decide)),
     saveReset: (key, reset) => withheld(port.saveReset(key, reset)),
   };
-  // Per budget, in this process only: the store's adapter guards it across processes.
+  // Held claims live in this process. What is saved is judged and written in one store
+  // transaction, which holds across processes.
   const locks = new Map<string, Semaphore.Semaphore>();
   const held = new Map<string, Map<string, Held>>();
   const idOf = ({ repository, branch }: BudgetKey) => `${repository}\n${branch}`;
@@ -163,9 +169,10 @@ const make = Effect.gen(function* () {
     return yield* alone(
       key,
       Effect.gen(function* () {
-        const record = yield* store.load(key);
         const claims = heldOn(key);
-        const grant = roundFor(withHeld(record, [...claims.values()]), headSha);
+        const grant = yield* store.transact(key, (record) => ({
+          result: roundFor(withHeld(record, [...claims.values()]), headSha),
+        }));
         if (grant.granted && !claims.has(headSha)) {
           claims.set(headSha, { headSha, source, reviewedAt: yield* now });
         }
@@ -180,15 +187,20 @@ const make = Effect.gen(function* () {
     return yield* alone(
       key,
       Effect.gen(function* () {
-        const record = yield* store.load(key);
         const claims = heldOn(key);
-        const grant = roundFor(withHeld(record, [...claims.values()]), headSha);
-        if (!grant.granted) return grant;
         const reviewedAt = claims.get(headSha)?.reviewedAt ?? (yield* now);
-        yield* store.saveRound(
-          key,
-          roundToSave(record, { headSha, source, verdict, findings, reviewedAt }),
-        );
+        const round = { headSha, source, verdict, findings, reviewedAt };
+        const grant = yield* store.transact(key, (record): BudgetDecision<RoundGrant> => {
+          // Another process may have filled the budget since this head was claimed here, so
+          // the saved rounds are judged on their own before the held claims are added.
+          const saved = roundFor(record, headSha);
+          if (!saved.granted) return { result: saved };
+          const open = roundFor(withHeld(record, [...claims.values()]), headSha);
+          return open.granted
+            ? { result: open, save: roundToSave(record, round) }
+            : { result: open };
+        });
+        if (!grant.granted) return grant;
         claims.delete(headSha);
         return grant;
       }),
