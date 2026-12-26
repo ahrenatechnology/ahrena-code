@@ -1,3 +1,4 @@
+import { OwnedMemoryRequest, OwnedMemoryResult } from "./ownedMemory.ts";
 import { ChatGroupSyncState } from "./chatGroups.ts";
 import {
   MachineAwsConnector,
@@ -715,6 +716,7 @@ export const WS_METHODS = {
   peerLinksThreadItem: "peerLinks.threadItem",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
+  serverManageOwnedMemory: "server.manageOwnedMemory",
   serverGetOwnedMemoryStatus: "server.getOwnedMemoryStatus",
   serverSetOwnedMemoryEnabled: "server.setOwnedMemoryEnabled",
   serverRestartOwnedMemory: "server.restartOwnedMemory",
@@ -1283,6 +1285,12 @@ export const OwnedMemoryStatus = Schema.Struct({
   ),
 }).check(consistentMemoryMode);
 export type OwnedMemoryStatus = typeof OwnedMemoryStatus.Type;
+
+const WsServerManageOwnedMemoryRpc = Rpc.make(WS_METHODS.serverManageOwnedMemory, {
+  payload: OwnedMemoryRequest,
+  success: OwnedMemoryResult,
+  error: EnvironmentAuthorizationError,
+});
 
 const WsServerGetOwnedMemoryStatusRpc = Rpc.make(WS_METHODS.serverGetOwnedMemoryStatus, {
   payload: Schema.Struct({}),
@@ -3057,6 +3065,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRunStorageCleanupRpc,
   WsServerGetStorageCleanupReportRpc,
   WsServerGetDatabaseStorageRpc,
+  WsServerManageOwnedMemoryRpc,
   WsServerGetOwnedMemoryStatusRpc,
   WsServerSetOwnedMemoryEnabledRpc,
   WsServerRestartOwnedMemoryRpc,

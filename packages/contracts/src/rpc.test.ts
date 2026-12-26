@@ -159,3 +159,31 @@ describe("owned memory RPC contracts", () => {
     },
   );
 });
+
+describe("owned memory management", () => {
+  const scope = { kind: "project", projectId: "test" };
+  const rpc = WsRpcGroup.requests.get("server.manageOwnedMemory");
+  if (!rpc) throw new Error("Missing memory management RPC");
+  const decode = Schema.decodeExit(rpc.payloadSchema);
+  function accepts(action: unknown) {
+    return Exit.isSuccess(decode({ scope, action }));
+  }
+  it("#776/AC-1 bounds search and rejects generic forwarding", () => {
+    expect(accepts({ kind: "search", query: "test" })).toBe(true);
+    expect(accepts({ kind: "search", query: "x".repeat(257) })).toBe(false);
+    expect(accepts({ kind: "tool", name: "memory_status" })).toBe(false);
+  });
+  it("#776/AC-2 requires management access", () => {
+    expect(CLIENT_GUARDED_RPC_SCOPES).toMatchObject({
+      "server.manageOwnedMemory": AuthSettingsWriteScope,
+    });
+  });
+  it("#776/AC-3 requires confirmation and revision and rejects traversal", () => {
+    const path = "notes/test.md";
+    const revision = "12345678-1234-4234-8234-123456789012";
+    expect(accepts({ kind: "delete", path, revision, confirmed: true })).toBe(true);
+    expect(accepts({ kind: "delete", path, revision })).toBe(false);
+    expect(accepts({ kind: "edit", path, body: "test" })).toBe(false);
+    expect(accepts({ kind: "create", path: "notes/../test.md", body: "test" })).toBe(false);
+  });
+});

@@ -6348,6 +6348,20 @@ const makeOwnedMemoryClient = Effect.fn("test.makeOwnedMemoryClient")(function* 
   );
 });
 
+it.effect("#776/AC-2 denies memory management without both permissions", () =>
+  Effect.gen(function* () {
+    const reader = yield* makeOwnedMemoryClient([AuthOrchestrationReadScope]);
+    const writer = yield* makeOwnedMemoryClient([AuthSettingsWriteScope]);
+    const input = {
+      scope: { kind: "project", projectId: ProjectId.make("test") },
+      action: { kind: "pages" },
+    } as const;
+    expect(yield* Effect.flip(reader[WS_METHODS.serverManageOwnedMemory](input))).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+    });
+    expect(yield* writer[WS_METHODS.serverManageOwnedMemory](input)).toEqual({ status: "denied" });
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
 it.effect("#430/AC-3 given an unavailable runtime, restarting reports the new attempt", () =>
   Effect.gen(function* () {
     const client = yield* makeOwnedMemoryClient([AuthSettingsWriteScope]);

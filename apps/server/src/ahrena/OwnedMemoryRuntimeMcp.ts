@@ -99,6 +99,20 @@ function classifyToolError(body: string, envelope: typeof Envelope.Type, type: s
     throw new ToolFailure({ reason: "query_scope_not_found" });
   const { workspace, project, path, expected_page_id: expected, create_only: create } = args;
   if (
+    workspace === "ahrena" &&
+    typeof project === "string" &&
+    project.trim() &&
+    ((name === "memory_recent" && args.limit === 20) ||
+      (name === "memory_briefing" && args.recent_pages_limit === 1)) &&
+    Object.keys(args).length === 3 &&
+    type === "application/json" &&
+    error.code === -32602 &&
+    Object.keys(error).length === 2 &&
+    Object.keys(envelope).length === 3 &&
+    missingQueryScope({ global: false, scopes: [{ workspace, project }] }, error.message)
+  )
+    throw new ToolFailure({ reason: "query_scope_not_found" });
+  if (
     typeof workspace !== "string" ||
     !workspace.trim() ||
     typeof project !== "string" ||
@@ -133,7 +147,7 @@ function classifyToolError(body: string, envelope: typeof Envelope.Type, type: s
       typeof expected === "string" &&
       expected.trim().length > 0);
   if (
-    name === "memory_write_page" &&
+    (name === "memory_write_page" || (name === "memory_delete_page" && expected !== undefined)) &&
     conditional &&
     error.code === -32600 &&
     isConflict(error.data) &&

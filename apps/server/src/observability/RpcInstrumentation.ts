@@ -92,6 +92,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.peerLinksPairLink]: "peerLinks",
   [WS_METHODS.serverGetSettings]: "server",
   [WS_METHODS.serverGetOwnedMemoryStatus]: "server",
+  [WS_METHODS.serverManageOwnedMemory]: "server",
   [WS_METHODS.serverSetOwnedMemoryEnabled]: "server",
   [WS_METHODS.serverRestartOwnedMemory]: "server",
   [WS_METHODS.threadHandoffOptions]: "threadHandoff",

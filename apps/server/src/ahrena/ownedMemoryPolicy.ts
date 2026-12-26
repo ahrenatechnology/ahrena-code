@@ -65,3 +65,24 @@ export function ownedMemoryAccess(
     ? "write"
     : "deny";
 }
+
+interface MemoryPrincipal {
+  readonly sessionId: string;
+  readonly subject: string;
+  readonly projectId: string;
+}
+
+export function canManageMemory(
+  expected: MemoryPrincipal,
+  current: MemoryPrincipal & { readonly active: boolean },
+): boolean {
+  return (
+    current.active &&
+    validId(expected.sessionId) &&
+    validId(expected.subject) &&
+    validId(expected.projectId) &&
+    expected.sessionId === current.sessionId &&
+    expected.subject === current.subject &&
+    expected.projectId === current.projectId
+  );
+}

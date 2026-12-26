@@ -99,3 +99,4 @@ export * from "./desktopVpn.ts";
 export * from "./desktopCloud.ts";
 export * from "./machineAws.ts";
 export * from "./desktopSsm.ts";
+export * from "./ownedMemory.ts";

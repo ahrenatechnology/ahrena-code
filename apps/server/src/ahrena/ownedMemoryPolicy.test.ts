@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { ownedMemoryAccess } from "./ownedMemoryPolicy.ts";
+import { ownedMemoryAccess, canManageMemory } from "./ownedMemoryPolicy.ts";
 
 const scope = { instanceId: "instance-a", projectId: "project-a" };
 const session = { ...scope, threadId: "thread-a", available: true };
@@ -64,4 +64,17 @@ it("#698/AC-5 continues without memory when unavailable", () => {
   const offline = { ...session, available: false };
   expect(ownedMemoryAccess(offline, read)).toBe("skip");
   expect(ownedMemoryAccess(offline, write, evidence)).toBe("skip");
+});
+
+it("#776/AC-2 requires a live matching session and an existing authorized project", () => {
+  const grant = { sessionId: "client", subject: "paired", projectId: "project", active: true };
+  expect(canManageMemory(grant, grant)).toBe(true);
+  for (const changed of [
+    { active: false },
+    { subject: "" },
+    { sessionId: "other" },
+    { projectId: "other" },
+  ]) {
+    expect(canManageMemory(grant, { ...grant, ...changed })).toBe(false);
+  }
 });
