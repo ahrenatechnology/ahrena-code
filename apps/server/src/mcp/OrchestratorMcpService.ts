@@ -3,6 +3,7 @@ import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 import {
   CommandId,
   AHRENA_AUTO_ID,
+  isRoundModeThread,
   COMPATIBLE_FRAMEWORK_REVISIONS,
   ProviderDriverKind,
   type RunId,
@@ -179,6 +180,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import { resolveDelegation } from "../ahrena/adHocDelegation.ts";
+import { guardSelfDelegation, roundChildren } from "../orchestration-v2/selfDelegation.ts";
 import { autoTally } from "../ahrena/autoOutcome.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -3483,8 +3485,11 @@ const make = Effect.gen(function* () {
               fallback: undefined,
             };
       const { environmentId } = placement;
+      // A round parent's remote calls for one issue wait on each other, as Auto's do.
       const holdingHandoff = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        auto ? autoHandoffLocks.withLock(scope.thread.threadId, effect) : effect;
+        auto || isRoundModeThread(parent.thread)
+          ? autoHandoffLocks.withLock(scope.thread.threadId, effect)
+          : effect;
       if (environmentId !== undefined) {
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const delegation = remoteDelegation.delegate(scope, {
@@ -3550,6 +3555,29 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      // The orchestrator holds the same guard; asking here answers before any checkout work.
+      if (!isRetryOfAcceptedDelegation) {
+        const decision = yield* guardSelfDelegation({
+          caller: parent.thread,
+          target: input.agentSelection ?? parent.thread.agentSelection,
+          task: input.task,
+          turnMessage: ThreadManagementService.latestActiveRun(parent)
+            ? loadThreadRecords(parent.thread.id, ["messages"], {
+                messageIds: [parentRun.userMessageId],
+              }).pipe(Effect.map((records) => records.messages[0]))
+            : Effect.undefined,
+          roundChildren: loadThreadRecords(parent.thread.id, ["subagents"]).pipe(
+            Effect.flatMap((records) =>
+              roundChildren({
+                tasks: records.subagents,
+                findThread: (threadId) =>
+                  loadThreadRecords(threadId, []).pipe(Effect.map(({ thread }) => thread)),
+              }),
+            ),
+          ),
+        });
+        if (!decision.allowed) return yield* failure("invalid_request", decision.reason);
+      }
       const target = yield* resolveTargetRechecking({
         parent,
         target: auto ? undefined : input.target,

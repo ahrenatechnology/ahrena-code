@@ -55,12 +55,8 @@ import {
   specialistTaskActive,
 } from "../ahrena/autoOutcome.ts";
 import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
-import {
-  delegatedTaskText,
-  taskPlacement,
-  isSameRoleDelegation,
-  SAME_ROLE_NEEDS_LANE,
-} from "../orchestration-v2/delegatedTaskText.ts";
+import { delegatedTaskText, taskPlacement } from "../orchestration-v2/delegatedTaskText.ts";
+import { guardSelfDelegation, roundChildren } from "../orchestration-v2/selfDelegation.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -343,20 +339,57 @@ const make = Effect.gen(function* () {
       }
       const parentNodeId = parentRun.rootNodeId;
       const { target } = input;
-      // The child runs the role the caller names, else its parent's, as a task here does.
-      // A parent's own role needs a lane, which the thread there has no field for.
-      // The ancestry and running-sibling lane checks do not span environments.
-      if (isSameRoleDelegation(parent.thread.agentSelection, input.agentSelection) && !input.lane) {
-        return yield* new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message: SAME_ROLE_NEEDS_LANE,
-        });
-      }
       // One key for the launch there and the record here, so a retry finds both.
       // Both are scoped to the provider session, as every key a caller passes is:
       // the forwarder scopes the launch's, and the record's names it.
       const key = input.clientRequestId ?? (yield* random.uuidV4());
       const commandId = remoteDelegateCommandId(scope, key);
+      // The child runs the role the caller names, else its parent's, as a task here does.
+      // The ancestry and running-sibling lane checks do not span environments.
+      // A retry of an accepted delegation was already allowed, in a turn that may be over.
+      const selfDelegation = (yield* threads.hasReceipt(commandId))
+        ? undefined
+        : yield* guardSelfDelegation({
+            caller: parent.thread,
+            target: input.agentSelection ?? parent.thread.agentSelection,
+            task: input.task,
+            turnMessage: threads
+              .getThreadRecords(scope.thread.threadId, ["messages"], {
+                messageIds: [parentRun.userMessageId],
+              })
+              .pipe(Effect.map((records) => records.messages[0])),
+            roundChildren: threads.getThreadRecords(scope.thread.threadId, ["subagents"]).pipe(
+              Effect.flatMap((records) =>
+                roundChildren({
+                  tasks: records.subagents,
+                  findThread: (threadId) =>
+                    threads.getThreadRecords(threadId, []).pipe(Effect.map(({ thread }) => thread)),
+                }),
+              ),
+            ),
+          }).pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("remote-delegation.self-delegation-read-failed", {
+                parentThreadId: scope.thread.threadId,
+                errorTag: cause._tag,
+              }).pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    new OrchestratorMcpFailure({
+                      code: "orchestration_error",
+                      message: "Unable to read the delegated tasks.",
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          );
+      if (selfDelegation?.allowed === false) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: selfDelegation.reason,
+        });
+      }
       const auto = parent.thread.agentSelection?.id === AHRENA_AUTO_ID;
       // The record below enforces the limit too, but only after a thread exists there.
       if (auto && !(yield* threads.hasReceipt(commandId))) {
@@ -591,6 +624,9 @@ const make = Effect.gen(function* () {
           remoteChild,
           completionWake: input.mode === "wait" ? "settled_only" : "always",
           ...(input.agentSelection === undefined ? {} : { agentSelection: input.agentSelection }),
+          ...(selfDelegation?.authorizedByMessageId === undefined
+            ? {}
+            : { authorizedByMessageId: selfDelegation.authorizedByMessageId }),
           ...(noCanonicalFit === undefined ? {} : { noCanonicalFit }),
         })
         .pipe(

@@ -1,25 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  AHRENA_AUTO_ID,
-  ATHENA_FRAMEWORK_AGENT,
-  EnvironmentId,
-  FRAMEWORK_REVISION,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, FRAMEWORK_REVISION, ThreadId } from "@t3tools/contracts";
 
-import {
-  delegatedTaskText,
-  titleDelegatedTask,
-  isSameRoleDelegation,
-  taskPlacement,
-} from "./delegatedTaskText.ts";
+import { delegatedTaskText, titleDelegatedTask, taskPlacement } from "./delegatedTaskText.ts";
 
 const parentThreadId = ThreadId.make("thread:parent");
 const apollo = {
   id: "ahrena-engineering-backend:apollo",
   revision: FRAMEWORK_REVISION,
 } as const;
-const auto = { id: AHRENA_AUTO_ID, revision: FRAMEWORK_REVISION } as const;
 
 describe("delegatedTaskText", () => {
   it("points a local role child at its parent thread", () => {
@@ -152,18 +140,6 @@ describe("taskPlacement", () => {
       );
     },
   );
-});
-
-describe("isSameRoleDelegation", () => {
-  it.each([
-    ["an Auto parent", auto, apollo, false],
-    ["a parent with no role", null, apollo, false],
-    ["the same role named", apollo, apollo, true],
-    ["the parent's role inherited", apollo, undefined, true],
-    ["another role", apollo, ATHENA_FRAMEWORK_AGENT, false],
-  ] as const)("%s", (_name, parent, requested, expected) => {
-    expect(isSameRoleDelegation(parent, requested)).toBe(expected);
-  });
 });
 
 describe("titleDelegatedTask", () => {

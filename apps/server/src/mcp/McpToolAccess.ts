@@ -93,7 +93,7 @@ type BeforeForwarding<P> = (
   forwarding: PeerForwarding.PeerForwarding["Service"],
   scope: McpInvocationContext.McpInvocationScope,
   environmentId: EnvironmentId,
-) => Effect.Effect<unknown, OrchestratorMcpFailure>;
+) => Effect.Effect<unknown, OrchestratorMcpFailure, Effect.Services<typeof writingCaller>>;
 let beforeForwardingOf: <Handler>(
   declaration: Declaration<Handler>,
 ) => BeforeForwarding<never> | undefined;

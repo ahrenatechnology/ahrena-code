@@ -1,0 +1,272 @@
+/**
+ * The one rule every path that starts a child thread asks: an agent never starts another of its
+ * own role, unless the operator's own message ordered it or a round-mode Athena starts the
+ * session of one issue.
+ */
+import {
+  AHRENA_AUTO_ID,
+  FRAMEWORK_AGENTS,
+  isRoundModeThread,
+  type MessageId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Subagent,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+
+import { HANDOFF_HEADING } from "./delegatedTaskText.ts";
+
+type Selection = { readonly id: string } | null | undefined;
+
+interface Caller {
+  readonly agentSelection?: Selection;
+  readonly roleMode?: "round" | undefined;
+}
+
+/** The fields of a message that say who wrote it and what it asked. */
+export interface TurnMessage {
+  readonly id: MessageId;
+  readonly createdBy: string;
+  readonly creationSource: string;
+  readonly text: string;
+  readonly senderThreadId?: unknown;
+  readonly linkedSender?: unknown;
+  readonly scheduledTaskId?: unknown;
+  readonly notification?: unknown;
+  readonly delegatedCompletion?: unknown;
+  readonly workflowScript?: boolean | undefined;
+}
+
+export interface RoundChild {
+  readonly agentSelection: Selection;
+  readonly task: string;
+  /** Still holds its issue: not failed, cancelled, settled or gone. */
+  readonly held: boolean;
+}
+
+export type SelfDelegationDecision =
+  | { readonly allowed: true; readonly authorizedByMessageId?: MessageId }
+  | { readonly allowed: false; readonly reason: string };
+
+export const selfDelegationRefusal = (role: string): string =>
+  `self-delegation: ${role} never starts another ${role}; do the work in this thread`;
+
+/** A selection's short role id; none for no role and for Ahrena Auto. */
+export function ahrenaRole(selection: Selection): string | undefined {
+  return selection == null || selection.id === AHRENA_AUTO_ID
+    ? undefined
+    : selection.id.slice(selection.id.lastIndexOf(":") + 1);
+}
+
+// Text the server or another agent composed can be stored as a user's message.
+const COMPOSED_MESSAGE_ID = /^(?:server|handoff):/u;
+
+function isOperatorMessage(message: TurnMessage): boolean {
+  return (
+    message.createdBy === "user" &&
+    (message.creationSource === "web" || message.creationSource === "mobile") &&
+    message.senderThreadId === undefined &&
+    message.linkedSender === undefined &&
+    message.scheduledTaskId === undefined &&
+    message.notification === undefined &&
+    message.delegatedCompletion === undefined &&
+    message.workflowScript !== true &&
+    !COMPOSED_MESSAGE_ID.test(message.id)
+  );
+}
+
+const NEW_AGENT =
+  "(?:new|another|second|separate|additional|nov[ao]|outr[ao]|segund[ao]|mais uma?)\\s+(?:ahrena\\s+)?";
+const LAUNCH =
+  "(?:spawn|start|launch|open|delegate to|abra|abre|abrir|inicie|iniciar|dispare|disparar|delegue|chame)\\s+(?:(?:an?|the|uma?|para a|para o)\\s+)?";
+const NEGATION = /(?<!\p{L})(?:never|not|no|without|don'?t|n[aã]o|nunca|sem|nem)(?!\p{L})/iu;
+
+/** Whether the text asks for a new agent of `role`. Naming the role alone asks for nothing. */
+function ordersRole(text: string, role: string): boolean {
+  const aliases = [
+    role,
+    ...FRAMEWORK_AGENTS.filter((agent) => agent.name === role).map((agent) => agent.role),
+  ];
+  const order = new RegExp(
+    `(?<![\\p{L}\\p{N}_-])(?:${NEW_AGENT}|${LAUNCH})(?:ahrena-[a-z-]+:)?(?:${aliases.join("|")})(?![\\p{L}\\p{N}_-])`,
+    "iu",
+  );
+  // Quoted lines and each sentence are read on their own, so a negation stays with its order.
+  return text
+    .split(/\r?\n/u)
+    .filter((line) => !line.trimStart().startsWith(">"))
+    .flatMap((line) => line.split(/[.!?;](?:\s|$)/u))
+    .some((sentence) => {
+      const match = order.exec(sentence);
+      return match !== null && !NEGATION.test(sentence.slice(0, match.index));
+    });
+}
+
+const ISSUE_MODE = /\bmode\s*:\s*[`"']?issue\b/iu;
+const ISSUE_URL = /https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(issues|pull)\/(\d+)/giu;
+const ISSUE_REF = /(?<![\w&/.-])([\w.-]+\/[\w.-]+)?#(\d+)\b/gu;
+const PULL_REQUEST_PREFIX = /\b(?:PR|pull request)\s*$/iu;
+
+interface IssueRef {
+  readonly repository: string | undefined;
+  readonly number: string;
+}
+
+const sameIssue = (left: IssueRef, right: IssueRef) =>
+  left.number === right.number &&
+  (left.repository === undefined ||
+    right.repository === undefined ||
+    left.repository === right.repository);
+
+/** The distinct issues a task names; a bare `#N` is the same issue as its qualified spelling. */
+function namedIssues(task: string): ReadonlyArray<IssueRef> {
+  const refs: Array<IssueRef> = [];
+  for (const [, repository, kind, number] of task.matchAll(ISSUE_URL)) {
+    if (kind === "issues") refs.push({ repository: repository!.toLowerCase(), number: number! });
+  }
+  const rest = task.replace(ISSUE_URL, " ");
+  for (const match of rest.matchAll(ISSUE_REF)) {
+    if (PULL_REQUEST_PREFIX.test(rest.slice(0, match.index))) continue;
+    refs.push({ repository: match[1]?.toLowerCase(), number: match[2]! });
+  }
+  const qualified = refs.filter((ref) => ref.repository !== undefined);
+  const bare = refs.filter(
+    (ref) => ref.repository === undefined && !qualified.some((other) => sameIssue(ref, other)),
+  );
+  return [...qualified, ...bare].filter(
+    (ref, index, all) =>
+      all.findIndex(
+        (other) => other.number === ref.number && other.repository === ref.repository,
+      ) === index,
+  );
+}
+
+function startsIssueSession(
+  role: string,
+  task: string,
+  children: ReadonlyArray<RoundChild>,
+): boolean {
+  if (role !== "athena" || !ISSUE_MODE.test(task)) return false;
+  const [issue, ...others] = namedIssues(task);
+  if (issue === undefined || others.length > 0) return false;
+  return !children.some(
+    (child) =>
+      child.held &&
+      ahrenaRole(child.agentSelection) === "athena" &&
+      ISSUE_MODE.test(child.task) &&
+      namedIssues(child.task).some((other) => sameIssue(issue, other)),
+  );
+}
+
+export function checkSelfDelegation(input: {
+  readonly caller: Caller;
+  /** The selection the child would run as. */
+  readonly target: Selection;
+  readonly task: string;
+  /** The message that started the caller's current turn. */
+  readonly turnMessage?: TurnMessage | undefined;
+  /** The caller's children, on a path that records them; without it no round exception applies. */
+  readonly roundChildren?: ReadonlyArray<RoundChild> | undefined;
+}): SelfDelegationDecision {
+  const role = ahrenaRole(input.caller.agentSelection);
+  if (role === undefined || role !== ahrenaRole(input.target)) return { allowed: true };
+  const message = input.turnMessage;
+  if (message !== undefined && isOperatorMessage(message) && ordersRole(message.text, role))
+    return { allowed: true, authorizedByMessageId: message.id };
+  if (
+    isRoundModeThread(input.caller) &&
+    input.roundChildren !== undefined &&
+    startsIssueSession(role, input.task, input.roundChildren)
+  )
+    return { allowed: true };
+  return { allowed: false, reason: selfDelegationRefusal(role) };
+}
+
+/** `checkSelfDelegation`, reading the turn's message and the children only for a same-role call. */
+export const guardSelfDelegation = Effect.fn("selfDelegation.guard")(function* <
+  E = never,
+  R = never,
+>(input: {
+  readonly caller: Caller;
+  readonly target: Selection;
+  readonly task: string;
+  readonly turnMessage: Effect.Effect<TurnMessage | undefined, E, R>;
+  readonly roundChildren?: Effect.Effect<ReadonlyArray<RoundChild>, E, R> | undefined;
+}) {
+  const role = ahrenaRole(input.caller.agentSelection);
+  if (role === undefined || role !== ahrenaRole(input.target))
+    return { allowed: true } satisfies SelfDelegationDecision;
+  return checkSelfDelegation({
+    caller: input.caller,
+    target: input.target,
+    task: input.task,
+    turnMessage: yield* input.turnMessage,
+    roundChildren:
+      isRoundModeThread(input.caller) && input.roundChildren !== undefined
+        ? yield* input.roundChildren
+        : undefined,
+  });
+});
+
+const RELEASED_STATUSES: ReadonlyArray<OrchestrationV2Subagent["status"]> = [
+  "failed",
+  "cancelled",
+  "interrupted",
+];
+
+/** The caller's app-owned children as the round exception reads them. */
+export const roundChildren = Effect.fn("selfDelegation.roundChildren")(function* <E, R>(input: {
+  readonly tasks: ReadonlyArray<OrchestrationV2Subagent>;
+  readonly findThread: (
+    threadId: ThreadId,
+  ) => Effect.Effect<OrchestrationV2AppThread | null | undefined, E, R>;
+}) {
+  return yield* Effect.forEach(
+    input.tasks.filter((task) => task.origin === "app_owned"),
+    Effect.fnUntraced(function* (task) {
+      // A linked environment's thread cannot be read here, so only its task's status releases it.
+      const child =
+        task.childThreadId === null ? null : yield* input.findThread(task.childThreadId);
+      const gone =
+        task.childThreadId !== null &&
+        (child == null ||
+          child.deletedAt !== null ||
+          child.archivedAt !== null ||
+          child.settledAt !== null ||
+          child.settledOverride === "settled");
+      return {
+        agentSelection: child == null ? task.agentSelection : child.agentSelection,
+        // Its handoff may name other issues; only the task says which one it holds.
+        task: task.prompt.split(HANDOFF_HEADING)[0]!,
+        held: !gone && !RELEASED_STATUSES.includes(task.status),
+      } satisfies RoundChild;
+    }),
+  );
+});
+
+/** Cheap test a caller makes before reading what `opensRoundMode` needs. */
+export const ROUND_COMMAND = /^\s*\/(?:ahrena-engineering-delivery:)?round-tl(?=\s|$)/u;
+
+/**
+ * Whether this message makes its thread a round coordinator: the operator's `/round-tl` on an
+ * Athena thread, or the `/round-tl` another role opened the thread with.
+ */
+export function opensRoundMode(input: {
+  readonly thread: { readonly agentSelection?: Selection };
+  readonly message: TurnMessage;
+  readonly isOpening: boolean;
+  /** The role of the thread whose agent sent the message, when one did. */
+  readonly openerRole: string | undefined;
+}): boolean {
+  const { message } = input;
+  if (ahrenaRole(input.thread.agentSelection) !== "athena") return false;
+  if (!ROUND_COMMAND.test(message.text) || ISSUE_MODE.test(message.text)) return false;
+  if (isOperatorMessage(message)) return true;
+  return (
+    input.isOpening &&
+    message.createdBy === "agent" &&
+    message.creationSource === "mcp" &&
+    // Athena's own children are issue sessions, never another round.
+    input.openerRole !== "athena"
+  );
+}

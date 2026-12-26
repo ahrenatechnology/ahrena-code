@@ -112,6 +112,8 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         continuationFrom: _continuationFrom,
         taskLane: _taskLane,
         taskRole: _taskRole,
+        roleMode: _roleMode,
+        authorizedByMessageId: _authorizedByMessageId,
         // A side chat or a hidden fork joins no group, and no fork does while Thread groups is off.
         group: _group,
         ...inherited

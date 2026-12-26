@@ -141,6 +141,8 @@ export function makeSubagentChildThread(input: {
   const {
     delegatedFrom: _delegatedFrom,
     taskRole: _taskRole,
+    roleMode: _roleMode,
+    authorizedByMessageId: _authorizedByMessageId,
     handoff: _handoff,
     group: _group,
     ...inherited

@@ -3205,6 +3205,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     const delegate = (
       input: { readonly title?: string; readonly role?: "test" },
       userMessages: ReadonlyArray<string> = ["Please look at the diff."],
+      parentRole?: typeof ATHENA_FRAMEWORK_AGENT,
     ) =>
       Effect.gen(function* () {
         const commands: Array<OrchestrationV2ServerCommand> = [];
@@ -3249,6 +3250,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                       threadId === parentThreadId
                         ? {
                             ...parentProjection(commands.length > 0 ? [task] : []),
+                            ...(parentRole === undefined
+                              ? {}
+                              : {
+                                  thread: {
+                                    ...parentProjection([]).thread,
+                                    agentSelection: parentRole,
+                                  },
+                                }),
                             messages: userMessages.map((text, index) =>
                               makeMessage({
                                 id: MessageId.make(`message:child-title:${index}`),
@@ -3323,6 +3332,24 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.isTrue(Result.isSuccess(result));
         assert.lengthOf(commands, 1);
         assert.deepInclude(commands[0], { type: "delegated_task.request", title });
+      }),
+    );
+
+    it.effect("#818/AC-1 delegate_task refuses the caller's own role as an invalid request", () =>
+      Effect.gen(function* () {
+        const { result, commands } = yield* delegate(
+          { title: "Plan the follow-up" },
+          ["Deliver the feature"],
+          ATHENA_FRAMEWORK_AGENT,
+        );
+        assert.isTrue(Result.isFailure(result));
+        if (Result.isSuccess(result)) return;
+        assert.equal(result.failure.code, "invalid_request");
+        assert.equal(
+          result.failure.message,
+          "self-delegation: athena never starts another athena; do the work in this thread",
+        );
+        assert.lengthOf(commands, 0);
       }),
     );
 
@@ -3565,6 +3592,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             interactionMode: "default",
             branch: null,
             worktreePath: cwd,
+            agentSelection: ATHENA_FRAMEWORK_AGENT,
           });
           yield* orchestrator.dispatch({
             type: "message.dispatch",
@@ -3585,6 +3613,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           };
           const first = yield* service.createThreads(scope, request);
           const child = first.threads[0]!;
+          assert.isUndefined(
+            (yield* orchestrator.getThreadProjection(child.threadId)).thread.agentSelection,
+            "#818/AC-2 a create_threads thread runs no role, so it is never its caller's",
+          );
           const selection = parentEnabled
             ? { instanceId: codexInstanceId, model: "gpt-5.4" }
             : { instanceId: altInstanceId, model: "gpt-5.5" };

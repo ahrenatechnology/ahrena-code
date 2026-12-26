@@ -66,6 +66,10 @@ const clientLaunchHarness = (input: {
   /** The orchestrator refuses the new thread's mode, as under a managed ceiling. */
   readonly refusedByCeiling?: true;
   /** A thread making the call, instead of a client. */
+  readonly callerRecords?: {
+    readonly runs: ReadonlyArray<unknown>;
+    readonly messages: ReadonlyArray<unknown>;
+  };
   readonly callerThread?: OrchestrationV2ThreadShell;
   /** What the linked environments answer, as the peer forwarding relays it. */
   readonly peerForwarding?: Partial<PeerForwarding.PeerForwarding["Service"]>;
@@ -149,10 +153,10 @@ const clientLaunchHarness = (input: {
         // The seeded caller has no stored messages; the launch gate reads none for it.
         getThreadRecords: (threadId, ...rest) =>
           threadId === input.callerThread?.id
-            ? // The gate reads only `messages`, so the other record sections are left out of the stub.
-              (Effect.succeed({ messages: [] }) as unknown as ReturnType<
-                typeof real.getThreadRecords
-              >)
+            ? // Only the sections a launch reads are stubbed.
+              (Effect.succeed(
+                input.callerRecords ?? { messages: [], runs: [] },
+              ) as unknown as ReturnType<typeof real.getThreadRecords>)
             : real.getThreadRecords(threadId, ...rest),
         // A thread exists once a launch started it.
         getThreadShell: (threadId) => {
@@ -1466,5 +1470,91 @@ it.effect(
       const current = peerAdvertising({ canonicalRoleRevisions: [FRAMEWORK_REVISION] });
       yield* launchRole({ agentSelection: role, environmentId: box }, [], current.peerForwarding);
       expect(current.forwarded).toContain("ahrena_thread_launch");
+    }),
+);
+
+it.effect.each([
+  { driver: "codex", model: "gpt-5.4" },
+  { driver: "claudeAgent", model: "claude-opus" },
+])(
+  "#818/AC-2 #818/AC-3 a $driver Athena launches another Athena only on the operator's order",
+  ({ driver, model }) =>
+    Effect.gen(function* () {
+      const athena = {
+        id: "ahrena-engineering-development:athena",
+        revision: FRAMEWORK_REVISION,
+      } as const;
+      const box = EnvironmentId.make("environment-box");
+      const launchFrom = Effect.fn("test.launchFrom")(function* (
+        text: string,
+        params: Record<string, unknown>,
+      ) {
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const forwarded: Array<string> = [];
+        const callerId = ThreadId.make("thread:athena-caller");
+        return yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { projectId, call } = yield* clientLaunchHarness({
+              runtimeModeCeiling: "full-access",
+              launched,
+              callerThread: {
+                ...liveThreadShell(callerId),
+                modelSelection: { instanceId: ProviderInstanceId.make(driver), model },
+                providerInstanceId: ProviderInstanceId.make(driver),
+                agentSelection: athena,
+              },
+              callerRecords: {
+                runs: [{ id: "run:caller", ordinal: 1, status: "running", userMessageId: "m:1" }],
+                messages: [
+                  { id: "m:1", role: "user", createdBy: "user", creationSource: "web", text },
+                ],
+              },
+              peerForwarding: {
+                call: (_scope: unknown, tool: { readonly name: string }) => {
+                  forwarded.push(tool.name);
+                  return Effect.succeed({
+                    features: { canonicalRoleRevisions: [FRAMEWORK_REVISION] },
+                  }) as never;
+                },
+                links: () => Effect.succeed({ links: [] } as never),
+              },
+            });
+            const result = yield* call("ahrena_thread_launch", {
+              projectId,
+              title: "Build the API layer",
+              ...params,
+            } as never);
+            return { result: result.at(-1)?.result, launched, forwarded };
+          }),
+        );
+      });
+      const refusal = {
+        code: "invalid_request",
+        message: "self-delegation: athena never starts another athena; do the work in this thread",
+      };
+
+      const refused = yield* launchFrom("Athena, deliver it", { agentSelection: athena });
+      expect(refused.result).toMatchObject(refusal);
+      expect(refused.launched).toHaveLength(0);
+
+      const remote = yield* launchFrom("Athena, deliver it", {
+        agentSelection: athena,
+        environmentId: box,
+      });
+      expect(remote.result).toMatchObject(refusal);
+      expect(remote.forwarded).not.toContain("ahrena_thread_launch");
+
+      const ordered = yield* launchFrom("Launch a new athena for it", { agentSelection: athena });
+      expect(ordered.launched[0]?.authorizedByMessageId).toBe("m:1");
+
+      // AC-6: another role, or none, needs no order.
+      for (const params of [
+        { agentSelection: { ...athena, id: "ahrena-engineering-backend:apollo" } },
+        {},
+      ]) {
+        const other = yield* launchFrom("Athena, deliver it", params);
+        expect(other.launched).toHaveLength(1);
+        expect(other.launched[0]?.authorizedByMessageId).toBeUndefined();
+      }
     }),
 );

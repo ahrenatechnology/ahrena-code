@@ -4612,90 +4612,171 @@ it.effect.each([
   }),
 );
 
-it.effect(
-  "same-agent delegation requires a distinct lane and prevents duplicate and recursive lanes",
-  () =>
+const startRoleThread = Effect.fn("test.startRoleThread")(function* (input: {
+  readonly name: string;
+  readonly text: string;
+  readonly selection: typeof modelSelection;
+}) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const threadId = ThreadId.make(`${input.name}-parent`);
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make(`${input.name}-create`),
+    threadId,
+    projectId: ProjectId.make(`${input.name}-project`),
+    title: "Deliver feature",
+    modelSelection: input.selection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    agentSelection: ATHENA_FRAMEWORK_AGENT,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  yield* orchestrator.dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make(`${input.name}-start`),
+    threadId,
+    messageId: MessageId.make(`${input.name}-user`),
+    text: input.text,
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+    createdBy: "user",
+    creationSource: "web",
+  });
+  const parent = yield* orchestrator.getThreadProjection(threadId);
+  const run = parent.runs[0]!;
+  return {
+    threadId,
+    request: (commandId: string, task: string) => ({
+      type: "delegated_task.request" as const,
+      commandId: CommandId.make(`${input.name}-${commandId}`),
+      parentThreadId: threadId,
+      parentRunId: run.id,
+      parentNodeId: run.rootNodeId!,
+      task,
+      modelSelection: input.selection,
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+      createdBy: "agent" as const,
+      creationSource: "mcp" as const,
+    }),
+  };
+});
+
+const lane = {
+  objective: "Plan follow-up migration",
+  reason: "Independent planning while the parent implements",
+  expectedOutcome: "Return migration plan and risks",
+};
+
+const PROVIDERS = [
+  { driver: "codex", selection: modelSelection },
+  { driver: "claude", selection: claudeModelSelection },
+];
+
+it.effect.each(PROVIDERS)(
+  "#818/AC-1 #818/AC-5 refuses same-role delegation on $driver, with or without a lane",
+  ({ driver, selection }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const parentThreadId = ThreadId.make("same-agent-lane-parent");
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        commandId: CommandId.make("lane-create"),
-        threadId: parentThreadId,
-        projectId: ProjectId.make("lane-project"),
-        title: "Deliver feature",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        agentSelection: ATHENA_FRAMEWORK_AGENT,
-        createdBy: "user",
-        creationSource: "web",
+      const { threadId, request } = yield* startRoleThread({
+        name: `refused-${driver}`,
+        text: "Athena, implement the feature",
+        selection,
       });
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("lane-start"),
-        threadId: parentThreadId,
-        messageId: MessageId.make("lane-user"),
-        text: "Implement the feature and plan independent follow-up work",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-        createdBy: "user",
-        creationSource: "web",
+      const attempts = [
+        request("inherited", "Plan the follow-up"),
+        { ...request("named", "Plan the follow-up"), agentSelection: ATHENA_FRAMEWORK_AGENT },
+        { ...request("lane", "Start another athena to plan"), lane },
+      ];
+      for (const attempt of attempts) {
+        const error = yield* orchestrator.dispatch(attempt).pipe(Effect.flip);
+        assert.equal(error._tag, "OrchestratorDispatchError");
+        assert.include(
+          String(error._tag === "OrchestratorDispatchError" ? error.cause : ""),
+          "self-delegation: athena never starts another athena; do the work in this thread",
+        );
+      }
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(after.subagents, 0);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(PROVIDERS)(
+  "#818/AC-3 records the operator's order on the $driver child and keeps lanes unique",
+  ({ driver, selection }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const name = `ordered-${driver}`;
+      const { threadId, request } = yield* startRoleThread({
+        name,
+        text: "Implement the feature and start another athena to plan the follow-up",
+        selection,
       });
-      const parent = yield* orchestrator.getThreadProjection(parentThreadId);
-      const run = parent.runs[0]!;
-      const request = {
-        type: "delegated_task.request" as const,
-        commandId: CommandId.make("lane-missing"),
-        parentThreadId,
-        parentRunId: run.id,
-        parentNodeId: run.rootNodeId!,
-        task: "Plan the follow-up",
-        modelSelection,
-        runtimeMode: "full-access" as const,
-        interactionMode: "default" as const,
-        createdBy: "agent" as const,
-        creationSource: "mcp" as const,
-      };
-      assert.equal(
-        (yield* orchestrator.dispatch(request).pipe(Effect.flip))._tag,
-        "OrchestratorDispatchError",
-      );
-      const lane = {
-        objective: "Plan follow-up migration",
-        reason: "Independent planning while the parent implements",
-        expectedOutcome: "Return migration plan and risks",
-      };
-      const accepted = { ...request, commandId: CommandId.make("lane-accepted"), lane };
+      const accepted = { ...request("accepted", "Plan the follow-up"), lane };
       yield* orchestrator.dispatch(accepted);
       yield* orchestrator.dispatch(accepted);
-      const after = yield* orchestrator.getThreadProjection(parentThreadId);
+      const after = yield* orchestrator.getThreadProjection(threadId);
       assert.lengthOf(after.subagents, 1);
+      assert.equal(after.subagents[0]!.authorizedByMessageId, MessageId.make(`${name}-user`));
       const childId = after.subagents[0]!.childThreadId!;
       const child = yield* orchestrator.getThreadProjection(childId);
       assert.deepEqual(child.thread.taskLane, lane);
       assert.deepEqual(child.thread.agentSelection, ATHENA_FRAMEWORK_AGENT);
       assert.equal(
         (yield* orchestrator
-          .dispatch({ ...accepted, commandId: CommandId.make("lane-duplicate") })
+          .dispatch({ ...accepted, commandId: CommandId.make(`${name}-duplicate`) })
           .pipe(Effect.flip))._tag,
         "OrchestratorDispatchError",
       );
+      // The child's first message is its parent's, so it holds no order of its own.
       const childRun = child.runs[0]!;
-      assert.equal(
-        (yield* orchestrator
-          .dispatch({
-            ...accepted,
-            commandId: CommandId.make("lane-cycle"),
-            parentThreadId: childId,
-            parentRunId: childRun.id,
-            parentNodeId: childRun.rootNodeId!,
-          })
-          .pipe(Effect.flip))._tag,
-        "OrchestratorDispatchError",
+      const nested = yield* orchestrator
+        .dispatch({
+          ...accepted,
+          commandId: CommandId.make(`${name}-nested`),
+          parentThreadId: childId,
+          parentRunId: childRun.id,
+          parentNodeId: childRun.rootNodeId!,
+        })
+        .pipe(Effect.flip);
+      assert.include(
+        String(nested._tag === "OrchestratorDispatchError" ? nested.cause : ""),
+        "self-delegation: athena",
       );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(PROVIDERS)(
+  "#818/AC-4 a $driver round-mode Athena starts one issue-mode Athena per issue",
+  ({ driver, selection }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threadId, request } = yield* startRoleThread({
+        name: `round-${driver}`,
+        text: "/round-tl acme/shop #230",
+        selection,
+      });
+      const parent = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(parent.thread.roleMode, "round");
+      yield* orchestrator.dispatch(request("first", "mode: issue\nDeliver #12"));
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      const child = yield* orchestrator.getThreadProjection(after.subagents[0]!.childThreadId!);
+      assert.isUndefined(child.thread.roleMode);
+      assert.isUndefined(after.subagents[0]!.authorizedByMessageId);
+      for (const [id, task] of [
+        ["held", "mode: issue\nDeliver #12 again"],
+        ["forwarded", "/round-tl acme/shop #230"],
+        ["two", "mode: issue\nDeliver #13 and #14"],
+      ] as const)
+        assert.equal(
+          (yield* orchestrator.dispatch(request(id, task)).pipe(Effect.flip))._tag,
+          "OrchestratorDispatchError",
+        );
+      yield* orchestrator.dispatch(request("second", "mode: issue\nDeliver #13"));
+      assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).subagents, 2);
     }).pipe(Effect.provide(layerTest)),
 );
 
