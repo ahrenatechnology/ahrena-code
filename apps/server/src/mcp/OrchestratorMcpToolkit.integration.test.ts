@@ -738,9 +738,10 @@ describe("orchestrator MCP toolkit", () => {
         );
         expect(capabilities.isError).not.toBe(true);
         expect(messageReads).toHaveLength(messageReadsBeforeCapabilities);
-        // The caller check reads only the thread row, never its history.
+        // The caller check reads only the thread row, never its history; the repeated ad hoc
+        // competences come from the delegated tasks.
         expect(new Set(projectionTableReads.slice(tableReadsBeforeCapabilities))).toEqual(
-          new Set(["threads"]),
+          new Set(["threads", "subagents"]),
         );
         const runReadsBeforeStatus = runReads.length;
         const transferReadsBeforeStatus = transferReads.length;
