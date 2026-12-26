@@ -685,10 +685,13 @@ export const layer: Layer.Layer<
         readonly itemProviderThreadId: OrchestrationV2ProviderThread["id"] | null;
         readonly item:
           | Pick<Extract<OrchestrationV2TurnItem, { type: "error" }>, "type" | "title" | "failure">
-          | Pick<
+          | (Pick<
               Extract<OrchestrationV2TurnItem, { type: "compaction" }>,
               "type" | "title" | "driver" | "summary"
-            >
+            > & {
+              /** A compaction that did not run, in a run that still ends well. */
+              readonly status?: "cancelled";
+            })
           | Pick<
               Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
               "type" | "title" | "input" | "output" | "exitCode"
@@ -1991,7 +1994,32 @@ export const layer: Layer.Layer<
       ) {
         const loaded = yield* Effect.result(load);
         if (loaded._tag === "Success") return loaded.success;
-        if (input.willRetry === true && !outcomeUnknown(loaded.failure)) {
+        const threadInUse = loaded.failure._tag === "ProviderAdapterThreadInUseError";
+        // A compaction Ahrena sent ahead of a message is not worth a second error: skip it, and
+        // the message behind it reports the thread once.
+        if (threadInUse && idleCompactionOf(providerMessage) !== undefined) {
+          yield* writeBeforeStart({
+            run,
+            rootNode,
+            attempt,
+            turnItems: projection.turnItems,
+            signal: "thread-in-use-compaction",
+            status: "completed",
+            now: yield* DateTime.now,
+            providerInstanceId: run.providerInstanceId,
+            itemProviderThreadId: providerThread.id,
+            item: {
+              type: "compaction",
+              status: "cancelled",
+              title: "Context not compacted",
+              driver: session.driver,
+              summary: loaded.failure.message,
+            },
+          });
+          return undefined;
+        }
+        // A thread in use was already retried once, at the resume.
+        if (input.willRetry === true && !threadInUse && !outcomeUnknown(loaded.failure)) {
           return yield* loaded.failure;
         }
         yield* settleStartFailure({
@@ -2894,16 +2922,24 @@ export const layer: Layer.Layer<
                       : "Rejected native history",
                 }),
               )
-            : session.resumeThread({
-                providerThread,
-                threadId: projection.thread.id,
-                modelSelection: run.modelSelection,
-                runtimePolicy: resolvedRuntimePolicy,
-                importedNativeSession,
-                ...(run.restartContinuationOfRunId === undefined
-                  ? {}
-                  : { restartContinuationRunId: run.id }),
-              }),
+            : Effect.suspend(() =>
+                session.resumeThread({
+                  providerThread,
+                  threadId: projection.thread.id,
+                  modelSelection: run.modelSelection,
+                  runtimePolicy: resolvedRuntimePolicy,
+                  importedNativeSession,
+                  ...(run.restartContinuationOfRunId === undefined
+                    ? {}
+                    : { restartContinuationRunId: run.id }),
+                }),
+              ).pipe(
+                // The holder can be letting go. Once only: the outbox does not retry this either.
+                Effect.retry({
+                  times: 1,
+                  while: (error) => error._tag === "ProviderAdapterThreadInUseError",
+                }),
+              ),
         );
         if (resumed._tag === "Success" && nativeSessionLacksKeptTurns) {
           const {

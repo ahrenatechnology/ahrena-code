@@ -2159,6 +2159,20 @@ export const GoogleAccountVerificationUrl = TrimmedNonEmptyString.check(
   ),
 );
 
+/** `code` of a failure whose native conversation another process is writing to. */
+export const PROVIDER_THREAD_IN_USE_FAILURE_CODE = "thread_in_use";
+
+/** The process holding a native conversation. A null field could not be determined. */
+export const OrchestrationV2ProviderThreadHolder = Schema.Struct({
+  /** `ahrena_code` is this app's own session, which it can take back itself. */
+  clientKind: Schema.Literals(["chatgpt_app", "codex_cli", "ide", "ahrena_code", "unknown"]),
+  pid: Schema.NullOr(PositiveInt),
+  /** The executable's name, never its path. */
+  processName: Schema.NullOr(Schema.String.check(Schema.isMaxLength(128))),
+  since: Schema.NullOr(IsoDateTime),
+});
+export type OrchestrationV2ProviderThreadHolder = typeof OrchestrationV2ProviderThreadHolder.Type;
+
 /** Producers must redact credentials from diagnostic text before construction. */
 export const OrchestrationV2ProviderFailure = Schema.Struct({
   class: OrchestrationV2ProviderFailureClass,
@@ -2167,6 +2181,7 @@ export const OrchestrationV2ProviderFailure = Schema.Struct({
   retryable: Schema.NullOr(Schema.Boolean),
   resetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   verificationUrl: Schema.optionalKey(GoogleAccountVerificationUrl),
+  threadHolder: Schema.optionalKey(OrchestrationV2ProviderThreadHolder),
 });
 export type OrchestrationV2ProviderFailure = typeof OrchestrationV2ProviderFailure.Type;
 

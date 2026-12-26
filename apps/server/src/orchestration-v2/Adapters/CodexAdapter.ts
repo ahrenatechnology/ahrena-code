@@ -13,6 +13,12 @@ import {
   revertCodexThreadAfterTurn,
   revertCodexThreadFromKnownTurns,
 } from "../../provider/CodexThreadRevert.ts";
+import {
+  CodexOwnSessions,
+  type CodexOwnSession,
+  readCodexThreadHolder,
+  UNKNOWN_THREAD_HOLDER,
+} from "../../provider/CodexThreadHolder.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import {
@@ -109,6 +115,7 @@ import type {
   ProviderInstanceId,
   ResolvedMcpServer,
   RuntimeMode,
+  OrchestrationV2ProviderThreadHolder,
 } from "@t3tools/contracts";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
@@ -416,8 +423,17 @@ function toProtocolError(
   });
 }
 
-const CODEX_THREAD_IN_USE_MESSAGE =
-  "This conversation is open in another Codex client, such as the Codex app, the Codex CLI, or an IDE extension. Codex lets one client write to a conversation at a time. Quit that client, then send your message again.";
+const CODEX_ONE_WRITER = "Codex lets one client write to a conversation at a time.";
+const CODEX_THREAD_IN_USE_MESSAGES: Record<
+  OrchestrationV2ProviderThreadHolder["clientKind"],
+  string
+> = {
+  chatgpt_app: `This conversation is open in another Codex client: the ChatGPT app. ${CODEX_ONE_WRITER} Quit the ChatGPT app (ending only its Codex process restarts it), then send your message again.`,
+  codex_cli: `This conversation is open in another Codex client: the Codex CLI. ${CODEX_ONE_WRITER} Quit it, then send your message again.`,
+  ide: `This conversation is open in another Codex client: an IDE extension. ${CODEX_ONE_WRITER} Close it in the IDE, then send your message again.`,
+  ahrena_code: `This conversation is still held by an Ahrena Code session. ${CODEX_ONE_WRITER} Send your message again once that session finishes.`,
+  unknown: `This conversation is open in another Codex client, such as the Codex app, the Codex CLI, or an IDE extension. ${CODEX_ONE_WRITER} Quit that client, then send your message again.`,
+};
 
 const isCodexAppServerRequestError = Schema.is(CodexErrors.CodexAppServerRequestError);
 
@@ -2280,10 +2296,18 @@ export const openCodexAppServerClient: (
   const client = yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
     Effect.provide(context),
   );
-  const jobPids = agentScope.windowsJobPids;
-  if (unit === undefined || jobPids === undefined) return client;
-  return {
+  const owned = {
     ...client,
+    appServerProcess: {
+      pid: Number(handle.pid),
+      runCommand: (executable: string, commandArgs: ReadonlyArray<string>) =>
+        spawner.string(ChildProcess.make(executable, commandArgs)),
+    },
+  };
+  const jobPids = agentScope.windowsJobPids;
+  if (unit === undefined || jobPids === undefined) return owned;
+  return {
+    ...owned,
     windowsShellThreads: Effect.gen(function* () {
       const binding = yield* WindowsProcessEnvironment.NativeBinding;
       if (binding === null) return [];
@@ -2468,6 +2492,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     }),
                 ),
               );
+        const ownSessions = yield* CodexOwnSessions;
+        let own: CodexOwnSession | undefined;
+        const appServerGone = yield* Deferred.make<void>();
+        // Added before the app-server is spawned, so it runs after the process is gone.
+        yield* Effect.addFinalizer(() =>
+          Effect.suspend(() => {
+            if (own !== undefined) ownSessions.delete(own);
+            return Deferred.succeed(appServerGone, undefined);
+          }),
+        );
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
@@ -2486,6 +2520,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         let compactionKeepsAdditionalContext = false;
         let supportsRestartSteerReceipts = false;
         let supportsCompactionThreshold = false;
+        let codexHome: string | undefined;
         // Older Codex drops client developer messages during compaction but only resends additionalContext
         // when it changes. Restore after turn/completed: items injected mid-turn make the turn sample again.
         const restoreAdditionalContext = Effect.fn("CodexAdapter.restoreAdditionalContext")(
@@ -2547,7 +2582,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 capabilities: CODEX_CLIENT_CAPABILITIES,
               })
               .pipe(
-                Effect.map((response) => response.userAgent),
+                Effect.map((response) => {
+                  codexHome = response.codexHome;
+                  return response.userAgent;
+                }),
                 Effect.catchTags({
                   // Interruption can leave Codex initialized before the local flag is set.
                   CodexAppServerRequestError: (error) =>
@@ -2743,6 +2781,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         >();
         // Codex answers thread/archive for an archived thread with "no rollout found".
         const archivedThreads = new Set<string>();
+        // Given up to a later session; this one must resume them before it writes again.
+        const releasedThreads = new Set<string>();
         const recordLoad = (
           id: string,
           names: CodexMcpServerNames,
@@ -8951,6 +8991,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           params: Record<string, unknown> & ReturnType<typeof codexThreadRuntimeParams>,
         ) {
           const resume = client.raw.request("thread/resume", { threadId, ...params });
+          // This server's earlier session would otherwise hold the writer lock against this one.
+          for (const other of ownSessions) {
+            if (other !== own) yield* other.release(threadId);
+          }
           return yield* resume.pipe(
             Effect.catchTags({
               CodexAppServerRequestError: (cause) => {
@@ -8975,6 +9019,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             Effect.tap(() =>
               Effect.sync(() => {
                 archivedThreads.delete(threadId);
+                releasedThreads.delete(threadId);
                 recordLoad(
                   threadId,
                   mcpServerNames,
@@ -9004,6 +9049,36 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ),
             ),
           );
+        });
+
+        const threadInUseError = Effect.fn("CodexAdapter.threadInUseError")(function* (
+          providerThread: OrchestrationV2ProviderThread,
+          cause: unknown,
+        ) {
+          const appServer = client.appServerProcess;
+          const nativeThreadId = providerThread.nativeThreadRef?.nativeId;
+          const holder =
+            appServer === undefined || codexHome === undefined || nativeThreadId == null
+              ? UNKNOWN_THREAD_HOLDER
+              : yield* readCodexThreadHolder({
+                  codexHome,
+                  nativeThreadId,
+                  ownPids: new Set(
+                    [...ownSessions].flatMap((session) =>
+                      session.pid === undefined ? [] : [session.pid],
+                    ),
+                  ),
+                  refusedPid: appServer.pid,
+                  run: appServer.runCommand,
+                  fileSystem,
+                });
+          return new ProviderAdapter.ProviderAdapterThreadInUseError({
+            driver: CODEX_PROVIDER,
+            providerThreadId: providerThread.id,
+            detail: CODEX_THREAD_IN_USE_MESSAGES[holder.clientKind],
+            holder,
+            cause,
+          });
         });
 
         /** Completes once the native thread is unloaded; Codex refuses a resume until then. */
@@ -9070,25 +9145,27 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const mcpServerNames = config === undefined ? undefined : codexMcpServerNames(config);
             const pinned = loadedConfig.get(threadId);
             const asyncCompaction = yield* backgroundCompactionEnabled;
+            const released = releasedThreads.has(threadId);
             // Reloading without the server list would lose the user's disabled MCP overrides.
-            if (
+            const stale =
               pinned !== undefined &&
               mcpServerNames !== undefined &&
               (pinned.backgroundCompaction !== asyncCompaction ||
-                [...pinned.servers].some((name) => !mcpServerNames.all.includes(name)))
-            ) {
+                [...pinned.servers].some((name) => !mcpServerNames.all.includes(name)));
+            if (released || stale) {
               // Only a fresh load drops the removed server's override or changes async compaction.
               // Like withLoadedThread, resume with the thread's saved model and cwd.
-              yield* unsubscribeNativeThread(threadId);
+              if (!released) yield* unsubscribeNativeThread(threadId);
               loadedConfig.delete(threadId);
-              yield* resumeNativeThread(threadId, mcpServerNames, {
+              const names = mcpServerNames ?? NO_CODEX_MCP_SERVER_NAMES;
+              yield* resumeNativeThread(threadId, names, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
                   backgroundCompaction: asyncCompaction,
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   threadId: turnInput.threadId,
                   mcpSession,
-                  mcpServerNames,
+                  mcpServerNames: names,
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
@@ -9902,20 +9979,26 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             },
             (effect, threadInput) =>
               effect.pipe(
-                Effect.mapError((cause) =>
-                  isCodexActiveWriterError(cause)
-                    ? new ProviderAdapter.ProviderAdapterThreadInUseError({
-                        driver: CODEX_PROVIDER,
-                        providerThreadId: threadInput.providerThread.id,
-                        detail: CODEX_THREAD_IN_USE_MESSAGE,
-                        cause,
-                      })
-                    : new ProviderAdapter.ProviderAdapterResumeThreadError({
-                        driver: CODEX_PROVIDER,
-                        providerSessionId: input.providerSessionId,
-                        providerThreadId: threadInput.providerThread.id,
-                        cause,
-                      }),
+                Effect.catch(
+                  (
+                    cause,
+                  ): Effect.Effect<
+                    never,
+                    | ProviderAdapter.ProviderAdapterThreadInUseError
+                    | ProviderAdapter.ProviderAdapterResumeThreadError
+                  > =>
+                    isCodexActiveWriterError(cause)
+                      ? threadInUseError(threadInput.providerThread, cause).pipe(
+                          Effect.flatMap(Effect.fail),
+                        )
+                      : Effect.fail(
+                          new ProviderAdapter.ProviderAdapterResumeThreadError({
+                            driver: CODEX_PROVIDER,
+                            providerSessionId: input.providerSessionId,
+                            providerThreadId: threadInput.providerThread.id,
+                            cause,
+                          }),
+                        ),
                 ),
               ),
           ),
@@ -9926,7 +10009,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 new Map(current).set(threadId, { turnInput }),
               );
               // Clear on interruption; a late turn/started must not be adopted after an interrupted start.
-              yield* client.request("thread/compact/start", { threadId }).pipe(
+              yield* withLoadedThread(
+                turnInput.providerThread,
+                threadId,
+                client.request("thread/compact/start", { threadId }),
+              ).pipe(
                 Effect.onError(() =>
                   Ref.update(pendingRootTurns, (current) => {
                     const next = new Map(current);
@@ -10052,24 +10139,39 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   if (nativeThreadId != null) restartLoads.delete(nativeThreadId);
                 }),
               ),
-              Effect.mapError(
-                (cause) =>
-                  new ProviderAdapter.ProviderAdapterTurnStartError({
-                    driver: CODEX_PROVIDER,
-                    threadId: turnInput.threadId,
-                    providerThreadId: turnInput.providerThread.id,
-                    runId: turnInput.runId,
-                    ...(isCodexTurnAdmissionShutdown(cause)
-                      ? {
-                          refusedBeforePrompt: true,
-                          recoveryFailure: {
-                            reason: "transient_failure" as const,
-                            quotaBucket: null,
-                          },
-                        }
-                      : {}),
-                    cause,
-                  }),
+              Effect.catch(
+                (
+                  cause,
+                ): Effect.Effect<
+                  never,
+                  | ProviderAdapter.ProviderAdapterThreadInUseError
+                  | ProviderAdapter.ProviderAdapterTurnStartError
+                > => {
+                  // A reload before the turn resumes the thread, which another client may now hold.
+                  if (isCodexActiveWriterError(cause)) {
+                    return threadInUseError(turnInput.providerThread, cause).pipe(
+                      Effect.flatMap(Effect.fail),
+                    );
+                  }
+                  return Effect.fail(
+                    new ProviderAdapter.ProviderAdapterTurnStartError({
+                      driver: CODEX_PROVIDER,
+                      threadId: turnInput.threadId,
+                      providerThreadId: turnInput.providerThread.id,
+                      runId: turnInput.runId,
+                      ...(isCodexTurnAdmissionShutdown(cause)
+                        ? {
+                            refusedBeforePrompt: true,
+                            recoveryFailure: {
+                              reason: "transient_failure" as const,
+                              quotaBucket: null,
+                            },
+                          }
+                        : {}),
+                      cause,
+                    }),
+                  );
+                },
               ),
             );
           },
@@ -11330,6 +11432,53 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ),
           ),
         };
+        let closing = false;
+        const releaseThread = Effect.fn("CodexAdapter.releaseThread")(function* (threadId: string) {
+          const providerThread = rootProviderThreads.get(threadId);
+          if (providerThread === undefined && !loadedConfig.has(threadId)) return;
+          // A closing session cannot be asked anything; its lock goes with its process.
+          if (closing) {
+            yield* Deferred.await(appServerGone);
+            return;
+          }
+          const working =
+            (yield* Ref.get(pendingRootTurns)).has(threadId) ||
+            [...(yield* Ref.get(activeTurns)).values()].some(
+              (context) => context.providerThread.nativeThreadRef?.nativeId === threadId,
+            ) ||
+            (providerThread !== undefined &&
+              (yield* (
+                runtime.hasPendingBackgroundWorkForThread?.(providerThread) ?? Effect.succeed(false)
+              )));
+          if (working) return;
+          const unloaded = yield* unsubscribeNativeThread(threadId);
+          yield* Deferred.await(unloaded);
+          loadedConfig.delete(threadId);
+          releasedThreads.add(threadId);
+        });
+        const registered: CodexOwnSession = {
+          pid: client.appServerProcess?.pid,
+          // A release that fails leaves the lock, and the resume reports who holds it.
+          release: (threadId) =>
+            releaseThread(threadId).pipe(
+              // A hung app-server must not hold up the session that replaces it.
+              Effect.timeout("10 seconds"),
+              Effect.catch((error) =>
+                Effect.logWarning("Failed to release a Codex thread from an earlier session.", {
+                  threadId,
+                  errorTag: error._tag,
+                }),
+              ),
+            ),
+        };
+        own = registered;
+        ownSessions.add(registered);
+        // Added last, so it runs first: from here on the connection is shutting down.
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            closing = true;
+          }),
+        );
         return runtime;
       },
       (effect, input) =>

@@ -110,6 +110,11 @@ provider's own product, nor to show identical options where providers expose dif
 - **Ahrena MCP tools.** Inject the thread's authenticated MCP server so agents can reach Ahrena tools, and
   keep turns working if that server is unreachable.
 
+Codex allows one writer per thread, through an OS lock on an empty file in
+`CODEX_HOME/thread-writer-locks`, and other Codex clients share that home by default. Ahrena stays
+in the shared home and reports who holds the lock. A home of its own would hide every existing
+thread. A home that keeps only the locks private would let two processes write one rollout.
+
 ## Auto's web-read boundary
 
 Auto picks the URLs it fetches while the turn may hold private text, and a page can steer it. So an

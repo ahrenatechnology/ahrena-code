@@ -6,6 +6,8 @@ import {
   type OrchestrationV2ProviderFailure,
   type OrchestrationV2ProviderFailureClass,
   type OrchestrationV2ProviderRetry,
+  OrchestrationV2ProviderThreadHolder,
+  PROVIDER_THREAD_IN_USE_FAILURE_CODE,
   type OrchestrationV2TurnItem,
   type ProviderDriverKind,
   type ProviderThreadId,
@@ -384,6 +386,20 @@ function boundedText(value: string, maxLength: number): string {
   return `${prefix}…`;
 }
 
+const decodeThreadHolder = Schema.decodeUnknownOption(OrchestrationV2ProviderThreadHolder);
+
+/** The thread-in-use error a start failure carries, itself or wrapped. */
+function threadInUseCause(cause: unknown) {
+  for (let depth = 0; depth < 8 && typeof cause === "object" && cause !== null; depth++) {
+    const { _tag, holder, cause: next } = cause as Record<string, unknown>;
+    if (_tag === "ProviderAdapterThreadInUseError") {
+      return { holder: Option.getOrUndefined(decodeThreadHolder(holder)) };
+    }
+    cause = next;
+  }
+  return undefined;
+}
+
 const decodeVerificationUrl = Schema.decodeUnknownOption(GoogleAccountVerificationUrl);
 
 export function makeProviderFailure(input: {
@@ -396,6 +412,7 @@ export function makeProviderFailure(input: {
   readonly verificationUrl?: unknown;
 }): OrchestrationV2ProviderFailure {
   const curated = curatedCauseMessages(input.cause);
+  const threadInUse = threadInUseCause(input.cause);
   const requestTooLarge =
     input.message !== undefined &&
     (REQUEST_TOO_LARGE_STATUS.test(input.message) || REQUEST_TOO_LARGE_REASON.test(input.message));
@@ -404,7 +421,11 @@ export function makeProviderFailure(input: {
     : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
   const rawCode =
-    input.code ?? eventStreamReasonCode(input.cause) ?? stringField(input.cause, "code") ?? null;
+    input.code ??
+    (threadInUse === undefined ? null : PROVIDER_THREAD_IN_USE_FAILURE_CODE) ??
+    eventStreamReasonCode(input.cause) ??
+    stringField(input.cause, "code") ??
+    null;
   const code =
     rawCode === null ? null : boundedText(rawCode, MAX_PROVIDER_FAILURE_CODE_LENGTH) || null;
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));
@@ -414,6 +435,7 @@ export function makeProviderFailure(input: {
     message: message || DEFAULT_PROVIDER_FAILURE_MESSAGE,
     code,
     retryable: requestTooLarge ? false : (input.retryable ?? null),
+    ...(threadInUse?.holder === undefined ? {} : { threadHolder: threadInUse.holder }),
     ...(input.class === "usage_limit" &&
     input.resetAt != null &&
     Number.isFinite(Date.parse(input.resetAt))

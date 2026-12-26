@@ -201,6 +201,7 @@ function makeLocalCommandHarness(input: {
   readonly previousNativeSession?: boolean;
   readonly previousMessages?: ReadonlyArray<string>;
   readonly createdBy?: "agent" | "system";
+  readonly idleCompaction?: "onReturn";
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly logoutFailure?: string;
   readonly openFailure?: unknown;
@@ -301,6 +302,7 @@ function makeLocalCommandHarness(input: {
     text: input.text,
     attachments: [],
     streaming: false,
+    ...(input.idleCompaction === undefined ? {} : { idleCompaction: input.idleCompaction }),
     createdBy: input.createdBy ?? "user",
     creationSource: input.createdBy === undefined ? "web" : "mcp",
     ...(input.scheduledTaskId === undefined ? {} : { scheduledTaskId: input.scheduledTaskId }),
@@ -868,17 +870,22 @@ function makeLocalCommandHarness(input: {
     updatedAt: now,
     lastError: null,
   };
+  const resumeThread = vi.fn(() => undefined);
   const resumeFallbackSession = {
     driver: providerThread.driver,
     providerSession,
     resumeThread: () =>
-      Effect.fail(
-        input.resumeFailure ??
-          new ProviderAdapter.ProviderAdapterEventStreamError({
-            driver: providerThread.driver,
-            providerSessionId,
-            cause: "native thread is gone",
-          }),
+      Effect.sync(resumeThread).pipe(
+        Effect.andThen(
+          Effect.fail(
+            input.resumeFailure ??
+              new ProviderAdapter.ProviderAdapterEventStreamError({
+                driver: providerThread.driver,
+                providerSessionId,
+                cause: "native thread is gone",
+              }),
+          ),
+        ),
       ),
     ensureThread: fallbackEnsureThread,
   };
@@ -971,7 +978,7 @@ function makeLocalCommandHarness(input: {
   );
   const tryHandlePromptCommand = vi.fn(() =>
     input.logoutFailure === undefined
-      ? Effect.succeed(true)
+      ? Effect.succeed(input.idleCompaction === undefined)
       : Effect.fail(
           new ProviderSetupError({
             instanceId: oldInstanceId,
@@ -1245,6 +1252,7 @@ function makeLocalCommandHarness(input: {
     setupDone,
     open,
     fallbackEnsureThread,
+    resumeThread,
     writeIfRunCurrent,
     startRootRun,
     startTurn,
@@ -1443,4 +1451,54 @@ effectIt.effect.each([
       }
     }
   }),
+);
+
+const threadInUse = new ProviderAdapter.ProviderAdapterThreadInUseError({
+  driver: ProviderDriverKind.make("codex"),
+  providerThreadId: ProviderThreadId.make("new-provider-thread"),
+  detail: "This conversation is open in another Codex client: the ChatGPT app.",
+  holder: {
+    clientKind: "chatgpt_app",
+    pid: 4242,
+    processName: "codex",
+    since: "2026-12-26T13:35:00.000Z",
+  },
+  cause: "thread already has an active writer",
+});
+
+effectIt.effect.each([true, false])(
+  "#813/AC-3 #813/AC-4 retries a thread in use once and reports its holder once, willRetry=%s",
+  (willRetry) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({ text: "Continue", resumeFailure: threadInUse });
+      yield* willRetry ? harness.startWithRetry : harness.start;
+      expect(harness.resumeThread).toHaveBeenCalledTimes(2);
+      expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
+      expect(harness.settledRuns).toEqual(["failed"]);
+      expect(harness.projection().turnItems).toMatchObject([
+        {
+          type: "error",
+          failure: { code: "thread_in_use", threadHolder: threadInUse.holder },
+        },
+      ]);
+    }),
+);
+
+effectIt.effect(
+  "#813/AC-3 skips an automatic compaction of a thread in use and leaves the error to the message",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        idleCompaction: "onReturn",
+        previousMessages: ["Earlier work"],
+        resumeFailure: threadInUse,
+      });
+      yield* harness.startWithRetry;
+      expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
+      expect(harness.projection().runs.at(-1)?.status).toBe("completed");
+      expect(harness.projection().turnItems).toMatchObject([
+        { type: "compaction", status: "cancelled" },
+      ]);
+    }),
 );
