@@ -9088,7 +9088,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             holder.pid !== null &&
             appServers !== null &&
             appServer !== undefined &&
-            (yield* appServers.stopOrphan(holder.pid, appServer.runCommand));
+            (yield* appServers
+              .stopOrphan(holder.pid, appServer.runCommand)
+              .pipe(Effect.timeoutOption("10 seconds"), Effect.map(Option.getOrElse(() => false))));
           const named = orphaned ? { ...holder, clientKind: "ahrena_code" as const } : holder;
           return new ProviderAdapter.ProviderAdapterThreadInUseError({
             driver: CODEX_PROVIDER,

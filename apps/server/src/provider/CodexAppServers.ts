@@ -68,15 +68,26 @@ export const make = Effect.fn("CodexAppServers.make")(function* (options: {
         // ESRCH: it is already gone, which is what was wanted.
       }
     });
+  // Empty when the command fails or stalls: what it would have said is unknown.
   const read = (run: CommandOutput, command: string, args: ReadonlyArray<string>, env = {}) =>
     run(command, args, env).pipe(
       Effect.map((output) => output.trim()),
       Effect.orElseSucceed(() => ""),
+      Effect.timeoutOption("2 seconds"),
+      Effect.map(Option.getOrElse(() => "")),
     );
+  // None means unreadable, not gone: only `isAlive` says a process is gone.
   const startedAt = (pid: number, run: CommandOutput) => {
     const { command, args, env } = legacyOwnerStartTimeCommand(pid, platform, {});
-    return read(run, command, args, env).pipe(Effect.map((output) => output || undefined));
+    return read(run, command, args, env).pipe(
+      Effect.map((output) => (output ? Option.some(output) : Option.none())),
+    );
   };
+  // Gone, or its pid now belongs to a process that started at another time.
+  const isProvablyGone = (
+    identity: { readonly pid: number; readonly startedAt: string },
+    current: Option.Option<string>,
+  ) => !isAlive(identity.pid) || Option.exists(current, (value) => value !== identity.startedAt);
   const fileOf = (pid: number) => path.join(options.directory, `${pid}.json`);
   const forget = (pid: number) => Effect.ignore(fileSystem.remove(fileOf(pid)));
 
@@ -99,14 +110,15 @@ export const make = Effect.fn("CodexAppServers.make")(function* (options: {
   }
 
   const record = Effect.fn("CodexAppServers.record")(function* (pid: number, run: CommandOutput) {
+    // Windows cannot say who holds a lock, so nothing there is ever stopped.
+    if (platform === "win32") return Effect.void;
     const appServerStartedAt = yield* startedAt(pid, run);
     const ownerStartedAt = yield* startedAt(process.pid, run);
-    // Windows cannot say who holds a lock, so nothing there is ever stopped.
-    if (platform === "win32" || !appServerStartedAt || !ownerStartedAt) return Effect.void;
+    if (Option.isNone(appServerStartedAt) || Option.isNone(ownerStartedAt)) return Effect.void;
     yield* encodeRecord({
       pid,
-      startedAt: appServerStartedAt,
-      owner: { pid: process.pid, startedAt: ownerStartedAt },
+      startedAt: appServerStartedAt.value,
+      owner: { pid: process.pid, startedAt: ownerStartedAt.value },
     }).pipe(
       Effect.tap(() => fileSystem.makeDirectory(options.directory, { recursive: true })),
       Effect.flatMap((encoded) => fileSystem.writeFileString(fileOf(pid), encoded)),
@@ -124,8 +136,9 @@ export const make = Effect.fn("CodexAppServers.make")(function* (options: {
     if (platform === "win32") return false;
     const live = [];
     for (const entry of yield* records) {
-      if ((yield* startedAt(entry.pid, run)) === entry.startedAt) live.push(entry);
-      else yield* forget(entry.pid);
+      const current = yield* startedAt(entry.pid, run);
+      if (isProvablyGone(entry, current)) yield* forget(entry.pid);
+      else if (Option.isSome(current)) live.push(entry);
     }
     let recorded = live.find((entry) => entry.pid === pid);
     if (recorded === undefined) {
@@ -136,20 +149,47 @@ export const make = Effect.fn("CodexAppServers.make")(function* (options: {
       recorded = live.find((entry) => entry.pid === Number(child[1]));
     }
     if (recorded === undefined) return false;
-    // While its server runs, it is that server's to stop.
-    if ((yield* startedAt(recorded.owner.pid, run)) === recorded.owner.startedAt) return false;
+    // While its server may be running, it is that server's to stop.
+    const owner = yield* startedAt(recorded.owner.pid, run);
+    if (!isProvablyGone(recorded.owner, owner)) return false;
     if ([...sessions].some((session) => session.pid === recorded.pid)) return false;
     const target = yield* startedAt(pid, run);
-    if (target === undefined) return false;
+    if (Option.isNone(target)) return false;
 
+    const fields = { pid, recordedPid: recorded.pid, ownerPid: recorded.owner.pid };
+    let forced = false;
+    let stopped = false;
     yield* send(pid, "SIGTERM");
-    for (let waited = 0; waited < 30 && isAlive(pid); waited++) {
-      yield* Effect.sleep("100 millis");
-    }
-    // Node has no pidfd, so only this last read guards the signal against a reused pid.
-    if (isAlive(pid) && (yield* startedAt(pid, run)) === target) yield* send(pid, "SIGKILL");
-    yield* forget(recorded.pid);
-    return true;
+    yield* Effect.gen(function* () {
+      for (let waited = 0; waited < 30 && isAlive(pid); waited++) {
+        yield* Effect.sleep("100 millis");
+      }
+      if (isAlive(pid)) {
+        const current = yield* startedAt(pid, run);
+        // Unreadable: it may still hold the lock, so the record stays for another try.
+        if (Option.isNone(current)) return;
+        // Node has no pidfd, so only this last read guards the signal against a reused pid.
+        if (current.value === target.value) {
+          yield* send(pid, "SIGKILL");
+          forced = true;
+        }
+      }
+      stopped = true;
+      yield* forget(recorded.pid);
+    }).pipe(
+      // A signal was sent, so it is on record even if the caller gave up waiting.
+      Effect.ensuring(
+        Effect.suspend(() =>
+          stopped
+            ? Effect.logInfo("Stopped an orphaned Codex app-server", { ...fields, forced })
+            : Effect.logWarning(
+                "Signalled a Codex app-server without confirming it stopped",
+                fields,
+              ),
+        ),
+      ),
+    );
+    return stopped;
   });
 
   return { sessions, record, stopOrphan };

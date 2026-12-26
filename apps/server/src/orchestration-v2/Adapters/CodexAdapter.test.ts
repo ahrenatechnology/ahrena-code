@@ -4007,6 +4007,55 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
       ),
   );
 
+  it.effect("#813/AC-2 reports the holder when stopping an orphan never finishes", () =>
+    Effect.gen(function* () {
+      const nativeId = "019a0000-0000-7000-8000-000000000813";
+      const asked = yield* Deferred.make<void>();
+      const { thread } = yield* openCodexHarness({
+        scenario: "codex-orphan-stop-hangs",
+        appServerProcess: {
+          pid: 900,
+          runCommand: (command: string) => Effect.succeed(command.endsWith("lsof") ? "p700\n" : ""),
+        },
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) => {
+            if (method === "thread/start") {
+              return fallback().pipe(
+                Effect.map((response) => {
+                  const opened = response as { readonly thread: object };
+                  return { ...opened, thread: { ...opened.thread, id: nativeId } };
+                }),
+              );
+            }
+            return method === "thread/resume"
+              ? Effect.fail(
+                  codexRpcError(method, -32600, `thread ${nativeId} already has an active writer`),
+                )
+              : fallback();
+          },
+        },
+      }).pipe(
+        Effect.provideService(CodexAppServers.CodexAppServers, {
+          sessions: new Set<CodexAppServers.CodexOwnSession>(),
+          record: () => Effect.succeed(Effect.void),
+          stopOrphan: () => Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never)),
+        }),
+      );
+      const resuming = yield* Effect.forkChild(Effect.flip(thread.resume()));
+      yield* Deferred.await(asked);
+      yield* TestClock.adjust("10 seconds");
+      assert.isDefined(resuming.pollUnsafe());
+      const error = yield* Fiber.join(resuming);
+      assert(error._tag === "ProviderAdapterThreadInUseError");
+      assert.equal(error.holder?.pid, 700);
+      assert.notEqual(error.holder?.clientKind, "ahrena_code");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(layerAdapterTest),
+      Effect.provideService(HostProcess.Platform, "darwin"),
+    ),
+  );
+
   // Codex can run a connector or app tool without a per-turn approval, so it cannot hold a turn to
   // an Auto `answer` decision; the session manager refuses such a turn before the prompt.
   it.effect("#232/AC-1 does not claim to enforce the Auto answer guard", () =>
