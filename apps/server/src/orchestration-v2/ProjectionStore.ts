@@ -8,6 +8,12 @@ import {
   ProviderRequestKind,
 } from "@t3tools/contracts";
 import { HEAVY_TASK_ROLES, type HeavyRunRow } from "./HeavyRunGate.ts";
+import {
+  competenceKey,
+  repeatedCompetences,
+  type RepeatedCompetence,
+} from "../ahrena/adHocDelegation.ts";
+import { AD_HOC_TASK_CONDITION } from "./adHocTaskCondition.ts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -102,6 +108,7 @@ import {
   NodeId,
   ProjectId,
   ProviderInstanceId,
+  NoCanonicalFit,
 } from "@t3tools/contracts";
 import {
   createOrchestrationV2TurnItemVisibility,
@@ -789,6 +796,11 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
   /** The thread that delegated this app-owned task. */
+  /** Competences two or more ad hoc children needed, across every chat still kept. */
+  readonly listRepeatedAdHocCompetences: () => Effect.Effect<
+    ReadonlyArray<RepeatedCompetence>,
+    ProjectionStoreV2Error
+  >;
   readonly findAppOwnedTaskThreadId: (
     taskId: NodeId,
   ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
@@ -2931,6 +2943,39 @@ const isInlineWorkOutput = (payloadJson: string) => {
 };
 
 type ProjectionStoreServices = SqlClient.SqlClient | Digest.Digest;
+
+/** The most recently updated ad hoc task records a repeated-competence read looks at. */
+const AD_HOC_TASK_READ_LIMIT = 1000;
+
+const AdHocTaskRow = Schema.Struct({
+  taskId: Schema.String,
+  childThreadId: Schema.NullOr(Schema.String),
+  noCanonicalFit: Schema.fromJsonString(NoCanonicalFit),
+  startedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  updatedAt: Schema.DateTimeUtcFromString,
+});
+const decodeAdHocTaskRows = Schema.decodeUnknownEffect(Schema.Array(AdHocTaskRow));
+
+/**
+ * A follow-up repeats its child's decision on a new task record, so one child counts once per
+ * competence, at its latest use.
+ */
+function latestUsePerChild(tasks: ReadonlyArray<typeof AdHocTaskRow.Type>) {
+  const usedAt = (task: typeof AdHocTaskRow.Type) =>
+    (task.startedAt ?? task.updatedAt).epochMilliseconds;
+  const oldestFirst = tasks.toSorted((left, right) => usedAt(left) - usedAt(right));
+  return [
+    ...new Map(
+      oldestFirst.map((task) => [
+        JSON.stringify([
+          task.childThreadId ?? task.taskId,
+          competenceKey(task.noCanonicalFit.competence),
+        ]),
+        task,
+      ]),
+    ).values(),
+  ];
+}
 
 export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreServices> = Layer.effect(
   ProjectionStoreV2,
@@ -13395,6 +13440,31 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError(shellSnapshotReadError),
     );
 
+    // A deleted chat's tasks are left out, as every read across threads leaves deleted threads out.
+    const listRepeatedAdHocCompetences = Effect.fn("ProjectionStore.listRepeatedAdHocCompetences")(
+      function* () {
+        const rows = yield* sql`
+          SELECT
+            subagent_id AS "taskId",
+            child_thread_id AS "childThreadId",
+            json_extract(payload_json, '$.noCanonicalFit') AS "noCanonicalFit",
+            started_at AS "startedAt",
+            updated_at AS "updatedAt"
+          FROM orchestration_v2_projection_subagents AS task
+            INDEXED BY orchestration_v2_projection_subagents_ad_hoc_idx
+          WHERE ${sql.unsafe(AD_HOC_TASK_CONDITION)}
+            AND EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_threads AS thread
+              WHERE thread.thread_id = task.thread_id AND thread.deleted_at IS NULL
+            )
+          ORDER BY updated_at DESC
+          LIMIT ${AD_HOC_TASK_READ_LIMIT}
+        `;
+        return repeatedCompetences(latestUsePerChild(yield* decodeAdHocTaskRows(rows)));
+      },
+      Effect.mapError(shellSnapshotReadError),
+    );
+
     const findAppOwnedTaskThreadId: ProjectionStoreV2Shape["findAppOwnedTaskThreadId"] = (taskId) =>
       sql<{ readonly thread_id: string }>`SELECT thread_id
         FROM orchestration_v2_projection_subagents
@@ -13781,6 +13851,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getRunCount: readOnReader(getRunCount),
       listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
       findAppOwnedTaskThreadId: readOnReader(findAppOwnedTaskThreadId),
+      listRepeatedAdHocCompetences: readOnReader(listRepeatedAdHocCompetences),
       listLiveNestedThreads: readOnReader(listLiveNestedThreads),
       hasPendingDelegatedCompletion: readOnReader(hasPendingDelegatedCompletion),
       getNextTurnItemOrdinal: readOnReader(getNextTurnItemOrdinal),

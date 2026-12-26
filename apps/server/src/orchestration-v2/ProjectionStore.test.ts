@@ -17709,3 +17709,155 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       }),
   );
 });
+
+const adHocDay = (day: number) => DateTime.makeUnsafe(`2026-12-${day}T12:00:00.000Z`);
+
+/** Records one delegated task of `chat`; a null competence is a task that needed no decision. */
+const recordDelegatedTask = Effect.fnUntraced(function* (input: {
+  readonly id: string;
+  readonly chat: string;
+  readonly child: string;
+  readonly competence: string | null;
+  readonly day: number;
+}) {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const threadId = ThreadId.make(input.chat);
+  const now = adHocDay(input.day);
+  yield* store.apply({
+    id: EventId.make(`event:ad-hoc:${input.id}`),
+    type: "subagent.updated",
+    threadId,
+    driver,
+    providerInstanceId,
+    occurredAt: now,
+    payload: {
+      id: NodeId.make(input.id),
+      threadId,
+      runId: null,
+      parentNodeId: NodeId.make(`node:${input.chat}`),
+      origin: "app_owned",
+      createdBy: "agent",
+      driver,
+      providerInstanceId,
+      providerThreadId: null,
+      childThreadId: ThreadId.make(input.child),
+      nativeTaskRef: null,
+      prompt: "Do the work",
+      title: null,
+      model: null,
+      ...(input.competence === null
+        ? {}
+        : { noCanonicalFit: { competence: input.competence, reason: "No card covers it." } }),
+      status: "completed",
+      result: null,
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+    },
+  });
+});
+
+const createChats = Effect.fnUntraced(function* (...chats: ReadonlyArray<string>) {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  for (const chat of chats) {
+    yield* store.apply(
+      threadCreatedEvent(`event:ad-hoc:${chat}`, makeThread(ThreadId.make(chat), adHocDay(10))),
+    );
+  }
+});
+
+const listedCompetences = Effect.gen(function* () {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const listed = yield* store.listRepeatedAdHocCompetences();
+  return listed.map(({ lastUsedAt, ...entry }) => ({
+    ...entry,
+    lastUsedAt: DateTime.formatIso(lastUsedAt),
+  }));
+});
+
+it.effect("#804/AC-1 #800/AC-5 lists competences used by two or more ad hoc children", () =>
+  Effect.gen(function* () {
+    yield* createChats("chat:a", "chat:b");
+    const tasks = [
+      ["t1", "chat:a", "child:1", "Revisão  de Contratos", 11],
+      ["t2", "chat:b", "child:2", "revisao de contratos", 12],
+      ["t3", "chat:a", "child:3", "data modeling", 13],
+      ["t4", "chat:a", "child:4", "Data Modeling", 14],
+      ["t5", "chat:b", "child:5", "data  modeling", 15],
+    ] as const;
+    for (const [id, chat, child, competence, day] of tasks) {
+      yield* recordDelegatedTask({ id, chat, child, competence, day });
+    }
+
+    assert.deepStrictEqual(yield* listedCompetences, [
+      {
+        key: "data modeling",
+        competence: "data  modeling",
+        count: 3,
+        lastUsedAt: "2026-12-15T12:00:00.000Z",
+      },
+      {
+        key: "revisao de contratos",
+        competence: "revisao de contratos",
+        count: 2,
+        lastUsedAt: "2026-12-12T12:00:00.000Z",
+      },
+    ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("#804/AC-1 counts a child once however many follow-up tasks it took", () =>
+  Effect.gen(function* () {
+    yield* createChats("chat:a");
+    const task = { chat: "chat:a", competence: "legal review" };
+    yield* recordDelegatedTask({ ...task, id: "t1", child: "child:1", day: 11 });
+    yield* recordDelegatedTask({ ...task, id: "t2", child: "child:1", day: 12 });
+    assert.deepStrictEqual(yield* listedCompetences, []);
+
+    yield* recordDelegatedTask({ ...task, id: "t3", child: "child:2", day: 11 });
+    assert.deepStrictEqual(yield* listedCompetences, [
+      {
+        key: "legal review",
+        competence: "legal review",
+        count: 2,
+        lastUsedAt: "2026-12-12T12:00:00.000Z",
+      },
+    ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("#804/AC-1 leaves out single uses, canonical tasks and deleted chats", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    yield* createChats("chat:kept", "chat:deleted");
+    const tasks = [
+      ["t1", "chat:kept", "child:1", "legal review"],
+      ["t2", "chat:deleted", "child:2", "legal review"],
+      ["t3", "chat:kept", "child:3", "legal review"],
+      ["t4", "chat:kept", "child:4", "data modeling"],
+      ["t5", "chat:kept", "child:5", null],
+      ["t6", "chat:kept", "child:6", null],
+    ] as const;
+    for (const [id, chat, child, competence] of tasks) {
+      yield* recordDelegatedTask({ id, chat, child, competence, day: 11 });
+    }
+    yield* store.apply({
+      id: EventId.make("event:ad-hoc:deleted"),
+      type: "thread.deleted",
+      threadId: ThreadId.make("chat:deleted"),
+      occurredAt: adHocDay(12),
+      payload: makeThread(ThreadId.make("chat:deleted"), adHocDay(10), {
+        deletedAt: adHocDay(12),
+      }),
+    });
+
+    assert.deepStrictEqual(yield* listedCompetences, [
+      {
+        key: "legal review",
+        competence: "legal review",
+        count: 2,
+        lastUsedAt: "2026-12-11T12:00:00.000Z",
+      },
+    ]);
+  }).pipe(Effect.provide(layerTest)),
+);
