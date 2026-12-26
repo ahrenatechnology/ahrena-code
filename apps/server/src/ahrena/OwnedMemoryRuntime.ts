@@ -161,6 +161,8 @@ function start(input: Input, deps: Dependencies): Memory.RuntimeHandle {
         windowsHide: true,
         shell: false,
         env: {
+          AI_MEMORY_ENABLE_WEB: "false",
+          AI_MEMORY_ENABLE_MANAGEMENT_UI: "false",
           AI_MEMORY_DATA_DIR: input.directory,
           HOME: input.directory,
           TMPDIR: input.directory,
