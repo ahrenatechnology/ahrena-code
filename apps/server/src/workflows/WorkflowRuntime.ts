@@ -392,7 +392,10 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   const shipped: ReadonlyArray<WorkflowDefinition> = (yield* Effect.catchCause(builtIn, (cause) =>
     Effect.as(Effect.logWarning("The built-in workflows did not load", Cause.pretty(cause)), []),
   )).map((definition) => ({ ...definition, builtIn: true }));
-  const isBuiltIn = (name: string) => shipped.some((definition) => definition.name === name);
+  const isBuiltIn = (name: string) =>
+    shipped.some(
+      (definition) => definition.name === name || definition.aliases?.includes(name) === true,
+    );
 
   // One reload at a time, and callers during one wait for the engine that comes out of it.
   const lock = yield* Semaphore.make(1);

@@ -11,6 +11,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { ArgosRounds } from "../argosRounds/ArgosRounds.ts";
+
 import { checkOptions } from "./options.ts";
 import { type StepReferences, stepReferences } from "./runReferences.ts";
 import type { WorkflowDefinition } from "./workflow.ts";
@@ -127,7 +129,7 @@ export class Runs extends Context.Service<
   }
 >()("ahrena-code/workflows/stepServices/Runs") {}
 
-export type InStep = KeyValues | Signals | Runs | WorkflowForge | StepReferences;
+export type InStep = KeyValues | Signals | Runs | WorkflowForge | ArgosRounds | StepReferences;
 
 /**
  * What a step needs of the engine, which exists only once the engine does, while the workflows
@@ -225,6 +227,7 @@ export const forStep = (
   keyValues: KeyValues["Service"],
   link: EngineLink["Service"],
   forge: WorkflowForge["Service"],
+  rounds: ArgosRounds["Service"],
   runId: string,
   name: string,
 ): Context.Context<InStep> => {
@@ -232,6 +235,7 @@ export const forStep = (
   const sent = new Map<string, number>();
   return Context.make(KeyValues, keyValues).pipe(
     Context.add(WorkflowForge, forge),
+    Context.add(ArgosRounds, rounds),
     Context.merge(stepReferences(store, runId, name)),
     Context.add(
       Signals,
