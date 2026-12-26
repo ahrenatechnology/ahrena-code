@@ -233,15 +233,22 @@ describe("Auto consult turn, connector calls", () => {
     }
   });
 
-  it("#698/AC-2 refuses direct and relayed memory reads in consult turns", async () => {
-    const name = "mcp__ai-memory__memory_query";
-    for (const [toolName, input] of calls(name)) {
-      expect(isAutoSpecialistAction(item(toolName, input)), toolName).toBe(true);
-      expect(await guardOf("consult")(toolName, input), toolName).toBe(
-        AUTO_RESTRICTED_WRITE_REFUSAL,
-      );
-    }
-  });
+  it.each([
+    "mcp__ai-memory__memory_query",
+    "ahrena_memory_search",
+    "mcp__ahrena_code__ahrena_memory_read",
+    "ahrena_memory_history",
+  ])(
+    "#698/AC-2 #777/AC-2 refuses direct and relayed memory reads in consult turns: %s",
+    async (name) => {
+      for (const [toolName, input] of calls(name)) {
+        expect(isAutoSpecialistAction(item(toolName, input)), toolName).toBe(true);
+        expect(await guardOf("consult")(toolName, input), toolName).toBe(
+          AUTO_RESTRICTED_WRITE_REFUSAL,
+        );
+      }
+    },
+  );
 
   const failed = (toolNonExecutionKind?: string) =>
     decodeItem({

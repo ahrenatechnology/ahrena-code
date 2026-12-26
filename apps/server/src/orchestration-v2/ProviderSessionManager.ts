@@ -3374,11 +3374,11 @@ export const layerWithOptions = (
                         cause: "Ahrena framework runtime is unavailable on this server.",
                       });
                     }
-                    const autoRequest =
-                      selection?.id === AHRENA_AUTO_ID &&
-                      !input.message.text.trimStart().startsWith("/");
+                    const memoryRequest =
+                      selection != null && !input.message.text.trimStart().startsWith("/");
+                    const autoRequest = memoryRequest && selection?.id === AHRENA_AUTO_ID;
                     const memoryEntry =
-                      autoRequest && Option.isSome(importedMemory)
+                      memoryRequest && Option.isSome(importedMemory)
                         ? (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId))
                         : undefined;
                     const credential = memoryEntry?.mcpCredentialIdByThread.get(input.threadId);
@@ -3387,7 +3387,7 @@ export const layerWithOptions = (
                           input.threadId,
                           credential,
                           input.message.text,
-                          runtime.enforcesAutoAnswerGuard === true,
+                          autoRequest && runtime.enforcesAutoAnswerGuard === true,
                         ).pipe(
                           Effect.provide(memoryContext),
                           Effect.timeoutOption("1500 millis"),
@@ -3446,14 +3446,6 @@ export const layerWithOptions = (
                           cause:
                             "Ahrena Auto requires the environment's delegation tools. No generic fallback was started.",
                         });
-                      if (memoryEntry && credential) {
-                        yield* McpGateway.recordAutoMemory(
-                          input.threadId,
-                          credential,
-                          input.message.messageId,
-                          input.message.text,
-                        ).pipe(Effect.provide(memoryContext), Effect.forkIn(memoryEntry.scope));
-                      }
                       autoRuns.set(autoKey, {
                         threadId: input.threadId,
                         runId: input.runId,
@@ -3465,6 +3457,18 @@ export const layerWithOptions = (
                           : {}),
                       });
                     }
+                    if (memoryEntry && credential && !input.restartContinuationOfRunId) {
+                      yield* McpGateway.recordAutoMemory(
+                        input.threadId,
+                        credential,
+                        input.message.messageId,
+                        input.message.text,
+                      ).pipe(
+                        Effect.provide(memoryContext),
+                        Effect.timeoutOption("1500 millis"),
+                        Effect.catchCause(() => Effect.void),
+                      );
+                    }
                     // The instance can be replaced while resolving instructions or checking the turn.
                     const pages = deliverMemory
                       ? yield* deliverMemory.pipe(
@@ -3473,7 +3477,7 @@ export const layerWithOptions = (
                           Effect.catchCause(() => Effect.undefined),
                         )
                       : undefined;
-                    const request = autoRequest
+                    const request = memoryRequest
                       ? autoMemoryRequest(input.message.text, pages)
                       : input.message.text;
                     const text = frameworkTurnText(

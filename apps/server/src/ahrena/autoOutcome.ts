@@ -822,7 +822,7 @@ function privateCall(name: string, input: unknown, options: ReadOnlyShellOptions
 
 function isMemoryCall(name: string, input: unknown): boolean {
   const target = resolveAhrenaMcpToolName(name) === "tool_call" ? relayedTool(input) : name;
-  return typeof target === "string" && /(?:^|__)memory[_-]/i.test(target);
+  return typeof target === "string" && /(?:^|__|\.)(?:ahrena_)?memory[_-]/i.test(target);
 }
 
 // A tool is refused unless its verb, the first word left once the server's own words

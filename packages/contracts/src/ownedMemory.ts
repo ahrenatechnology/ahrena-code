@@ -12,6 +12,15 @@ const title = Schema.String.check(Schema.isMaxLength(512));
 const digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 const proposal = { path: note, body: body.check(Schema.isMaxLength(8000)) };
 const query = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
+export const OwnedMemoryToolInput = {
+  search: Schema.Struct({ query }),
+  read: Schema.Struct({ path }),
+  history: Schema.Struct({ path, query: Schema.optionalKey(query) }),
+  propose: Schema.Struct(proposal),
+  create: Schema.Struct({ path: note, body }),
+  edit: Schema.Struct({ path: note, body, revision }),
+  delete: Schema.Struct({ path: note, revision }),
+};
 const scope = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("personal") }),
   Schema.Struct({

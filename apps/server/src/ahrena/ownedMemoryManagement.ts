@@ -391,7 +391,7 @@ const execute = Effect.fnUntraced(function* (tools: Tools, action: Action, actor
   }
 });
 const validRequest = Schema.is(OwnedMemoryRequest);
-const unavailable = Effect.fnUntraced(function* (
+export const memoryUnavailable = Effect.fnUntraced(function* (
   operation: Action["kind"],
   category: "runtime" | "response",
 ) {
@@ -413,7 +413,7 @@ function failure(action: Action, error: unknown): Effect.Effect<OwnedMemoryResul
         status: action.kind === "create" || action.kind === "import" ? "duplicate" : "conflict",
       });
     default:
-      return unavailable(action.kind, "response");
+      return memoryUnavailable(action.kind, "response");
   }
 }
 export const manageMemory = Effect.fn("OwnedMemory.manage")(function* (
@@ -426,7 +426,7 @@ export const manageMemory = Effect.fn("OwnedMemory.manage")(function* (
   const { projectId } = scope;
   if (!(yield* service.authorize(projectId))) return { status: "denied" } as const;
   const instance = Option.getOrUndefined(yield* service.getInstance);
-  if (!instance) return yield* unavailable(action.kind, "runtime");
+  if (!instance) return yield* memoryUnavailable(action.kind, "runtime");
   const allowed = Effect.gen(function* () {
     return (
       (yield* service.authorize(projectId)) &&
