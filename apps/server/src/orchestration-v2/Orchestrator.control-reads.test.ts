@@ -5395,6 +5395,7 @@ it.effect.each([
               approvedDraftId: null,
               requestedThreadSend: false,
               requestedOperationalAction: false,
+              noCanonicalFit: null,
               ...(scenario === "planner-requested-thread-send"
                 ? {
                     action: "answer",
