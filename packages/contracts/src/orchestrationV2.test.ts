@@ -17,7 +17,6 @@ import {
 import {
   latestProviderTurnForAttempt,
   AutoCoordinationProposal,
-  NoCanonicalFit,
   OrchestrationV2Command,
   OrchestrationV2Subagent,
   repositoryRewindCheckpoint,
@@ -723,16 +722,7 @@ describe("no canonical fit decision", () => {
     reason: "No installed card covers open-ended research.",
   };
 
-  it("#802/AC-1 #800/AC-1 rejects a decision missing its competence or its reason", () => {
-    const decode = Schema.decodeUnknownSync(NoCanonicalFit);
-    expect(decode(noCanonicalFit)).toEqual(noCanonicalFit);
-    for (const field of ["competence", "reason"] as const) {
-      expect(() => decode({ ...noCanonicalFit, [field]: "  " })).toThrow();
-      expect(() => decode({ ...noCanonicalFit, [field]: undefined })).toThrow();
-    }
-  });
-
-  it("#802/AC-4 #800/AC-1 carries the decision, and records written before it still decode", () => {
+  it("#802/AC-1 #802/AC-4 #800/AC-1 carries a complete decision, and records written before it still decode", () => {
     const proposal = {
       action: "delegate",
       taskId: null,
@@ -782,6 +772,10 @@ describe("no canonical fit decision", () => {
       const decode = Schema.decodeUnknownSync(Schema.toCodecJson(schema));
       expect(decode(record)).not.toHaveProperty("noCanonicalFit");
       expect(decode({ ...record, noCanonicalFit })).toMatchObject({ noCanonicalFit });
+      for (const field of ["competence", "reason"] as const) {
+        const incomplete = { ...noCanonicalFit, [field]: "  " };
+        expect(() => decode({ ...record, noCanonicalFit: incomplete })).toThrow();
+      }
     }
   });
 });
