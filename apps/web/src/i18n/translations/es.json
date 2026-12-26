@@ -18064,6 +18064,8 @@
     " o activa el inicio de sesión con código de dispositivo en la configuración de seguridad de ChatGPT."
   ],
   "2a5148717b8d6446": ["Usar ", ["method"]],
+  "293ec61af661ef32": "ChatGPT rechazó el inicio de sesión con código de dispositivo para esta cuenta. Inicia sesión con una clave de API o activa el inicio de sesión con código de dispositivo en la configuración de seguridad de ChatGPT.",
+  "bf39449557e29fba": "Usar clave de API",
   "1740c3938dd7faa9": "Cuántas ejecuciones omitidas conserva cada flujo de trabajo en su historial. Las ejecuciones omitidas más antiguas se eliminan; las que hicieron algo se conservan siempre.",
   "a8db80235fa5f820": "Restablecer las ejecuciones omitidas conservadas al valor predeterminado",
   "b02798098387a77e": "Ejecuciones omitidas conservadas",

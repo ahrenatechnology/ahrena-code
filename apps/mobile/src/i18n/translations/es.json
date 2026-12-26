@@ -4827,6 +4827,8 @@
     " o activa el inicio de sesión con código de dispositivo en la configuración de seguridad de ChatGPT."
   ],
   "2a5148717b8d6446": ["Usar ", ["method"]],
+  "293ec61af661ef32": "ChatGPT rechazó el inicio de sesión con código de dispositivo para esta cuenta. Inicia sesión con una clave de API o activa el inicio de sesión con código de dispositivo en la configuración de seguridad de ChatGPT.",
+  "bf39449557e29fba": "Usar clave de API",
   "a4656c0da1840e7b": [
     "Usar ",
     ["names"],

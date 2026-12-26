@@ -1,3 +1,5 @@
+import { mSource } from "gt-i18n";
+import type { M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { readProviderSignInRecovery } from "./providerSignInRecovery.ts";
@@ -12,8 +14,39 @@ describe("readProviderSignInRecovery", () => {
   it("#812/AC-2 offers the advertised alternative when device-code sign-in is refused", () => {
     expect(readProviderSignInRecovery({ phase: "failed", failure, methods })).toEqual({
       message:
-        "ChatGPT refused device-code sign-in for this account. Sign in with API key instead, or turn on device-code sign-in in your ChatGPT security settings.",
+        "ChatGPT refused device-code sign-in for this account. Sign in with an API key instead, or turn on device-code sign-in in your ChatGPT security settings.",
       alternative: { methodId: "apiKey", label: "Use API key" },
+    });
+  });
+
+  it("#812/AC-2 words the API key method itself, by id, instead of the server's name", () => {
+    const resolve = ((encoded: string) =>
+      mSource(encoded)?.replace("API key", "chave de API")) as M;
+
+    const recovery = readProviderSignInRecovery(
+      {
+        phase: "failed",
+        failure,
+        methods: [{ ...methods[1]!, name: "server wording" }],
+      },
+      resolve,
+    );
+
+    expect(recovery?.alternative).toEqual({ methodId: "apiKey", label: "Use chave de API" });
+    expect(recovery?.message).not.toContain("server wording");
+  });
+
+  it("#812/AC-2 falls back to the server's name for a method it does not know", () => {
+    expect(
+      readProviderSignInRecovery({
+        phase: "failed",
+        failure: { ...failure, alternativeMethodId: "sso" },
+        methods: [{ id: "sso", name: "Company SSO", description: null, type: "agent" }],
+      }),
+    ).toEqual({
+      message:
+        "ChatGPT refused device-code sign-in for this account. Sign in with Company SSO instead, or turn on device-code sign-in in your ChatGPT security settings.",
+      alternative: { methodId: "sso", label: "Use Company SSO" },
     });
   });
 

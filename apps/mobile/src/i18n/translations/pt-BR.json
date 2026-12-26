@@ -4821,6 +4821,8 @@
     " ou ative o login por código de dispositivo nas configurações de segurança do ChatGPT."
   ],
   "2a5148717b8d6446": ["Usar ", ["method"]],
+  "293ec61af661ef32": "O ChatGPT recusou o login por código de dispositivo nesta conta. Entre com uma chave de API ou ative o login por código de dispositivo nas configurações de segurança do ChatGPT.",
+  "bf39449557e29fba": "Usar chave de API",
   "a4656c0da1840e7b": [
     "Usar ",
     ["names"],

@@ -4737,6 +4737,8 @@
     " instead, or turn on device-code sign-in in your ChatGPT security settings."
   ],
   "2a5148717b8d6446": ["Use ", ["method"]],
+  "293ec61af661ef32": "ChatGPT refused device-code sign-in for this account. Sign in with an API key instead, or turn on device-code sign-in in your ChatGPT security settings.",
+  "bf39449557e29fba": "Use API key",
   "a4656c0da1840e7b": [
     "Using ",
     ["names"],

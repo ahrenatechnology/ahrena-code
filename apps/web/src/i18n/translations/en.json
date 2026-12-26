@@ -17859,6 +17859,8 @@
     " instead, or turn on device-code sign-in in your ChatGPT security settings."
   ],
   "2a5148717b8d6446": ["Use ", ["method"]],
+  "293ec61af661ef32": "ChatGPT refused device-code sign-in for this account. Sign in with an API key instead, or turn on device-code sign-in in your ChatGPT security settings.",
+  "bf39449557e29fba": "Use API key",
   "1740c3938dd7faa9": "How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.",
   "a8db80235fa5f820": "Reset skipped runs kept to default",
   "b02798098387a77e": "Skipped runs kept",

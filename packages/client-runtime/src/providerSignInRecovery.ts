@@ -4,7 +4,6 @@ import type { ProviderAuthState } from "@t3tools/contracts";
 
 export interface ProviderSignInRecovery {
   readonly message: string;
-  /** The sign-in method that still works, when the provider offers it. */
   readonly alternative: { readonly methodId: string; readonly label: string } | null;
 }
 
@@ -27,6 +26,16 @@ export function readProviderSignInRecovery(
         ),
       ),
       alternative: null,
+    };
+  }
+  if (method.id === "apiKey") {
+    return {
+      message: resolve(
+        msg(
+          "ChatGPT refused device-code sign-in for this account. Sign in with an API key instead, or turn on device-code sign-in in your ChatGPT security settings.",
+        ),
+      ),
+      alternative: { methodId: method.id, label: resolve(msg("Use API key")) },
     };
   }
   return {

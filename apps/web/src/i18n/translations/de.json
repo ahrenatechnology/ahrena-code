@@ -18143,6 +18143,8 @@
     " an oder aktiviere die Anmeldung per Gerätecode in den Sicherheitseinstellungen von ChatGPT."
   ],
   "2a5148717b8d6446": [["method"], " verwenden"],
+  "293ec61af661ef32": "ChatGPT hat die Anmeldung per Gerätecode für dieses Konto abgelehnt. Melde dich stattdessen mit einem API-Schlüssel an oder aktiviere die Anmeldung per Gerätecode in den Sicherheitseinstellungen von ChatGPT.",
+  "bf39449557e29fba": "API-Schlüssel verwenden",
   "1740c3938dd7faa9": "Wie viele übersprungene Läufe jeder Workflow in seinem Verlauf behält. Ältere übersprungene Läufe werden gelöscht; Läufe, die etwas getan haben, bleiben immer erhalten.",
   "a8db80235fa5f820": "Behaltene übersprungene Läufe auf Standard zurücksetzen",
   "b02798098387a77e": "Behaltene übersprungene Läufe",

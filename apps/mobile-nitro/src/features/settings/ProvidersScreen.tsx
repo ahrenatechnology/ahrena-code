@@ -401,7 +401,6 @@ function ProviderAccount(props: {
         />
       ) : null}
       {canSignIn && methods.length > 1 ? (
-        // The alternative already has its own row above.
         methods
           .filter((method) => method.id !== alternative?.methodId)
           .map((method) => (
