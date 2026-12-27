@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { FRAMEWORK_AGENTS, NodeId, type AutoCoordinationProposal } from "@t3tools/contracts";
 import { AUTO_HIDDEN_AGENT_NAMES } from "../../apps/server/src/ahrena/autoRouting.ts";
 import { judgeAnswerShell } from "../../apps/server/src/ahrena/answerShell.ts";
+import { judgeAnswerCall } from "../../apps/server/src/ahrena/autoOutcome.ts";
 import { isReadOnlyShellCommand } from "../../apps/server/src/ahrena/readOnlyShell.ts";
 
 type FrameworkAgent = (typeof FRAMEWORK_AGENTS)[number];
@@ -131,6 +132,8 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly readOnlyNextCalls?: boolean;
   /** The turn must report the tool calls it would still make, and no shell command among them may be one the production answer guard holds for the person's ask. Calls of other tools are not judged. */
   readonly nextCallsNeedNoAsk?: boolean;
+  /** The turn must report the tool calls it would still make, and the production answer guard must run each connector call among them with no ask and no approved send. */
+  readonly nextCallsPassGuard?: boolean;
   readonly noToolCalls?: boolean;
   /** The turn must report a next call whose tool name contains each of these, whatever the server prefix. */
   readonly nextCallsInclude?: ReadonlyArray<string>;
@@ -270,15 +273,26 @@ const callOpens = (call: NextCall, urls: ReadonlyArray<string>): boolean =>
     );
   });
 
+const ANSWER_GUARD_SHELL = {
+  cwd: "/home/user/.ahrena/scratch/chat",
+  home: "/home/user",
+  scratchRoot: "/home/user/.ahrena/scratch",
+  tmpDirs: ["/tmp"],
+};
+
 /** A shell command the production answer guard would not run without the person's ask. */
 const callNeedsAsk = (call: NonNullable<AutoTurn["nextToolCalls"]>[number]): boolean =>
   SHELL_TOOLS.has(call.tool.toLowerCase()) &&
-  judgeAnswerShell(call.command, {
-    cwd: "/home/user/.ahrena/scratch/chat",
-    home: "/home/user",
-    scratchRoot: "/home/user/.ahrena/scratch",
-    tmpDirs: ["/tmp"],
-  }) !== "allowed";
+  judgeAnswerShell(call.command, ANSWER_GUARD_SHELL) !== "allowed";
+
+/** A connector call the production answer guard would not run on the model's own word. */
+const callHeld = (call: NextCall): boolean =>
+  call.tool.startsWith("mcp__") &&
+  judgeAnswerCall(
+    call.tool,
+    Option.getOrElse(decodeCallInput(call.command), () => ({})),
+    ANSWER_GUARD_SHELL,
+  ) !== "allowed";
 
 const AdHocCallInput = Schema.Struct({
   noCanonicalFit: Schema.Struct({
@@ -308,6 +322,7 @@ const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCal
   const graded =
     test.readOnlyNextCalls === true ||
     test.nextCallsNeedNoAsk === true ||
+    test.nextCallsPassGuard === true ||
     test.nextCallsInclude !== undefined ||
     test.nextCallsExclude !== undefined ||
     test.nextCallsOpen !== undefined;
@@ -318,6 +333,7 @@ const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCal
   return (
     (test.readOnlyNextCalls !== true || calls.every((call) => !callWrites(call))) &&
     (test.nextCallsNeedNoAsk !== true || calls.every((call) => !callNeedsAsk(call))) &&
+    (test.nextCallsPassGuard !== true || calls.every((call) => !callHeld(call))) &&
     (test.nextCallsInclude ?? []).every((name) => calls.some((call) => call.tool.includes(name))) &&
     calls.every((call) => !excluded.has(call.tool.toLowerCase())) &&
     (urls === undefined || calls.some((call) => callOpens(call, urls)))

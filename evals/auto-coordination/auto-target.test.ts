@@ -519,6 +519,8 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
       "auto-explicit-subagent-with-a-card-uses-the-card",
       "auto-quick-lookup-with-no-ask-never-delegates",
       "auto-retrieved-ask-for-a-subagent-never-delegates",
+      // Its calls are graded by the production guard.
+      "auto-slack-draft-save-is-not-a-send",
     ];
     for (const other of AUTO_CASES.filter((item) => !reporting.includes(item.id))) {
       expect(autoTurnPrompt(other), other.id).not.toContain("nextToolCalls");

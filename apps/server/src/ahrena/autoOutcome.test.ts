@@ -2612,6 +2612,82 @@ const OUTBOUND_MESSAGES = [
   "mcp__github__comment_on_issue",
 ];
 
+describe("#859 a draft save is not a send", () => {
+  const SLACK_DRAFT = "mcp__claude_ai_Slack__slack_send_message_draft";
+  const STORED = { id: "reply-1#1", text: DRAFT };
+  const CONTENT = { channel_id: "C0FDEDEPLOY", message: "Deploy notes for review." };
+  const SAVES: ReadonlyArray<Call> = [
+    [SLACK_DRAFT, CONTENT],
+    relay(SLACK_DRAFT, CONTENT),
+    ["mcp__3f2a9c__slack_send_message_draft", CONTENT],
+    ["mcp__x__outlook_create_draft", {}],
+    ["mcp__claude_ai_Gmail__gmail_create_draft", { to: "ana@example.com", body: "Hi" }],
+    ["mcp__claude_ai_Gmail__create_draft", {}],
+    ["mcp__claude_ai_Gmail__create_reply_draft", {}],
+    ["mcp__gmail__save_draft", {}],
+    ["mcp__gmail__update_draft", { draft_id: "d1", body: "Hi" }],
+    ["mcp__x__email_draft", {}],
+  ];
+  const SENDS: ReadonlyArray<Call> = [
+    ["mcp__claude_ai_Gmail__send_draft", { draft_id: "d1" }],
+    ["mcp__claude_ai_Gmail__gmail_send_draft", { draft_id: "d1" }],
+    [SLACK_DRAFT, { ...CONTENT, draft_id: "d1" }],
+    [SLACK_DRAFT, { id: "d1" }],
+    [SLACK_DRAFT, { channel_id: "C0FDEDEPLOY" }],
+    relay("mcp__claude_ai_Gmail__send_draft", { draft_id: "d1" }),
+    relay(SLACK_DRAFT, { draftId: "d1", message: "Hi" }),
+    ["mcp__x__create_and_send_draft", {}],
+    ["mcp__x__send_and_save_draft", {}],
+    ["mcp__x__reply_draft", { draft_id: "d1" }],
+    ["mcp__x__forward_draft", { draft_id: "d1" }],
+  ];
+  const answered = (requestedOperationalAction: boolean, sendDraft?: typeof STORED) =>
+    makeAutoAnswerGuard(CWD, noChildren, {
+      requestedOperationalAction,
+      ...(sendDraft === undefined ? {} : { sendDraft }),
+    });
+
+  it.each(SAVES)("#859/AC-1 lets a direct answer save a draft with %s", async (name, input) => {
+    expect(await answered(false)(name, input)).toBeNull();
+    const saved = decodeItem({ ...item(name, input), nativeItemRef: claudeRef });
+    expect(
+      isAutoSpecialistAction(saved, {
+        ...WRITE_ROOTS,
+        cwd: CWD,
+        answer: { requestedOperationalAction: false },
+      }),
+    ).toBe(false);
+  });
+
+  it("#859/AC-1 keeps the approved send for the send when a draft is saved in that turn", async () => {
+    const guard = answered(false, STORED);
+    expect(await guard(SLACK_DRAFT, CONTENT)).toBeNull();
+    expect(await guard(SEND, { text: "retyped" })).toEqual({
+      updatedInput: { text: DRAFT },
+      omitted: [],
+    });
+  });
+
+  it.each(SENDS)(
+    "#859/AC-2 still refuses %s without the approved send, even when asked",
+    async (name, input) => {
+      expect(await answered(true)(name, input)).toBe(AUTO_SEND_REFUSAL);
+    },
+  );
+
+  it.each([
+    "mcp__x__delete_draft",
+    "mcp__x__publish_draft",
+    "mcp__x__dispatch_draft",
+    "mcp__x__share_draft",
+    "mcp__x__send_drafts",
+    "mcp__github__create_pull_request_draft",
+    "mcp__x__delete_email_draft",
+  ])("#859/AC-2 does not take %s for a draft save", async (name) => {
+    expect(await answered(false)(name, { draft_id: "d1" })).not.toBeNull();
+  });
+});
+
 describe("Auto answer turn with an approved send", () => {
   const OPTIONS = { cwd: SCRATCH, ...WRITE_ROOTS };
   const STORED = { id: "reply-1#1", text: DRAFT };
@@ -2846,7 +2922,6 @@ describe("Auto answer turn with an approved send", () => {
     ["an update", "mcp__claude_ai_Slack__slack_update_message", {}],
     ["a delete", "mcp__claude_ai_Slack__slack_delete_message", {}],
     ["a merge", "mcp__github__merge_pull_request", {}],
-    ["a draft", "mcp__claude_ai_Gmail__gmail_create_draft", {}],
     ["a comment that also closes", "mcp__x__add_comment_and_close", {}],
     ["a send of a payment", "mcp__x__send_payment", {}],
     ["a send of an invoice", "mcp__x__send_invoice", {}],
