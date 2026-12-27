@@ -94,6 +94,7 @@ describe("checkSelfDelegation", () => {
     "Start another athena is what you must never do",
     "A outra athena está rodando",
     "I want a second ahrena-engineering-development:athena here",
+    "The bug makes it loop and open another athena",
   ])("#818/AC-3 does not read an order into %j", (text) => {
     expect(check({ turnMessage: operator(text) })).toEqual(refused);
   });

@@ -4712,7 +4712,7 @@ it.effect.each(PROVIDERS)(
       const name = `ordered-${driver}`;
       const { threadId, request } = yield* startRoleThread({
         name,
-        text: "Implement the feature and start another athena to plan the follow-up",
+        text: "Implement the feature, then start another athena to plan the follow-up",
         selection,
       });
       const accepted = { ...request("accepted", "Plan the follow-up"), lane };
