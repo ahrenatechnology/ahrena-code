@@ -1,12 +1,16 @@
-import { canonicalJsonDigest } from "@t3tools/contracts";
+import { type AutoGuardHold, canonicalJsonDigest, MessageId, NodeId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   autoCallFingerprint,
   autoGuardHoldOutcome,
+  AUTO_GUARD_HOLD_QUESTION_ID,
   makeAutoGuardHold,
+  recordAutoGuardHold,
+  settleAutoGuardHold,
   takeAutoApproval,
 } from "./autoGuardHold.ts";
+import { makeAutoAnswerGuard } from "./autoOutcome.ts";
 
 const CALL = { toolName: "Bash", toolInput: { command: "git push --force", timeout: 5 } };
 const APPROVED = { fingerprint: autoCallFingerprint(CALL) };
@@ -223,4 +227,87 @@ it.each([
   ["Agent", { prompt: "Survey how the bearer authentication and the token refresh work." }],
 ])("#844/AC-1 holds a %s call that only names where a credential is kept %#", (toolName, input) => {
   expect(makeAutoGuardHold({ toolName, toolInput: input }, "action")).toBeDefined();
+});
+
+// The settlement reads only the run's record and the card, never the driver: what each answer does
+// is the same on every driver, whether its hook waited for the click or a continuation carries it.
+describe("#845/AC-6 the answers other than Do it settle alike on every driver", () => {
+  const HELD = [
+    ["an action", CALL, "action"],
+    ["an agent", { toolName: "Agent", toolInput: { prompt: "Research." } }, "agent"],
+    ["a thread", { toolName: "mcp__ahrena-code__ahrena_thread_send", toolInput: {} }, "thread"],
+  ] as const;
+  const ANSWERS = [
+    ["hand-to-specialist", "hand-to-specialist", "delegate_task"],
+    ["dont-do-it", "dont-do-it", "must not do it"],
+    ["other", "Use sa-east-1.", "Use sa-east-1."],
+  ] as const;
+  it.each(HELD.flatMap((held) => ANSWERS.map((answer) => [...held, ...answer] as const)))(
+    "refuses %s on %s",
+    (_name, call, kind, answer, value, said) => {
+      const hold = { ...makeAutoGuardHold(call, kind)!, nativeItemId: "toolu_1" };
+      const spent = new Set<string>();
+      const verdict = settleAutoGuardHold({
+        hold,
+        refusal: "refused",
+        interaction: {
+          taskId: NodeId.make("node:task"),
+          kind: "status",
+          guardHold: { ...hold, answer },
+          runtimeDecision: {
+            requestId: MessageId.make("request"),
+            action: "answer",
+            context: "Answer.",
+          },
+        },
+        asked: { nativeItemId: "toolu_1", answers: { [AUTO_GUARD_HOLD_QUESTION_ID]: value } },
+        spent,
+        requestId: "request",
+      });
+      expect(verdict).toContain(said);
+      expect(spent.size).toBe(0);
+    },
+  );
+});
+
+// The hook aborts and its card is withdrawn; the person's Do it lands before the card closes.
+describe("#845/AC-4 one approval runs once", () => {
+  it("#845/AC-4 a Do it that lands after its hook aborted lets no rebuilt guard run the call", async () => {
+    const spent = new Set<string>();
+    const decision = {
+      taskId: NodeId.make("node:task"),
+      kind: "status" as const,
+      runtimeDecision: {
+        requestId: MessageId.make("request"),
+        action: "answer" as const,
+        context: "Answer.",
+      },
+    };
+    const options = { requestId: "request", spent };
+    let card: AutoGuardHold | undefined;
+    const aborted = makeAutoAnswerGuard(null, async () => false, {
+      ...options,
+      readInteraction: async () => decision,
+    });
+    const withdrawn = await aborted(CALL.toolName, CALL.toolInput, async (hold) => {
+      card = hold;
+      return { nativeItemId: "toolu_1", withdrawn: true };
+    });
+    expect(withdrawn).toBeTypeOf("string");
+    const late = recordAutoGuardHold(decision, {
+      ...card!,
+      nativeItemId: "toolu_1",
+      answer: "do-it",
+    });
+    expect(late.runtimeDecision?.approvedCall?.nativeItemId).toBe("toolu_1");
+
+    const held: Array<AutoGuardHold> = [];
+    const rebuilt = makeAutoAnswerGuard(null, async () => false, {
+      ...options,
+      approvedCall: late.runtimeDecision?.approvedCall,
+      onHold: (hold) => held.push(hold),
+    });
+    expect(await rebuilt(CALL.toolName, CALL.toolInput)).toBeTypeOf("string");
+    expect(held).toHaveLength(1);
+  });
 });

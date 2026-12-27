@@ -1105,11 +1105,17 @@ export const AutoGuardHold = Schema.Struct({
   kind: Schema.Literals(["action", "agent", "thread"]),
   description: Schema.String,
   answer: Schema.optional(AutoGuardHoldAnswer),
+  /** The provider's id of the held tool call; it links the approval to the item that ran. */
+  nativeItemId: Schema.optional(TrimmedNonEmptyString),
 });
 export type AutoGuardHold = typeof AutoGuardHold.Type;
 
 /** The one call the person approved on the card. Set from their click, never from text Auto read. */
-export const AutoApprovedCall = Schema.Struct({ fingerprint: TrimmedNonEmptyString });
+export const AutoApprovedCall = Schema.Struct({
+  fingerprint: TrimmedNonEmptyString,
+  /** The held call's id: each click is its own approval, used once. */
+  nativeItemId: Schema.optional(TrimmedNonEmptyString),
+});
 export type AutoApprovedCall = typeof AutoApprovedCall.Type;
 
 const AutoRuntimeDecision = Schema.Struct({
@@ -1121,7 +1127,20 @@ const AutoRuntimeDecision = Schema.Struct({
   requestedThreadSend: Schema.optional(Schema.Literal(true)),
   requestedOperationalAction: Schema.optional(Schema.Literal(true)),
   approvedCall: Schema.optional(AutoApprovedCall),
+  /** Every call approved in this run, which the post-turn check accepts. */
+  approvedItemIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
 });
+
+/** The part of a recorded decision a later event may change: the person's approvals. */
+export function autoApprovalsOf(
+  decision: typeof AutoRuntimeDecision.Type | undefined,
+): Partial<Pick<typeof AutoRuntimeDecision.Type, "approvedCall" | "approvedItemIds">> {
+  const { approvedCall, approvedItemIds } = decision ?? {};
+  return {
+    ...(approvedCall === undefined ? {} : { approvedCall }),
+    ...(approvedItemIds === undefined ? {} : { approvedItemIds }),
+  };
+}
 
 export const OrchestrationV2AutoSpecialistInteraction = Schema.Struct({
   runtimeDecision: Schema.optional(AutoRuntimeDecision),
@@ -1840,6 +1859,8 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   decision: Schema.optional(ProviderApprovalDecision),
   feedback: Schema.optional(Schema.String),
   answers: Schema.optional(ProviderUserInputAnswers),
+  /** Set on the question card of a call the direct-answer guard held. */
+  autoGuardHold: Schema.optional(AutoGuardHold),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 
@@ -2520,6 +2541,7 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       questions: Schema.Array(OrchestrationV2UserInputQuestion),
       questionAnswer: Schema.optional(UserInputAttachmentAnswerPayload),
       responseMode: Schema.optional(Schema.Literal("message")),
+      autoGuardHold: Schema.optional(AutoGuardHold),
     }),
     Schema.Struct({
       ...base,

@@ -2,6 +2,7 @@ import { applyThreadPullRequestLinkUpdate } from "../threadPullRequests.ts";
 import {
   applyOrchestrationV2ThreadVisit,
   isQueuedProviderThreadPlaceholder,
+  autoApprovalsOf,
 } from "@t3tools/contracts";
 import type {
   MessageId,
@@ -467,7 +468,10 @@ export function applyOrchestrationV2ProjectionEvent(
                   ...(run.autoSpecialistInteraction?.runtimeDecision === undefined
                     ? {}
                     : {
-                        runtimeDecision: run.autoSpecialistInteraction.runtimeDecision,
+                        runtimeDecision: {
+                          ...run.autoSpecialistInteraction.runtimeDecision,
+                          ...autoApprovalsOf(event.payload.interaction.runtimeDecision),
+                        },
                       }),
                 },
               }

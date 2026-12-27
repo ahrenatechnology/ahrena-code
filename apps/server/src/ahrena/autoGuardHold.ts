@@ -8,6 +8,9 @@ import {
   type AutoGuardHold,
   type AutoGuardHoldAnswer,
   canonicalizeJson,
+  type OrchestrationV2Run,
+  type OrchestrationV2UserInputQuestion,
+  type ProviderUserInputAnswers,
 } from "@t3tools/contracts";
 
 import { CREDENTIAL_URL, JWT, TOKEN_PREFIX } from "../sensitiveText.ts";
@@ -157,18 +160,33 @@ export function makeAutoGuardHold(
   };
 }
 
-/** True once for the approved call of a request: `spent` remembers it across that request's guards. */
+/** The approvals already used. A seam, so they can be kept beyond this process. */
+export type AutoSpentApprovals = Pick<Set<string>, "has" | "add">;
+
+const approvalUse = (requestId: string, { fingerprint, nativeItemId }: AutoApprovedCall) =>
+  `${requestId}:${fingerprint}:${nativeItemId ?? ""}`;
+
+/** True once for each approval of a request: `spent` remembers it across that request's guards. */
 export function takeAutoApproval(
   approved: AutoApprovedCall | undefined,
   call: HeldCall,
-  spent: Set<string>,
+  spent: AutoSpentApprovals,
   requestId: string,
 ): boolean {
   if (approved === undefined || autoCallFingerprint(call) !== approved.fingerprint) return false;
-  const use = `${requestId}:${approved.fingerprint}`;
+  const use = approvalUse(requestId, approved);
   if (spent.has(use)) return false;
   spent.add(use);
   return true;
+}
+
+/** Spends the approval a withdrawn card may still record: an approval dies with its hook. */
+export function spendWithdrawnAutoApproval(
+  card: AutoApprovedCall,
+  spent: AutoSpentApprovals,
+  requestId: string,
+): void {
+  spent.add(approvalUse(requestId, card));
 }
 
 export type AutoGuardHoldOutcome =
@@ -194,4 +212,91 @@ export function autoGuardHoldOutcome(
   return response.answer === "do-it"
     ? { kind: "approve", approvedCall: { fingerprint: hold.fingerprint } }
     : { kind: "refuse", reason: REFUSALS[response.answer](response.reply ?? "") };
+}
+
+export const AUTO_GUARD_HOLD_QUESTION_ID = "auto-guard-hold";
+
+const OPTIONS: ReadonlyArray<readonly [AutoGuardHoldAnswer, string, string]> = [
+  ["do-it", "Do it", "Run exactly this, once."],
+  ["hand-to-specialist", "Hand it to a specialist", "Route the work instead of running it here."],
+  ["dont-do-it", "Don't do it", "Leave it undone."],
+];
+
+/** The card of a held call, in the English the clients translate. A typed reply is "other". */
+export function autoGuardHoldQuestion(hold: AutoGuardHold): OrchestrationV2UserInputQuestion {
+  return {
+    id: AUTO_GUARD_HOLD_QUESTION_ID,
+    header: "Held call",
+    question: `Auto wants to do this, and the guard held it:\n\n${hold.description}`,
+    options: OPTIONS.map(([value, label, description]) => ({ value, label, description })),
+    multiSelect: false,
+    allowCustomAnswer: true,
+  };
+}
+
+export interface AutoGuardHoldResponse {
+  readonly answer: AutoGuardHoldAnswer;
+  readonly reply?: string;
+}
+
+/** What the card's answers say; undefined when they say nothing. */
+export function readAutoGuardHoldResponse(
+  answers: ProviderUserInputAnswers | undefined,
+): AutoGuardHoldResponse | undefined {
+  const given = answers?.[AUTO_GUARD_HOLD_QUESTION_ID];
+  const reply = (Array.isArray(given) ? given.join("\n") : String(given ?? "")).trim();
+  if (reply === "") return undefined;
+  const chosen = OPTIONS.find(([value, label]) => reply === value || reply === label);
+  return chosen === undefined ? { answer: "other", reply } : { answer: chosen[0] };
+}
+
+export interface AutoGuardHoldSettlement {
+  readonly hold: AutoGuardHold;
+  /** The refusal the guard would give with no card. */
+  readonly refusal: string;
+  /** The run's record of the card, written from the person's click. */
+  readonly interaction: OrchestrationV2Run["autoSpecialistInteraction"];
+  readonly asked: {
+    readonly nativeItemId: string;
+    readonly answers: ProviderUserInputAnswers;
+  };
+  readonly spent: AutoSpentApprovals;
+  readonly requestId: string;
+}
+
+/**
+ * The verdict of an answered card: null lets the held call run. Only the recorded answer of this
+ * very card counts, so what the adapter relays cannot approve by itself.
+ */
+export function settleAutoGuardHold(settlement: AutoGuardHoldSettlement): string | null {
+  const { hold, refusal, interaction, asked, spent, requestId } = settlement;
+  const recorded = interaction?.guardHold;
+  if (recorded?.answer === undefined || recorded.nativeItemId !== asked.nativeItemId)
+    return refusal;
+  const outcome = autoGuardHoldOutcome(hold, {
+    answer: recorded.answer,
+    reply: readAutoGuardHoldResponse(asked.answers)?.reply,
+  });
+  if (outcome.kind === "refuse") return outcome.reason;
+  const approved = interaction?.runtimeDecision?.approvedCall;
+  return takeAutoApproval(approved, hold, spent, requestId) ? null : refusal;
+}
+
+type Interaction = NonNullable<OrchestrationV2Run["autoSpecialistInteraction"]>;
+
+/** The run's record after the card was answered; only Do it on a call adds an approval. */
+export function recordAutoGuardHold(interaction: Interaction, hold: AutoGuardHold): Interaction {
+  const recorded = { ...interaction, guardHold: hold };
+  const { runtimeDecision } = interaction;
+  const { answer, nativeItemId, fingerprint } = hold;
+  if (runtimeDecision === undefined || nativeItemId === undefined) return recorded;
+  if (answer !== "do-it") return recorded;
+  return {
+    ...recorded,
+    runtimeDecision: {
+      ...runtimeDecision,
+      approvedCall: { fingerprint, nativeItemId },
+      approvedItemIds: [...(runtimeDecision.approvedItemIds ?? []), nativeItemId],
+    },
+  };
 }

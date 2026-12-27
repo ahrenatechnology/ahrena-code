@@ -2,6 +2,8 @@ import * as Layer from "effect/Layer";
 import { claudeRecoveryEligibility } from "../../provider/ClaudeRecoveryEligibility.ts";
 import { isRecoveryEligibilityCurrent } from "@t3tools/provider-core/server/driver";
 import { AHRENA_AUTO_ID } from "@t3tools/contracts";
+import { autoGuardHoldQuestion } from "../../ahrena/autoGuardHold.ts";
+import { makeGuardDeadline } from "../../ahrena/guardDeadline.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   compactDynamicToolOutput,
@@ -165,6 +167,7 @@ import {
   type ProviderRuntimeModeLimitReason,
   type ProviderRequestKind,
   type ProviderUserInputAnswers,
+  type AutoGuardHold,
   type ProviderThreadId,
   type RunId,
   type ResolvedMcpServer,
@@ -2835,15 +2838,45 @@ const reportToolResult =
 // session's query outlives turns, so the guard is read per call. It applies to every
 // PreToolUse in the session, including a subagent started in an earlier turn: it fails closed, and
 // exempting a call by `agent_id` would open a write path during an answer turn.
-const denyToolCallUnderAnswer =
-  (
-    guard: NonNullable<ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"]>,
-    onDenial?: (toolUseId: string) => void,
-  ): HookCallback =>
-  async (hookInput) => {
+type AskClaudeAutoHold = (
+  hold: AutoGuardHold,
+  toolUseId: string,
+  signal: AbortSignal,
+) => ReturnType<ProviderAdapter.AutoHoldAsk>;
+
+// A held call waits for the person, far past the SDK's minute for a hook; a timeout refuses it.
+const AUTO_HOLD_HOOK_TIMEOUT_SECONDS = 24 * 60 * 60;
+// The guard's own reads keep that minute.
+const AUTO_GUARD_DEADLINE_MS = 60_000;
+const AUTO_GUARD_STALLED_REFUSAL =
+  "The call could not be checked in time, so it did not run. Say so.";
+
+type ClaudeAutoGuardStall = { readonly toolUseId: string; readonly toolName: string };
+
+const denyToolCallUnderAnswer = (
+  guard: NonNullable<ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"]>,
+  {
+    onDenial,
+    onStall,
+    askPerson,
+  }: {
+    readonly onDenial: ((toolUseId: string) => void) | undefined;
+    readonly onStall: ((stall: ClaudeAutoGuardStall) => void) | undefined;
+    readonly askPerson: AskClaudeAutoHold | undefined;
+  },
+): HookCallback => {
+  const withDeadline = makeGuardDeadline(AUTO_GUARD_DEADLINE_MS);
+  return async (hookInput, _toolUseId, { signal }) => {
     const verdict =
       hookInput.hook_event_name === "PreToolUse"
-        ? await guard(hookInput.tool_name, hookInput.tool_input)
+        ? await withDeadline(
+            (ask) => guard(hookInput.tool_name, hookInput.tool_input, ask),
+            askPerson && ((hold: AutoGuardHold) => askPerson(hold, hookInput.tool_use_id, signal)),
+            () => {
+              onStall?.({ toolUseId: hookInput.tool_use_id, toolName: hookInput.tool_name });
+              return AUTO_GUARD_STALLED_REFUSAL;
+            },
+          )
         : null;
     if (verdict === null) return {};
     if (typeof verdict === "string") {
@@ -2867,6 +2900,7 @@ const denyToolCallUnderAnswer =
       },
     };
   };
+};
 
 type ClaudeNativeSpawnGuard = (
   spawn: ProviderAdapter.NativeSubagentSpawn,
@@ -3006,6 +3040,10 @@ export function makeClaudeQueryOptions(input: {
   readonly githubToolGuard?: ProviderAdapter.ProviderAdapterGitHubToolGuard;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly onAutoGuardDenial?: (toolUseId: string) => void;
+  /** A call refused because the guard did not decide in time. */
+  readonly onAutoGuardStall?: (stall: ClaudeAutoGuardStall) => void;
+  /** Opens the question card of a call the guard holds. */
+  readonly askAutoHold?: AskClaudeAutoHold;
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
@@ -3241,7 +3279,14 @@ export function makeClaudeQueryOptions(input: {
               {
                 // The guard reads the store: a hook that fails must refuse the call, not let it run.
                 onFailure: "block" as const,
-                hooks: [denyToolCallUnderAnswer(input.autoAnswerGuard, input.onAutoGuardDenial)],
+                timeout: AUTO_HOLD_HOOK_TIMEOUT_SECONDS,
+                hooks: [
+                  denyToolCallUnderAnswer(input.autoAnswerGuard, {
+                    onDenial: input.onAutoGuardDenial,
+                    onStall: input.onAutoGuardStall,
+                    askPerson: input.askAutoHold,
+                  }),
+                ],
               },
             ]),
         ...(input.pullRequestGate === undefined
@@ -11405,6 +11450,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           readonly presentation?: ReturnType<typeof claudeApprovalPresentation>;
 
           readonly questions?: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+          readonly autoGuardHold?: AutoGuardHold;
         }) {
           const createdAt = yield* DateTime.now;
           const requestId = yield* idAllocator.allocate.runtimeRequest({
@@ -11471,6 +11517,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             },
             createdAt,
             resolvedAt: null,
+            ...(input.autoGuardHold === undefined ? {} : { autoGuardHold: input.autoGuardHold }),
           };
           const turnItem: OrchestrationV2TurnItem = {
             id: idAllocator.derive.approvalTurnItem({ requestId }),
@@ -11502,6 +11549,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   type: "user_input_request" as const,
                   requestId,
                   questions: [...input.questions],
+                  ...(input.autoGuardHold === undefined
+                    ? {}
+                    : { autoGuardHold: input.autoGuardHold }),
                 }),
           };
           return { node, request, turnItem };
@@ -15298,6 +15348,81 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           yield* handleRoutedSdkMessage(input);
         });
 
+        // Publishes a question card and waits for its answers; a withdrawn one is closed.
+        const awaitUserInput = Effect.fnUntraced(function* (
+          artifacts: Effect.Success<ReturnType<typeof buildApprovalRequestArtifacts>>,
+          signal: AbortSignal,
+        ) {
+          const answers = yield* Deferred.make<ProviderUserInputAnswers, never>();
+          yield* Ref.update(pendingRuntimeRequests, (current) => {
+            const updated = new Map(current);
+            updated.set(String(artifacts.request.id), {
+              type: "user_input",
+              answers,
+            });
+            return updated;
+          });
+          yield* Effect.all(
+            [
+              emitProviderEvent({
+                type: "node.updated",
+                driver: CLAUDE_PROVIDER,
+                node: artifacts.node,
+              }),
+              emitProviderEvent({
+                type: "runtime_request.updated",
+                driver: CLAUDE_PROVIDER,
+                runtimeRequest: artifacts.request,
+              }),
+              emitProviderEvent({
+                type: "turn_item.updated",
+                driver: CLAUDE_PROVIDER,
+                turnItem: artifacts.turnItem,
+              }),
+            ],
+            { concurrency: 1 },
+          );
+          const resolved = yield* awaitClaudeUserInputAnswers(answers, signal).pipe(
+            Effect.ensuring(
+              Ref.update(pendingRuntimeRequests, (current) => {
+                const updated = new Map(current);
+                updated.delete(String(artifacts.request.id));
+                return updated;
+              }),
+            ),
+          );
+          if (!(yield* Deferred.isDone(answers))) yield* cancelWithdrawnRequest(artifacts);
+          return resolved;
+        });
+
+        const askAutoHoldEffect = Effect.fn("ClaudeAdapter.askAutoHold")(function* (
+          hold: AutoGuardHold,
+          toolUseId: string,
+          signal: AbortSignal,
+        ) {
+          const context = yield* Ref.get(activeTurn);
+          if (context === null || signal.aborted) return undefined;
+          yield* releaseHeldRootFrames(context);
+          const held = { ...hold, nativeItemId: toolUseId };
+          const artifacts = yield* buildApprovalRequestArtifacts({
+            context,
+            nativeItemId: toolUseId,
+            // Apart from the permission request the same call may raise once it is approved.
+            nativeRequestId: `auto-hold:${toolUseId}`,
+            // The held call has no tool node yet.
+            parentNodeId: context.input.rootNodeId,
+            requestKind: "user_input",
+            questions: [autoGuardHoldQuestion(held)],
+            autoGuardHold: held,
+          });
+          const answers = yield* awaitUserInput(artifacts, signal);
+          return signal.aborted
+            ? { nativeItemId: toolUseId, withdrawn: true as const }
+            : { nativeItemId: toolUseId, answers };
+        });
+        const askAutoHold: AskClaudeAutoHold = (hold, toolUseId, signal) =>
+          runPromise(askAutoHoldEffect(hold, toolUseId, signal));
+
         const canUseToolEffect = Effect.fn("ClaudeAdapter.canUseTool")(function* (
           toolName: Parameters<CanUseTool>[0],
           toolInput: Parameters<CanUseTool>[1],
@@ -15367,48 +15492,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               requestKind: "user_input",
               questions,
             });
-            const answers = yield* Deferred.make<ProviderUserInputAnswers, never>();
-            yield* Ref.update(pendingRuntimeRequests, (current) => {
-              const updated = new Map(current);
-              updated.set(String(artifacts.request.id), {
-                type: "user_input",
-                answers,
-              });
-              return updated;
-            });
-            yield* Effect.all(
-              [
-                emitProviderEvent({
-                  type: "node.updated",
-                  driver: CLAUDE_PROVIDER,
-                  node: artifacts.node,
-                }),
-                emitProviderEvent({
-                  type: "runtime_request.updated",
-                  driver: CLAUDE_PROVIDER,
-                  runtimeRequest: artifacts.request,
-                }),
-                emitProviderEvent({
-                  type: "turn_item.updated",
-                  driver: CLAUDE_PROVIDER,
-                  turnItem: artifacts.turnItem,
-                }),
-              ],
-              { concurrency: 1 },
-            );
-            const resolvedAnswers = yield* awaitClaudeUserInputAnswers(
-              answers,
-              callbackOptions.signal,
-            ).pipe(
-              Effect.ensuring(
-                Ref.update(pendingRuntimeRequests, (current) => {
-                  const updated = new Map(current);
-                  updated.delete(String(artifacts.request.id));
-                  return updated;
-                }),
-              ),
-            );
-            if (!(yield* Deferred.isDone(answers))) yield* cancelWithdrawnRequest(artifacts);
+            const resolvedAnswers = yield* awaitUserInput(artifacts, callbackOptions.signal);
             return callbackOptions.signal.aborted
               ? ({
                   behavior: "deny",
@@ -16364,6 +16448,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 }),
             canUseTool,
             onAutoGuardDenial: (toolUseId: string) => guardDeniedToolUseIds.add(toolUseId),
+            onAutoGuardStall: (stall) =>
+              void runPromise(
+                Effect.logWarning("orchestration-v2.auto-guard-timeout", {
+                  operation: "autoAnswerGuard",
+                  threadId: turnInput.threadId,
+                  toolName: stall.toolName,
+                  providerRequestId: stall.toolUseId,
+                }),
+              ),
             nativeSpawnGuard: async (spawn, toolUseId) => {
               const decision = (await nativeSpawnGuards.get(nativeThreadId)?.(spawn)) ?? {
                 allowed: true,
@@ -16382,8 +16475,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             // Hooks cost a round trip per tool call, so only Auto sessions carry this one.
             ...(turnInput.appThread.agentSelection?.id === AHRENA_AUTO_ID
               ? {
-                  autoAnswerGuard: async (toolName: string, toolInput: unknown) =>
-                    (await autoAnswerGuard?.(toolName, toolInput)) ?? null,
+                  autoAnswerGuard: async (
+                    toolName: string,
+                    toolInput: unknown,
+                    askPerson?: ProviderAdapter.AutoHoldAsk,
+                  ) => (await autoAnswerGuard?.(toolName, toolInput, askPerson)) ?? null,
+                  askAutoHold,
                   autoToolObserver: {
                     toolResult: (toolName: string, toolInput: unknown, toolResponse: unknown) =>
                       autoToolObserver?.toolResult(toolName, toolInput, toolResponse),

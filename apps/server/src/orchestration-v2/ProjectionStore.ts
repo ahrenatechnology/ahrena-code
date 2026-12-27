@@ -6,6 +6,7 @@ import {
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
   ProviderRequestKind,
+  autoApprovalsOf,
 } from "@t3tools/contracts";
 import { HEAVY_TASK_ROLES, type HeavyRunRow } from "./HeavyRunGate.ts";
 import {
@@ -1546,7 +1547,10 @@ export function applyToProjection(
                   ...(run.autoSpecialistInteraction?.runtimeDecision === undefined
                     ? {}
                     : {
-                        runtimeDecision: run.autoSpecialistInteraction.runtimeDecision,
+                        runtimeDecision: {
+                          ...run.autoSpecialistInteraction.runtimeDecision,
+                          ...autoApprovalsOf(event.payload.interaction.runtimeDecision),
+                        },
                       }),
                 },
               }
@@ -1841,6 +1845,7 @@ const encodeProviderRecovery = Schema.encodeEffect(
 const encodeAutoInteraction = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.autoSpecialistInteraction),
 );
+const encodeAutoApprovals = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const encodeRunOutput = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.output),
 );
@@ -3447,10 +3452,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             }
             case "run.auto-interaction-recorded": {
               const interaction = yield* encodeAutoInteraction(event.payload.interaction);
+              const approvals = encodeAutoApprovals(
+                autoApprovalsOf(event.payload.interaction.runtimeDecision),
+              );
               writes.push(sql`UPDATE orchestration_v2_projection_runs
                 SET payload_json = json_set(payload_json, '$.autoSpecialistInteraction',
                   CASE WHEN json_type(payload_json, '$.autoSpecialistInteraction.runtimeDecision') IS NOT NULL
-                  THEN json_set(json(${interaction}), '$.runtimeDecision', payload_json -> '$.autoSpecialistInteraction.runtimeDecision')
+                  THEN json_set(json(${interaction}), '$.runtimeDecision', json_patch(payload_json -> '$.autoSpecialistInteraction.runtimeDecision', ${approvals}))
                   ELSE json(${interaction}) END)
                 WHERE run_id = ${event.payload.runId} AND thread_id = ${event.threadId}`);
               break;

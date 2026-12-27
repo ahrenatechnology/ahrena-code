@@ -36,6 +36,7 @@ import {
   ProviderInstanceId,
   ProviderMcpSignInError,
   PositiveInt,
+  AutoGuardHold,
   ProviderUserInputAnswers,
   ProviderSessionId,
   ProviderThreadId,
@@ -728,6 +729,19 @@ export type AutoAnswerVerdict =
       readonly omitted?: ReadonlyArray<string>;
     };
 
+/**
+ * Opens the question card of a held call and waits for its answer. A card withdrawn with its hook
+ * comes back `withdrawn`; undefined when no card was opened. Passed by an adapter whose
+ * pre-execution hook can wait for a person.
+ */
+export type AutoHoldAsk = (
+  hold: AutoGuardHold,
+) => Promise<
+  | { readonly nativeItemId: string; readonly answers: ProviderUserInputAnswers }
+  | { readonly nativeItemId: string; readonly withdrawn: true }
+  | undefined
+>;
+
 /** What Auto's web-fetch checks are told of a turn's tool results. No call throws. */
 export interface AutoToolObserver {
   readonly toolResult: (toolName: string, toolInput: unknown, toolResponse: unknown) => void;
@@ -773,7 +787,11 @@ export interface ProviderAdapterTurnInput {
    * Internal. Set for an Auto turn: returns why a tool call must be refused before it runs, or null.
    * Adapters with a pre-execution hook that names the tool call it.
    */
-  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<AutoAnswerVerdict>;
+  readonly autoAnswerGuard?: (
+    toolName: string,
+    toolInput: unknown,
+    askPerson?: AutoHoldAsk,
+  ) => Promise<AutoAnswerVerdict>;
   /**
    * Internal. Asked before a native subagent starts. Adapters with a pre-execution hook that names
    * the requested agent type call it; the others report a spawn only after it started.

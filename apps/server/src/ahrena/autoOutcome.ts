@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts";
 import type {
   AutoAnswerVerdict,
+  AutoHoldAsk,
   AutoToolObserver,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import { isT3McpServerName, resolveAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
@@ -50,7 +51,13 @@ import {
   TOKEN_PREFIX,
 } from "../sensitiveText.ts";
 import { competenceKey } from "./adHocDelegation.ts";
-import { makeAutoGuardHold, takeAutoApproval } from "./autoGuardHold.ts";
+import {
+  type AutoSpentApprovals,
+  makeAutoGuardHold,
+  settleAutoGuardHold,
+  spendWithdrawnAutoApproval,
+  takeAutoApproval,
+} from "./autoGuardHold.ts";
 
 export const specialistTaskActive = (threadId: ThreadId): string =>
   `This specialist task is already active in ${threadId}. Continue it or reuse its original clientRequestId.`;
@@ -177,15 +184,26 @@ export function autoInteractionApprovedDraft(
   return decision.sendDraft?.text.trim() ? decision.sendDraft : undefined;
 }
 
+/** What a direct answer's decision tells the post-turn check. */
+export interface AutoAnswerFacts {
+  readonly requestedOperationalAction: boolean;
+  /** The calls the person approved on a card, by provider item id. */
+  readonly approvedItemIds?: ReadonlyArray<string>;
+}
+
 /** What the decision for this request records when it is a direct answer; else undefined. */
 export function autoInteractionAnswer(
   interaction: OrchestrationV2Run["autoSpecialistInteraction"],
   requestId: string,
-): { readonly requestedOperationalAction: boolean } | undefined {
+): AutoAnswerFacts | undefined {
   const decision = interaction?.runtimeDecision;
-  return decision?.requestId === requestId && decision.action === "answer"
-    ? { requestedOperationalAction: decision.requestedOperationalAction === true }
-    : undefined;
+  if (decision?.requestId !== requestId || decision.action !== "answer") return undefined;
+  return {
+    requestedOperationalAction: decision.requestedOperationalAction === true,
+    ...(decision.approvedItemIds === undefined
+      ? {}
+      : { approvedItemIds: decision.approvedItemIds }),
+  };
 }
 
 export const AUTO_COORDINATION_ACTION_TYPES = [
@@ -346,6 +364,8 @@ export function isAutoSpecialistAction(
 ): boolean {
   if (item.toolNonExecutionKind === AUTO_GUARD_REFUSED_KIND) return false;
   if (item.nativeItemRef === null) return false;
+  const { nativeId } = item.nativeItemRef;
+  if (nativeId !== null && options.answer?.approvedItemIds?.includes(nativeId)) return false;
   if (item.type === "file_search") return options.claudeConfigDirs === null;
   const { answer } = options;
   if (item.type === "command_execution") {
@@ -1216,7 +1236,11 @@ function shownCall(toolName: string, toolInput: unknown) {
 export const AUTO_ANSWER_GUARD_UNENFORCED =
   "This provider cannot hold Auto to a lookup, so the turn was not started. Use a provider that can, or delegate the work.";
 
-export type AutoAnswerGuard = (toolName: string, toolInput: unknown) => Promise<AutoAnswerVerdict>;
+export type AutoAnswerGuard = (
+  toolName: string,
+  toolInput: unknown,
+  askPerson?: AutoHoldAsk,
+) => Promise<AutoAnswerVerdict>;
 
 // The fields of an `ahrena_thread_send`, direct or relayed through `tool_call`; null for any other call.
 function threadSendFields(toolName: string, toolInput: unknown): Record<string, unknown> | null {
@@ -1328,7 +1352,7 @@ function makeUserFileWriteCheck(
 export interface AutoApprovedSendOffer {
   readonly sendDraft: AutoSendDraft | undefined;
   /** The approvals already used, so one approval sends once across the guards of a request. */
-  readonly spent: Set<string>;
+  readonly spent: AutoSpentApprovals;
   readonly requestId: string;
 }
 
@@ -1354,6 +1378,10 @@ export function makeAutoAnswerGuard(
       readonly approvedCall?: AutoApprovedCall | undefined;
       /** Told of each refusal a card may lift, before the refusal returns. */
       readonly onHold?: ((hold: AutoGuardHold) => void) | undefined;
+      /** The run's recorded decision and card, read after a card is answered. */
+      readonly readInteraction?:
+        | (() => Promise<OrchestrationV2Run["autoSpecialistInteraction"]>)
+        | undefined;
     } & AnswerEnvironments = {},
 ): AutoAnswerGuard {
   const {
@@ -1365,6 +1393,7 @@ export function makeAutoAnswerGuard(
     localEnvironmentId,
     approvedCall,
     onHold,
+    readInteraction,
     linkedEnvironmentIds,
     ...writeRoots
   } = options;
@@ -1376,22 +1405,45 @@ export function makeAutoAnswerGuard(
     agent: AUTO_ANSWER_AGENT_REFUSAL,
     environment: AUTO_ANSWER_ENVIRONMENT_REFUSAL,
   };
+  let asking: Promise<unknown> = Promise.resolve();
   // The refusal of a call the person may still approve, or null once their approval is taken.
-  const hold = (
+  const hold = async (
     kind: AutoGuardHold["kind"],
     refusal: string,
     toolName: string,
     toolInput: unknown,
-  ): string | null => {
+    askPerson: AutoHoldAsk | undefined,
+  ): Promise<string | null> => {
     const held = { toolName, toolInput };
     const described = makeAutoGuardHold(held, kind, shownCall(toolName, toolInput));
     // No card, no approval: a fingerprint alone never lifts a call that could not have been held.
     if (described === undefined) return refusal;
     if (takeAutoApproval(approvedCall, held, spent, requestId)) return null;
     onHold?.(described);
-    return refusal;
+    if (askPerson === undefined || readInteraction === undefined) return refusal;
+    // One card at a time: the run records one card's answer.
+    const answered = asking.then(async () => {
+      const asked = await askPerson(described);
+      if (asked === undefined) return refusal;
+      if ("withdrawn" in asked) {
+        const card = { fingerprint: described.fingerprint, nativeItemId: asked.nativeItemId };
+        spendWithdrawnAutoApproval(card, spent, requestId);
+        return refusal;
+      }
+      const interaction = await readInteraction();
+      return settleAutoGuardHold({
+        hold: described,
+        refusal,
+        interaction,
+        asked,
+        spent,
+        requestId,
+      });
+    });
+    asking = answered.catch(() => undefined);
+    return answered;
   };
-  return async (toolName, toolInput) => {
+  return async (toolName, toolInput, askPerson) => {
     if (privateCall(toolName, toolInput, shell)) return AUTO_ANSWER_REFUSAL;
     const call = judgeAnswerCall(toolName, toolInput, shell);
     if (isOutboundMessageCall(toolName, toolInput) && call !== "environment") {
@@ -1405,7 +1457,7 @@ export function makeAutoAnswerGuard(
     if (call !== "allowed" && isRefusedAnswer(call, requestedOperationalAction)) {
       if (call === "message" || call === "environment") return refusals[call];
       const kind = call === "agent" ? "agent" : "action";
-      const refusal = hold(kind, refusals[call], toolName, toolInput);
+      const refusal = await hold(kind, refusals[call], toolName, toolInput, askPerson);
       if (refusal !== null) return refusal;
     }
     const send = threadSendFields(toolName, toolInput);
@@ -1413,7 +1465,9 @@ export function makeAutoAnswerGuard(
       const allowed =
         (await sendsTo(send, isChildTask)) ||
         (isOwnThread !== undefined && (await sendsTo(send, isOwnThread)));
-      return allowed ? null : hold("thread", AUTO_ANSWER_THREAD_REFUSAL, toolName, toolInput);
+      return allowed
+        ? null
+        : hold("thread", AUTO_ANSWER_THREAD_REFUSAL, toolName, toolInput, askPerson);
     }
     if (exportFields(toolName, toolInput) === null) return null;
     const verdict = checkExport(toolName, toolInput);
@@ -1481,11 +1535,11 @@ export function autoAnswerGuardFor(
   attachmentsDir?: string,
   scratchRoot?: string,
   offer: Partial<AutoUserFilesOffer> = {},
-  spent?: Set<string>,
+  spent?: AutoSpentApprovals,
   isOwnThread?: (threadId: string) => Promise<boolean>,
   claudeConfigDirs?: ReadonlyArray<string> | null,
   localEnvironmentId?: string,
-  onHold?: (hold: AutoGuardHold) => void,
+  readInteraction?: () => Promise<OrchestrationV2Run["autoSpecialistInteraction"]>,
   linkedEnvironmentIds?: ReadonlyArray<string>,
 ): AutoAnswerGuard | undefined {
   if (!autoRunCarriesGuard(interaction, requestId, offer)) return undefined;
@@ -1501,7 +1555,7 @@ export function autoAnswerGuardFor(
         ...(spent === undefined ? {} : { spent }),
         localEnvironmentId,
         approvedCall: interaction.runtimeDecision.approvedCall,
-        onHold,
+        readInteraction,
         linkedEnvironmentIds,
       })
     : makeAutoRestrictedWriteGuard(cwd, writeRoots);
@@ -1858,10 +1912,10 @@ export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarri
   };
 
   return {
-    guard: (inner) => async (toolName, toolInput) => {
+    guard: (inner) => async (toolName, toolInput, askPerson) => {
       if (inner === undefined && privateCall(toolName, toolInput, options))
         return AUTO_ANSWER_REFUSAL;
-      const verdict = inner === undefined ? null : await inner(toolName, toolInput);
+      const verdict = inner === undefined ? null : await inner(toolName, toolInput, askPerson);
       if (typeof verdict === "string") return verdict;
       const input = verdict?.updatedInput ?? toolInput;
       const judged = await judge(toolName, input);

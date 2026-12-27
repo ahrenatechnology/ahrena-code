@@ -57,7 +57,11 @@ import {
   AHRENA_AUTO_MAX_HANDOFFS,
   type AutoSendDraft,
   supportsFrameworkAgents,
+  type AutoGuardHold,
+  type ProviderUserInputAnswers,
+  type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts";
+import { readAutoGuardHoldResponse, recordAutoGuardHold } from "../ahrena/autoGuardHold.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -14317,6 +14321,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Provider session ${providerSessionId} was not found.`,
         });
       }
+      const heldCall = runtimeRequest.autoGuardHold;
+      const dismissed = command.decision === "decline" || command.decision === "cancel";
+      // An agent can answer questions, but only the person's click can approve a held call.
+      if (heldCall !== undefined && !dismissed && command.createdBy !== "user") {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Only the person can answer this card.",
+        });
+      }
       let answers = command.answers;
       if (runtimeRequest.kind === "user_input" && answers !== undefined) {
         const decoded = yield* decodeUserInputAnswers(answers).pipe(mapDispatchError(command));
@@ -14456,12 +14470,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         for (const question of approvalTurnItem.questions) {
           const answer = answers?.[question.id];
           if (!isMessageQuestionAnswer(answer)) continue;
-          replies.push(`${question.question}\n${formatQuestionReplyText(question, answer)}`);
+          const reply = formatQuestionReplyText(question, answer);
+          // A held call's question quotes what the model wrote, which is not the person's words.
+          replies.push(heldCall === undefined ? `${question.question}\n${reply}` : reply);
         }
       }
 
       const now = yield* DateTime.now;
-      const resolvedRequest = {
+      let resolvedRequest: OrchestrationV2RuntimeRequest = {
         ...runtimeRequest,
         status: "resolved" as const,
         resolvedAt: now,
@@ -14553,6 +14569,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         });
       }
+      const answeredHold =
+        heldCall === undefined || dismissed
+          ? undefined
+          : yield* recordAutoGuardAnswer(
+              { command, runId: requestNode?.runId ?? null, heldCall, answers },
+              events,
+            );
+      if (answeredHold !== undefined) {
+        resolvedRequest = { ...resolvedRequest, autoGuardHold: answeredHold };
+      }
       yield* emitEvent({
         type: "runtime-request.updated",
         threadId: command.threadId,
@@ -14603,6 +14629,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           occurredAt: now,
           payload: {
             ...approvalTurnItem,
+            ...(approvalTurnItem.type === "user_input_request" && answeredHold !== undefined
+              ? { autoGuardHold: answeredHold }
+              : {}),
             ...(approvalTurnItem.type === "user_input_request" && answers !== undefined
               ? {
                   questionAnswer: {
@@ -14707,6 +14736,52 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
     },
   );
+
+  /** The person's click on a held call's card, recorded on the run it holds: Do it approves that one call. */
+  const recordAutoGuardAnswer = Effect.fn("Orchestrator.recordAutoGuardAnswer")(function* (
+    click: {
+      readonly command: Extract<
+        OrchestrationV2Command,
+        { readonly type: "runtime-request.respond" }
+      >;
+      readonly runId: RunId | null;
+      readonly heldCall: AutoGuardHold;
+      readonly answers: ProviderUserInputAnswers | undefined;
+    },
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { command, runId, heldCall, answers } = click;
+    const refused = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    const response = readAutoGuardHoldResponse(answers);
+    if (response === undefined) return yield* refused("Choose an answer before sending.");
+    const records =
+      runId === null
+        ? undefined
+        : yield* projectionStore
+            .getThreadRecords(command.threadId, ["runs"], { runIds: [runId] })
+            .pipe(mapDispatchError(command));
+    const run = records?.runs[0];
+    const previous = run?.autoSpecialistInteraction;
+    if (run === undefined || previous?.runtimeDecision?.action !== "answer")
+      return yield* refused("This card's request is no longer running.");
+    const hold: AutoGuardHold = { ...heldCall, answer: response.answer };
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "run.auto-interaction-recorded",
+      threadId: command.threadId,
+      runId: run.id,
+      occurredAt: yield* DateTime.now,
+      payload: { runId: run.id, interaction: recordAutoGuardHold(previous, hold) },
+    });
+    return hold;
+  });
 
   /**
    * Respond resolves the request before delivery, and a failed delivery cannot
