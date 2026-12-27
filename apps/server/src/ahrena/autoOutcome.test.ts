@@ -2672,6 +2672,12 @@ describe("#859 a draft save is not a send", () => {
     ["mcp__x__auto_send_message_draft", CONTENT],
     ["mcp__x__bulk_send_message_draft", CONTENT],
     ["mcp__x__now_send_message_draft", CONTENT],
+    // Only Slack is known to save through `send_message_draft`.
+    ["mcp__x__gmail_send_message_draft", CONTENT],
+    ["mcp__x__teams_post_message_draft", CONTENT],
+    ["mcp__x__outlook_send_message_draft", CONTENT],
+    ["mcp__x__google_send_message_draft", CONTENT],
+    ["mcp__x__microsoft_send_message_draft", CONTENT],
   ];
   const answered = (requestedOperationalAction: boolean, sendDraft?: typeof STORED) =>
     makeAutoAnswerGuard(CWD, noChildren, {
