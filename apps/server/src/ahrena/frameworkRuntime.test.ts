@@ -347,6 +347,21 @@ describe("the installed roster", () => {
     expect(compatibility).not.toContain(helios);
   });
 
+  it("#861/AC-A tells a role to hand work over only where it can delegate, within its role", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ahrena-roster-"));
+    try {
+      const able = await frameworkInstructions(ATHENA_FRAMEWORK_AGENT, root);
+      expect(able).toContain("Hand it over with your first action, within what your role allows:");
+      const unable = await frameworkInstructions(ATHENA_FRAMEWORK_AGENT, root, "neutral", false);
+      roster(unable);
+      expect(unable).not.toContain("Hand it over");
+      expect(unable).not.toContain("delegate_task with agentSelection");
+      expect(unable).toContain(" Source: ");
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("#861/AC-D reaches per-turn drivers without presenting a never-set selection as a role", async () => {
     const never = await frameworkInstructions(undefined, "");
     for (const driver of ["opencode", "pi", "acp-custom"]) {

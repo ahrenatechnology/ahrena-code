@@ -82,10 +82,23 @@ export function splitFrameworkContext(text: string, maxBytes = 3600): string[] {
   if (chunk) chunks.push(chunk);
   return chunks;
 }
-function installedRoster(sourceOf?: Parameters<typeof installedAgentCards>[0]): string {
+/** How a chat that can delegate passes named work on; `opening` carries the caller's limit. */
+function handOverSentences(opening: string): string {
+  return `${opening}: ahrena_thread_send when this conversation already shows its child thread, without reading the thread first; otherwise delegate_task with agentSelection {id, revision: "${FRAMEWORK_REVISION}"}, never a native subagent. Make no Slack, thread or web search before that.`;
+}
+
+const HAND_OVER = handOverSentences("Hand it over with your first action");
+const ROLE_HAND_OVER = handOverSentences(
+  "Hand it over with your first action, within what your role allows",
+);
+
+function installedRoster(
+  handOver: string | undefined,
+  sourceOf?: Parameters<typeof installedAgentCards>[0],
+): string {
   return `## Installed Ahrena agents
 These are the user's own agents, listed below. ${AGENT_NAME_RULE}
-So "ask <agent name> to change something" is addressed to the agent, unless it is your own active role. Hand it over with your first action: ahrena_thread_send when this conversation already shows its child thread, without reading the thread first; otherwise delegate_task with agentSelection {id, revision: "${FRAMEWORK_REVISION}"}, never a native subagent. Make no Slack, thread or web search before that. A colleague who shares the name is never who the user means by such a request: do not look up or message that person.
+So "ask <agent name> to change something" is addressed to the agent, unless it is your own active role.${handOver ? ` ${handOver}` : ""} A colleague who shares the name is never who the user means by such a request: do not look up or message that person.
 ${installedAgentCards(sourceOf)}`;
 }
 
@@ -97,9 +110,9 @@ export async function frameworkInstructions(
   canDelegate = true,
 ): Promise<string | undefined> {
   // A chat that never chose an agent gets the roster alone: it binds no role.
-  if (selection === undefined) return canDelegate ? installedRoster() : undefined;
+  if (selection === undefined) return canDelegate ? installedRoster(HAND_OVER) : undefined;
   if (selection === null)
-    return `## Current agent selection: Ahrena compatibility\nThe user selected the standard Ahrena behavior. Previous Ahrena role selections no longer apply. Follow the original runtime instructions and the user's task, preserving conversation and files. Do not retain an earlier coordinator or implementer role solely from conversation history. Account, model and permissions are unchanged.${canDelegate ? `\n\n${installedRoster()}` : ""}`;
+    return `## Current agent selection: Ahrena compatibility\nThe user selected the standard Ahrena behavior. Previous Ahrena role selections no longer apply. Follow the original runtime instructions and the user's task, preserving conversation and files. Do not retain an earlier coordinator or implementer role solely from conversation history. Account, model and permissions are unchanged.${canDelegate ? `\n\n${installedRoster(HAND_OVER)}` : ""}`;
   const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.id === selection.id);
   if ((!agent && selection.id !== AHRENA_AUTO_ID) || selection.revision !== FRAMEWORK_REVISION)
     throw new Error("Unsupported framework agent revision");
@@ -128,7 +141,7 @@ Canonical framework source is installed read-only at ${root}. Load referenced sk
 This binding uses the existing runtime tools. For a Skill or namespaced agent reference: use the native tool only if that exact skill/type is available; otherwise read its canonical SKILL.md or agents/*.md under this snapshot. For a delegated role, pass its canonical instructions and source paths through the existing Ahrena delegation tools after checking capabilities. Do not invent an unavailable native agent type. Never broaden runtime tool permissions based on an agent's frontmatter.
 Each agent's Source path is relative to ${root}.
 
-${installedRoster((item) => item.source)}
+${installedRoster(canDelegate ? ROLE_HAND_OVER : undefined, (item) => item.source)}
 
 Canonical person-facing communication:
 ${communication}

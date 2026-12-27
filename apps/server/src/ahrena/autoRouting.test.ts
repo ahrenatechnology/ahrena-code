@@ -472,4 +472,11 @@ describe("asking an installed agent by name", () => {
     expect(hasGoSignal("peça para o João voltar ao nome dessa conta")).toBe(false);
     expect(hasGoSignal("não peça para o Helios mexer nisso")).toBe(false);
   });
+
+  it("#861/AC-A is not a go signal for an implementer Auto does not list", () => {
+    for (const name of AUTO_HIDDEN_AGENT_NAMES) {
+      expect(hasGoSignal(`pede pro ${name} corrigir o build`), name).toBe(false);
+      expect(hasGoSignal(`ask ${name} to fix the build`), name).toBe(false);
+    }
+  });
 });
