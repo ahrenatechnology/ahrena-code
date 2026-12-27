@@ -236,6 +236,7 @@ export const make = Effect.gen(function* () {
           : { workspaceStrategy: input.launch.workspace }),
         message: input.prompt,
         ...outputSchema,
+        ...(input.launch?.agent === undefined ? {} : { agentSelection: input.launch.agent }),
         clientRequestId: requestId,
         // The thread there says which run it is a step of, and where that run lives.
         workflowRun: { environmentId: here, ...input.origin },

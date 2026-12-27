@@ -1,8 +1,15 @@
 name: PR Vouch
 
+# No pull_request_target (#725): this repository is public, and GitHub blocks
+# that trigger on public repositories unless an Actions policy allows it, so
+# declaring it failed every run at startup. We keep GitHub's protection instead.
+# A new PR is labeled by the hourly sweep, which picks up every open PR that has
+# no vouch label yet; /recheck-vouch relabels one PR at once, and a change to
+# the VOUCHED list relabels them all.
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
   issue_comment:
     types: [created]
   push:
@@ -15,14 +22,13 @@ on:
 permissions:
   contents: read
 
-# Per-PR events supersede each other at the run level, in arrival order (a job-level group
-# is joined when the job starts, so an older run's slower job could cancel the newer one).
-# Other comments and pushes get a unique group so they never cancel a PR's run.
+# Rechecks of one PR supersede each other at the run level, in arrival order (a job-level
+# group is joined when the job starts, so an older run's slower job could cancel the newer
+# one). Sweeps, other comments and pushes get a unique group so they never cancel a PR's run.
 concurrency:
   group: >-
-    ${{ (github.event_name == 'pull_request_target' ||
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/recheck-vouch')))
-      && format('pr-vouch-run-{0}', github.event.pull_request.number || github.event.issue.number)
+    ${{ (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/recheck-vouch'))
+      && format('pr-vouch-run-{0}', github.event.issue.number)
       || format('pr-vouch-run-{0}', github.run_id) }}
   cancel-in-progress: true
 
@@ -34,6 +40,7 @@ jobs:
       github.event_name != 'issue_comment' ||
       (github.event.issue.pull_request && contains(github.event.comment.body, '/recheck-vouch'))
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       pull-requests: read
     outputs:
@@ -43,12 +50,6 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
-            if (context.eventName === "pull_request_target") {
-              const pr = context.payload.pull_request;
-              core.setOutput("targets", JSON.stringify([{ number: pr.number, user: pr.user.login }]));
-              return;
-            }
-
             if (context.eventName === "issue_comment") {
               const issue = context.payload.issue;
               const body = context.payload.comment?.body ?? "";
@@ -71,10 +72,19 @@ jobs:
               per_page: 100,
             });
 
-            const targets = pulls.map((pull) => ({
-              number: pull.number,
-              user: pull.user.login,
-            }));
+            // A push to the VOUCHED list can change anyone's label, so it relabels every
+            // open PR. A sweep only labels the PRs that have none yet.
+            const managed = /^vouch:(?:trusted|unvouched|denounced)$/;
+            const targets = pulls
+              .filter(
+                (pull) =>
+                  context.eventName === "push" ||
+                  !pull.labels.some((label) => managed.test(label.name)),
+              )
+              .map((pull) => ({
+                number: pull.number,
+                user: pull.user.login,
+              }));
             core.setOutput("targets", JSON.stringify(targets));
 
   label:
@@ -82,6 +92,7 @@ jobs:
     needs: collect-targets
     if: ${{ needs.collect-targets.outputs.targets != '[]' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: write

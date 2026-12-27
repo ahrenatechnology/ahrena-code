@@ -8,11 +8,11 @@ import { WorkflowStartForm } from "./WorkflowStartForm";
 const url = "https://github.com/acme/shop/issues/11";
 
 describe("start a built-in workflow", () => {
-  it("#658/AC-3 sends deliver-issue for the only project once the request is written", async () => {
+  it("#658/AC-3 sends develop-issue for the only project once the request is written", async () => {
     const sent: Array<unknown> = [];
     await using _screen = await render(
       <WorkflowStartForm
-        form="deliver-issue"
+        form="develop-issue"
         projects={[{ id: "p1", title: "shop" }]}
         canStart
         onClose={() => {}}

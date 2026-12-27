@@ -1,6 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId, OrchestratorMcpFailure, TrimmedNonEmptyString } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  FRAMEWORK_REVISION,
+  OrchestratorMcpFailure,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -535,3 +540,25 @@ it.effect("a cancellation stop asks once and distinguishes missing turns from li
     }
   }),
 );
+
+it.effect("#704/AC-5 a step with a role launches the thread there with its framework agent", () => {
+  const { calls, layer } = peer({
+    ahrena_project_list: [{ projects: [project("p-app", "/work/app")], nextCursor: null }],
+    ahrena_thread_launch: [launched],
+  });
+  const agent = {
+    id: "ahrena-engineering-backend:apollo",
+    revision: FRAMEWORK_REVISION,
+  } as const;
+  return Effect.gen(function* () {
+    const links = yield* WorkflowAgentLinks.make;
+    yield* links.start(
+      { ...input, launch: { agent } },
+      EnvironmentId.make("env-b"),
+      "workflow:request",
+      EnvironmentId.make("env-a"),
+    );
+    const launch = calls.find((call) => call.tool === "ahrena_thread_launch");
+    assert.deepStrictEqual(launch?.arguments.agentSelection, agent);
+  }).pipe(Effect.provide(Layer.merge(layer, NodeServices.layer)));
+});

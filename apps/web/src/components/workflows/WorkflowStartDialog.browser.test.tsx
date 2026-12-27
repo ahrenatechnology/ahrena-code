@@ -39,7 +39,7 @@ describe("starting a built-in workflow", () => {
       <RegistryContext.Provider value={registry}>
         <WorkflowStartDialog
           environmentId={environmentId}
-          form="deliver-issue"
+          form="develop-issue"
           onClose={() => {}}
           onStarted={onStarted}
         />
@@ -56,7 +56,7 @@ describe("starting a built-in workflow", () => {
     expect(first).toEqual({
       environmentId,
       input: {
-        workflow: "deliver-issue",
+        workflow: "develop-issue",
         payload: { project: "p1", request: url },
         idempotencyKey: expect.any(String),
       },

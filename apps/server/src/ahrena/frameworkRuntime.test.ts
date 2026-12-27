@@ -18,10 +18,25 @@ import {
   frameworkTurnText,
   splitFrameworkContext,
 } from "./frameworkRuntime.ts";
+import {
+  builderOf,
+  buildSkillOf,
+  languageSkillsOf,
+  LAYER_KINDS,
+} from "../workflows/builtin/layers.ts";
 import { autoExportText } from "./autoInstructions.ts";
 import { FRAMEWORK_BUNDLE, FRAMEWORK_BUNDLE_SHA256 } from "./frameworkBundle.ts";
 
 const encodeSelection = Schema.encodeSync(FrameworkAgentSelection);
+const decodeCodexManifest = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      name: Schema.String,
+      agents: Schema.optional(Schema.String),
+      skills: Schema.optional(Schema.String),
+    }),
+  ),
+);
 
 const bundled: Record<string, string> = JSON.parse(
   NodeZlib.gunzipSync(Buffer.from(FRAMEWORK_BUNDLE, "base64")).toString("utf8"),
@@ -227,4 +242,79 @@ it("delivers a per-turn routing note in the text only for the driver that reads 
     expect(frameworkTurnText(driver, undefined, "Reply to Ana", "Routing resolved.")).toBe(
       "Reply to Ana",
     );
+});
+
+describe("the bundled framework installed for Codex", () => {
+  /** The skills the workflow names in its briefs, besides the ones it picks per layer. */
+  const BRIEFED = [
+    "ahrena-contributing:opening-issues",
+    "ahrena-contributing:planning-changes",
+    "ahrena-contributing:stacking-pull-requests",
+    "ahrena-engineering-development:orchestrating-development",
+    "ahrena-engineering-development:routing-concern",
+    "ahrena-engineering-fundamentals:querying-the-code-graph",
+    "ahrena-engineering-fundamentals:reading-the-component-map",
+    "ahrena-engineering-quality:applying-fixes",
+    "ahrena-engineering-quality:publishing-review-verdicts",
+    "ahrena-engineering-quality:reviewing-diffs",
+  ];
+
+  it("#704/AC-10 resolves every agent and workflow skill through the Codex manifests", async () => {
+    const state = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-codex-install-"));
+    try {
+      await frameworkInstructions(
+        { id: ATHENA_FRAMEWORK_AGENT.id, revision: FRAMEWORK_REVISION },
+        state,
+      );
+      const installed = NodePath.join(
+        state,
+        "framework",
+        `${FRAMEWORK_REVISION}-${FRAMEWORK_BUNDLE_SHA256.slice(0, 12)}`,
+      );
+      const manifests = await Promise.all(
+        (await NodeFSP.readdir(installed, { recursive: true }))
+          .filter((path) => path.endsWith(NodePath.join(".codex-plugin", "plugin.json")))
+          .map(async (path) => ({
+            root: NodePath.join(installed, NodePath.dirname(NodePath.dirname(path))),
+            manifest: decodeCodexManifest(
+              await NodeFSP.readFile(NodePath.join(installed, path), "utf8"),
+            ),
+          })),
+      );
+      const fileOf = async (id: string, directory: "agents" | "skills") => {
+        const [plugin, name] = id.split(":") as [string, string];
+        const found = manifests.find(({ manifest }) => manifest.name === plugin);
+        const relative = found?.manifest[directory];
+        expect(relative, `${id}: ${plugin} declares no ${directory}`).toBeDefined();
+        const file = NodePath.join(
+          found!.root,
+          relative!,
+          directory === "agents" ? `${name}.md` : NodePath.join(name, "SKILL.md"),
+        );
+        expect((await NodeFSP.stat(file)).isFile(), id).toBe(true);
+        return NodePath.relative(installed, file);
+      };
+
+      for (const agent of FRAMEWORK_AGENTS) {
+        expect(await fileOf(agent.id, "agents")).toBe(NodePath.normalize(agent.source));
+      }
+      const catalog = new Set<string>(FRAMEWORK_AGENTS.map((agent) => agent.id));
+      for (const agent of [
+        ...LAYER_KINDS.map(builderOf),
+        "ahrena-engineering-quality:erodos",
+        "ahrena-engineering-code-review:argos",
+      ]) {
+        expect(catalog, agent).toContain(agent);
+      }
+      for (const skill of new Set([
+        ...LAYER_KINDS.map(buildSkillOf),
+        ...languageSkillsOf(["a.ts", "a.py", "a.go", "a.rs"]),
+        ...BRIEFED,
+      ])) {
+        await fileOf(skill, "skills");
+      }
+    } finally {
+      await NodeFSP.rm(state, { recursive: true, force: true });
+    }
+  });
 });
