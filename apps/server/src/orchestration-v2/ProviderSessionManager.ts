@@ -3396,6 +3396,8 @@ export const layerWithOptions = (
                         )
                       : undefined;
                     const persona = yield* autoPersona;
+                    const mcp = yield* mcpSessions.read(input.threadId);
+                    const canDelegate = mcp?.capabilities?.has("orchestration") === true;
                     let instructions = yield* Effect.tryPromise({
                       try: () =>
                         frameworkInstructions(
@@ -3404,6 +3406,7 @@ export const layerWithOptions = (
                             ? frameworkConfig.value.stateDir + "/ahrena"
                             : "",
                           persona,
+                          canDelegate,
                         ),
                       catch: (cause) =>
                         new ProviderAdapter.ProviderAdapterTurnStartError({
@@ -3435,8 +3438,7 @@ export const layerWithOptions = (
                     }
                     const autoKey = `${input.providerThread.id}:${input.runOrdinal}`;
                     if (autoRequest) {
-                      const mcp = yield* mcpSessions.read(input.threadId);
-                      if (!mcp?.capabilities?.has("orchestration"))
+                      if (!canDelegate)
                         return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
                           driver: runtime.driver,
                           threadId: input.threadId,

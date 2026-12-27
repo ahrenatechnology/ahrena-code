@@ -16224,6 +16224,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 turnInput.appThread.agentSelection,
                 attachmentsDir + "/../ahrena",
                 autoPersona,
+                mcpSession?.capabilities?.has("orchestration") === true,
               ),
           );
           const githubToolGuard =

@@ -320,7 +320,7 @@ describe("the bundled framework installed for Codex", () => {
 
 describe("the installed roster", () => {
   const helios = `ahrena-engineering-devops:helios (helios, executor, devops-engineer)`;
-  const roster = (text: string) => {
+  const roster = (text = "") => {
     expect(text).toContain(helios);
     for (const agent of FRAMEWORK_AGENTS) expect(text, agent.id).toContain(`- ${agent.id} (`);
     expect(text).toContain(FRAMEWORK_REVISION);
@@ -338,6 +338,13 @@ describe("the installed roster", () => {
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
+  });
+
+  it("#861/AC-A leaves a chat that cannot delegate as it was", async () => {
+    expect(await frameworkInstructions(undefined, "", "neutral", false)).toBeUndefined();
+    const compatibility = await frameworkInstructions(null, "", "neutral", false);
+    expect(compatibility).toContain("Ahrena compatibility");
+    expect(compatibility).not.toContain(helios);
   });
 
   it("#861/AC-D reaches per-turn drivers without presenting a never-set selection as a role", async () => {

@@ -9204,6 +9204,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   turnInput.appThread.agentSelection,
                   serverConfig.baseDir + "/ahrena",
                   autoPersona,
+                  mcpSession?.capabilities?.has("orchestration") === true,
                 ),
             );
             const turnStartParams = yield* buildCodexTurnStartParams({

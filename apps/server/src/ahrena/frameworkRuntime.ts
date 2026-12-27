@@ -94,11 +94,12 @@ export async function frameworkInstructions(
   selection: FrameworkAgentSelection | null | undefined,
   stateDirectory: string,
   persona: AutoPersona = "neutral",
-): Promise<string> {
+  canDelegate = true,
+): Promise<string | undefined> {
   // A chat that never chose an agent gets the roster alone: it binds no role.
-  if (selection === undefined) return installedRoster();
+  if (selection === undefined) return canDelegate ? installedRoster() : undefined;
   if (selection === null)
-    return `## Current agent selection: Ahrena compatibility\nThe user selected the standard Ahrena behavior. Previous Ahrena role selections no longer apply. Follow the original runtime instructions and the user's task, preserving conversation and files. Do not retain an earlier coordinator or implementer role solely from conversation history. Account, model and permissions are unchanged.\n\n${installedRoster()}`;
+    return `## Current agent selection: Ahrena compatibility\nThe user selected the standard Ahrena behavior. Previous Ahrena role selections no longer apply. Follow the original runtime instructions and the user's task, preserving conversation and files. Do not retain an earlier coordinator or implementer role solely from conversation history. Account, model and permissions are unchanged.${canDelegate ? `\n\n${installedRoster()}` : ""}`;
   const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.id === selection.id);
   if ((!agent && selection.id !== AHRENA_AUTO_ID) || selection.revision !== FRAMEWORK_REVISION)
     throw new Error("Unsupported framework agent revision");
