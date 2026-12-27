@@ -3,6 +3,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous judgement inside a tool-call hook.
 import * as NodePath from "node:path";
 
+import { onlyPrints } from "./answerShellCode.ts";
 import { gitWritten } from "./answerShellGit.ts";
 import {
   ask,
@@ -72,6 +73,7 @@ export const DEFAULTS_READS = "read read-type find domains help";
 function reads(program: string, args: Words): boolean {
   if (program === "defaults")
     return DEFAULTS_READS.split(" ").includes(subcommand(args, new Set(["-host"])));
+  if ((program === "sed" || program === "gsed") && onlyPrints(args)) return true;
   const search = Object.hasOwn(SEARCHES, program) ? SEARCHES[program] : undefined;
   if (search === undefined) return READS.has(program);
   return !args.some(

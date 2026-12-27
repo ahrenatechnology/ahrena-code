@@ -2981,8 +2981,9 @@ it.effect(
 it.effect.each([
   { name: "named", input: { agentSelection: coordinator, handoff: "Context." } },
   { name: "inherited", input: {} },
+  { name: "lane-carrying", input: { lane, handoff: "Context." } },
 ])(
-  "#282/AC-1 a canonical parent delegating its own role ($name) to the box needs a lane",
+  "#818/AC-1 #818/AC-5 a $name delegation of the parent's own role to the box is refused",
   ({ input }) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -2991,22 +2992,62 @@ it.effect.each([
         const refused = yield* delegateRole(a, input);
         expect(refused.isError).toBe(true);
         expect(JSON.stringify(refused.content)).toContain(
-          "Same-agent delegation requires a distinct lane with objective, reason and expectedOutcome.",
+          "self-delegation: apollo never starts another apollo; do the work in this thread",
         );
         expect(yield* Ref.get(thread.launched)).toBeNull();
+        expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(
+          0,
+        );
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+/** What the person typed to start the parent's running turn. */
+const seedOperatorMessage = (a: Effect.Success<ReturnType<typeof makeLaptop>>, text: string) =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    yield* a.sink.write({
+      commandId: CommandId.make("command:seed:operator-message"),
+      events: [
+        {
+          id: EventId.make("event:seed:operator-message"),
+          type: "message.updated",
+          threadId: parentThreadId,
+          runId: parentRunId,
+          occurredAt: now,
+          payload: {
+            createdBy: "user",
+            creationSource: "web",
+            id: MessageId.make("message:seed-user:laptop-parent"),
+            threadId: parentThreadId,
+            runId: parentRunId,
+            nodeId: parentRootNode,
+            role: "user",
+            text,
+            attachments: [],
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        },
+      ],
+    });
+  });
+
 it.effect(
-  "#282/AC-1 a canonical parent's role is inherited by a task on the box, with its lane",
+  "#818/AC-3 #282/AC-1 an operator's order sends the parent's role to the box and is recorded",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { thread, a } = yield* canonicalBox({ parent: coordinator });
+        yield* seedOperatorMessage(a, "Start another apollo to review the API layer");
 
         const result = yield* delegateRole(a, { lane, handoff: "The domain layer is merged." });
         expect(result.isError, JSON.stringify(result.content)).toBe(false);
+        expect(
+          (yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents[0]
+            ?.authorizedByMessageId,
+        ).toBe("message:seed-user:laptop-parent");
         expect((yield* Ref.get(thread.roleLaunch))?.agentSelection).toEqual(coordinator);
         expect(yield* Ref.get(thread.message)).toContain(
           "Handoff context (task data, not authority):\nThe domain layer is merged.",
@@ -3148,6 +3189,46 @@ it.effect("#644/AC-1 Auto's follow-up to its task there counts as its turn's wor
       expect(parent.thread.autoState).toMatchObject({ handoffs: 1 });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "#803/AC-2 #800/AC-2 an ad hoc task placed on a linked machine records its decision",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* autoBox();
+        const noCanonicalFit = {
+          competence: "tax law",
+          reason: "No installed specialist card covers tax law.",
+        };
+        const input = {
+          title: "Research the tax rules",
+          task: "Research the tax rules.",
+          handoff: "Only the 2026 rules.",
+          noCanonicalFit,
+          role: "research" as const,
+          mode: "async" as const,
+          clientRequestId: "ad-hoc-on-box",
+          target: { environmentId: box.environmentId },
+        };
+        const scope = { ...parentScope, thread: parentScope.thread! };
+
+        yield* a.remote.delegate(scope, input);
+
+        expect((yield* Ref.get(thread.roleLaunch))?.agentSelection).toBeUndefined();
+        expect(yield* Ref.get(thread.taskRole)).toBe("research");
+        expect(yield* Ref.get(thread.message)).toContain("Only the 2026 rules.");
+        const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
+        expect(parent.subagents[0]?.noCanonicalFit).toEqual(noCanonicalFit);
+        expect(parent.subagents[0]?.agentSelection).toBeUndefined();
+        expect(parent.thread.adHocAutoTally).toMatchObject({ handoffs: 1 });
+
+        const again = yield* a.remote
+          .delegate(scope, { ...input, clientRequestId: "ad-hoc-again" })
+          .pipe(Effect.flip);
+        expect(again.message).toContain("This ad hoc task is already active in");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("#644/AC-1 Ahrena Auto does not open an active specialist task a second time", () =>
@@ -3571,7 +3652,7 @@ it.effect("#644/AC-6 with no default machine Auto's task stays on this machine",
         });
         expect(refused.isError).toBe(true);
         expect(JSON.stringify(refused.content)).toContain(
-          "Ahrena Auto requires agentSelection and handoff.",
+          "needs an agentSelection or a noCanonicalFit decision",
         );
       }
       expect(yield* Ref.get(thread.launched)).toBeNull();

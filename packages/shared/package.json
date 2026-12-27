@@ -501,6 +501,10 @@
       "types": "./src/testing/gitRepositoryEnv.ts",
       "import": "./src/testing/gitRepositoryEnv.ts"
     },
+    "./testing/executableTempDir": {
+      "types": "./src/testing/executableTempDir.ts",
+      "import": "./src/testing/executableTempDir.ts"
+    },
     "./testing/longTempDir": {
       "types": "./src/testing/longTempDir.ts",
       "import": "./src/testing/longTempDir.ts"

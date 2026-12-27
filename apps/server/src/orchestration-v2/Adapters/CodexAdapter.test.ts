@@ -37,6 +37,7 @@ import {
   ThreadId,
   TurnItemId,
   type ServerProviderModel,
+  ATHENA_FRAMEWORK_AGENT,
   FRAMEWORK_REVISION,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
@@ -260,6 +261,27 @@ describe("CodexAdapter runtime policy", () => {
             assert.equal(params.additionalContext !== undefined, hasT3Mcp === true);
           }
         }
+      }),
+  );
+
+  it.effect(
+    "#818/AC-8 #818/AC-7 steers a role thread's subagents off the unguarded spawn_agent",
+    () =>
+      Effect.gen(function* () {
+        const context = (frameworkRole: boolean) =>
+          CodexAdapter.buildCodexTurnStartParams({
+            nativeThreadId: "native-role",
+            codexInput: [{ type: "text", text: "test" }],
+            runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+            hasT3Mcp: true,
+            frameworkRole,
+          }).pipe(Effect.map((params) => JSON.stringify(params.additionalContext)));
+
+        assert.include(yield* context(false), "use your native tool");
+        const role = yield* context(true);
+        assert.notInclude(role, "use your native tool");
+        assert.include(role, "Use `delegate_task` for subagents");
       }),
   );
 
@@ -7384,7 +7406,7 @@ describe("CodexAdapter subagents, rollback, fork & unconfirmed Stop", () => {
   );
 
   it.effect.each(["activity", "spawn", "activity then spawn"] as const)(
-    "creates a child from %s without inheriting the parent's effort",
+    "#818/AC-8 creates a child from %s with neither the parent's effort nor its role",
     (source) =>
       Effect.gen(function* () {
         const { harness, thread } = yield* openCodexHarness({
@@ -7423,6 +7445,7 @@ describe("CodexAdapter subagents, rollback, fork & unconfirmed Stop", () => {
               }),
           },
         });
+        Object.assign(thread.appThread, { agentSelection: ATHENA_FRAMEWORK_AGENT });
         yield* thread.turn("Spawn.", {
           modelSelection: {
             ...CODEX_TEST_MODEL_SELECTION,
@@ -7436,6 +7459,9 @@ describe("CodexAdapter subagents, rollback, fork & unconfirmed Stop", () => {
             ?.value,
           source === "spawn" ? "high" : undefined,
         );
+        // The spawn names no agent type, so neither the child nor its task records a role.
+        assert.isUndefined(created[0]?.appThread.agentSelection);
+        for (const task of harness.subagents()) assert.isUndefined(task.agentSelection);
         if (source !== "activity") {
           const completed = harness.subagents().find((s) => s.status === "completed");
           assert.equal(

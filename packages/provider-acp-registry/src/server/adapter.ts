@@ -1,4 +1,9 @@
-import { extractClaudeSubagentUpdate, isClaudeProvisionalSubagentTool } from "./claudeAcp.ts";
+import {
+  CLAUDE_ACP_SESSION_META,
+  claudeNativeSpawnRequest,
+  extractClaudeSubagentUpdate,
+  isClaudeProvisionalSubagentTool,
+} from "./claudeAcp.ts";
 import {
   normalizeDevinSessionUpdate,
   normalizeDevinToolCall,
@@ -263,6 +268,7 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
   // the unquoted "Ahrena Code (Beta).exe" path). Both take Ahrena's MCP endpoint over ACP HTTP.
   const useHttpMcpServers =
     copilotRouting !== undefined || prefersHttpMcpTransport(options.settings);
+  const makeRuntime = options.makeRuntime ?? makeAcpRegistryRuntime(runtimeOptions, catalog);
   const flavor: AcpAdapterFlavor = {
     driver: ACP_REGISTRY_PROVIDER,
     // Cancelling a Copilot prompt also kills the background agents it started.
@@ -310,6 +316,7 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
       ? {
           extractSubagentUpdate: extractClaudeSubagentUpdate,
           isProvisionalSubagentTool: isClaudeProvisionalSubagentTool,
+          nativeSpawnRequest: claudeNativeSpawnRequest,
         }
       : {}),
     // Hermes replies on the root session when a background process it started exits; no
@@ -347,7 +354,9 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
           alwaysSetModel: true,
         }),
     mcpOverHttp: useHttpMcpServers,
-    makeRuntime: options.makeRuntime ?? makeAcpRegistryRuntime(runtimeOptions, catalog),
+    makeRuntime: isClaude
+      ? (input) => makeRuntime({ ...input, sessionMeta: () => CLAUDE_ACP_SESSION_META })
+      : makeRuntime,
     ...(runtimeCoordinator === undefined
       ? {}
       : {

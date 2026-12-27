@@ -215,6 +215,7 @@ export const layer = Layer.effect(
                           operation: "generateAutoCoordination",
                           detail:
                             "The selected provider cannot propose an Auto decision under the current project policy.",
+                          unsupported: true,
                         });
                       return yield* generate({
                         // Routing precedes workspace restoration and only needs the request/task data.

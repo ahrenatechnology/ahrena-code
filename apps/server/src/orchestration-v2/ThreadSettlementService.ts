@@ -238,6 +238,9 @@ export function isAutoSettlementCandidate(
   // A guest is waiting on the owner; settling would hide the Request.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   if (thread.activityRunStatus != null) return false;
+  // A delegated thread settles without a timer, and settling cancels a run still queued for a
+  // heavy run slot. Its parent may be on another machine, so no parent here holds it back.
+  if (thread.status === "queued" && isDelegatedAppThread(thread)) return false;
   const pendingTasks = thread.pendingBackgroundTasks ?? [];
   if (backgroundWorkHoldsCompletion(pendingTasks)) return false;
   // Settling ends a watch, which would silently drop a reviewer's later comments.

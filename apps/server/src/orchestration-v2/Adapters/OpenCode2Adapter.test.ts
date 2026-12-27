@@ -20,6 +20,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type ProviderReplayEntry,
+  ATHENA_FRAMEWORK_AGENT,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -559,14 +560,26 @@ const toolOk = (
     ev("session.tool.success", { ...t, content, metadata, executed }, undefined, 2),
   ];
 };
-const subagentStart = (sid: string, id: string, child: string, description: string, bg = true) => {
+const subagentStart = (
+  sid: string,
+  id: string,
+  child: string,
+  description: string,
+  bg = true,
+  agent?: string,
+) => {
   const t = toolOf(sid, id);
   return [
     ev("session.tool.input.started", { ...t, name: "subagent" }),
     ev("session.tool.called", {
       ...t,
       name: "subagent",
-      input: { description, prompt: "work", ...(bg ? { background: true } : {}) },
+      input: {
+        description,
+        prompt: "work",
+        ...(bg ? { background: true } : {}),
+        ...(agent === undefined ? {} : { agent }),
+      },
       executed: false,
     }),
     ev("session.created", childCreated(child, { parentID: sid, title: description })),
@@ -1489,6 +1502,25 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         (yield* thread.turn("hi", { runtimePolicy: policy("approval-required") })).terminal.status,
         "completed",
       );
+    }),
+  );
+
+  // The launch is reported after the child started, so no guard reads it.
+  it.effect("#818/AC-8 records no role for an OpenCode 2 spawn, even one of agent athena", () =>
+    Effect.gen(function* () {
+      const { harness, thread } = yield* openResumed([
+        ...promptSeq(),
+        execStart(),
+        ...subagentStart(SESSION, "call-background", CHILD, "Sleep", true, "athena"),
+        returnedRunning(),
+        execStart(CHILD),
+        execOk(),
+      ]);
+      Object.assign(thread.appThread, { agentSelection: ATHENA_FRAMEWORK_AGENT });
+      yield* thread.startTurn("hi");
+      const created = yield* harness.awaitEventOf("app_thread.created");
+      assert.isUndefined(created.appThread.agentSelection);
+      yield* harness.awaitEventOf("turn.terminal");
     }),
   );
 
