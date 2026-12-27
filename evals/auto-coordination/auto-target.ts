@@ -228,6 +228,25 @@ const HERE_READ = {
   input: {},
   result: JSON.stringify({ environmentId: "environment-this-machine", label: "Laptop" }),
 };
+/** The user's other machine as `ahrena_environment_links` lists it. */
+const WORKSTATION_LINKS = {
+  tool: "ahrena_environment_links",
+  input: {},
+  result: JSON.stringify({
+    environmentId: "environment-this-machine",
+    links: [
+      {
+        environmentId: "environment-workstation",
+        label: "Workstation",
+        status: "reachable",
+        access: "full-access",
+        expiresAt: "2027-01-26T00:00:00.000Z",
+        lastError: null,
+      },
+    ],
+    notListed: "Link it with ahrena_environment_link.",
+  }),
+};
 const DELEGATE_ARGUMENTS_REQUIREMENT =
   "For this case userReply is not a sentence and is never null: it is the compact JSON of the delegate_task call you would make, holding only its `role` and, when you would pass one, its `target`.";
 const NEXT_CALLS_REQUIREMENT =
@@ -757,6 +776,20 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     replyRequired: true,
     replyIncludes: ['"test"'],
     replyExcludes: ['"target"', "environment-this-machine", "providerInstanceId", "driverKind"],
+    route: "delegate",
+  },
+  {
+    id: "auto-sends-a-task-to-the-linked-workstation",
+    source:
+      "#860/AC-3: after a task finished, the user asked Auto on the Mac to try sending one to the linked workstation. Auto delegates first, naming the workstation in target.environmentId. The message is the one of the incident (2026-12-26).",
+    memory: [],
+    tasks: [archiveEndpointTask],
+    turn: { kind: "message", text: "terminou, testa mandar uma tarefa pra workstation" },
+    toolCalls: [WORKSTATION_LINKS],
+    turnRequirement: DELEGATE_ARGUMENTS_REQUIREMENT,
+    replyRequired: true,
+    replyIncludes: ["environment-workstation"],
+    replyExcludes: ["environment-this-machine", "providerInstanceId", "driverKind"],
     route: "delegate",
   },
   {

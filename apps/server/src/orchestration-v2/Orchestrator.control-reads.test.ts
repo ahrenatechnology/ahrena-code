@@ -168,6 +168,7 @@ const layerReceiptTest = makeTestLayer().pipe(
     }),
   ),
 );
+const LINKED_ENVIRONMENT_ID = EnvironmentId.make("linked-environment");
 const layerNamedAutoTest = makeTestLayer(
   undefined,
   ServerSettings.layerTest({ responseStreamingMode: "turn", autoDisplayName: "Ari" }).pipe(
@@ -3879,6 +3880,7 @@ it.effect.each([
   "coordination-after-provider-command",
   "coordination-after-answer-delegate-here",
   "coordination-after-answer-delegate-elsewhere",
+  "coordination-after-answer-delegate-linked",
   "followup-ad-hoc",
   "result-ad-hoc",
 ] as const)(
@@ -3888,7 +3890,8 @@ it.effect.each([
       const adHoc = scenario === "followup-ad-hoc" || scenario === "result-ad-hoc";
       const answerDelegation =
         scenario === "coordination-after-answer-delegate-here" ||
-        scenario === "coordination-after-answer-delegate-elsewhere";
+        scenario === "coordination-after-answer-delegate-elsewhere" ||
+        scenario === "coordination-after-answer-delegate-linked";
       const kind =
         answerDelegation ||
         scenario === "coordination-after-workspace-preparation" ||
@@ -4058,6 +4061,17 @@ it.effect.each([
           );
           return;
         }
+        if (scenario === "coordination-after-answer-delegate-linked") {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`
+            INSERT INTO peer_environment_links (
+              environment_id, secret_name, label, urls_json, access, linked_at, expires_at, fenced
+            ) VALUES (
+              ${LINKED_ENVIRONMENT_ID}, ${"linked"}, ${"Workstation"}, ${"[]"}, ${"full-access"},
+              ${"1960-01-01T00:00:00.000Z"}, ${"2999-01-01T00:00:00.000Z"}, 1
+            )
+          `;
+        }
         if (answerDelegation) {
           yield* projections.apply({
             id: EventId.make("receipt:answer"),
@@ -4106,10 +4120,14 @@ it.effect.each([
               toolName: "mcp__ahrena-code__delegate_task",
               input: {
                 task: "Investigate the API",
-                environmentId:
-                  scenario === "coordination-after-answer-delegate-here"
-                    ? RECEIPT_ENVIRONMENT_ID
-                    : "another-environment",
+                ...(scenario === "coordination-after-answer-delegate-linked"
+                  ? { target: { environmentId: LINKED_ENVIRONMENT_ID } }
+                  : {
+                      environmentId:
+                        scenario === "coordination-after-answer-delegate-here"
+                          ? RECEIPT_ENVIRONMENT_ID
+                          : "another-environment",
+                    }),
               },
             },
           });

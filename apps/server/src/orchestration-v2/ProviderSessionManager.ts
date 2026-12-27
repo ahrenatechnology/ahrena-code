@@ -26,6 +26,8 @@ import {
 } from "../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../config.ts";
 import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -591,6 +593,11 @@ export const layerWithOptions = (
       const localEnvironmentId = Option.isSome(environmentIdentity)
         ? yield* environmentIdentity.value.getEnvironmentId
         : undefined;
+      const database = yield* Effect.serviceOption(SqlClient.SqlClient);
+      // Read at each use: links come and go while the server runs.
+      const linkedEnvironmentIds = Option.isSome(database)
+        ? PeerLinks.readLinkedEnvironmentIds(database.value)
+        : Effect.succeed<ReadonlyArray<string>>([]);
       // Send approvals already used, by request: a resumed turn builds a new guard for the same one.
       const spentSendApprovals = new Set<string>();
       const autoRuns = new Map<
@@ -824,6 +831,8 @@ export const layerWithOptions = (
           isOwnThreadOf(input.threadId),
           claudeConfigDirs,
           localEnvironmentId,
+          undefined,
+          yield* linkedEnvironmentIds,
         );
         if (answerGuard !== undefined && runtime.enforcesAutoAnswerGuard !== true)
           return yield* refused(AUTO_ANSWER_GUARD_UNENFORCED);
@@ -3935,6 +3944,7 @@ export const layerWithOptions = (
                 let sendDraft: AutoSendDraft | undefined;
                 let answer: ReturnType<typeof autoInteractionAnswer>;
                 if (auto && event.status === "completed") {
+                  const linkedIds = yield* linkedEnvironmentIds;
                   const accepted = yield* Effect.gen(function* () {
                     const thread = yield* projectionStore.getThread(auto.threadId);
                     if (thread.agentSelection?.id !== AHRENA_AUTO_ID) return true;
@@ -3968,6 +3978,7 @@ export const layerWithOptions = (
                           sendDraft,
                           answer,
                           localEnvironmentId,
+                          linkedEnvironmentIds: linkedIds,
                         })
                       )
                         return false;
@@ -4032,6 +4043,7 @@ export const layerWithOptions = (
                             sendDraft,
                             answer,
                             localEnvironmentId,
+                            linkedEnvironmentIds: linkedIds,
                           }),
                         ),
                         Effect.orElseSucceed(() => false),

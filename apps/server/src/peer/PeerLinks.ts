@@ -259,6 +259,27 @@ export const readLinkLabel = (
     Effect.orElseSucceed(() => undefined),
   );
 
+/**
+ * The ids of the unexpired links, from what is stored. Needs only the database, for callers that
+ * cannot take the whole service. None when the links cannot be read.
+ */
+export const readLinkedEnvironmentIds = Effect.fn("PeerLinks.readLinkedEnvironmentIds")(
+  function* (sql: SqlClient.SqlClient) {
+    const now = DateTime.formatIso(yield* DateTime.now);
+    // An unfenced link counts as expired, as in `toLink`.
+    const rows = yield* sql<{ readonly environment_id: string }>`
+      SELECT environment_id FROM peer_environment_links WHERE fenced = 1 AND expires_at > ${now}
+    `.pipe(NodeSqliteClient.readOnly);
+    return rows.map((row) => row.environment_id);
+  },
+  Effect.catch((error) =>
+    Effect.logWarning("peer.linked-environments-read-failed", {
+      operation: "readLinkedEnvironmentIds",
+      errorTag: error._tag,
+    }).pipe(Effect.as<ReadonlyArray<string>>([])),
+  ),
+);
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
