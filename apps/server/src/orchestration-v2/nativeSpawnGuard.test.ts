@@ -25,6 +25,8 @@ const refused = {
 interface World {
   readonly role?: { readonly id: string } | undefined;
   readonly roleMode?: "round";
+  /** An Athena thread opened this one. */
+  readonly openedByAthena?: true;
   /** The operator's message of the thread's active run; absent when no run is active. */
   readonly order?: string;
   /** Tasks of native children already projected, each holding its issue. */
@@ -43,6 +45,7 @@ function guardFor(world: World) {
     archivedAt: null,
     settledAt: null,
     settledOverride: null,
+    lineage: partial({ parentThreadId: world.openedByAthena ? ThreadId.make("opener") : null }),
   });
   const message = partial<OrchestrationV2ConversationMessage>({
     id: MessageId.make("message:operator"),
@@ -67,7 +70,14 @@ function guardFor(world: World) {
   const store: Parameters<typeof makeNativeSpawnGuard>[0] = {
     getThread: () => Effect.succeed(thread),
     // A native child's thread names no role of its own when its task recorded it.
-    findThread: () => Effect.succeed({ ...thread, agentSelection: null }),
+    findThread: (threadId) =>
+      Effect.succeed(
+        threadId === THREAD_ID
+          ? thread
+          : threadId === "opener"
+            ? { ...thread, agentSelection: ATHENA_FRAMEWORK_AGENT }
+            : { ...thread, agentSelection: null },
+      ),
     getThreadRecords: (() =>
       Effect.succeed({
         runs: world.order === undefined ? [] : [run],
@@ -112,6 +122,13 @@ describe("native spawn guard", () => {
           allowed: true,
         });
       }),
+  );
+
+  it.effect("#818/AC-8 refuses the opener's role to a thread with no role of its own", () =>
+    Effect.gen(function* () {
+      const guard = guardFor({ role: undefined, openedByAthena: true });
+      expect(yield* guard({ agentType: ATHENA_TYPE, task: "Plan it" })).toEqual(refused);
+    }),
   );
 
   it.effect("#818/AC-8 refuses a native subagent starting its own role, whatever the thread", () =>

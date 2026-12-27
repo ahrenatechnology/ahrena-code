@@ -56,7 +56,11 @@ import {
 } from "../ahrena/autoOutcome.ts";
 import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import { delegatedTaskText, taskPlacement } from "../orchestration-v2/delegatedTaskText.ts";
-import { guardSelfDelegation, roundChildren } from "../orchestration-v2/selfDelegation.ts";
+import {
+  guardSelfDelegation,
+  roleOfThread,
+  roundChildren,
+} from "../orchestration-v2/selfDelegation.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -353,6 +357,10 @@ const make = Effect.gen(function* () {
             caller: parent.thread,
             target: input.agentSelection ?? parent.thread.agentSelection,
             task: input.task,
+            inheritedRole: roleOfThread(parent.thread.id, {
+              findThread: threads.getThreadShell,
+              getThreadRecords: threads.getThreadRecords,
+            }),
             turnMessage: threads
               .getThreadRecords(scope.thread.threadId, ["messages"], {
                 messageIds: [parentRun.userMessageId],

@@ -978,7 +978,17 @@ const selfRefusal = {
 const otherThread = ThreadId.make("mcp-core-other-thread");
 const box = EnvironmentId.make("mcp-core-box");
 
-/** An Athena thread whose current turn says `text`, beside one idle thread with no role. */
+/** A running thread with no role, which the Athena thread opened. */
+const roleLessChild = ThreadId.make("mcp-core-role-less-child");
+const fromRoleLessChild: McpInvocationContext.McpInvocationScope = {
+  ...scope,
+  thread: { ...scope.thread!, threadId: roleLessChild },
+};
+
+/**
+ * An Athena thread whose current turn says `text`, beside one idle thread with no role and a
+ * running one the Athena opened.
+ */
 const callTools = (input: {
   readonly text: string;
   readonly calls: ReadonlyArray<readonly [string, Record<string, unknown>]>;
@@ -1011,6 +1021,17 @@ const callTools = (input: {
             agentSelection: athena,
           },
           McpToolAccessTestkit.liveThreadShell(otherThread, { activeRunId: null }),
+          {
+            // Its own run id: run ids are unique across threads.
+            ...McpToolAccessTestkit.liveThreadShell(roleLessChild, {
+              activeRunId: RunId.make("run:mcp-core-role-less-child"),
+            }),
+            lineage: {
+              rootThreadId: threadId,
+              parentThreadId: threadId,
+              relationshipToParent: "subagent",
+            },
+          },
         ],
         wrapThreads: (real) => ({
           getThreadRecords: (id, fields, options) =>
@@ -1103,6 +1124,40 @@ it.effect("#818/AC-1 #818/AC-9 a running thread cannot clear or change its own r
         "A thread cannot change or clear its athena role during an active run. The user can switch it between runs.",
     };
     expect(results.map(declaredFailure)).toMatchObject([locked, locked]);
+    expect(dispatched).toEqual([]);
+  }),
+);
+
+it.effect("#818/AC-2 a role-less thread an Athena opened gives no thread the Athena role", () =>
+  Effect.gen(function* () {
+    const { results, dispatched, forwarded } = yield* callTools({
+      text: "Athena, deliver it",
+      invocation: fromRoleLessChild,
+      remoteRole: athena,
+      calls: [
+        configureOther,
+        ["ahrena_thread_transfer", { action: "fork", threadId: otherThread, environmentId: box }],
+      ],
+    });
+    expect(results.map(declaredFailure)).toMatchObject([selfRefusal, selfRefusal]);
+    expect(dispatched).toEqual([]);
+    expect(forwarded.map((call) => call.name)).not.toContain("ahrena_thread_transfer");
+  }),
+);
+
+it.effect("#818/AC-9 a running thread with no role cannot take one", () =>
+  Effect.gen(function* () {
+    const apollo = { ...athena, id: "ahrena-engineering-backend:apollo" };
+    const { results, dispatched } = yield* callTools({
+      text: "Athena, deliver it",
+      calls: [["ahrena_thread_configure", { threadId: roleLessChild, agentSelection: apollo }]],
+    });
+    expect(results.map(declaredFailure)).toMatchObject([
+      {
+        message:
+          "A thread with no role cannot take one during an active run. The user can give it one between runs.",
+      },
+    ]);
     expect(dispatched).toEqual([]);
   }),
 );

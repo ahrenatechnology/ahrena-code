@@ -20,7 +20,7 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { ahrenaRole } from "../../../orchestration-v2/selfDelegation.ts";
+import { ahrenaRole, roleOfThread } from "../../../orchestration-v2/selfDelegation.ts";
 import { forwardedWithOrder, guardCallerSelfDelegation } from "../../callerSelfDelegation.ts";
 import { requireRemoteCanonicalRolesFor } from "../../../peer/canonicalRoles.ts";
 import {
@@ -342,8 +342,15 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       Effect.gen(function* () {
         if (params.action !== "fork" || params.threadId === undefined)
           return forwardedWithOrder(params, undefined, undefined);
-        const { caller } = yield* readCaller();
-        if (caller?.agentSelection == null) return forwardedWithOrder(params, undefined, undefined);
+        const { threads, caller } = yield* readCaller();
+        const callerRole =
+          caller === undefined
+            ? undefined
+            : yield* roleOfThread(caller.id, {
+                findThread: threads.getThreadShell,
+                getThreadRecords: threads.getThreadRecords,
+              }).pipe(Effect.mapError(unavailable));
+        if (callerRole === undefined) return forwardedWithOrder(params, undefined, undefined);
         // The role to ask about is the source's, which only its own environment knows.
         const source = yield* forwarding.call(
           scope,
@@ -403,14 +410,22 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             });
             // The role a run started with binds it, or an agent could drop it and start its own.
             const role = ahrenaRole(thread.agentSelection);
+            const running = ThreadManagement.latestActiveRun({ runs }) !== undefined;
             if (
               role !== undefined &&
               input.agentSelection?.id !== thread.agentSelection?.id &&
-              ThreadManagement.latestActiveRun({ runs }) !== undefined
+              running
             )
               return yield* new OrchestratorMcpFailure({
                 code: "invalid_request",
                 message: `A thread cannot change or clear its ${role} role during an active run. The user can switch it between runs.`,
+              });
+            // Nor does a run that started with none take one, and act as it in the same turn.
+            if (role === undefined && ahrenaRole(input.agentSelection) !== undefined && running)
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message:
+                  "A thread with no role cannot take one during an active run. The user can give it one between runs.",
               });
             const result = yield* threads
               .dispatch({

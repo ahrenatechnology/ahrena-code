@@ -16,6 +16,11 @@ import * as Effect from "effect/Effect";
 
 import { WRITTEN_FOR_THE_PERSON } from "../ahrena/personTexts.ts";
 import { HANDOFF_HEADING } from "./delegatedTaskText.ts";
+import type {
+  ProjectionRecordField,
+  ProjectionRecordFilter,
+  ProjectionRecords,
+} from "./ProjectionStore.ts";
 
 type Selection = { readonly id: string } | null | undefined;
 
@@ -39,6 +44,21 @@ export interface TurnMessage {
   readonly context?: { readonly guest?: unknown } | undefined;
 }
 
+interface OpenedThread {
+  readonly agentSelection?: Selection;
+  readonly lineage: { readonly parentThreadId: ThreadId | null };
+}
+
+/** The thread reads `roleOfThread` walks with. */
+export interface OpenerReads<E, F, R, S> {
+  readonly findThread: (threadId: ThreadId) => Effect.Effect<OpenedThread | null | undefined, E, R>;
+  readonly getThreadRecords: <K extends ProjectionRecordField>(
+    threadId: ThreadId,
+    fields: ReadonlyArray<K>,
+    filter?: ProjectionRecordFilter,
+  ) => Effect.Effect<ProjectionRecords<K>, F, S>;
+}
+
 export interface RoundChild {
   readonly agentSelection: Selection;
   readonly task: string;
@@ -59,6 +79,38 @@ export function ahrenaRole(selection: Selection): string | undefined {
     ? undefined
     : selection.id.slice(selection.id.lastIndexOf(":") + 1);
 }
+
+/**
+ * The role a thread acts under: its own, else the role of the thread whose agent opened it, as
+ * far up as one is found. A role-less child is still its opener's doing.
+ */
+export const roleOfThread = Effect.fn("selfDelegation.roleOfThread")(function* <E, F, R, S>(
+  threadId: ThreadId,
+  reads: OpenerReads<E, F, R, S>,
+) {
+  const seen = new Set<ThreadId>();
+  let current: ThreadId | null | undefined = threadId;
+  while (current != null && !seen.has(current)) {
+    seen.add(current);
+    const thread: OpenedThread | null | undefined = yield* reads.findThread(current);
+    if (thread == null) return undefined;
+    const role = ahrenaRole(thread.agentSelection);
+    if (role !== undefined) return role;
+    const { runs }: ProjectionRecords<"runs"> = yield* reads.getThreadRecords(current, ["runs"]);
+    const [opening] = runs.toSorted((left, right) => left.ordinal - right.ordinal);
+    let sender: ThreadId | undefined;
+    if (opening !== undefined) {
+      const { messages }: ProjectionRecords<"messages"> = yield* reads.getThreadRecords(
+        current,
+        ["messages"],
+        { messageIds: [opening.userMessageId] },
+      );
+      sender = messages[0]?.senderThreadId;
+    }
+    current = sender ?? thread.lineage.parentThreadId;
+  }
+  return undefined;
+});
 
 // Any `server:` message is composed, beside the ones `WRITTEN_FOR_THE_PERSON` names.
 const SERVER_MESSAGE_ID = /^server:/u;
@@ -191,8 +243,10 @@ export function checkSelfDelegation(input: {
   readonly turnMessage?: TurnMessage | undefined;
   /** The caller's children, on a path that records them; without it no round exception applies. */
   readonly roundChildren?: ReadonlyArray<RoundChild> | undefined;
+  /** `roleOfThread` for a caller with no role of its own. */
+  readonly inheritedRole?: string | undefined;
 }): SelfDelegationDecision {
-  const role = ahrenaRole(input.caller.agentSelection);
+  const role = ahrenaRole(input.caller.agentSelection) ?? input.inheritedRole;
   if (role === undefined || role !== ahrenaRole(input.target)) return { allowed: true };
   const message = input.turnMessage;
   if (message !== undefined && isOperatorMessage(message) && ordersRole(message.text, role))
@@ -215,12 +269,19 @@ export const guardSelfDelegation = Effect.fn("selfDelegation.guard")(function* <
   readonly target: Selection;
   readonly task: string;
   readonly turnMessage: Effect.Effect<TurnMessage | undefined, E, R>;
+  /** Read only for a caller with no role of its own. */
+  readonly inheritedRole: Effect.Effect<string | undefined, E, R>;
   readonly roundChildren?: Effect.Effect<ReadonlyArray<RoundChild>, E, R> | undefined;
 }) {
-  const role = ahrenaRole(input.caller.agentSelection);
-  if (role === undefined || role !== ahrenaRole(input.target))
+  const target = ahrenaRole(input.target);
+  const own = ahrenaRole(input.caller.agentSelection);
+  const inherited =
+    own !== undefined || target === undefined ? undefined : yield* input.inheritedRole;
+  const role = own ?? inherited;
+  if (role === undefined || role !== target)
     return { allowed: true } satisfies SelfDelegationDecision;
   return checkSelfDelegation({
+    inheritedRole: inherited,
     caller: input.caller,
     target: input.target,
     task: input.task,

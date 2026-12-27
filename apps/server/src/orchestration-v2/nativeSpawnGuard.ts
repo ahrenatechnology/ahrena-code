@@ -13,6 +13,7 @@ import {
   ahrenaRole,
   guardSelfDelegation,
   type RoundChild,
+  roleOfThread,
   roundChildren,
   selfDelegationRefusal,
 } from "./selfDelegation.ts";
@@ -87,6 +88,7 @@ export function makeNativeSpawnGuard(
       task: spawn.task,
       // The order and the round are the thread's own; a native subagent inherits neither.
       turnMessage: nested ? Effect.undefined : turnMessage,
+      inheritedRole: roleOfThread(threadId, store),
       roundChildren: nested || fork ? undefined : children,
     });
     if (decision.allowed && target === ahrenaRole(thread.agentSelection))

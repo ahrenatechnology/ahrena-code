@@ -41,9 +41,9 @@ import {
   PREPARATION_RETRY_OUTPUT_PREFIX,
 } from "./DelegationBirthRetry.ts";
 import {
-  ahrenaRole,
   guardSelfDelegation,
   opensRoundMode,
+  roleOfThread,
   ROUND_COMMAND,
   roundChildren,
 } from "./selfDelegation.ts";
@@ -8920,7 +8920,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         isOpening: projection.runs.length === 0,
         openerRole:
           command.createdBy === "agent" && openerThreadId !== null
-            ? ahrenaRole((yield* findThread(openerThreadId))?.agentSelection)
+            ? yield* roleOfThread(openerThreadId, {
+                findThread,
+                getThreadRecords: projectionStore.getThreadRecords,
+              }).pipe(mapDispatchError(command))
             : undefined,
       })
     ) {
@@ -11940,6 +11943,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // A child that names no role runs its parent's.
         target: command.agentSelection ?? parentProjection.thread.agentSelection,
         task: command.task,
+        inheritedRole: roleOfThread(command.parentThreadId, {
+          findThread,
+          getThreadRecords: projectionStore.getThreadRecords,
+        }).pipe(mapDispatchError(command)),
         // A run that already ended is no longer the operator's current turn.
         turnMessage: isActiveRun(parentRun)
           ? parentRecords(["messages"], { messageIds: [parentRun.userMessageId] }).pipe(

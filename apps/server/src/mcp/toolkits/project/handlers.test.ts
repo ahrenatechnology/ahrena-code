@@ -71,6 +71,8 @@ const clientLaunchHarness = (input: {
     readonly messages: ReadonlyArray<unknown>;
   };
   readonly callerThread?: OrchestrationV2ThreadShell;
+  /** The thread whose agent opened the caller's. */
+  readonly openerThread?: OrchestrationV2ThreadShell;
   /** What the linked environments answer, as the peer forwarding relays it. */
   readonly peerForwarding?: Partial<PeerForwarding.PeerForwarding["Service"]>;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
@@ -161,6 +163,7 @@ const clientLaunchHarness = (input: {
         // A thread exists once a launch started it.
         getThreadShell: (threadId) => {
           if (threadId === input.callerThread?.id) return Effect.succeed(input.callerThread);
+          if (threadId === input.openerThread?.id) return Effect.succeed(input.openerThread);
           const launch = input.launched.find((candidate) => candidate.threadId === threadId);
           return Effect.succeed(
             launch === undefined
@@ -1671,5 +1674,65 @@ it.effect(
 
       const ordered = yield* launchFrom("Launch a new athena for it");
       expect(ordered.launched[0]?.authorizedByMessageId).toBe("m:1");
+    }),
+);
+
+it.effect.each(["its lineage", "its opening message"] as const)(
+  "#818/AC-2 a role-less thread an Athena opened, by %s, launches no Athena",
+  (link) =>
+    Effect.gen(function* () {
+      const athena = {
+        id: "ahrena-engineering-development:athena",
+        revision: FRAMEWORK_REVISION,
+      } as const;
+      const openerId = ThreadId.make("thread:athena-opener");
+      const callerId = ThreadId.make("thread:role-less-child");
+      const byLineage = link === "its lineage";
+      const launchFrom = Effect.fn("test.launchFromRoleLess")(function* (text: string) {
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        return yield* Effect.scoped(
+          Effect.gen(function* () {
+            const shell = liveThreadShell(callerId);
+            const { projectId, call } = yield* clientLaunchHarness({
+              runtimeModeCeiling: "full-access",
+              launched,
+              openerThread: { ...liveThreadShell(openerId), agentSelection: athena },
+              callerThread: byLineage
+                ? { ...shell, lineage: { ...shell.lineage, parentThreadId: openerId } }
+                : shell,
+              callerRecords: {
+                runs: [{ id: "run:caller", ordinal: 1, status: "running", userMessageId: "m:1" }],
+                messages: [
+                  {
+                    id: "m:1",
+                    role: "user",
+                    createdBy: byLineage ? "user" : "agent",
+                    creationSource: byLineage ? "web" : "mcp",
+                    text,
+                    ...(byLineage ? {} : { senderThreadId: openerId }),
+                  },
+                ],
+              },
+            });
+            const result = yield* call("ahrena_thread_launch", {
+              projectId,
+              title: "Build the API layer",
+              agentSelection: athena,
+            } as never);
+            return { result: result.at(-1)?.result, launched };
+          }),
+        );
+      });
+
+      const refused = yield* launchFrom("Athena, deliver it");
+      expect(refused.result).toMatchObject({
+        code: "invalid_request",
+        message: "self-delegation: athena never starts another athena; do the work in this thread",
+      });
+      expect(refused.launched).toHaveLength(0);
+
+      // The operator's own order in the child still allows it; an agent's words never do.
+      const ordered = yield* launchFrom("Launch a new athena for it");
+      expect(ordered.launched).toHaveLength(byLineage ? 1 : 0);
     }),
 );

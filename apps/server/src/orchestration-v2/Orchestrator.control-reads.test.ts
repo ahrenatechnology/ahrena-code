@@ -4773,6 +4773,90 @@ it.effect("#818/AC-4 #818/AC-7 a round-mode Athena starts one issue-mode Athena 
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("#818/AC-2 #818/AC-4 a role-less thread an Athena opened acts as no other Athena", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const name = "role-less";
+    const { threadId } = yield* startRoleThread({
+      name,
+      text: "Athena, implement the feature",
+      selection: modelSelection,
+    });
+    const openedBy = Effect.fnUntraced(function* (input: {
+      readonly id: string;
+      readonly openerId: ThreadId;
+      readonly text: string;
+      readonly agentSelection?: typeof ATHENA_FRAMEWORK_AGENT;
+    }) {
+      const childId = ThreadId.make(`${name}-${input.id}`);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`${childId}-create`),
+        threadId: childId,
+        projectId: ProjectId.make(`${name}-project`),
+        title: "Opened by an agent",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        ...(input.agentSelection === undefined ? {} : { agentSelection: input.agentSelection }),
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`${childId}-start`),
+        threadId: childId,
+        messageId: MessageId.make(`${childId}-message`),
+        senderThreadId: input.openerId,
+        text: input.text,
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      return yield* orchestrator.getThreadProjection(childId);
+    });
+    const child = yield* openedBy({ id: "child", openerId: threadId, text: "Plan it" });
+    const grandchild = yield* openedBy({
+      id: "grandchild",
+      openerId: child.thread.id,
+      text: "Plan it",
+    });
+
+    for (const { thread, runs } of [child, grandchild]) {
+      const error = yield* orchestrator
+        .dispatch({
+          type: "delegated_task.request",
+          commandId: CommandId.make(`${thread.id}-delegate`),
+          parentThreadId: thread.id,
+          parentRunId: runs[0]!.id,
+          parentNodeId: runs[0]!.rootNodeId!,
+          task: "Plan the follow-up",
+          agentSelection: ATHENA_FRAMEWORK_AGENT,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdBy: "agent",
+          creationSource: "mcp",
+        })
+        .pipe(Effect.flip);
+      assert.include(
+        String(error._tag === "OrchestratorDispatchError" ? error.cause : ""),
+        "self-delegation: athena never starts another athena",
+      );
+      const round = yield* openedBy({
+        id: `${thread.id}-round`,
+        openerId: thread.id,
+        text: "/round-tl acme/shop #230",
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+      });
+      assert.isUndefined(round.thread.roleMode);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("cancels an obsolete Auto recovery before draining its queued turn", () =>
   Effect.gen(function* () {
     const checked = yield* Deferred.make<void>();
