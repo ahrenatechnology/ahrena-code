@@ -3796,6 +3796,55 @@
   "b194c0c461e28712": ["Comentarios enviados a OpenAI.\n\nID del hilo: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["No se pudieron enviar los comentarios a OpenAI.\n\n", ["errorMessage"]],
   "4f6f8b15315d1da7": "Se produjo un error.",
+  "93dc9cb609f6b3c3": "Una sesión anterior de Ahrena Code todavía tiene esta conversación.",
+  "dcf66252d3296e5f": "Usa Retomar aquí para continuar en esta sesión cuando aquella haya terminado.",
+  "d5ab468494d4c9a9": "Podrás continuar aquí cuando aquella sesión haya terminado.",
+  "83512cec194074c3": [
+    "Una sesión anterior de Ahrena Code todavía tiene esta conversación, desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "Un cliente externo, la app de escritorio de ChatGPT, tiene esta conversación.",
+  "f035561e7631cb42": [
+    "Un cliente externo, la app de escritorio de ChatGPT, tiene esta conversación desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "Un cliente externo, la app de Codex, tiene esta conversación.",
+  "11b9f2f7e2f022ae": [
+    "Un cliente externo, la app de Codex, tiene esta conversación desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "Un cliente externo, la CLI de Codex, tiene esta conversación.",
+  "ddd5212b19d5a50f": [
+    "Un cliente externo, la CLI de Codex, tiene esta conversación desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "Un cliente externo, una extensión del editor, tiene esta conversación.",
+  "a29f6a0115797a69": [
+    "Un cliente externo, una extensión del editor, tiene esta conversación desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "c855d0e59c93085b": "Otro proceso de Codex tiene esta conversación.",
+  "6136cd1a4367ef85": [
+    "Otro proceso de Codex tiene esta conversación desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "c9fa874acaf14d89": "Ahrena Code todavía tiene abierta esta conversación",
+  "c61217fe891cce63": "Cierra la app de ChatGPT",
+  "cdab65ebc34e6fd0": "Cierra la app de Codex",
+  "a9580b14aef0a353": "Cierra la CLI de Codex",
+  "695403d6ea9fc54e": "Cierra la extensión del editor",
+  "ed8c26ac332149fc": "Cierra el otro cliente de Codex",
+  "c8a2dfd04711551a": ["Proceso ", ["name"], "."],
+  "d99510b078ef97a6": ["Proceso ", ["name"], " (pid ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Proceso con pid ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Terminar solo su motor no sirve, porque la app lo vuelve a iniciar.",
+  "11f259fdf40f66ce": "Retomar aquí",
   "7c3356f5c9b20257": "<1 min",
   "be0b1613de92e6ea": [["count"], " min"],
   "2623428ac6566efa": [["count"], " h"],

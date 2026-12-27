@@ -3833,6 +3833,55 @@
   "b194c0c461e28712": ["Feedback an OpenAI gesendet.\n\nThread-ID: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Feedback konnte nicht an OpenAI gesendet werden.\n\n", ["errorMessage"]],
   "4f6f8b15315d1da7": "Ein Fehler ist aufgetreten.",
+  "93dc9cb609f6b3c3": "Eine frühere Ahrena-Code-Sitzung hält diese Unterhaltung noch.",
+  "dcf66252d3296e5f": "Mit „Hier fortsetzen“ machen Sie in dieser Sitzung weiter, sobald jene Sitzung beendet ist.",
+  "d5ab468494d4c9a9": "Sie können hier fortfahren, sobald jene Sitzung beendet ist.",
+  "83512cec194074c3": [
+    "Eine frühere Ahrena-Code-Sitzung hält diese Unterhaltung noch, seit etwa ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "Ein externer Client, die ChatGPT-Desktop-App, hält diese Unterhaltung.",
+  "f035561e7631cb42": [
+    "Ein externer Client, die ChatGPT-Desktop-App, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "Ein externer Client, die Codex-App, hält diese Unterhaltung.",
+  "11b9f2f7e2f022ae": [
+    "Ein externer Client, die Codex-App, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "Ein externer Client, die Codex-CLI, hält diese Unterhaltung.",
+  "ddd5212b19d5a50f": [
+    "Ein externer Client, die Codex-CLI, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "Ein externer Client, eine Editor-Erweiterung, hält diese Unterhaltung.",
+  "a29f6a0115797a69": [
+    "Ein externer Client, eine Editor-Erweiterung, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "c855d0e59c93085b": "Ein anderer Codex-Prozess hält diese Unterhaltung.",
+  "6136cd1a4367ef85": [
+    "Ein anderer Codex-Prozess hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "c9fa874acaf14d89": "Ahrena Code hat diese Unterhaltung noch geöffnet",
+  "c61217fe891cce63": "Beenden Sie die ChatGPT-App",
+  "cdab65ebc34e6fd0": "Beenden Sie die Codex-App",
+  "a9580b14aef0a353": "Schließen Sie die Codex-CLI",
+  "695403d6ea9fc54e": "Schließen Sie die Editor-Erweiterung",
+  "ed8c26ac332149fc": "Schließen Sie den anderen Codex-Client",
+  "c8a2dfd04711551a": ["Prozess ", ["name"], "."],
+  "d99510b078ef97a6": ["Prozess ", ["name"], " (PID ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Prozess mit PID ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Nur die Engine zu beenden hilft nicht, weil die App sie neu startet.",
+  "11f259fdf40f66ce": "Hier fortsetzen",
   "7c3356f5c9b20257": "<1 Min.",
   "be0b1613de92e6ea": [["count"], " Min."],
   "2623428ac6566efa": [["count"], " Std."],

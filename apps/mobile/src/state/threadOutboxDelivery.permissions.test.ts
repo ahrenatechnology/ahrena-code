@@ -580,6 +580,21 @@ describe("compaction before a queued send", () => {
     ]);
     expect(remaining()).toEqual([]);
   });
+
+  it("#814/AC-2 sends no /compact ahead of the message while another client holds the thread", async () => {
+    setOperateGrant("secondary", true);
+    appAtomRegistry.set(state.threadShells, [
+      {
+        ...(state.thread as object),
+        runtime: { status: "failed", lastErrorCode: "thread_in_use" },
+      },
+    ]);
+    await state.manager.enqueue(message({ compactBeforeSend: true, dispatchMode: "queue" }));
+    await runDrain();
+    expect(state.start.mock.calls.map(([call]) => call.input)).toEqual([
+      expect.objectContaining({ commandId: "command" }),
+    ]);
+  });
 });
 
 describe("queued delivery timing", () => {

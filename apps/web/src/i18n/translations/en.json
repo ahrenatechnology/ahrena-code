@@ -3717,6 +3717,55 @@
   "b194c0c461e28712": ["Feedback sent to OpenAI.\n\nThread ID: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Could not send feedback to OpenAI.\n\n", ["errorMessage"]],
   "4f6f8b15315d1da7": "An error occurred.",
+  "93dc9cb609f6b3c3": "An earlier Ahrena Code session is still holding this conversation.",
+  "dcf66252d3296e5f": "Use Resume here to continue in this session once that session has finished.",
+  "d5ab468494d4c9a9": "You can continue here once that session has finished.",
+  "83512cec194074c3": [
+    "An earlier Ahrena Code session still holds this conversation, since about ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "An external client, the ChatGPT desktop app, is holding this conversation.",
+  "f035561e7631cb42": [
+    "An external client, the ChatGPT desktop app, has held this conversation since about ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "An external client, the Codex app, is holding this conversation.",
+  "11b9f2f7e2f022ae": [
+    "An external client, the Codex app, has held this conversation since about ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "An external client, the Codex CLI, is holding this conversation.",
+  "ddd5212b19d5a50f": [
+    "An external client, the Codex CLI, has held this conversation since about ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "An external client, an editor extension, is holding this conversation.",
+  "a29f6a0115797a69": [
+    "An external client, an editor extension, has held this conversation since about ",
+    ["time"],
+    "."
+  ],
+  "c855d0e59c93085b": "Another Codex process is holding this conversation.",
+  "6136cd1a4367ef85": [
+    "Another Codex process has held this conversation since about ",
+    ["time"],
+    "."
+  ],
+  "c9fa874acaf14d89": "Ahrena Code still has this conversation open",
+  "c61217fe891cce63": "Quit the ChatGPT app",
+  "cdab65ebc34e6fd0": "Quit the Codex app",
+  "a9580b14aef0a353": "Close the Codex CLI",
+  "695403d6ea9fc54e": "Close the editor extension",
+  "ed8c26ac332149fc": "Close the other Codex client",
+  "c8a2dfd04711551a": ["Process ", ["name"], "."],
+  "d99510b078ef97a6": ["Process ", ["name"], " (pid ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Process pid ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Ending only its engine does not help, because the app starts it again.",
+  "11f259fdf40f66ce": "Resume here",
   "7c3356f5c9b20257": "<1m",
   "be0b1613de92e6ea": [["count"], "m"],
   "2623428ac6566efa": [["count"], "h"],

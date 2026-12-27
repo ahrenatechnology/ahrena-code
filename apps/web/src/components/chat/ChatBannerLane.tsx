@@ -11,6 +11,7 @@ import {
   ProviderStatusBanner,
 } from "./ProviderStatusBanner";
 import { dismissThreadErrorBannerForSession, ThreadErrorBanner } from "./ThreadErrorBanner";
+import type { ComponentProps } from "react";
 
 /**
  * The banners pinned above the timeline. The dismiss handlers are built here from plain
@@ -26,6 +27,7 @@ export function ChatBannerLane(props: {
   threadErrorClass: OrchestrationV2ProviderFailureClass | null;
   threadErrorCode: string | null;
   threadErrorBannerKey: string | null;
+  threadInUse: NonNullable<ComponentProps<typeof ThreadErrorBanner>["threadInUse"]> | null;
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
   setThreadErrorBannerDismissTick: Dispatch<SetStateAction<number>>;
 }) {
@@ -50,6 +52,9 @@ export function ChatBannerLane(props: {
         onOpenProviderSetup={onOpenProviderSetup}
       />
       <ThreadErrorBanner
+        // A retry still pending on one failure must not disable the next one's button.
+        key={threadErrorBannerKey}
+        threadInUse={props.threadInUse}
         error={threadError}
         errorClass={threadErrorClass}
         errorCode={threadErrorCode}
