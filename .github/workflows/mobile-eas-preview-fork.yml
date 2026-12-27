@@ -274,6 +274,7 @@ jobs:
       ios_fingerprint: ${{ steps.ios_client.outputs.fingerprint }}
       build: ${{ steps.client.outputs.build }}
       fingerprint: ${{ steps.client.outputs.fingerprint }}
+      project_id: ${{ vars.EXPO_FORK_PREVIEW_PROJECT_ID }}
     env:
       APP_VARIANT: preview
       NODE_OPTIONS: --max-old-space-size=8192
@@ -632,7 +633,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           # Update links point at the fork project, where this preview published.
-          AHRENA_CODE_EAS_PROJECT_ID: ${{ vars.EXPO_FORK_PREVIEW_PROJECT_ID }}
+          AHRENA_CODE_EAS_PROJECT_ID: ${{ needs.preview.outputs.project_id }}
           PR: ${{ needs.request.outputs.pr_number }}
           PR_HEAD_SHA: ${{ needs.request.outputs.sha }}
           ANDROID_FINGERPRINT: ${{ needs.preview.outputs.fingerprint }}

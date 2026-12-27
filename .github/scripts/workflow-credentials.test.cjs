@@ -782,8 +782,9 @@ test("#833 the app config moves its EAS project, update URL and owner together, 
 test("#833 a fork preview reuses no client of the shared project, whose clients cannot load its updates", () => {
   const { preview, comment } = forkPreview;
   assert.doesNotMatch(preview, /mobile-(?:android|ios)-preview-build\/|accounts\/pingdotgg/);
+  assert.match(preview, /^ {6}project_id: \$\{\{ vars\.EXPO_FORK_PREVIEW_PROJECT_ID \}\}$/m);
   assert.match(
     comment,
-    /^ {10}AHRENA_CODE_EAS_PROJECT_ID: \$\{\{ vars\.EXPO_FORK_PREVIEW_PROJECT_ID \}\}$/m,
+    /^ {10}AHRENA_CODE_EAS_PROJECT_ID: \$\{\{ needs\.preview\.outputs\.project_id \}\}$/m,
   );
 });
