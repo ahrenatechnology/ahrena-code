@@ -5,6 +5,7 @@ import {
   createReadAloudController,
   createReadAloudWarmup,
   createTimedWords,
+  newlyFinishedReply,
   readAloudButtonAction,
   type SpeechPlayback,
   type SpokenWord,
@@ -683,4 +684,24 @@ it("toggles a reply's reading: read, cancel while speech is made, stop, and resu
   expect(controller.getSnapshot().status).toBe("playing");
   await controller.toggle("1", "reply", settings);
   expect(controller.getSnapshot().status).toBe("idle");
+});
+
+it("#851/AC-2 picks only a reply that finished since the thread was last seen", () => {
+  const reply = (id: string, streaming = false, text = id) => ({ id, text, streaming });
+  const writing = [reply("old"), reply("new", true)];
+  const done = [reply("old"), reply("new")];
+
+  expect(newlyFinishedReply(null, done)).toBeNull();
+  expect(newlyFinishedReply([reply("old")], writing)).toBeNull();
+  expect(newlyFinishedReply(writing, done)).toEqual(reply("new"));
+  expect(newlyFinishedReply([reply("old")], done)).toEqual(reply("new"));
+  expect(newlyFinishedReply([], [reply("first")])).toEqual(reply("first"));
+  expect(newlyFinishedReply(done, done)).toBeNull();
+  expect(newlyFinishedReply(writing, [reply("old"), reply("new", false, " ")])).toBeNull();
+  expect(newlyFinishedReply(writing, [...done, reply("next", true)])).toEqual(reply("new"));
+  // Earlier history loaded into the view is not new, even behind a reply still being written.
+  expect(newlyFinishedReply(done, [reply("earlier"), ...done])).toBeNull();
+  expect(
+    newlyFinishedReply([reply("new", true)], [reply("earlier"), reply("new", true)]),
+  ).toBeNull();
 });
