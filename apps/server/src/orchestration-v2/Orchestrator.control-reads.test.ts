@@ -128,7 +128,6 @@ const claudeAdapter = {
   instanceId: claudeInstanceId,
   driver: ProviderDriverKind.make("claudeAgent"),
 } as ProviderAdapter.ProviderAdapter["Service"];
-// The one driver that takes no canonical role.
 const replayInstanceId = ProviderInstanceId.make("devReplay");
 const replayAdapter = {
   ...adapter,
@@ -3843,7 +3842,6 @@ it.effect(
         payload: { ...second.thread, autoState: { ...second.thread.autoState!, handoffs: 7 } },
       });
       const { agentSelection: _specialist, ...unselected } = request;
-      // An ad hoc child is the eighth handoff.
       yield* orchestrator.dispatch({
         ...unselected,
         commandId: CommandId.make("auto:ad-hoc-eighth"),
@@ -6958,7 +6956,6 @@ it.effect.each([
         (parent.thread.autoState ?? parent.thread.adHocAutoTally)?.handoffs,
         canonical ? 2 : 1,
       );
-      // A client built before ad hoc children requires `activeAgent` wherever `autoState` is.
       const shell = (yield* projections.getThreadShell(threadId))!;
       for (const autoState of [parent.thread.autoState, shell.autoState])
         yield* decodeBaseAutoState(yield* encodeAutoState(autoState ?? null));
@@ -7032,7 +7029,6 @@ it.effect("#803/AC-1 #800/AC-1 refuses an Auto delegation that records no one ch
       commandId: CommandId.make("ad-hoc-refused:accepted"),
       noCanonicalFit: NO_CANONICAL_FIT,
     });
-    // The same competence, spelled differently, on the same task is already at work.
     assert.include(
       yield* refusal({
         ...request,
@@ -7043,7 +7039,6 @@ it.effect("#803/AC-1 #800/AC-1 refuses an Auto delegation that records no one ch
     );
     assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 1);
 
-    // Ad hoc children alone spend the same budget of eight handoffs.
     const { thread } = yield* projections.getThreadRecords(threadId, []);
     yield* projections.apply({
       id: EventId.make("ad-hoc-refused:budget"),
