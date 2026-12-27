@@ -35,14 +35,48 @@ const reviewed = Effect.fnUntraced(function* (n: number) {
 it.effect("#704/AC-8 three heads are rounds 1 to 3, and a head asked again is no new round", () =>
   Effect.gen(function* () {
     const rounds = yield* ArgosRounds.ArgosRounds;
+    const judged = { verdict: "request-changes" as const, findings: open };
     assert.deepStrictEqual(yield* reviewed(1), { granted: true, round: 1 });
-    assert.deepStrictEqual(yield* reviewed(1), { granted: true, round: 1 });
+    assert.deepStrictEqual(yield* reviewed(1), { granted: true, round: 1, reviewed: judged });
     assert.deepStrictEqual(yield* reviewed(2), { granted: true, round: 2 });
     assert.deepStrictEqual(yield* reviewed(3), { granted: true, round: 3 });
-    assert.deepStrictEqual(yield* rounds.claim(head(1)), { granted: true, round: 1 });
+    assert.deepStrictEqual(yield* rounds.claim(head(1)), {
+      granted: true,
+      round: 1,
+      reviewed: judged,
+    });
     const status = yield* rounds.status(key);
     assert.deepStrictEqual([status.used, status.max, status.heads], [3, 3, ["h1", "h2", "h3"]]);
     assert.strictEqual(status.lastVerdict?.headSha, "h3");
+  }).pipe(Effect.provide(layer())),
+);
+
+it.effect(
+  "#834/AC-3 a claim on a head already judged returns its verdict and counts no round",
+  () =>
+    Effect.gen(function* () {
+      const rounds = yield* ArgosRounds.ArgosRounds;
+      for (const n of [1, 2, 3]) yield* reviewed(n);
+      // The budget is spent, and a head it already judged still gets its verdict back.
+      const again = yield* rounds.claim({ ...head(2), source: "codex" });
+      assert.deepStrictEqual(again, {
+        granted: true,
+        round: 2,
+        reviewed: { verdict: "request-changes", findings: open },
+      });
+      assert.strictEqual((yield* rounds.status(key)).used, 3);
+    }).pipe(Effect.provide(layer())),
+);
+
+it.effect("#834/AC-3 a head claimed but not yet published carries no verdict", () =>
+  Effect.gen(function* () {
+    const rounds = yield* ArgosRounds.ArgosRounds;
+    yield* reviewed(1);
+    yield* rounds.claim(head(2));
+    assert.deepStrictEqual(yield* rounds.claim({ ...head(2), source: "codex" }), {
+      granted: true,
+      round: 2,
+    });
   }).pipe(Effect.provide(layer())),
 );
 

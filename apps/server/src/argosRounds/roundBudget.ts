@@ -17,6 +17,13 @@ export const ArgosRound = Schema.Struct({
 });
 export type ArgosRound = typeof ArgosRound.Type;
 
+/** A verdict the budget already holds for a head. */
+export const Judged = Schema.Struct({
+  verdict: ArgosRound.fields.verdict,
+  findings: ArgosRound.fields.findings,
+});
+export type Judged = typeof Judged.Type;
+
 /** A person clearing the budget. */
 export interface RoundReset {
   readonly resetAt: string;
@@ -29,7 +36,12 @@ export interface BudgetRecord {
 }
 
 export type RoundGrant =
-  | { readonly granted: true; readonly round: number }
+  | {
+      readonly granted: true;
+      readonly round: number;
+      /** Set when the head already has a verdict: reuse it, and the round counts nothing new. */
+      readonly reviewed?: Judged | undefined;
+    }
   | {
       readonly granted: false;
       readonly lastHeadSha: string;
@@ -64,4 +76,10 @@ export const roundFor = (record: BudgetRecord, headSha: string): RoundGrant => {
 export const roundToSave = (record: BudgetRecord, round: ArgosRound): ArgosRound => {
   const first = counted(record).find((known) => known.headSha === round.headSha);
   return first === undefined ? round : { ...round, reviewedAt: first.reviewedAt };
+};
+
+/** The verdict published for `headSha` in the current budget, if it has one. */
+export const verdictOn = (record: BudgetRecord, headSha: string): Judged | undefined => {
+  const judged = counted(record).find((round) => round.headSha === headSha);
+  return judged === undefined ? undefined : { verdict: judged.verdict, findings: judged.findings };
 };

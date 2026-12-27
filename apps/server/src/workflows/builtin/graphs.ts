@@ -16,14 +16,21 @@ const when = (condition: string, ...steps: ReadonlyArray<Part>): Part => ({
 /** A node that ends the run when `condition` holds. */
 const stopWhen = (condition: string): Part => when(condition, { kind: "stop", name: condition });
 
-/** The review of one commit: a round of the budget, the route, each lens, and the verdict. */
+/**
+ * The review of one commit: its comparison with the last verdict's, a round of the budget, the
+ * route, each lens, and the verdict.
+ */
 const review = (at: string): ReadonlyArray<Part> => [
-  { kind: "step", name: `${at}/claim` },
+  { kind: "step", name: `${at}/compare` },
   when(
-    "há rodada no orçamento",
-    agent(`${at}/route`),
-    { repeat: "por lente", parallel: true, steps: [agent(`${at}/lens/{}`)] },
-    { kind: "step", name: `${at}/record` },
+    "o código mudou desde o último veredito",
+    { kind: "step", name: `${at}/claim` },
+    when(
+      "há rodada no orçamento e o commit não tem veredito",
+      agent(`${at}/route`),
+      { repeat: "por lente", parallel: true, steps: [agent(`${at}/lens/{}`)] },
+      { kind: "step", name: `${at}/record` },
+    ),
   ),
 ];
 
