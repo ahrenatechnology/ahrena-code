@@ -24,6 +24,7 @@ import {
   AUTO_VISIBLE_AGENTS,
   hasGoSignal,
 } from "./autoRouting.ts";
+import { AUTO_SKILL_NAMES, autoSkill } from "./autoSkills.ts";
 
 const decodeProposal = Schema.decodeUnknownSync(AutoCoordinationProposal);
 
@@ -43,6 +44,7 @@ describe("Auto's agent list", () => {
       AUTO_ROUTING_CRITERIA,
       autoCoordinationPrompt({ text: "a", attachments: [] }, []),
       autoInstructions("/root", "person-facing"),
+      ...AUTO_SKILL_NAMES.map(autoSkill),
     ])
       expect([...new Set(text.match(removed))]).toEqual([]);
   });
@@ -56,14 +58,15 @@ describe("Helios as a listed executor", () => {
     const rule =
       "Helios (AWS, Azure and Google Cloud design and diagnosis, Terraform, GitHub Actions workflows, delivery and releases) is a listed executor that takes that work directly when its card fits, with no execution brief and no coordinator.";
     expect(router).toContain(rule);
-    expect(instructions).toContain(rule);
+    expect(instructions).toContain(
+      "A listed executor such as Helios or Claudionor takes its work directly.",
+    );
   });
 
   it("#235/AC-1 scopes the execution-brief sentence to the unlisted implementers", () => {
     expect(instructions).toContain(
-      "If technical preparation for an unlisted implementer (Mnemosyne, Daedalus, Erodos) is missing",
+      "Mnemosyne, Daedalus and Erodos are not on the list: they take work only from an execution brief. When that brief is missing, delegate the preparation to Athena.",
     );
-    expect(instructions).toContain("listed executors such as Helios need none");
   });
 
   it("#235/AC-1 cards Helios as an executor, never as a coordinator", () => {
@@ -228,9 +231,7 @@ describe("Auto conversation mode", () => {
     expect(section).toContain("Recent conversation");
     expect(section).toContain("TTL de 60s, só no cliente");
     expect(prompt).toContain("the decisions reached in the conversation");
-    expect(autoInstructions("/root", "person-facing")).toContain(
-      "the decisions reached in this conversation",
-    );
+    expect(autoSkill("delegating")).toContain("the decisions reached in this conversation");
   });
 
   it("#482/AC-3 a question is not a short approval, even with a task awaiting the user", () => {
@@ -347,9 +348,12 @@ describe("Approval of a send Auto drafted", () => {
   });
 
   it("#601/AC-4 tells Auto to show a decision with the final text and ask once", () => {
+    expect(row6).toContain("show the decision together with the final text in one reply");
+    expect(autoInstructions("/root", "person-facing")).toContain(
+      "show the decision and the final text together and ask once",
+    );
     for (const text of [row6, autoInstructions("/root", "person-facing")]) {
       expect(text).toContain("```draft");
-      expect(text).toContain("show the decision together with the final text in one reply");
       expect(text).toContain("ask once");
     }
   });

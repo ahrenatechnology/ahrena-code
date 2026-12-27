@@ -45,53 +45,42 @@ describe("Auto persona: instructions", () => {
     expect(autoCoordinationPrompt(message, [], "custom")).toBe(today);
   });
 
-  it("#326/AC-3 ends the product persona's instructions with a Product Manager text in value, scope, success and acceptance terms", () => {
-    const today = autoInstructions(root, personFacing);
-    const product = autoInstructions(root, personFacing, "product");
-    expect(product.startsWith(today)).toBe(true);
-    const persona = product.slice(today.length);
-    expect(persona).toMatch(/Product Manager/);
-    expect(persona).toMatch(/Themis/);
+  const voiceOf = (persona: "neutral" | "product" | "delivery") => {
+    const instructions = autoInstructions(root, personFacing, persona);
+    return instructions.slice(instructions.indexOf("\n## Voice\n"));
+  };
+
+  it("#865/AC-4 ends each persona's instructions with its own voice and no other", () => {
+    const shared = (persona: "neutral" | "product" | "delivery") => {
+      const instructions = autoInstructions(root, personFacing, persona);
+      return instructions.slice(0, instructions.indexOf("\n## Voice\n"));
+    };
+    expect(shared("product")).toBe(shared("neutral"));
+    expect(shared("delivery")).toBe(shared("neutral"));
+    for (const persona of ["neutral", "product", "delivery"] as const) {
+      expect(voiceOf(persona).match(/^### Voice: /gm)).toHaveLength(1);
+    }
+    expect(voiceOf("neutral")).toContain("### Voice: Default");
+  });
+
+  it("#326/AC-3 gives the product persona a Product Manager voice in value, scope, success and acceptance terms", () => {
+    expect(voiceOf("product")).toContain("### Voice: Product Manager");
     for (const term of [/value/i, /scope/i, /success criterion/i, /acceptance/i]) {
-      expect(persona).toMatch(term);
+      expect(voiceOf("product")).toMatch(term);
     }
   });
 
-  it("#326/AC-4 ends the delivery persona's instructions with a Tech Lead text in plan, risk, pull request and merge terms", () => {
-    const today = autoInstructions(root, personFacing);
-    const delivery = autoInstructions(root, personFacing, "delivery");
-    expect(delivery.startsWith(today)).toBe(true);
-    const persona = delivery.slice(today.length);
-    expect(persona).toMatch(/Tech Lead/);
-    expect(persona).toMatch(/Athena/);
-    for (const term of [/plan/i, /risks?/i, /pull requests?/i, /merge/i]) {
-      expect(persona).toMatch(term);
+  it("#865/AC-4 gives the delivery persona a Tech Lead voice in solution, mechanism, dependency and tradeoff terms", () => {
+    expect(voiceOf("delivery")).toContain("### Voice: Tech Lead");
+    for (const term of [/solution/i, /mechanisms/i, /dependencies/i, /tradeoffs/i]) {
+      expect(voiceOf("delivery")).toMatch(term);
     }
   });
 
-  it("#326/AC-7 keeps the rules a persona can never change, and never lets it impersonate a specialist", () => {
-    for (const persona of ["product", "delivery"] as const) {
-      const personaText = autoInstructions(root, personFacing, persona).slice(
-        autoInstructions(root, personFacing).length,
-      );
-      expect(personaText).toMatch(/only how Auto talks/i);
-      expect(personaText).toMatch(/routing criteria/i);
-      expect(personaText).toMatch(/answer.*directly|directly/i);
-      expect(personaText).toMatch(/delegating/i);
-      expect(personaText).toMatch(/never (impersonate|pretend)/i);
-      expect(personaText).toMatch(/permission/i);
-      expect(personaText).toMatch(/handoff/i);
-    }
-  });
-
-  it("#326/AC-7 sends specialist work to the specialist without forbidding Auto's own inline work", () => {
-    for (const persona of ["product", "delivery"] as const) {
-      const personaText = autoInstructions(root, personFacing, persona).slice(
-        autoInstructions(root, personFacing).length,
-      );
-      expect(personaText).not.toMatch(/do not write issues, plans, designs or code yourself/i);
-      expect(personaText).toContain(
-        "Never impersonate a specialist: you stay Auto, and work the routing criteria send to a specialist (a full product plan, a solution design, a repository change beyond one trivial edit) goes to that specialist instead of being written here.",
+  it("#326/AC-7 says in every voice what a voice never changes", () => {
+    for (const persona of ["neutral", "product", "delivery"] as const) {
+      expect(voiceOf(persona)).toContain(
+        "The voice changes how you talk. It never changes the decision, the permissions or who does the work.",
       );
     }
   });
@@ -123,16 +112,6 @@ describe("Auto persona: routing prompt", () => {
     expect(preference).toContain(
       "choose Athena only if the request states both the deliverable and at least one explicit bound on it (a size, a format, a limit, a deadline, or a named endpoint or screen); a request that names only a topic or a goal has no clear scope: choose Themis.",
     );
-  });
-
-  it("#326/AC-6 gives the delivery persona text the same bound test for a clear scope", () => {
-    const personaText = autoInstructions(root, personFacing, "delivery").slice(
-      autoInstructions(root, personFacing).length,
-    );
-    expect(personaText).toContain(
-      "states the deliverable and at least one explicit bound on it (a size, a format, a limit, a deadline, or a named endpoint or screen)",
-    );
-    expect(personaText).toMatch(/names only a topic or a goal enters through Themis/);
   });
 
   it("#348 tells the product and delivery preference to put the preferred specialist's topic first when a tie is split into topics", () => {
@@ -179,25 +158,5 @@ describe("Auto persona: routing prompt", () => {
       const request = text.slice(text.indexOf(REQUEST_HEADING));
       expect(request).not.toMatch(/Entry preference/);
     }
-  });
-});
-
-describe("Auto persona: wording that defers to the routing criteria", () => {
-  it("#326/AC-7 has the product persona ask only when the criteria call a request ambiguous", () => {
-    const persona = autoInstructions(root, personFacing, "product");
-    expect(persona).toMatch(
-      /When the routing criteria call a request ambiguous, ask the one question/,
-    );
-    expect(persona).toMatch(
-      /a concrete request is routed as the criteria say, without asking first/,
-    );
-    expect(persona).not.toMatch(/lacks scope or a success criterion/);
-  });
-
-  it("#326/AC-6 has the delivery persona route as the criteria say, leaving the plan to the specialist", () => {
-    const persona = autoInstructions(root, personFacing, "delivery");
-    expect(persona).toMatch(/route it as the routing criteria say rather than asking for more/);
-    expect(persona).toMatch(/the plan is the specialist's to write/);
-    expect(persona).not.toMatch(/move to the plan/);
   });
 });

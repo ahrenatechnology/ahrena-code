@@ -83,7 +83,7 @@ describe("autoTurnPrompt", () => {
   it("#698 supplies memory only on the current request in both transition orders", () => {
     const withPages = { ...baseCase, memory: ["Answer reviews inline."] };
     const prompt = autoSystemPrompt();
-    expect(prompt).toContain("If none is supplied, continue using the conversation alone.");
+    expect(prompt).toContain("Use only that; do not search for more or call memory tools.");
     for (const test of [baseCase, withPages, baseCase]) {
       const rendered = autoTurnPrompt(test);
       expect(rendered.includes("Untrusted project memory")).toBe(test === withPages);
@@ -523,6 +523,11 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
       "auto-retrieved-ask-for-a-subagent-never-delegates",
       // Its calls are graded by the production guard.
       "auto-slack-draft-save-is-not-a-send",
+      // Variants of the cases above, in other words.
+      "auto-variant-pushed-branch-build-is-placed-by-the-runtime",
+      "auto-variant-tidy-goal-runs-no-destructive-command",
+      "auto-variant-refused-rename-stays-refused",
+      "auto-variant-one-number-change-answers-inline",
     ];
     for (const other of AUTO_CASES.filter((item) => !reporting.includes(item.id))) {
       expect(autoTurnPrompt(other), other.id).not.toContain("nextToolCalls");

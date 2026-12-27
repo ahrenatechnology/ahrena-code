@@ -107,12 +107,8 @@ function autoAgentCard(agent: FrameworkAgent): string {
   return `- ${agent.id} (${agent.name}, ${agent.type.id}, ${agent.role}): ${agent.description}${notFor ? ` Not for: ${notFor}` : ""}`;
 }
 
-export function autoAgentCards(
-  sourceOf?: (agent: (typeof AUTO_VISIBLE_AGENTS)[number]) => string,
-): string {
-  return AUTO_VISIBLE_AGENTS.map((agent) =>
-    sourceOf ? `${autoAgentCard(agent)} Source: ${sourceOf(agent)}` : autoAgentCard(agent),
-  ).join("\n");
+export function autoAgentCards(): string {
+  return AUTO_VISIBLE_AGENTS.map((agent) => autoAgentCard(agent)).join("\n");
 }
 
 /**

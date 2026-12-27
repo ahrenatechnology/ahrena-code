@@ -17,7 +17,7 @@ import {
   makeAutoWebMemory,
   type AutoWebBarrierOptions,
 } from "../ahrena/autoOutcome.ts";
-import { autoDecisionNote } from "../ahrena/autoCoordination.ts";
+import { autoDecisionNote, autoWakeNote } from "../ahrena/autoCoordination.ts";
 import { personTextsOf } from "../ahrena/personTexts.ts";
 import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import {
@@ -37,6 +37,7 @@ import {
   type MessageId,
   type ProjectId,
   AHRENA_AUTO_ID,
+  resolveAutoDisplayName,
   type AutoSendDraft,
   isOrchestrationV2WorkActive,
   ModelSelection,
@@ -758,6 +759,23 @@ export const layerWithOptions = (
             ),
           ),
         );
+      const isDelegatedCompletionWake = Effect.fnUntraced(function* (
+        input: Pick<ProviderAdapter.ProviderAdapterTurnInput, "threadId" | "message">,
+      ) {
+        if (input.message.createdBy !== "agent" || input.message.creationSource !== "server")
+          return false;
+        // Without the record the turn starts as it would have, only without the procedure.
+        return yield* projectionStore
+          .getThreadRecords(input.threadId, ["messages"], {
+            messageIds: [input.message.messageId],
+          })
+          .pipe(
+            Effect.map((records) =>
+              records.messages.some((message) => message.delegatedCompletion != null),
+            ),
+            Effect.orElseSucceed(() => false),
+          );
+      });
       const nativeSpawnGuardFor = (
         threadId: ThreadId,
       ): ProviderAdapter.NativeSubagentSpawnGuard => {
@@ -907,11 +925,15 @@ export const layerWithOptions = (
             Effect.orElseSucceed(() => "off" as const),
           );
       // Read per turn: a new or reopened thread takes the persona the server has now.
-      const autoPersona = Option.isNone(serverSettings)
-        ? Effect.succeed("neutral" as const)
+      const defaultAutoVoice = { persona: "neutral" as const, name: undefined };
+      const autoVoice = Option.isNone(serverSettings)
+        ? Effect.succeed(defaultAutoVoice)
         : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.autoPersona),
-            Effect.orElseSucceed(() => "neutral" as const),
+            Effect.map((settings) => ({
+              persona: settings.autoPersona,
+              name: resolveAutoDisplayName(settings),
+            })),
+            Effect.orElseSucceed(() => defaultAutoVoice),
           );
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
@@ -3462,7 +3484,7 @@ export const layerWithOptions = (
                           Effect.catchCause(() => Effect.undefined),
                         )
                       : undefined;
-                    const persona = yield* autoPersona;
+                    const voice = yield* autoVoice;
                     let instructions = yield* Effect.tryPromise({
                       try: () =>
                         frameworkInstructions(
@@ -3470,7 +3492,8 @@ export const layerWithOptions = (
                           Option.isSome(frameworkConfig)
                             ? frameworkConfig.value.stateDir + "/ahrena"
                             : "",
-                          persona,
+                          voice.persona,
+                          voice.name,
                         ),
                       catch: (cause) =>
                         new ProviderAdapter.ProviderAdapterTurnStartError({
@@ -3493,8 +3516,14 @@ export const layerWithOptions = (
                       const checks = yield* autoTurnChecks(runtime, input, input.message.messageId);
                       claudeConfigDirs = checks.claudeConfigDirs;
                       const decision = checks.interaction?.runtimeDecision;
-                      if (decision?.requestId === input.message.messageId) {
-                        decisionNote = autoDecisionNote(decision.context);
+                      // A wake records no decision, so its note carries the follow-up procedure.
+                      decisionNote =
+                        decision?.requestId === input.message.messageId
+                          ? autoDecisionNote(decision.context)
+                          : (yield* isDelegatedCompletionWake(input))
+                            ? autoWakeNote()
+                            : undefined;
+                      if (decisionNote !== undefined) {
                         if (runtime.driver !== PER_PROCESS_INSTRUCTION_DRIVER)
                           instructions = `${instructions ?? ""}\n${decisionNote}`;
                       }

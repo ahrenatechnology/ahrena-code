@@ -61,6 +61,13 @@ function makeJudge(options: BuiltinReadOptions) {
     checkout,
     scratchRoot(cwd, home, options.scratchRoot),
     attachmentsDir === undefined ? null : cleanRoot(realRoot(attachmentsDir), home),
+    // The read-only framework snapshot, beside the attachments, holds Auto's skills.
+    attachmentsDir === undefined
+      ? null
+      : cleanRoot(
+          realRoot(NodePath.join(NodePath.dirname(attachmentsDir), "ahrena", "framework")),
+          home,
+        ),
   ].filter((root): root is Root => root !== null);
   const privateRoots = privateReadRoots(options, home, checkout);
 
