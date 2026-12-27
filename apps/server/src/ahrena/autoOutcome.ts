@@ -345,7 +345,7 @@ export function isAutoSpecialistAction(
   if (item.type === "command_execution") {
     const command = unwrapShellInvocation(item.input) ?? item.input;
     if (privateCall("Bash", { command }, options)) return true;
-    if (answer !== undefined && readsCredentialFile(command)) return true;
+    if (answer !== undefined && readsCredentialFile(command, options)) return true;
     return answer === undefined
       ? !isAllowedAutoShellCommand(command, options)
       : isRefusedAnswer(judgeAnswerShell(command, options), answer.requestedOperationalAction);
@@ -1305,7 +1305,7 @@ export function makeAutoAnswerGuard(
     // A credential is never read on a direct answer, asked for or approved.
     if (
       SHELL_BUILTINS.has(shown.toolName)
-        ? readsCredentialFile(recordOf(shown.toolInput).command)
+        ? readsCredentialFile(recordOf(shown.toolInput).command, shell)
         : toolReadsCredentialFile(shown.toolName, shown.toolInput, shell)
     )
       return AUTO_ANSWER_REFUSAL;
