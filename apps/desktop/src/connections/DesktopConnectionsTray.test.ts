@@ -1,5 +1,6 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
+  type DesktopAwsState,
   type DesktopSsmState,
   type DesktopVpnAction,
   type DesktopVpnState,
@@ -16,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as DesktopAssets from "../app/DesktopAssets.ts";
+import * as DesktopAwsCloud from "../cloud/DesktopAwsCloud.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -92,6 +94,17 @@ const noTunnels: DesktopSsmState = {
   problem: null,
   storeUnreadable: false,
 };
+const awsMock = (sessions: DesktopAwsState["sessions"] = []) =>
+  Layer.mock(DesktopAwsCloud.DesktopAwsCloud, {
+    getState: Effect.succeed({
+      status: "idle" as const,
+      sessions,
+      outOfScope: [],
+      flow: null,
+      problem: null,
+    }),
+  });
+
 const ssmMock = (state: DesktopSsmState) =>
   Layer.mock(DesktopSsm.DesktopSsm, {
     getState: Effect.succeed(state),
@@ -141,6 +154,7 @@ it.effect(
                 Option.some({ ...DEFAULT_CLIENT_SETTINGS, localVpnIntegrationEnabled: enabled }),
               ),
             }),
+            awsMock(),
             ssmMock(noTunnels),
             Layer.mock(DesktopVpn.DesktopVpn, {
               getState: Effect.sync(() => state),
@@ -226,6 +240,7 @@ it.effect("logs only named fields when the tray menu cannot be built", () =>
               localVpnIntegrationEnabled: true,
             }),
           }),
+          awsMock(),
           ssmMock(noTunnels),
           Layer.mock(DesktopVpn.DesktopVpn, {
             getState: Effect.succeed<DesktopVpnState>({
@@ -292,6 +307,7 @@ const databaseState = (): DesktopSsmState =>
 const menuFor = (
   flags: { readonly vpn: boolean; readonly cloud: boolean },
   ssmState: DesktopSsmState,
+  awsSessions: DesktopAwsState["sessions"] = [],
 ) =>
   Effect.gen(function* () {
     native.buildError = null;
@@ -315,6 +331,7 @@ const menuFor = (
               cloudConnectionsEnabled: flags.cloud,
             }),
           }),
+          awsMock(awsSessions),
           ssmMock(ssmState),
           Layer.mock(DesktopVpn.DesktopVpn, {
             getState: Effect.succeed(readyState({ phase: "disconnected" })),
@@ -339,6 +356,38 @@ it.effect("#444/AC-4 lists each SSM connection in the tray without a way to stop
     const line = native.menu.find((item) => item.label === "Database: Stopped by you");
     assert.isFalse(line?.enabled);
     assert.isUndefined(line?.click);
+  }),
+);
+
+it.effect("#771/AC-4 takes the expired login's time from the session's cached end", () =>
+  Effect.gen(function* () {
+    const state = databaseState();
+    const failed: DesktopSsmState = {
+      ...state,
+      connections: state.connections.map((view) => ({
+        ...view,
+        state: "down",
+        lastError: {
+          reason: "sso-expired",
+          at: "1969-12-31T23:59:00.000Z",
+          exitCode: 255,
+          holder: null,
+          session: null,
+        },
+      })),
+    };
+    const labels = yield* menuFor({ vpn: false, cloud: true }, failed, [
+      {
+        id: "s1",
+        setup: { startUrl: "https://acme.awsapps.com/start", region: "us-east-1" },
+        status: "valid",
+        expiresAt: "1969-12-31T23:00:00.000Z",
+        profiles: [],
+        activeProfile: null,
+        problem: null,
+      },
+    ]);
+    assert.isTrue(labels.some((label) => label.startsWith("  AWS login expired at ")));
   }),
 );
 
@@ -445,6 +494,7 @@ const federatedFromTray = (port: number) =>
               localVpnIntegrationEnabled: true,
             }),
           }),
+          awsMock(),
           ssmMock(noTunnels),
           vpn.layer,
         ),

@@ -21,11 +21,15 @@ const ports: SsmConnectionView["ports"] = [
   { localPort: 18080, remotePort: 8080, label: "métricas", state: "responding" },
 ];
 const outside = ports.map((port) => ({ ...port, state: "outside-tunnel" as const }));
-const validSession: SsmSessionCell = { state: "valid", name: "acme", expiresAtTime: "22:02" };
+const validSession: SsmSessionCell = {
+  state: "valid",
+  name: "acme",
+  time: { phrase: "expires", atTime: "22:02" },
+};
 const expiredSession: SsmSessionCell = {
   state: "expired",
   name: "acme",
-  expired: { atTime: "03:10", span: "5 h" },
+  time: { phrase: "expired", atTime: "03:10" },
 };
 
 /** The wireframe's table of actions: what the desktop allows, with "Subir o túnel" kept for a session that needs no sign-in. */
@@ -102,16 +106,7 @@ const downExpired = connection({
   session: expiredSession,
   ports: outside,
   portsRead: null,
-  reason: {
-    kind: "sso-expired",
-    times: {
-      session: "acme",
-      expiredAtTime: "03:10",
-      expiredSpan: "5 h",
-      droppedAtTime: "03:11",
-    },
-    fromRecord: false,
-  },
+  reason: { kind: "sso-expired", session: "acme", expiredAtTime: "03:10" },
 });
 
 /** A machine the desktop read from machines.json: the connection card, with no edit and no remove. */
@@ -259,10 +254,19 @@ const stateCases: readonly StateCase[] = [
   },
   {
     label: "23b up, session about to expire",
-    view: view([connection({ session: { state: "expiring", name: "acme", span: "14 min" } })]),
+    view: view([
+      connection({
+        session: {
+          state: "expiring",
+          name: "acme",
+          span: "14 min",
+          time: { phrase: "expires", atTime: "08:09" },
+        },
+      }),
+    ]),
     texts: [
-      "Expira em 14 min",
-      "acme · o túnel cai junto",
+      "Expirando",
+      "acme · expira às 08:09",
       "A sessão AWS expira em 14 min",
       "O túnel cai junto. Entre agora e ele continua no ar.",
     ],
@@ -270,22 +274,28 @@ const stateCases: readonly StateCase[] = [
     absent: ["Entrar na AWS e subir o túnel"],
   },
   {
-    label: "24 down, SSO expirado",
+    label: "24 down, the AWS login expired",
     view: view([downExpired]),
     texts: [
       "Sem conexão",
       "sem conexão desde 03:11",
       "Fora",
       "desde 03:11 · nenhum processo do túnel",
-      "Expirada há 5 h",
+      "Expirada",
       "acme · expirou às 03:10",
       "Sem leitura",
-      "Túnel fora · SSO expirado há 5 h.",
-      "A sessão acme, que esta conexão usa, expirou às 03:10 e o túnel caiu às 03:11. Entre na AWS e o túnel sobe em seguida.",
+      "Login da AWS expirou às 03:10",
+      "A sessão acme não consegue mais gerar credenciais para esta conexão. Entre de novo e o túnel volta.",
       "Fora do túnel",
     ],
-    buttons: ["Entrar na AWS e subir o túnel", "Só entrar"],
-    absent: ["Subir o túnel", "Parar o túnel", "Reconectar"],
+    buttons: ["Entrar e reconectar"],
+    absent: [
+      "Entrar na AWS e subir o túnel",
+      "Só entrar",
+      "Subir o túnel",
+      "Parar o túnel",
+      "Reconectar",
+    ],
   },
   reasonCase(
     "25 down, port busy by a process (probe)",
@@ -306,14 +316,39 @@ const stateCases: readonly StateCase[] = [
     "A AWS diz que a máquina não está conectada ao SSM: ela pode estar desligada, parada ou sem rede. Ligue-a pelo console da AWS e tente de novo.",
     "de um padrão conhecido no registro desta execução",
   ]),
+  {
+    label: "25 failing, the login expired at no known time",
+    view: view([
+      connection({
+        ...downExpired,
+        session: { state: "expired", name: "acme", time: null },
+        reason: { kind: "sso-expired", session: "acme", expiredAtTime: null },
+        actions: actionsFor("down", expiredSession),
+      }),
+    ]),
+    texts: ["Login da AWS expirou", "Expirada", "acme"],
+    buttons: ["Entrar e reconectar"],
+    absent: ["Só entrar", "Tentar novamente"],
+  },
   reasonCase(
-    "25 failing, expired token in the record",
-    {
-      kind: "sso-expired",
-      times: null,
-      fromRecord: true,
-    },
-    ["Túnel fora · SSO expirado.", "de um padrão conhecido no registro desta execução"],
+    "25 failing, the ProxyCommand failed, above the last lines of the output",
+    { kind: "proxy-command-failed", outputTail: ["<host> is not reachable", "closed by <host>"] },
+    [
+      "Túnel fora · o ProxyCommand do SSH falhou.",
+      "O comando que abre o caminho pela AWS (ProxyCommand) terminou com erro antes de a conexão SSH começar. Veja as linhas abaixo e tente de novo; se repetir, rode o comando de subir no Terminal.",
+      "Últimas linhas da saída",
+      "<host> is not reachable closed by <host>",
+    ],
+  ),
+  reasonCase(
+    "25 failing, an unmatched exit code above the last lines of the output",
+    { kind: "exit-code", code: 1, outputTail: ["the start script stopped early"] },
+    [
+      "O comando saiu com o código 1.",
+      "Nenhum motivo conhecido apareceu. Os detalhes ficam no Diagnóstico.",
+      "Últimas linhas da saída",
+      "the start script stopped early",
+    ],
   ),
   reasonCase("25 failing, exit code", { kind: "exit-code", code: 2 }, [
     "O comando saiu com o código 2.",
@@ -338,7 +373,7 @@ const stateCases: readonly StateCase[] = [
       connection({
         state: "down",
         sinceTime: "03:11",
-        session: { state: "none", name: "acme" },
+        session: { state: "none", name: "acme", time: null },
         ports: outside,
         portsRead: null,
       }),
@@ -361,7 +396,7 @@ const stateCases: readonly StateCase[] = [
     texts: [
       "Subindo o túnel",
       "Subindo o túnel…",
-      "A sessão AWS vale até 22:02; agora a conexão abre.",
+      "Sessão AWS: Válida · expira às 22:02",
       "subindo o túnel",
       "verificando as portas",
       "0:16 de 3:00",
@@ -389,6 +424,7 @@ const stateCases: readonly StateCase[] = [
     ]),
     texts: [
       "Entrando na AWS…",
+      "Sessão AWS: Expirada · expirou às 03:10",
       "Aguardando você no navegador. Quando terminar, o túnel sobe sozinho.",
       "entrando na AWS",
       "ABCD-EFGH",
@@ -399,11 +435,8 @@ const stateCases: readonly StateCase[] = [
   {
     label: "26b sign-in not finished, nothing started",
     view: view([{ ...downExpired, signInNotFinished: true }]),
-    texts: [
-      "O login na AWS não terminou",
-      'O túnel não foi iniciado. Use "Entrar na AWS e subir o túnel" para tentar de novo.',
-    ],
-    buttons: ["Entrar na AWS e subir o túnel"],
+    texts: ["O login na AWS não terminou", "O túnel não foi iniciado. Tente entrar de novo."],
+    buttons: ["Entrar e reconectar"],
   },
   {
     label: "27 stopping",
@@ -460,7 +493,7 @@ const stateCases: readonly StateCase[] = [
         state: "stopped",
         sinceTime: "19:02",
         upSpan: null,
-        session: { state: "removed", name: "acme" },
+        session: { state: "removed", name: "acme", time: null },
         ports: outside,
       }),
     ]),
@@ -503,18 +536,54 @@ const stateCases: readonly StateCase[] = [
     buttons: ["Cancelar"],
   },
   {
-    label: "24 down, the session does not say when it expired",
+    label: "24 down, the check failed and keeps the last known time",
     view: view([
       connection({
         state: "down",
         sinceTime: "03:11",
         upSpan: null,
-        session: { state: "expired", name: "acme", expired: null },
+        session: {
+          state: "check-failed",
+          name: "acme",
+          time: { phrase: "last-known", atTime: "08:09" },
+        },
         ports: outside,
         portsRead: null,
       }),
     ]),
-    texts: ["Expirado", "acme"],
+    texts: ["Falha na verificação", "acme · última expiração conhecida 08:09"],
+    buttons: ["Entrar na AWS e subir o túnel"],
+  },
+  {
+    label: "23 signing in elsewhere, the last known time",
+    view: view([
+      connection({
+        state: "stopped",
+        session: {
+          state: "signing-in",
+          name: "acme",
+          time: { phrase: "last-known", atTime: "08:09" },
+        },
+        actions: { start: false, stop: false, reconnect: false, loginAndStart: true },
+      }),
+    ]),
+    texts: ["Aguardando você", "acme · última expiração conhecida 08:09"],
+    buttons: ["Entrar na AWS e subir o túnel"],
+  },
+  {
+    label: "23 the AWS CLI cannot be used",
+    view: view([
+      connection({
+        state: "stopped",
+        session: {
+          state: "unavailable",
+          name: "acme",
+          time: { phrase: "last-known", atTime: "08:09" },
+        },
+        actions: { start: false, stop: false, reconnect: false, loginAndStart: true },
+      }),
+    ]),
+    texts: ["AWS CLI indisponível", "acme · última expiração conhecida 08:09"],
     buttons: ["Entrar na AWS e subir o túnel"],
   },
   {
@@ -547,11 +616,11 @@ const stateCases: readonly StateCase[] = [
     texts: [
       "Staging DB",
       "Sem conexão",
-      "Expirada há 5 h",
+      "Expirada",
       "acme · expirou às 03:10",
-      "Túnel fora · SSO expirado há 5 h.",
+      "Login da AWS expirou às 03:10",
     ],
-    buttons: ["Entrar na AWS e subir o túnel", "Só entrar"],
+    buttons: ["Entrar e reconectar"],
     absent: ["Subir o túnel", "Parar o túnel", "Mais ações"],
   },
   {
@@ -563,7 +632,7 @@ const stateCases: readonly StateCase[] = [
           tunnelRunning: false,
           sinceTime: "03:11",
           upSpan: null,
-          session: { state: "none", name: "" },
+          session: { state: "none", name: "", time: null },
           portsRead: null,
           actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
         }),
@@ -581,7 +650,7 @@ const stateCases: readonly StateCase[] = [
           state: "down",
           tunnelRunning: false,
           upSpan: null,
-          session: { state: "removed", name: "gone" },
+          session: { state: "removed", name: "gone", time: null },
           portsRead: null,
           actions: { start: false, stop: false, reconnect: false, loginAndStart: false },
         }),
@@ -664,16 +733,7 @@ describe("SsmSettingsSection states", () => {
           tunnelRunning: true,
           tunnelEnded: true,
           portsRead: null,
-          reason: {
-            kind: "sso-expired",
-            times: {
-              session: "acme",
-              expiredAtTime: "03:10",
-              expiredSpan: "1 min",
-              droppedAtTime: "03:11",
-            },
-            fromRecord: false,
-          },
+          reason: { kind: "sso-expired", session: "acme", expiredAtTime: "03:10" },
           actions: { start: false, stop: true, reconnect: false, loginAndStart: true },
         }),
       ]),
@@ -912,7 +972,7 @@ describe("SsmSettingsSection stop and remove (states 29 and 40)", () => {
       view([], { machines: [{ ...machineDownExpired, stopBlockedBy: "machines-json" }] }),
     );
     await using _screen = screen;
-    const start = button("Entrar na AWS e subir o túnel");
+    const start = button("Entrar e reconectar");
     await expect.element(start).toBeDisabled();
     await userEvent.hover(start.element().parentElement as HTMLElement);
     await expect

@@ -36,8 +36,13 @@ export function useMachineAwsSessions(input: {
   readonly aws: {
     readonly state: DesktopAwsState | null;
     readonly actions: AwsSectionActions;
+    /** The clock and the finished sign-ins the SSM cards read the Mac's sessions by. */
+    readonly nowMs?: number;
+    readonly signedInAtMs?: ReadonlyMap<string, number>;
   };
   readonly machines: MachineAwsEnvironmentsSource;
+  /** When this Mac's tunnels last failed on an expired login, by session id. */
+  readonly loginFailures?: ReadonlyMap<string, number>;
 }): { readonly view: MachineAwsSessionsView; readonly actions: MachineAwsSessionsActions } {
   const { aws, machines } = input;
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
@@ -333,6 +338,9 @@ export function useMachineAwsSessions(input: {
     outcomes,
     dropped,
     nowMs,
+    sessionNowMs: aws.nowMs,
+    signedInAtMs: aws.signedInAtMs,
+    loginFailures: input.loginFailures,
     formatTime: (iso) => formatShortTimestamp(iso, timestampFormat),
   });
   return { view, actions };
