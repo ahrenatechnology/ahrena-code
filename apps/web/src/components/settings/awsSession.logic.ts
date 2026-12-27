@@ -33,8 +33,9 @@ export interface AwsSessionReading {
 }
 
 /**
- * A run's "login expired" holds until a sign-in of the session finishes after it. Only a sign-in seen
- * by this screen counts; one made in a terminal waits for the desktop to clear the error.
+ * A run's "login expired" holds until a sign-in of the session finishes after it. The desktop drops
+ * the error itself once a later probe reads the session valid; a sign-in seen here counts before that
+ * push arrives.
  */
 export const isLoginFailureLive = (
   failedAtMs: number | undefined,
