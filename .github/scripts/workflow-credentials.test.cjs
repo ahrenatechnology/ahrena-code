@@ -118,10 +118,13 @@ test("a fork preview is requested by a job that reads no secrets and checks out 
   assert.ok(!runsProjectCode(request), "request runs project code");
   assert.match(request, /^ {6}sha: \$\{\{ steps\.pin\.outputs\.sha \}\}$/m);
   const pinStep = steps(request).find((step) => step.startsWith("id: pin\n"));
-  assert.match(pinStep, /^ {8}if: steps\.authorize\.outputs\.authorized == 'true'$/m);
   assert.match(
     request,
-    /^ {4}if: github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)$/m,
+    /^ {4}if: github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\) \|\| startsWith\(github\.ref, 'refs\/tags\/mobile-preview-fork\/'\)$/m,
+  );
+  assert.match(
+    pinStep,
+    /^ {8}if: steps\.authorize\.outputs\.authorized == 'true' && startsWith\(github\.ref, 'refs\/tags\/mobile-preview-fork\/'\)$/m,
   );
 });
 
@@ -138,7 +141,7 @@ test("no workflow uses pull_request_target, which GitHub blocks on this public r
 });
 
 test("every fork preview job that reads a secret or runs the PR's code waits in the environment and builds the requested commit", () => {
-  const { request: _request, comment, ...gated } = forkPreview;
+  const { request: _request, isolate, comment, "release-ref": release, ...gated } = forkPreview;
   assert.deepEqual(Object.keys(gated), ["preview", "android-build", "ios-build"]);
   for (const [name, block] of Object.entries(gated)) {
     assert.match(block, /^ {4}needs: (?:request|\[request, preview\])$/m, name);
@@ -153,11 +156,19 @@ test("every fork preview job that reads a secret or runs the PR's code waits in 
     assert.match(jobSteps[0], /^name: Confirm the PR is still open\n/, name);
     assert.ok(jobSteps.findIndex((step) => /secrets\.|actions\/checkout/.test(step)) > 0, name);
   }
-  assert.match(gated.preview, /^ {4}if: needs\.request\.outputs\.sha != ''$/m);
+  assert.match(
+    gated.preview,
+    /^ {4}if: needs\.request\.outputs\.sha != '' && startsWith\(github\.ref, 'refs\/tags\/mobile-preview-fork\/'\)$/m,
+  );
   assert.doesNotMatch(comment, /secrets\.|^ +ref: |github\.event\.pull_request\.head/m);
+  for (const [name, block] of Object.entries({ isolate, release })) {
+    assert.doesNotMatch(block, /secrets\.|actions\/checkout|^ {4}environment:/m, name);
+    assert.ok(!runsProjectCode(block), `${name} runs project code`);
+  }
 });
 
-async function runPin(environment, sha = "a".repeat(40)) {
+async function runPin(environment, sha = "a".repeat(40), onMain = "behind") {
+  process.env.DEFAULT_BRANCH = "main";
   process.env.PR_NUMBER = "7";
   process.env.HEAD_SHA = sha;
   const outputs = {};
@@ -170,13 +181,23 @@ async function runPin(environment, sha = "a".repeat(40)) {
         if (!environment) throw Object.assign(new Error("missing"), { status: 404 });
         return { data: environment };
       },
-      rest: { issues: { createComment: async ({ body }) => written.comments.push(body) } },
+      rest: {
+        issues: { createComment: async ({ body }) => written.comments.push(body) },
+        repos: {
+          async compareCommitsWithBasehead({ basehead }) {
+            assert.equal(basehead, `main...${"d".repeat(40)}`);
+            return { data: { status: onMain } };
+          },
+        },
+      },
     },
     {
       repo: { owner: "example", repo: "app" },
       serverUrl: "https://github.example",
       runId: 99,
-      actor: "labeler",
+      actor: "github-actions[bot]",
+      ref: "refs/tags/mobile-preview-fork/98-1",
+      sha: "d".repeat(40),
     },
     {
       setFailed: (message) => (written.failed = message),
@@ -229,6 +250,15 @@ test("a fork preview request builds nothing unless the environment has required 
   );
   assert.deepEqual([noCommit.outputs, noCommit.comments], [{}, []]);
   assert.match(noCommit.failed, /no head commit/);
+  for (const status of ["ahead", "diverged"]) {
+    const offMain = await runPin(
+      { protection_rules: [{ type: "required_reviewers", reviewers: [{ type: "User" }] }] },
+      "a".repeat(40),
+      status,
+    );
+    assert.deepEqual([offMain.outputs, offMain.comments], [{}, []]);
+    assert.match(offMain.failed, /not a commit of main/);
+  }
 });
 
 const FORK_SHA = "b".repeat(40);
@@ -244,7 +274,10 @@ async function runAuthorize({
   pull = forkPull(),
   number = "7",
   sha = FORK_SHA,
+  actor = "labeler",
+  ref = "refs/heads/main",
 } = {}) {
+  process.env.ISOLATED_REF_PREFIX = "refs/tags/mobile-preview-fork/";
   process.env.PR_NUMBER = number;
   process.env.HEAD_SHA = sha;
   const outputs = {};
@@ -254,7 +287,7 @@ async function runAuthorize({
       rest: {
         repos: {
           async getCollaboratorPermissionLevel({ username }) {
-            assert.equal(username, "labeler");
+            assert.equal(username, actor);
             return { data: { permission } };
           },
         },
@@ -266,7 +299,7 @@ async function runAuthorize({
         },
       },
     },
-    { repo: { owner: "example", repo: "app" }, actor: "labeler" },
+    { repo: { owner: "example", repo: "app" }, actor, ref },
     {
       info() {},
       warning() {},
@@ -291,6 +324,92 @@ for (const [permission, authorized] of [
     assert.equal(outputs.pr_number, authorized === "true" ? "7" : undefined);
   });
 }
+
+test("#830 on the isolated tag, only the isolate job's dispatch skips the access check", async () => {
+  const tag = "refs/tags/mobile-preview-fork/98-1";
+  const fromIsolate = await runAuthorize({
+    actor: "github-actions[bot]",
+    ref: tag,
+    permission: "none",
+  });
+  assert.equal(fromIsolate.outputs.authorized, "true");
+  for (const ref of ["refs/heads/main", "refs/heads/other", "refs/tags/v1.0.0"]) {
+    const { outputs } = await runAuthorize({
+      actor: "github-actions[bot]",
+      ref,
+      permission: "none",
+    });
+    assert.equal(outputs.authorized, "false", ref);
+  }
+  const person = await runAuthorize({ actor: "reader", ref: tag, permission: "read" });
+  assert.equal(person.outputs.authorized, "false");
+  const stale = await runAuthorize({
+    actor: "github-actions[bot]",
+    ref: tag,
+    pull: forkPull({ head: { sha: "c".repeat(40), repo: { full_name: "someone/app" } } }),
+  });
+  assert.equal(stale.outputs.authorized, "false");
+});
+
+test("#830 the request on main tags main's commit under the isolated prefix and dispatches the build there", async () => {
+  const { isolate } = forkPreview;
+  assert.match(
+    isolate,
+    /^ {4}if: needs\.request\.outputs\.authorized == 'true' && github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)$/m,
+  );
+  assert.match(isolate, /^ {4}permissions:\n {6}contents: write\n {6}actions: write\n {4}steps:/m);
+  const script = steps(isolate)[0]
+    .split(/^ {10}script: \|\n/m)[1]
+    .replace(/^ {12}/gm, "");
+  const run = new (Object.getPrototypeOf(async () => {}).constructor)(
+    "github",
+    "context",
+    "core",
+    script,
+  );
+  assert.equal(/^ {10}ISOLATED_REF_PREFIX: (\S+)$/m.exec(isolate)[1], ISOLATED_REF_PREFIX);
+  process.env.ISOLATED_REF_PREFIX = ISOLATED_REF_PREFIX;
+  process.env.PR_NUMBER = "7";
+  process.env.HEAD_SHA = FORK_SHA;
+  const calls = [];
+  await run(
+    {
+      rest: { git: { createRef: async (params) => calls.push(["tag", params]) } },
+      request: async (route, params) => {
+        calls.push(["dispatch", route, params]);
+        return { data: undefined };
+      },
+    },
+    { repo: { owner: "example", repo: "app" }, runId: 98, runAttempt: 1, sha: "d".repeat(40) },
+    {
+      summary: {
+        addRaw() {
+          return this;
+        },
+        async write() {},
+      },
+    },
+  );
+  const ref = `${ISOLATED_REF_PREFIX}98-1`;
+  assert.deepEqual(calls, [
+    ["tag", { owner: "example", repo: "app", ref, sha: "d".repeat(40) }],
+    [
+      "dispatch",
+      "POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches",
+      {
+        owner: "example",
+        repo: "app",
+        workflow_id: "mobile-eas-preview-fork.yml",
+        ref,
+        inputs: { pr_number: "7", head_sha: FORK_SHA },
+      },
+    ],
+  ]);
+  assert.match(
+    forkPreview["release-ref"],
+    /^ {4}if: always\(\) && startsWith\(github\.ref, 'refs\/tags\/mobile-preview-fork\/'\)$/m,
+  );
+});
 
 test("a fork preview request builds nothing for a closed, same-repo or moved PR, or a malformed commit", async () => {
   for (const pull of [
@@ -520,4 +639,43 @@ test("#696 builds Windows ARM64 from pinned source in an isolated job", () => {
   assert.doesNotMatch(build, /secrets\.|environment:|contents: write/);
   assert.match(releaseJobs.desktop, /needs.memory-arm.outputs.digest/);
   assert.match(releaseJobs["memory-smoke"], /windows-11-arm/);
+});
+
+// #830: a run's cache token can write entries under the run's own ref, and runs on
+// main restore main's entries. So code from a fork never runs on a ref that can be
+// main: only on a tag under this prefix, which no trusted run restores from.
+const ISOLATED_REF_PREFIX = "refs/tags/mobile-preview-fork/";
+
+function triggers(text) {
+  const head = text.split(/^jobs:\n/m)[0].replace(/#.*$/gm, "");
+  const inline = /^on: (.+)$/m.exec(head)?.[1];
+  if (inline) return inline.replace(/[[\]\s]/g, "").split(",");
+  const block = /^on:\n((?:(?: {2}.*)?\n)+)/m.exec(head)?.[1] ?? "";
+  return Array.from(block.matchAll(/^ {2}([a-z_]+):/gm), (match) => match[1]);
+}
+
+test("#830 every job that runs fork code runs only on an isolated tag, never on a ref that can be main", () => {
+  const { readdirSync } = require("node:fs");
+  const dir = join(__dirname, "..", "workflows");
+  let checked = 0;
+  for (const file of readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
+    const text = readFileSync(join(dir, file), "utf8");
+    // A pull_request run writes caches under refs/pull/N/merge only.
+    if (triggers(text).every((name) => name === "pull_request")) continue;
+    for (const [name, block] of Object.entries(jobs(`workflows/${file}`))) {
+      if (!/^ +allow-unsafe-pr-checkout: true$/m.test(block)) continue;
+      checked += 1;
+      const condition = /^ {4}if: (.+)$/m.exec(block)?.[1] ?? "";
+      assert.ok(
+        condition.includes(`startsWith(github.ref, '${ISOLATED_REF_PREFIX}')`),
+        `${file} ${name} runs fork code on a run whose ref can be main, so it can write main's caches`,
+      );
+      assert.doesNotMatch(
+        condition,
+        /\|\|/,
+        `${file} ${name}: an alternative condition could let main through`,
+      );
+    }
+  }
+  assert.ok(checked >= 3, "the fork preview's build jobs are checked");
 });
