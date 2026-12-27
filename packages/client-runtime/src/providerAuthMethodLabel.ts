@@ -10,8 +10,6 @@ interface MethodWording {
   readonly changeAccount: string;
 }
 
-// Each phrase is a whole message: a label interpolated into "Sign in with …" reads wrong in
-// languages that need an article or different casing.
 const WORDINGS: ReadonlyMap<string, MethodWording> = new Map([
   [
     "chatgpt",
@@ -62,6 +60,11 @@ const WORDINGS: ReadonlyMap<string, MethodWording> = new Map([
     },
   ],
 ]);
+
+/** Whether the client words this method itself, so no label has to be built from its name. */
+export function hasProviderAuthMethodWording(method: Method): boolean {
+  return WORDINGS.has(method.id);
+}
 
 /** The method's own name: a select option, a menu item or a button. */
 export function readProviderAuthMethodLabel(method: Method, resolve: M = mSource): string {

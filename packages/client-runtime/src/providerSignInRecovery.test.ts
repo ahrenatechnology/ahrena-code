@@ -36,6 +36,26 @@ describe("readProviderSignInRecovery", () => {
     expect(recovery?.message).not.toContain("server wording");
   });
 
+  it.each([
+    ["chatgpt", "ChatGPT account", "Sign in with your ChatGPT account"],
+    ["claudeai", "Claude subscription", "Sign in with your Claude subscription"],
+  ])(
+    "#827 offers the known %s alternative without interpolating its label into a sentence",
+    (id, label, signIn) => {
+      const recovery = readProviderSignInRecovery({
+        phase: "failed",
+        failure: { ...failure, alternativeMethodId: id },
+        methods: [{ id, name: "server wording", description: null, type: "agent" }],
+      });
+
+      expect(recovery?.message).toBe(
+        "ChatGPT refused device-code sign-in for this account. Use the other sign-in option offered here, or turn on device-code sign-in in your ChatGPT security settings.",
+      );
+      expect(recovery?.message).not.toContain(label);
+      expect(recovery?.alternative).toEqual({ methodId: id, label: signIn });
+    },
+  );
+
   it("#812/AC-2 falls back to the server's name for a method it does not know", () => {
     expect(
       readProviderSignInRecovery({

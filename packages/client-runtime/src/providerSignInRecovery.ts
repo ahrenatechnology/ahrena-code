@@ -2,7 +2,10 @@ import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { ProviderAuthState } from "@t3tools/contracts";
 
-import { readProviderAuthMethodLabel } from "./providerAuthMethodLabel.ts";
+import {
+  hasProviderAuthMethodWording,
+  readProviderSignInWithLabel,
+} from "./providerAuthMethodLabel.ts";
 
 export interface ProviderSignInRecovery {
   readonly message: string;
@@ -40,11 +43,20 @@ export function readProviderSignInRecovery(
       alternative: { methodId: method.id, label: resolve(msg("Use API key")) },
     };
   }
-  const label = readProviderAuthMethodLabel(method, resolve);
+  if (hasProviderAuthMethodWording(method)) {
+    return {
+      message: resolve(
+        msg(
+          "ChatGPT refused device-code sign-in for this account. Use the other sign-in option offered here, or turn on device-code sign-in in your ChatGPT security settings.",
+        ),
+      ),
+      alternative: { methodId: method.id, label: readProviderSignInWithLabel(method, resolve) },
+    };
+  }
   return {
     message: resolve(
-      msg`ChatGPT refused device-code sign-in for this account. Sign in with ${{ method: label }} instead, or turn on device-code sign-in in your ChatGPT security settings.`,
+      msg`ChatGPT refused device-code sign-in for this account. Sign in with ${{ method: method.name }} instead, or turn on device-code sign-in in your ChatGPT security settings.`,
     ),
-    alternative: { methodId: method.id, label: resolve(msg`Use ${{ method: label }}`) },
+    alternative: { methodId: method.id, label: resolve(msg`Use ${{ method: method.name }}`) },
   };
 }

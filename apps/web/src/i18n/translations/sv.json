@@ -17988,6 +17988,7 @@
   "2a5148717b8d6446": ["Använd ", ["method"]],
   "293ec61af661ef32": "ChatGPT nekade inloggning med enhetskod för det här kontot. Logga in med en API-nyckel i stället, eller aktivera inloggning med enhetskod i säkerhetsinställningarna för ChatGPT.",
   "bf39449557e29fba": "Använd API-nyckel",
+  "f729e786a960284c": "ChatGPT nekade inloggning med enhetskod för det här kontot. Använd det andra inloggningsalternativet som visas här eller aktivera inloggning med enhetskod i säkerhetsinställningarna för ChatGPT.",
   "1740c3938dd7faa9": "Hur många överhoppade körningar varje arbetsflöde behåller i sin historik. Äldre överhoppade körningar tas bort; körningar som gjorde något behålls alltid.",
   "a8db80235fa5f820": "Återställ antal sparade överhoppade körningar till standard",
   "b02798098387a77e": "Sparade överhoppade körningar",
