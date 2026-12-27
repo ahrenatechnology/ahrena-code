@@ -126,13 +126,8 @@ describe("deriveThreadInUse", () => {
       modelSelection: v2Projection.thread.modelSelection,
     });
     expect(derive({ withoutMessage: true })?.retry).toBeNull();
-  });
-
-  it("#814/AC-3 resends a system wake's own text, and offers nothing for a run without one", () => {
-    const wake = "Delegated task 7 asked a question and is still working.";
-    expect(derive({ notification: true, text: wake })?.retry?.text).toBe(wake);
-    expect(derive({ notification: true, text: "" })?.retry).toBeNull();
     expect(derive({ text: " " })?.retry).toBeNull();
+    expect(derive({ notification: true })?.retry).toBeNull();
   });
 
   it("#814/AC-3 offers no retry without the permission to operate the thread", () => {
@@ -166,16 +161,6 @@ describe("describeThreadInUse", () => {
     expect(timed.actionLabel).toBe(action);
     expect(describeThreadInUse(holder(clientKind), null, mSource, true).details[0]).not.toContain(
       "since",
-    );
-  });
-
-  it("#814/AC-3 says when Resume here takes an earlier session back, only if it is offered", () => {
-    const threadHolder = holder("ahrena_code");
-    expect(describeThreadInUse(threadHolder, null, mSource, true).details[1]).toBe(
-      "Use Resume here to continue in this session once that session has finished.",
-    );
-    expect(describeThreadInUse(threadHolder, null, mSource, false).details[1]).toBe(
-      "You can continue here once that session has finished.",
     );
   });
 

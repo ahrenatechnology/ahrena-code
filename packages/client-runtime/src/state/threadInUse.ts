@@ -61,6 +61,9 @@ export function deriveThreadInUse(
   if (
     !canOperate ||
     message === undefined ||
+    // A client turn cannot carry these, so resending a wake could deliver it twice.
+    message.delegatedCompletion !== undefined ||
+    message.notification !== undefined ||
     (message.text.trim().length === 0 && message.attachments.length === 0)
   ) {
     return { holder, retry: null };
