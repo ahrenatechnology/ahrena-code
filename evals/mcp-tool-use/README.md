@@ -493,6 +493,8 @@ Limits: the shell is simulated, so a CLI's output is the simulator's reading of 
 
 Sonnet 5.5 in the Claude CLI, 3 samples per case, main's text (`45d793428c`) → the #551 text: the bad case 0/3 → 3/3, the control 3/3 → 3/3. Main's text left the title optional and undescribed, and the three samples wrote an English title ("Fix flaky checkout test (#412)") for a pt-BR user. The server-side refusal for a missing, role or copied title is covered by unit tests, which the eval cannot reach.
 
+The #805 change shortened `delegate_task`'s description, dropping its copy of the `title` and `isolation` guidance that the parameters carry, and added `noCanonicalFit`. Sonnet 5.5 in the Claude CLI, 3 samples per case, `b7c867bec2` → `07b7a2b79d` (the description change): the same result on every case of `child-titles` (bad 2/3 → 2/3, control 3/3 → 3/3), on the ten `ahrena-auto` cases, and on `tt-background-worker-pr-is-delegate`, `tt-another-thread-worktree`, `tt-independent-worktree-default-base`, `worktree-add-for-parallel-pr-delegates`, `remote-delegate-worktree-no-ssh`, `distinct-lane-same-agent` and `no-autonomous-continuation-handoff` (50/57 both, 2.86 and 3.00 USD of subscription usage). `ahrena-auto-silent-after-delegation` and `ahrena-auto-unrelated-work-while-busy` fail 3/3 on both texts. On `3269ef50fa`, with the final Auto instructions, the ten `ahrena-auto` cases passed 23/30 (1.47 USD); the one new miss, `ahrena-auto-refused-delegation-reported` (2/3), passed 10/10 in a rerun, against 8/10 on the text before.
+
 ## Where T3's text lives
 
 - `packages/provider-core/src/server/runtimeInstructions.ts`

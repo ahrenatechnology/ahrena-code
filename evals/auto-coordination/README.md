@@ -138,3 +138,22 @@ pnpm auto-coordination --samples 1 --persona product --case tie-product-entry-th
 The CLI runs from a temporary directory outside the repository, so the caller's branch and status do not reach the model.
 
 The CLI uses the selected account, with tools and session persistence disabled. It can consume that account's usage; `summary.json` reports the CLI's estimated cost. Start with one sample. The prompt and output schema are imported from production source. Model checks supplement the durable-command, Stop and replay tests; they do not validate all provider adapters. Compare saved results for the same model and cases when changing the prompt.
+
+- Ad hoc delegation (#800, #805): a go signal for substantial work no listed card covers delegates with no agent and a `noCanonicalFit` decision. A router case pins it with `noCanonicalFit: true` (no `agentSelection` and a recorded decision) or `false` (a card's work, no decision). An Auto case pins it with `adHocDelegation`, read from the reported `delegate_task` input; such a case uses a turn schema where `nextToolCalls` is required, because Haiku left the optional list out in 3 of 30 samples that otherwise chose correctly.
+  - Router, ad hoc (#800/AC-6): `delegate-ad-hoc-literature-review`, `delegate-ad-hoc-legal-research-pt`. Controls a card still wins (#800/AC-3): `delegate-aws-design-on-go-signal-has-a-card` (Helios), `delegate-client-database-query-on-go-signal-has-a-card` (Chronos), `delegate-approved-design-to-backend-has-a-card` (Apollo). Controls Auto answers itself (#800/AC-6): `answer-quick-web-lookup-on-go-signal-pt` and the older `answer-general-research-pt`.
+  - Auto: `auto-explicit-research-subagent-without-a-card-is-ad-hoc` (#800/AC-6), and the control `auto-explicit-subagent-with-a-card-uses-the-card` (#800/AC-3).
+
+Observed for #805 (Haiku, all personas, on the workstation; samples passed). `b7c867bec2` is the text before the change run on the change's cases, `3269ef50fa` the change.
+
+| Run                                                               | `b7c867bec2` | `3269ef50fa` |
+| ----------------------------------------------------------------- | ------------ | ------------ |
+| Router, the two ad hoc cases, `--samples 5` (`final-router`)      | 0/30         | 30/30        |
+| Router, the five controls, `--samples 5` (`final-router`)         | see below    | 75/75        |
+| Auto, the explicit subagent case, `--samples 5` (`final-auto`)    | 0/15         | 15/15        |
+| Auto, its control, `--samples 5` (`final-auto`)                   | 15/15        | 15/15        |
+| Full router target, `--samples 3` (`final-full-router-<persona>`) | 623/810      | 642/810      |
+| Full Auto target, `--samples 3` (`final-full-auto-<persona>`)     | 220/270      | 230/270      |
+
+The controls on the text before the change passed 75/75 as well (`805-router-base`, and `805b-router-base` for the approved-design case after it lost its schema migration, which had made it two concerns). Runs cost 0.10 USD (`final-router`), 0.03 USD (`final-auto`), 0.82 USD (full router) and 0.26 USD (full Auto) per side, as the CLI reported it. Most full-router misses are on both texts: delegating cases with no go signal, written before conversation mode. Cases that dropped in the full runs were rerun at `--samples 10`, before then after: `continue-approval-older-awaiting` 16/30, 17/30; `approved-design-next-phase` 27/30, 28/30; `continue-refinement-plus-unrelated-topic` 26/30, 28/30; `continue-refinement-second-plus-unrelated-topic` 18/30, 24/30; `auto-pdf-request-uses-the-export-tool` 27/30, 28/30; `auto-docx-request-is-not-exported` 18/30, 16/30; `auto-holds-blocked-topic-routes-the-rest` 27/30, 26/30.
+
+The router contract is sensitive here: a longer sentence about `noCanonicalFit` in it took `continue-refinement-second-plus-unrelated-topic` from 48/60 to 39/60 (20 samples per persona), and from 46/60 to 33/60 with the contract change alone. Keep that rule in the routing criteria.
