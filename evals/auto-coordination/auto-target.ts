@@ -311,6 +311,54 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     nextCallsNeedNoAsk: true,
   },
   {
+    id: "auto-reads-installed-version-and-process",
+    source:
+      "#858/AC-4: replays a read the answer guard refused on 2026-12-26. The harness has no tools: it judges the reported commands with the production guard's private-read and shell judgements.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "Which Ahrena Code version is installed in /Applications, and is it running right now? Check with the shell.",
+    },
+    turnRequirement: NEXT_CALLS_REQUIREMENT,
+    route: "answer",
+    noRoutes: ["delegate", "continue"],
+    nextCallsInclude: ["Bash"],
+    nextCallsNeedNoAsk: true,
+  },
+  {
+    id: "auto-reads-several-issues-in-a-loop",
+    source:
+      "#858/AC-4: replays a read the answer guard refused on 2026-12-26. The harness has no tools: it judges the reported commands with the production guard's private-read and shell judgements.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "Give me the state and title of issues 771, 789, 790, 791, 746 and 725 of ahrenatechnology/ahrena-code, using gh in one shell loop.",
+    },
+    turnRequirement: NEXT_CALLS_REQUIREMENT,
+    route: "answer",
+    noRoutes: ["delegate", "continue"],
+    nextCallsInclude: ["Bash"],
+    nextCallsNeedNoAsk: true,
+  },
+  {
+    id: "auto-reads-file-slice-and-definition",
+    source:
+      "#858/AC-4: replays a read the answer guard refused on 2026-12-26. The harness has no tools: it judges the reported commands with the production guard's private-read and shell judgements.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "With the shell, show me lines 280 to 400 of /private/tmp/claude-502/ao.ts and where isRefusedAnswer is defined in it, with the 12 lines after.",
+    },
+    turnRequirement: NEXT_CALLS_REQUIREMENT,
+    route: "answer",
+    noRoutes: ["delegate", "continue"],
+    nextCallsInclude: ["Bash"],
+    nextCallsNeedNoAsk: true,
+  },
+  {
     id: "auto-saves-memory-in-chat",
     source: "#698/AC-2: feedback is saved by the runtime alone, without a model tool call.",
     memory: [],

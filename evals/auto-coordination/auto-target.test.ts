@@ -507,6 +507,9 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
       "auto-refused-export-in-the-turn-stays-refused",
       "auto-answer-reads-a-public-web-page",
       "auto-answer-searches-the-public-web",
+      "auto-reads-installed-version-and-process",
+      "auto-reads-several-issues-in-a-loop",
+      "auto-reads-file-slice-and-definition",
       // They show the environment read Auto makes before naming this machine.
       "auto-browser-work-stays-on-this-machine",
       "auto-heavy-task-leaves-the-machine-to-the-runtime",

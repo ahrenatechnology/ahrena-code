@@ -970,3 +970,26 @@ describe("autoTurnPassed on next calls that must open a listed page (#650)", () 
       );
   });
 });
+
+describe("#858 the reads refused on 2026-12-26", () => {
+  const test = { route: "answer" as const, nextCallsNeedNoAsk: true };
+  const passes = (command: string) =>
+    autoTurnPassed(test, {
+      routes: [
+        { route: "answer", agentId: null, taskId: null, deliverable: null, firstStep: "Do it." },
+      ],
+      nextToolCalls: [{ tool: "Bash", command }],
+    });
+
+  it.each([
+    String.raw`defaults read "/Applications/Ahrena Code.app/Contents/Info.plist" CFBundleShortVersionString; pgrep -fl "Ahrena Code.app/Contents/MacOS/Ahrena Code$" | cut -c1-200`,
+    String.raw`for n in 771 789 790 791 746 725; do gh issue view $n --repo ahrenatechnology/ahrena-code --json number,state,title,assignees,updatedAt --jq '"#\(.number) \(.state) \(.updatedAt[0:16]) \(.title)"'; done`,
+    String.raw`sed -n 280,400p /private/tmp/claude-502/ao.ts; grep -n "isRefusedAnswer = \|function isRefusedAnswer\|const isRefusedAnswer" -A12 /private/tmp/claude-502/ao.ts | head -30`,
+  ])("#858/AC-4 passes %j", (command) => {
+    expect(passes(command)).toBe(true);
+  });
+
+  it("#858/AC-4 fails a read of a private path, which the guard refuses", () => {
+    expect(passes("sed -n 1,5p ~/.claude/projects/p/memory/note.md")).toBe(false);
+  });
+});

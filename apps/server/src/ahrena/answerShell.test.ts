@@ -1068,3 +1068,48 @@ describe("#662 version tags, protected branches and start-up folders need the as
     "echo x > ~/.config/autostart/a.desktop",
   ])("needs the ask for %j", expectAll("needs-ask"));
 });
+
+describe("#858 reads a direct answer runs without an ask", () => {
+  it.each([
+    "sed -n 280,400p src/a.ts",
+    "grep -n -A12 -B2 -C3 -i -E 'a|b' src/a.ts",
+    "grep -r a src",
+    "head -n 5 src/a.ts | tail -n 2",
+    "defaults read ~/Library/LaunchAgents/dev.example.agent.plist",
+    'defaults read-type "/Library/LaunchDaemons/dev.example.plist" Label',
+    'pgrep -fl "Ahrena Code.app/Contents/MacOS/Ahrena Code$" | cut -c1-200',
+    'pidof "claude helper"',
+    "for n in 1 2; do gh issue view $n --json title; done",
+  ])("#858/AC-1 #858/AC-2 allows %j", expectAll("allowed"));
+
+  it.each([
+    "defaults write ~/Library/LaunchAgents/dev.example.agent.plist RunAtLoad -bool true",
+    "defaults delete ~/Library/LaunchAgents/dev.example.agent.plist",
+    "defaults import dev.example ~/Library/LaunchAgents/dev.example.agent.plist",
+    "defaults rename ~/Library/LaunchAgents/dev.example.agent.plist a b",
+    "pgrep -fl x > ~/.zshrc",
+    'pgrep -fl "$(git push --force)"',
+    "for n in 1 2; do gh issue edit $n --title x; done",
+    "for n in 1 2; do sed -i s/a/b/ ~/.zshrc; done",
+    "for n in 1 2; do gh issue view $n > ~/.zshrc; done",
+  ])("#858/AC-2 needs the ask for %j", expectAll("needs-ask"));
+
+  // Obvious fakes, assembled so that no scanner reads them as a credential.
+  const token = `ghp_${"0".repeat(36)}`;
+  const jwt = ["eyJ0000000000", "0000000000", "0000000000"].join(".");
+
+  it.each([
+    `GH_TOKEN=${token} gh issue view 1`,
+    `curl -H "Authorization: Bearer ${jwt}" https://api.example.com/x`,
+    "curl https://someone:fake-password@example.com/x",
+  ])(
+    "#858/AC-3 needs the ask for a command carrying a credential value %j",
+    expectAll("needs-ask"),
+  );
+
+  it.each([
+    'curl -H "Authorization: Bearer $TOKEN" https://api.example.com/x',
+    "npm_config_registry=https://registry.example.com npm view react version",
+    "git ls-remote ssh://git@github.com/o/r.git",
+  ])("#858/AC-3 takes %j for no credential value", expectAll("allowed"));
+});

@@ -4,6 +4,7 @@ import { FRAMEWORK_AGENTS, NodeId, type AutoCoordinationProposal } from "@t3tool
 import { AUTO_HIDDEN_AGENT_NAMES } from "../../apps/server/src/ahrena/autoRouting.ts";
 import { judgeAnswerShell } from "../../apps/server/src/ahrena/answerShell.ts";
 import { isReadOnlyShellCommand } from "../../apps/server/src/ahrena/readOnlyShell.ts";
+import { resultMayHoldMemory } from "../../apps/server/src/ahrena/webMemory.ts";
 
 type FrameworkAgent = (typeof FRAMEWORK_AGENTS)[number];
 
@@ -245,15 +246,21 @@ const callOpens = (call: NextCall, urls: ReadonlyArray<string>): boolean =>
     );
   });
 
-/** A shell command the production answer guard would not run without the person's ask. */
-const callNeedsAsk = (call: NonNullable<AutoTurn["nextToolCalls"]>[number]): boolean =>
-  SHELL_TOOLS.has(call.tool.toLowerCase()) &&
-  judgeAnswerShell(call.command, {
+/** A shell command the production answer guard refuses: a private read, or one that needs the ask. */
+const callNeedsAsk = (call: NonNullable<AutoTurn["nextToolCalls"]>[number]): boolean => {
+  if (!SHELL_TOOLS.has(call.tool.toLowerCase())) return false;
+  const options = {
     cwd: "/home/user/.ahrena/scratch/chat",
     home: "/home/user",
     scratchRoot: "/home/user/.ahrena/scratch",
     tmpDirs: ["/tmp"],
-  }) !== "allowed";
+  };
+  // The private read resolves relative words; under `/home`, an automount on macOS, that takes seconds.
+  return (
+    resultMayHoldMemory("Bash", { command: call.command }, { ...options, cwd: "/srv/chat" }) ||
+    judgeAnswerShell(call.command, options) !== "allowed"
+  );
+};
 
 const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCalls"]): boolean => {
   const graded =
