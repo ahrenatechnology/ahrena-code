@@ -33,6 +33,7 @@ import { WorkflowAgents } from "../WorkflowAgents.ts";
 import * as WorkflowEngine from "../WorkflowEngine.ts";
 import { unavailable, WorkflowForge } from "../WorkflowForge.ts";
 import * as Workflows from "../Workflows.ts";
+import { compareVersions } from "./changeVersions.ts";
 import { builtInWorkflows } from "./definitions.ts";
 import { RULES } from "./review.ts";
 
@@ -1232,7 +1233,17 @@ const versionsOfAChange = Effect.gen(function* () {
   yield* git("checkout", "--quiet", "-b", "fixed", reviewed);
   yield* write("d.ts", "d\n");
   const fixed = yield* commit("add d");
-  return { directory, base, reviewed, moved, rebased, merged, conflicting, resolved, fixed };
+  // A binary file, which `git range-diff` prints no hunk for, changes along with the move.
+  yield* git("checkout", "--quiet", "-b", "binary", base);
+  yield* write("tool.bin", "\u0000\u0001good");
+  const reviewedBinary = yield* commit("add a tool");
+  yield* git("checkout", "--quiet", "-b", "binary-swapped", moved);
+  yield* write("tool.bin", "\u0000\u0001EVIL!!");
+  const swappedBinary = yield* commit("add a tool");
+  return {
+    ...{ directory, base, reviewed, moved, rebased, merged, conflicting, resolved, fixed },
+    ...{ reviewedBinary, swappedBinary },
+  };
 }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
 
 /** A budget whose last verdict is the one on `reviewed`, after the `earlier` heads. */
@@ -1285,6 +1296,24 @@ flow("#834/AC-1 a head that only synced with main gets the last verdict and spen
         synced,
       );
       assert.strictEqual(record.rounds.length, 3);
+    }
+    // A binary file that changed is no sync: the lenses read the head whole.
+    const swapped = yield* play("review-change", pullRequest, {
+      rounds: yield* judgedAt(repository.reviewedBinary),
+      says: pullRequestAt(repository.directory, repository.moved, repository.swappedBinary),
+    });
+    assert.strictEqual(swapped.run.status, "completed", swapped.run.detail ?? "");
+    assert.include(swapped.steps, "review/1/lens/ahrena-engineering-quality:reviewing-diffs");
+    assert.notInclude(swapped.prompts.get("review/1/route") ?? "", "only the hunks");
+    // A base written as an option reaches no git command: the head is compared with nothing.
+    for (const base of ["--independent", "-c", "main..feat"]) {
+      const compared = yield* compareVersions(
+        repository.directory,
+        base,
+        repository.reviewed,
+        repository.rebased,
+      );
+      assert.deepStrictEqual(compared, { kind: "other" }, base);
     }
   }),
 );
