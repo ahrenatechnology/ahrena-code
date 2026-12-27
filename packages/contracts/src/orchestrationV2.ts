@@ -1083,6 +1083,31 @@ export const AutoCoordinationRouterOutput = Schema.Struct({
 });
 export type AutoCoordinationRouterOutput = typeof AutoCoordinationRouterOutput.Type;
 
+/** The four answers of the card a held call raises. Clients label them; none names an agent. */
+export const AutoGuardHoldAnswer = Schema.Literals([
+  "do-it",
+  "hand-to-specialist",
+  "dont-do-it",
+  "other",
+]);
+export type AutoGuardHoldAnswer = typeof AutoGuardHoldAnswer.Type;
+
+/** A call the direct-answer guard refused that the person may still approve. */
+export const AutoGuardHold = Schema.Struct({
+  toolName: TrimmedNonEmptyString,
+  toolInput: Schema.Json,
+  /** Of the tool name and the input; an approval names it. */
+  fingerprint: TrimmedNonEmptyString,
+  kind: Schema.Literals(["action", "agent", "thread"]),
+  description: Schema.String,
+  answer: Schema.optional(AutoGuardHoldAnswer),
+});
+export type AutoGuardHold = typeof AutoGuardHold.Type;
+
+/** The one call the person approved on the card. Set from their click, never from text Auto read. */
+export const AutoApprovedCall = Schema.Struct({ fingerprint: TrimmedNonEmptyString });
+export type AutoApprovedCall = typeof AutoApprovedCall.Type;
+
 const AutoRuntimeDecision = Schema.Struct({
   requestId: MessageId,
   action: Schema.Literals(["answer", "consult", "continue", "delegate", "blocked"]),
@@ -1091,14 +1116,16 @@ const AutoRuntimeDecision = Schema.Struct({
   sendDraft: Schema.optional(AutoSendDraft),
   requestedThreadSend: Schema.optional(Schema.Literal(true)),
   requestedOperationalAction: Schema.optional(Schema.Literal(true)),
+  approvedCall: Schema.optional(AutoApprovedCall),
 });
 
-const AutoSpecialistInteraction = Schema.Struct({
+export const OrchestrationV2AutoSpecialistInteraction = Schema.Struct({
   runtimeDecision: Schema.optional(AutoRuntimeDecision),
   taskId: NodeId,
   kind: Schema.Literals(["handoff", "followup", "status", "result"]),
   workPending: Schema.optional(Schema.Literal(true)),
   resolution: Schema.optional(Schema.Literals(["coordination", "blocked"])),
+  guardHold: Schema.optional(AutoGuardHold),
 });
 
 export const OrchestrationV2ProviderRecoveryRecord = Schema.Struct({
@@ -1146,7 +1173,7 @@ export const OrchestrationV2Run = Schema.Struct({
   providerThreadId: Schema.NullOr(ProviderThreadId),
   userMessageId: MessageId,
   providerRecovery: Schema.optional(OrchestrationV2ProviderRecoveryRecord),
-  autoSpecialistInteraction: Schema.optional(AutoSpecialistInteraction),
+  autoSpecialistInteraction: Schema.optional(OrchestrationV2AutoSpecialistInteraction),
   rootNodeId: Schema.NullOr(NodeId),
   activeAttemptId: Schema.NullOr(RunAttemptId),
   status: OrchestrationV2RunStatus,
@@ -2792,7 +2819,7 @@ export const OrchestrationV2DomainEvent = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("run.auto-interaction-recorded"),
-    payload: Schema.Struct({ runId: RunId, interaction: AutoSpecialistInteraction }),
+    payload: Schema.Struct({ runId: RunId, interaction: OrchestrationV2AutoSpecialistInteraction }),
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
@@ -3699,7 +3726,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("run.auto-interaction-recorded"),
-    payload: Schema.Struct({ runId: RunId, interaction: AutoSpecialistInteraction }),
+    payload: Schema.Struct({ runId: RunId, interaction: OrchestrationV2AutoSpecialistInteraction }),
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
