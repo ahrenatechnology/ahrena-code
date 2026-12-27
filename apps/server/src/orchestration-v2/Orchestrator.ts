@@ -61,12 +61,7 @@ import {
   type ProviderUserInputAnswers,
   type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts";
-import {
-  type AutoHeldChild,
-  heldAgentBrief,
-  readAutoGuardHoldResponse,
-  recordAutoGuardHold,
-} from "../ahrena/autoGuardHold.ts";
+import { readAutoGuardHoldResponse, recordAutoGuardHold } from "../ahrena/autoGuardHold.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -14580,7 +14575,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : yield* recordAutoGuardAnswer(
               { command, runId: requestNode?.runId ?? null, heldCall, answers },
               events,
-              effects,
             );
       if (answeredHold !== undefined) {
         resolvedRequest = { ...resolvedRequest, autoGuardHold: answeredHold };
@@ -14743,10 +14737,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
-  /**
-   * The person's click on a held call's card, recorded on the run it holds: Do it approves that one
-   * call, or starts the ad hoc child in place of a held agent call.
-   */
+  /** The person's click on a held call's card, recorded on the run it holds: Do it approves that one call. */
   const recordAutoGuardAnswer = Effect.fn("Orchestrator.recordAutoGuardAnswer")(function* (
     click: {
       readonly command: Extract<
@@ -14758,7 +14749,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       readonly answers: ProviderUserInputAnswers | undefined;
     },
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
     const { command, runId, heldCall, answers } = click;
     const refused = (cause: string) =>
@@ -14779,13 +14769,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const previous = run?.autoSpecialistInteraction;
     if (run === undefined || previous?.runtimeDecision?.action !== "answer")
       return yield* refused("This card's request is no longer running.");
-    const answered = { ...heldCall, answer: response.answer };
-    const child =
-      response.answer === "do-it" && heldCall.kind === "agent"
-        ? yield* startHeldAgent({ command, run, hold: answered }, events, effects)
-        : {};
-    const hold: AutoGuardHold = { ...answered, ...child };
-    // A started child recorded its own handoff on the run; this record replaces it.
+    const hold: AutoGuardHold = { ...heldCall, answer: response.answer };
     yield* emit(
       events,
       command,
@@ -14797,74 +14781,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       payload: { runId: run.id, interaction: recordAutoGuardHold(previous, hold) },
     });
     return hold;
-  });
-
-  // Do it on a held agent call: an ad hoc child, briefed from the call the person saw and their words.
-  const startHeldAgent = Effect.fn("Orchestrator.startHeldAgent")(function* (
-    approved: {
-      readonly command: Extract<
-        OrchestrationV2Command,
-        { readonly type: "runtime-request.respond" }
-      >;
-      readonly run: OrchestrationV2Run;
-      readonly hold: AutoGuardHold;
-    },
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-  ) {
-    const { command, run, hold } = approved;
-    const queuedEvents = yield* Ref.get(events);
-    const queuedEffects = yield* Ref.get(effects);
-    const { thread, messages } = yield* projectionStore
-      .getThreadRecords(command.threadId, ["messages"], { messageIds: [run.userMessageId] })
-      .pipe(mapDispatchError(command));
-    const message = messages[0];
-    const { task, noCanonicalFit, handoff } = heldAgentBrief(hold, message?.text ?? "");
-    const { rootNodeId } = run;
-    if (rootNodeId === null)
-      return { startRefusal: "This card's request is no longer running." } satisfies AutoHeldChild;
-    return yield* dispatchDelegatedTaskRequest(
-      {
-        type: "delegated_task.request",
-        commandId: command.commandId,
-        parentThreadId: command.threadId,
-        parentRunId: run.id,
-        parentNodeId: rootNodeId,
-        task,
-        handoff,
-        noCanonicalFit,
-        role: "general",
-        modelSelection: run.modelSelection,
-        runtimeMode: thread.runtimeMode,
-        interactionMode: thread.interactionMode,
-        completionWake: "always",
-        createdBy: "agent",
-        creationSource: "server",
-      },
-      events,
-      effects,
-      message,
-    ).pipe(
-      Effect.as({
-        startedTaskId: idAllocator.derive.delegatedTaskNode({ commandId: command.commandId }),
-      } satisfies AutoHeldChild),
-      // The click stands; a refused child leaves nothing behind and the call stays refused.
-      Effect.catchTags({
-        OrchestratorDispatchError: (error) =>
-          Effect.logWarning("orchestration-v2.auto-hold-child-refused", {
-            operation: "startHeldAgent",
-            threadId: command.threadId,
-            correlationId: command.commandId,
-            errorTag: error._tag,
-          }).pipe(
-            Effect.andThen(Ref.set(events, queuedEvents)),
-            Effect.andThen(Ref.set(effects, queuedEffects)),
-            Effect.as({
-              startRefusal: `The runtime refused it (correlation id ${command.commandId}).`,
-            } satisfies AutoHeldChild),
-          ),
-      }),
-    );
   });
 
   /**

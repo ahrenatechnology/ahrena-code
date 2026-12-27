@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { AUTO_GUARD_HOLD_QUESTION_ID, autoGuardHoldQuestion } from "../ahrena/autoGuardHold.ts";
 import {
+  ATHENA_FRAMEWORK_AGENT,
   CommandId,
   DEFAULT_FRAMEWORK_AGENT,
   EventId,
@@ -18,6 +19,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   type ProviderUserInputAnswers,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -47,12 +49,19 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 // The guard's card end to end: the real session manager, guard and orchestrator, with a provider
 // double that raises the card the way a driver whose hook can wait does.
 
-const driver = ProviderDriverKind.make("claudeAgent");
-const instanceId = ProviderInstanceId.make("claudeAgent");
-const modelSelection = { instanceId, model: "test-model" };
 const MESSAGE_ID = MessageId.make("message:ask");
 
-const harness = Effect.fn("autoGuardCardHarness")(function* (name: string) {
+// Only the Claude adapter's pre-call hook can wait; every other driver runs without one.
+const PAUSING = { driver: "claudeAgent", pausing: true } as const;
+const NON_PAUSING = { driver: "codex", pausing: false } as const;
+
+const harness = Effect.fn("autoGuardCardHarness")(function* (
+  name: string,
+  runtime: { readonly driver: string; readonly pausing: boolean } = PAUSING,
+) {
+  const driver = ProviderDriverKind.make(runtime.driver);
+  const instanceId = ProviderInstanceId.make(runtime.driver);
+  const modelSelection = { instanceId, model: "test-model" };
   const cwd = yield* checkpointWorkspace(name);
   const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
   const started: ProviderAdapter.ProviderAdapterTurnInput[] = [];
@@ -77,7 +86,7 @@ const harness = Effect.fn("autoGuardCardHarness")(function* (name: string) {
         return {
           instanceId,
           driver,
-          enforcesAutoAnswerGuard: true as const,
+          ...(runtime.pausing ? { enforcesAutoAnswerGuard: true as const } : {}),
           providerSessionId: input.providerSessionId,
           providerSession: {
             id: input.providerSessionId,
@@ -375,7 +384,18 @@ const harness = Effect.fn("autoGuardCardHarness")(function* (name: string) {
       yield* worker.drain();
     });
 
-  return { layer, started, cards, complete, nextCard, startAnswerTurn, call, answer };
+  return {
+    layer,
+    driver,
+    modelSelection,
+    started,
+    cards,
+    complete,
+    nextCard,
+    startAnswerTurn,
+    call,
+    answer,
+  };
 });
 
 const CREATE_PROFILE = { command: "aws configure set region us-east-1 --profile coris" };
@@ -414,7 +434,7 @@ it.effect.each([
     call: ["mcp__claude_ai_GitHub__create_issue", { title: "Guard card" }] as const,
   },
   {
-    name: "#845/AC-3 case 3: opening a new thread with the handoff",
+    name: "#845/AC-2 case 3: opening a new thread with the handoff",
     call: [
       "mcp__ahrena-code__ahrena_thread_send",
       { threadId: "thread:someone-else", message: "Handoff: run the plan." },
@@ -442,6 +462,103 @@ it.effect.each([
         nativeItemId: "toolu_1",
       });
       assert.deepEqual(interaction.runtimeDecision?.approvedItemIds, ["toolu_1"]);
+    }).pipe(Effect.provide(h.layer));
+  }),
+);
+
+// The 2026-12-26 calls, each made in a run the router did not flag as an explicit ask.
+it.effect.each([
+  {
+    name: "a read-only ssh inspection of the workstation",
+    call: ["Bash", { command: "ssh ahrena-workstation 'uptime; docker ps; df -h'" }] as const,
+  },
+  {
+    name: "schedule_task for a check in a few hours",
+    call: [
+      "mcp__ahrena-code__schedule_task",
+      {
+        prompt: "agenda a conferência pra daqui umas horas",
+        schedule: { type: "once", at: "2026-12-26T23:13:00-03:00" },
+      },
+    ] as const,
+  },
+  {
+    name: "create_issue on a connector",
+    call: ["mcp__claude_ai_GitHub__create_issue", { title: "Check the deploy" }] as const,
+  },
+  {
+    name: "a Slack draft",
+    call: [
+      "mcp__claude_ai_Slack__slack_send_message_draft",
+      { message: "Draft: the deploy is green.", channel_id: "C0123" },
+    ] as const,
+  },
+])("#845/AC-3 with no flagged ask, $name raises the card", ({ call }) =>
+  Effect.gen(function* () {
+    const h = yield* harness(`missed-${call[0].slice(-10).toLowerCase()}`);
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threadId, turn } = yield* h.startAnswerTurn("/go");
+      const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+      assert.isUndefined(
+        run!.autoSpecialistInteraction?.runtimeDecision?.requestedOperationalAction,
+      );
+      const { card, verdict } = yield* heldCall(h, threadId, turn, "toolu_1", call, "do-it");
+      assert.include(card.hold.description, Object.values(call[1])[0] as string);
+      assert.isNull(verdict);
+    }).pipe(Effect.provide(h.layer));
+  }),
+);
+
+it.effect("#845/AC-3 a specialist the card hands to still cannot start its own role", () =>
+  Effect.gen(function* () {
+    const h = yield* harness("missed-same-role");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const { threadId, turn } = yield* h.startAnswerTurn("/go");
+      const held = ["Bash", CREATE_PROFILE] as const;
+      const handed = yield* heldCall(h, threadId, turn, "toolu_1", held, "hand-to-specialist");
+      assert.include(handed.verdict as string, "delegate_task");
+      const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+      const delegation = (
+        commandId: string,
+        parent: { threadId: ThreadId; runId: string; nodeId: string },
+      ) => ({
+        type: "delegated_task.request" as const,
+        commandId: CommandId.make(commandId),
+        parentThreadId: parent.threadId,
+        parentRunId: RunId.make(parent.runId),
+        parentNodeId: NodeId.make(parent.nodeId),
+        task: "Configure the coris AWS profile.",
+        handoff: "The person handed the held AWS profile edit to a specialist.",
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+        modelSelection: h.modelSelection,
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+        createdBy: "agent" as const,
+        creationSource: "mcp" as const,
+      });
+      yield* orchestrator.dispatch(
+        delegation("handed", { threadId, runId: run!.id, nodeId: run!.rootNodeId! }),
+      );
+      yield* worker.drain();
+      const [task] = (yield* orchestrator.getThreadProjection(threadId)).subagents;
+      const child = yield* orchestrator.getThreadProjection(task!.childThreadId!);
+      const childRun = child.runs[0]!;
+      const nested = yield* orchestrator
+        .dispatch(
+          delegation("nested", {
+            threadId: child.thread.id,
+            runId: childRun.id,
+            nodeId: childRun.rootNodeId!,
+          }),
+        )
+        .pipe(Effect.flip);
+      assert.include(
+        String(nested._tag === "OrchestratorDispatchError" ? nested.cause : ""),
+        "self-delegation: athena never starts another athena",
+      );
     }).pipe(Effect.provide(h.layer));
   }),
 );
@@ -538,7 +655,7 @@ it.effect("#845/AC-1 the post-turn check accepts exactly the approved call", () 
         nodeId: null,
         providerThreadId: null,
         providerTurnId: null,
-        nativeItemRef: { driver, nativeId, strength: "strong" },
+        nativeItemRef: { driver: h.driver, nativeId, strength: "strong" },
         parentItemId: null,
         ordinal: 1,
         status: "completed",
@@ -556,65 +673,51 @@ it.effect("#845/AC-1 the post-turn check accepts exactly the approved call", () 
   }),
 );
 
-it.effect(
-  "#845/AC-2 Do it on a refused Agent call starts an ad hoc child that wakes the chat",
-  () =>
-    Effect.gen(function* () {
-      const h = yield* harness("card-agent");
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const { threadId, turn } = yield* h.startAnswerTurn("/research the Coris market");
-        const agent = [
-          "Agent",
-          {
-            subagent_type: "general-purpose",
-            description: "market research",
-            prompt: "Research the Coris market.",
-          },
-        ] as const;
-        const { verdict } = yield* heldCall(h, threadId, turn, "toolu_1", agent, "do-it");
-
-        assert.include(verdict as string, "ad hoc agent");
-        const projection = yield* orchestrator.getThreadProjection(threadId);
-        const [task] = projection.subagents;
-        assert.deepEqual(task?.noCanonicalFit?.competence, "market research");
-        assert.include(task?.noCanonicalFit?.reason, "Do it");
-        assert.equal(task?.completionWake, "always");
-        assert.include(task?.prompt, "Research the Coris market.");
-        assert.include(task?.prompt, "/research the Coris market");
-        const interaction = projection.runs[0]!.autoSpecialistInteraction!;
-        assert.equal(interaction.guardHold?.startedTaskId, task?.id);
-        assert.isUndefined(interaction.runtimeDecision?.approvedCall);
-        const child = yield* orchestrator.getThreadProjection(task!.childThreadId!);
-        assert.isNull(child.thread.agentSelection ?? null);
-        assert.lengthOf(h.started, 2, "the child's turn started");
-
-        yield* h.complete(h.started[1]!);
-        yield* h.complete(turn);
-        const woken = (yield* orchestrator.getThreadProjection(threadId)).messages.filter(
-          (message) => message.delegatedCompletion !== undefined,
-        );
-        assert.lengthOf(woken, 1, "the child's result reaches the chat through the wake");
-      }).pipe(Effect.provide(h.layer));
-    }),
-);
-
-it.effect("#845/AC-2 a child the runtime refuses to start leaves the call refused", () =>
+it.effect("#845/AC-4 Do it on a held Agent call runs that call once, as any other", () =>
   Effect.gen(function* () {
-    const h = yield* harness("card-agent-refused");
+    const h = yield* harness("card-agent");
     yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const { threadId, turn } = yield* h.startAnswerTurn("/research twice");
-      const agent = ["Agent", { description: "market research", prompt: "Research." }] as const;
-      yield* heldCall(h, threadId, turn, "toolu_1", agent, "do-it");
-      // The same competence is already running.
-      const second = yield* heldCall(h, threadId, turn, "toolu_2", agent, "do-it");
+      const { threadId, turn } = yield* h.startAnswerTurn("/research the Coris market");
+      const agent = [
+        "Agent",
+        { description: "market research", prompt: "Research the Coris market." },
+      ] as const;
+      const { card, verdict } = yield* heldCall(h, threadId, turn, "toolu_1", agent, "do-it");
 
-      assert.include(second.verdict as string, "no child could be started");
-      assert.include(second.verdict as string, "correlation id");
+      assert.isNull(verdict);
       const projection = yield* orchestrator.getThreadProjection(threadId);
-      assert.lengthOf(projection.subagents, 1);
-      assert.isUndefined(projection.runs[0]!.autoSpecialistInteraction?.guardHold?.startedTaskId);
+      assert.lengthOf(projection.subagents, 0, "the runtime starts no child of its own");
+      assert.lengthOf(h.started, 1);
+      assert.deepEqual(
+        projection.runs[0]!.autoSpecialistInteraction?.runtimeDecision?.approvedCall,
+        {
+          fingerprint: card.hold.fingerprint,
+          nativeItemId: "toolu_1",
+        },
+      );
+      // The approval is spent: the same call, made again without a new click, is refused.
+      const again = yield* h.call(turn, "toolu_2", ...agent).pipe(Effect.forkScoped);
+      const second = yield* raised(h, again);
+      yield* h.answer(threadId, second, "dont-do-it");
+      assert.include((yield* Fiber.join(again)) as string, "must not do it");
+    }).pipe(Effect.provide(h.layer));
+  }),
+);
+
+it.effect("#845/AC-6 a driver that cannot pause never reaches a held call", () =>
+  Effect.gen(function* () {
+    const h = yield* harness("card-non-pausing", NON_PAUSING);
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threadId } = yield* h.startAnswerTurn("/go");
+      // The session manager refuses the direct answer before its prompt (AUTO_ANSWER_GUARD_UNENFORCED),
+      // so no call is made, no guard is handed over and no card is raised.
+      assert.isTrue(h.started.every((turn) => turn.autoAnswerGuard === undefined));
+      assert.lengthOf(h.started, 0);
+      const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+      assert.equal(run!.status, "failed");
+      assert.deepEqual(h.cards, []);
     }).pipe(Effect.provide(h.layer));
   }),
 );

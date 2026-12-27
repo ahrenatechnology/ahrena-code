@@ -8,7 +8,6 @@ import {
   type AutoGuardHold,
   type AutoGuardHoldAnswer,
   canonicalizeJson,
-  type NodeId,
   type OrchestrationV2Run,
   type OrchestrationV2UserInputQuestion,
   type ProviderUserInputAnswers,
@@ -239,11 +238,6 @@ export function readAutoGuardHoldResponse(
   return chosen === undefined ? { answer: "other", reply } : { answer: chosen[0] };
 }
 
-const startedRefusal = (hold: AutoGuardHold): string =>
-  hold.startedTaskId === undefined
-    ? `${NOT_RUN} The person chose Do it, but no child could be started${hold.startRefusal ? `: ${hold.startRefusal}` : "."} Say so.`
-    : `${NOT_RUN} The person chose Do it, so an ad hoc agent was started for this work as task ${hold.startedTaskId}. Do not start it again or do the work yourself; its result arrives when it completes.`;
-
 export interface AutoGuardHoldSettlement {
   readonly hold: AutoGuardHold;
   /** The refusal the guard would give with no card. */
@@ -267,7 +261,6 @@ export function settleAutoGuardHold(settlement: AutoGuardHoldSettlement): string
   const recorded = interaction?.guardHold;
   if (recorded?.answer === undefined || recorded.nativeItemId !== asked.nativeItemId)
     return refusal;
-  if (recorded.answer === "do-it" && hold.kind === "agent") return startedRefusal(recorded);
   const outcome = autoGuardHoldOutcome(hold, {
     answer: recorded.answer,
     reply: readAutoGuardHoldResponse(asked.answers)?.reply,
@@ -277,36 +270,15 @@ export function settleAutoGuardHold(settlement: AutoGuardHoldSettlement): string
   return takeAutoApproval(approved, hold, spent, requestId) ? null : refusal;
 }
 
-/**
- * The brief of the ad hoc child an approved agent call becomes: the call as the card showed it and
- * the person's own message, with a recorded reason for using no listed card.
- */
-export function heldAgentBrief(hold: AutoGuardHold, request: string) {
-  const input = isFields(hold.toolInput) ? hold.toolInput : {};
-  const named = [input.description, input.subagent_type].find(
-    (value): value is string => typeof value === "string" && value.trim() !== "",
-  );
-  return {
-    task: typeof input.prompt === "string" && input.prompt.trim() ? input.prompt : hold.description,
-    noCanonicalFit: {
-      competence: (named ?? "general work").trim().slice(0, 200),
-      reason: `The person chose Do it on the card for a ${hold.toolName} call that a direct answer may not run, so no listed card was selected.`,
-    },
-    handoff: `The person chose Do it on the card for the held ${hold.toolName} call. Their request in this chat:\n${request}`,
-  };
-}
-
 type Interaction = NonNullable<OrchestrationV2Run["autoSpecialistInteraction"]>;
 
 /** The run's record after the card was answered; only Do it on a call adds an approval. */
 export function recordAutoGuardHold(interaction: Interaction, hold: AutoGuardHold): Interaction {
   const recorded = { ...interaction, guardHold: hold };
-  if (hold.startedTaskId !== undefined)
-    return { ...recorded, taskId: hold.startedTaskId, kind: "handoff" };
   const { runtimeDecision } = interaction;
-  const { answer, kind, nativeItemId, fingerprint } = hold;
+  const { answer, nativeItemId, fingerprint } = hold;
   if (runtimeDecision === undefined || nativeItemId === undefined) return recorded;
-  if (answer !== "do-it" || kind === "agent") return recorded;
+  if (answer !== "do-it") return recorded;
   return {
     ...recorded,
     runtimeDecision: {
@@ -316,6 +288,3 @@ export function recordAutoGuardHold(interaction: Interaction, hold: AutoGuardHol
     },
   };
 }
-
-/** How the start of an approved agent's child went, as the hold records it. */
-export type AutoHeldChild = { readonly startedTaskId: NodeId } | { readonly startRefusal: string };

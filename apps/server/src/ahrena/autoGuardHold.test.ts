@@ -1,10 +1,12 @@
-import { canonicalJsonDigest } from "@t3tools/contracts";
+import { canonicalJsonDigest, MessageId, NodeId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   autoCallFingerprint,
   autoGuardHoldOutcome,
+  AUTO_GUARD_HOLD_QUESTION_ID,
   makeAutoGuardHold,
+  settleAutoGuardHold,
   takeAutoApproval,
 } from "./autoGuardHold.ts";
 
@@ -223,4 +225,45 @@ it.each([
   ["Agent", { prompt: "Survey how the bearer authentication and the token refresh work." }],
 ])("#844/AC-1 holds a %s call that only names where a credential is kept %#", (toolName, input) => {
   expect(makeAutoGuardHold({ toolName, toolInput: input }, "action")).toBeDefined();
+});
+
+// The settlement reads only the run's record and the card, never the driver: what each answer does
+// is the same on every driver, whether its hook waited for the click or a continuation carries it.
+describe("#845/AC-6 the answers other than Do it settle alike on every driver", () => {
+  const HELD = [
+    ["an action", CALL, "action"],
+    ["an agent", { toolName: "Agent", toolInput: { prompt: "Research." } }, "agent"],
+    ["a thread", { toolName: "mcp__ahrena-code__ahrena_thread_send", toolInput: {} }, "thread"],
+  ] as const;
+  const ANSWERS = [
+    ["hand-to-specialist", "hand-to-specialist", "delegate_task"],
+    ["dont-do-it", "dont-do-it", "must not do it"],
+    ["other", "Use sa-east-1.", "Use sa-east-1."],
+  ] as const;
+  it.each(HELD.flatMap((held) => ANSWERS.map((answer) => [...held, ...answer] as const)))(
+    "refuses %s on %s",
+    (_name, call, kind, answer, value, said) => {
+      const hold = { ...makeAutoGuardHold(call, kind)!, nativeItemId: "toolu_1" };
+      const spent = new Set<string>();
+      const verdict = settleAutoGuardHold({
+        hold,
+        refusal: "refused",
+        interaction: {
+          taskId: NodeId.make("node:task"),
+          kind: "status",
+          guardHold: { ...hold, answer },
+          runtimeDecision: {
+            requestId: MessageId.make("request"),
+            action: "answer",
+            context: "Answer.",
+          },
+        },
+        asked: { nativeItemId: "toolu_1", answers: { [AUTO_GUARD_HOLD_QUESTION_ID]: value } },
+        spent,
+        requestId: "request",
+      });
+      expect(verdict).toContain(said);
+      expect(spent.size).toBe(0);
+    },
+  );
 });

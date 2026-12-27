@@ -1107,9 +1107,6 @@ export const AutoGuardHold = Schema.Struct({
   answer: Schema.optional(AutoGuardHoldAnswer),
   /** The provider's id of the held tool call; it links the approval to the item that ran. */
   nativeItemId: Schema.optional(TrimmedNonEmptyString),
-  /** The child started for an approved agent hold, or why none was. */
-  startedTaskId: Schema.optional(NodeId),
-  startRefusal: Schema.optional(Schema.String),
 });
 export type AutoGuardHold = typeof AutoGuardHold.Type;
 
