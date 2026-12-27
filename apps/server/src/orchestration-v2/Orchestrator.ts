@@ -21271,6 +21271,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ),
               answer: autoInteractionAnswer(run.autoSpecialistInteraction, run.userMessageId),
               localEnvironmentId,
+              linkedEnvironmentIds: yield* PeerLinks.readLinkedEnvironmentIds(sql),
             })
           )
             return yield* new OrchestratorDispatchError({

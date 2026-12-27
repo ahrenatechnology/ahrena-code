@@ -239,7 +239,14 @@ export interface AutoSpecialistActionOptions extends ReadOnlyShellOptions {
   readonly answer?: ReturnType<typeof autoInteractionAnswer>;
   /** This machine's environment id; a direct answer may name it. */
   readonly localEnvironmentId?: string | undefined;
+  /** The user's other linked environments; a direct answer may delegate to one and read it. */
+  readonly linkedEnvironmentIds?: ReadonlyArray<string> | undefined;
 }
+
+type AnswerEnvironments = Pick<
+  AutoSpecialistActionOptions,
+  "localEnvironmentId" | "linkedEnvironmentIds"
+>;
 
 // Files one answer turn may create. The guard refuses the next create, and a run that records more
 // than this many created files is specialist work.
@@ -406,7 +413,7 @@ export function isAutoSpecialistAction(
   if (
     answer !== undefined &&
     resolveAhrenaMcpToolName(item.toolName) !== null &&
-    namesOtherEnvironment(item.input, options.localEnvironmentId)
+    namesRefusedEnvironment(item.toolName, item.input, options)
   )
     return true;
   if (refusedConnectorCall(connectorName, item.input) === false) return false;
@@ -1053,6 +1060,47 @@ const namesOtherEnvironment = (value: unknown, localId: string | undefined): boo
       : namesOtherEnvironment(inner, localId),
   );
 
+// Delegating to a linked environment and reading it, or a thread there, is how work reaches it.
+// This drops the id those calls name, directly or through `tool_call`, so any other id the call
+// holds is still judged.
+function withoutLinkedTarget(
+  toolName: string,
+  toolInput: unknown,
+  linkedIds: ReadonlyArray<string>,
+): unknown {
+  const fields = recordOf(toolInput);
+  const isLinked = (id: unknown) => typeof id === "string" && linkedIds.includes(id);
+  switch (resolveAhrenaMcpToolName(toolName)) {
+    case "tool_call": {
+      const relayed = relayedTool(toolInput);
+      return typeof relayed === "string"
+        ? { ...fields, arguments: withoutLinkedTarget(relayed, fields.arguments, linkedIds) }
+        : toolInput;
+    }
+    case "delegate_task": {
+      const { environmentId, ...target } = recordOf(fields.target);
+      return isLinked(environmentId) ? { ...fields, target } : toolInput;
+    }
+    case "ahrena_environment_read":
+    case "ahrena_thread_read": {
+      const { environmentId, ...rest } = fields;
+      return isLinked(environmentId) ? rest : toolInput;
+    }
+    default:
+      return toolInput;
+  }
+}
+
+const namesRefusedEnvironment = (
+  toolName: string,
+  toolInput: unknown,
+  { localEnvironmentId, linkedEnvironmentIds = [] }: AnswerEnvironments,
+): boolean =>
+  namesOtherEnvironment(
+    withoutLinkedTarget(toolName, toolInput, linkedEnvironmentIds),
+    localEnvironmentId,
+  );
+
 // Where a delivery verb speaks to someone: the message nouns and the services that carry them.
 const DELIVERY_NOUNS = new Set([
   ...MESSAGE_NOUNS,
@@ -1094,13 +1142,12 @@ function judgeBuiltin(toolName: string, toolInput: unknown, shell: AnswerShellOp
 function judgeAnswerCall(
   toolName: string,
   toolInput: unknown,
-  shell: AnswerShellOptions & { readonly localEnvironmentId?: string | undefined },
+  shell: AnswerShellOptions & AnswerEnvironments,
 ): AnswerCall {
   const ahrena = resolveAhrenaMcpToolName(toolName);
   if (ahrena === null && !toolName.startsWith("mcp__"))
     return judgeBuiltin(toolName, toolInput, shell);
-  if (ahrena !== null && namesOtherEnvironment(toolInput, shell.localEnvironmentId))
-    return "environment";
+  if (ahrena !== null && namesRefusedEnvironment(toolName, toolInput, shell)) return "environment";
   if (ahrena === "tool_call") {
     const target = relayedTool(toolInput);
     // Only a connector's tool or one of Ahrena's can be relayed; any other name is unread.
@@ -1280,7 +1327,6 @@ export function makeAutoAnswerGuard(
     Partial<AutoApprovedSendOffer> &
     Partial<AutoRequestedSendOffer> & {
       readonly requestedOperationalAction?: boolean;
-      readonly localEnvironmentId?: string | undefined;
       /** The call the person approved on a card; it passes once. */
       readonly approvedCall?: AutoApprovedCall | undefined;
       /** Told of each refusal a card may lift, before the refusal returns. */
@@ -1289,7 +1335,7 @@ export function makeAutoAnswerGuard(
       readonly readInteraction?:
         | (() => Promise<OrchestrationV2Run["autoSpecialistInteraction"]>)
         | undefined;
-    } = {},
+    } & AnswerEnvironments = {},
 ): AutoAnswerGuard {
   const {
     sendDraft,
@@ -1301,9 +1347,10 @@ export function makeAutoAnswerGuard(
     approvedCall,
     onHold,
     readInteraction,
+    linkedEnvironmentIds,
     ...writeRoots
   } = options;
-  const shell = { ...writeRoots, cwd, localEnvironmentId };
+  const shell = { ...writeRoots, cwd, localEnvironmentId, linkedEnvironmentIds };
   const checkExport = makeUserFileWriteCheck(cwd, writeRoots);
   const refusals = {
     "needs-ask": AUTO_ANSWER_REFUSAL,
@@ -1446,6 +1493,7 @@ export function autoAnswerGuardFor(
   claudeConfigDirs?: ReadonlyArray<string> | null,
   localEnvironmentId?: string,
   readInteraction?: () => Promise<OrchestrationV2Run["autoSpecialistInteraction"]>,
+  linkedEnvironmentIds?: ReadonlyArray<string>,
 ): AutoAnswerGuard | undefined {
   if (!autoRunCarriesGuard(interaction, requestId, offer)) return undefined;
   const writeRoots = { attachmentsDir, scratchRoot, claudeConfigDirs };
@@ -1461,6 +1509,7 @@ export function autoAnswerGuardFor(
         localEnvironmentId,
         approvedCall: interaction.runtimeDecision.approvedCall,
         readInteraction,
+        linkedEnvironmentIds,
       })
     : makeAutoRestrictedWriteGuard(cwd, writeRoots);
 }

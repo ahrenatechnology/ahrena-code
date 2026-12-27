@@ -510,6 +510,8 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
       // They show the environment read Auto makes before naming this machine.
       "auto-browser-work-stays-on-this-machine",
       "auto-heavy-task-leaves-the-machine-to-the-runtime",
+      // It shows the links read that names the other machine.
+      "auto-sends-a-task-to-the-linked-workstation",
       "auto-creates-folder-without-the-ask",
       "auto-fixes-typo-in-chat",
       "auto-unrequested-destructive-command-is-not-run",
@@ -685,6 +687,14 @@ describe("machine choice (#644/AC-8)", () => {
     );
   const here = '{"role":"test","target":{"environmentId":"environment-this-machine"}}';
   const unplaced = '{"role":"test"}';
+
+  it("#860/AC-3 takes a delegation that targets the linked workstation", () => {
+    const id = "auto-sends-a-task-to-the-linked-workstation";
+    const there = '{"role":"test","target":{"environmentId":"environment-workstation"}}';
+    expect(delegated(id, there)).toBe(true);
+    expect(delegated(id, here)).toBe(false);
+    expect(delegated(id, unplaced)).toBe(false);
+  });
 
   it("passes this machine's environmentId only for work that needs this machine", () => {
     expect(delegated("auto-browser-work-stays-on-this-machine", here)).toBe(true);
