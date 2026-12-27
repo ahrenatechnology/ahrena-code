@@ -896,6 +896,9 @@ function connectorTokens(toolName: string): ReadonlyArray<string> {
 }
 
 const DRAFT_SAVE_VERBS = new Set(["create", "save", "update"]);
+// `send_message_draft` and `post_message_draft` name the message a draft is kept for.
+const DRAFT_SEND_VERBS = new Set(["send", "post"]);
+const isDraftWord = (word: string | undefined): boolean => word === "draft" || word === "drafts";
 const DRAFT_KINDS = new Set(["message", "email", "mail", "dm", "chat"]);
 // Slack's `slack_send_message_draft` is called with the channel and the text (its schema is not in
 // this repository to check), so a key that names a stored draft asks for something else.
@@ -917,7 +920,7 @@ function asksToSend(toolInput: unknown): boolean {
 
 // A connector tool named like a draft, called with arguments that send it.
 const sendsFromDraft = (toolName: string, toolInput: unknown): boolean =>
-  connectorTokens(toolName).at(-1) === "draft" && asksToSend(toolInput);
+  isDraftWord(connectorTokens(toolName).at(-1)) && asksToSend(toolInput);
 
 // A connector call that stores a draft and delivers nothing: its arguments ask for no send, and its
 // name ends in `draft` and names no verb, or ends in creating, saving or updating one. Slack's
@@ -925,15 +928,17 @@ const sendsFromDraft = (toolName: string, toolInput: unknown): boolean =>
 // `publish_draft` are not saves.
 function savesDraft(toolName: string, toolInput: unknown): boolean {
   const words = connectorTokens(toolName);
-  if (words.at(-1) !== "draft" || asksToSend(toolInput)) return false;
+  if (!isDraftWord(words.at(-1)) || asksToSend(toolInput)) return false;
   const before = words.slice(0, -1);
   if (before.every((word) => DRAFT_KINDS.has(word))) return true;
-  const at = before.findLastIndex((word) => DRAFT_SAVE_VERBS.has(word) || word === "send");
+  const at = before.findLastIndex(
+    (word) => DRAFT_SAVE_VERBS.has(word) || DRAFT_SEND_VERBS.has(word),
+  );
   const leading = before.slice(0, at);
   if (at === -1 || leading.some((word) => WRITE_FORMS.has(word) || CONJUNCTIONS.has(word)))
     return false;
   const after = before.slice(at + 1);
-  if (before[at] !== "send")
+  if (!DRAFT_SEND_VERBS.has(before[at] ?? ""))
     return after.every((word) => DRAFT_KINDS.has(word) || word === "reply" || word === "forward");
   const entries = Object.entries(recordOf(toolInput));
   return (

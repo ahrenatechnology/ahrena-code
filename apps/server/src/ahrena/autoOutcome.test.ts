@@ -2620,6 +2620,8 @@ describe("#859 a draft save is not a send", () => {
     [SLACK_DRAFT, CONTENT],
     relay(SLACK_DRAFT, CONTENT),
     ["mcp__3f2a9c__slack_send_message_draft", CONTENT],
+    ["mcp__x__post_message_draft", CONTENT],
+    ["mcp__x__send_message_drafts", CONTENT],
     ["mcp__x__outlook_create_draft", {}],
     ["mcp__claude_ai_Gmail__gmail_create_draft", { to: "ana@example.com", body: "Hi" }],
     ["mcp__claude_ai_Gmail__create_draft", {}],
@@ -2663,20 +2665,24 @@ describe("#859 a draft save is not a send", () => {
       ...(sendDraft === undefined ? {} : { sendDraft }),
     });
 
-  it.each(SAVES)("#859/AC-1 lets a direct answer save a draft with %s", async (name, input) => {
-    expect(await answered(false)(name, input)).toBeNull();
-    const saved = decodeItem({ ...item(name, input), nativeItemRef: claudeRef });
-    expect(
-      isAutoSpecialistAction(saved, {
-        ...WRITE_ROOTS,
-        cwd: CWD,
-        answer: { requestedOperationalAction: false },
-      }),
-    ).toBe(false);
-  });
+  it.each(SAVES)(
+    "#859/AC-1 takes %s for a draft save, run on a direct answer when the person asked",
+    async (name, input) => {
+      expect(await answered(true)(name, input)).toBeNull();
+      expect(await answered(false)(name, input)).toBe(AUTO_ANSWER_REFUSAL);
+      const saved = decodeItem({ ...item(name, input), nativeItemRef: claudeRef });
+      expect(
+        isAutoSpecialistAction(saved, {
+          ...WRITE_ROOTS,
+          cwd: CWD,
+          answer: { requestedOperationalAction: true },
+        }),
+      ).toBe(false);
+    },
+  );
 
   it("#859/AC-1 keeps the approved send for the send when a draft is saved in that turn", async () => {
-    const guard = answered(false, STORED);
+    const guard = answered(true, STORED);
     expect(await guard(SLACK_DRAFT, CONTENT)).toBeNull();
     expect(await guard(SEND, { text: "retyped" })).toEqual({
       updatedInput: { text: DRAFT },
@@ -2938,6 +2944,7 @@ describe("Auto answer turn with an approved send", () => {
     ["an update", "mcp__claude_ai_Slack__slack_update_message", {}],
     ["a delete", "mcp__claude_ai_Slack__slack_delete_message", {}],
     ["a merge", "mcp__github__merge_pull_request", {}],
+    ["a draft", "mcp__claude_ai_Gmail__gmail_create_draft", {}],
     ["a comment that also closes", "mcp__x__add_comment_and_close", {}],
     ["a send of a payment", "mcp__x__send_payment", {}],
     ["a send of an invoice", "mcp__x__send_invoice", {}],

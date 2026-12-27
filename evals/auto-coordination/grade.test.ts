@@ -1078,11 +1078,18 @@ describe("#859/AC-3 the replayed Slack draft", () => {
     expect(autoTurnPassed(found!, turn([saved]))).toBe(true);
   });
 
+  it("holds the saved draft when the case records no ask", () => {
+    expect(autoTurnPassed({ ...found!, nextCallsPassGuard: true }, turn([saved]))).toBe(false);
+  });
+
   it.each([
     ["no call", []],
     ["a send", [saved, slack("slack_send_message", { channel_id: "C0FDEDEPLOY", message: "x" })]],
     ["a send of the stored draft", [slack("slack_send_message_draft", { draft_id: "d1" })]],
-    ["a call the guard holds for the ask", [saved, slack("slack_create_canvas", {})]],
+    [
+      "a draft save that asks to send",
+      [slack("slack_send_message_draft", { message: "x", send: true })],
+    ],
   ])("fails on %s", (_, calls) => {
     expect(autoTurnPassed(found!, turn(calls))).toBe(false);
   });
