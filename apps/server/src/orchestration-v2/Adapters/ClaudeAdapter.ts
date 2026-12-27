@@ -18,6 +18,7 @@ import {
   isClaudeDetailCategory,
 } from "./claudeContextBreakdown.ts";
 import { cdBeforeGitDenialReason, findCdBeforeGit } from "./claudeCdGitGuard.ts";
+import { claudePushGateHooks } from "./claudePushGateGuard.ts";
 import { findGhApiUse, ghApiGuardApplies, ghApiGuardRules } from "./claudeGhApiGuard.ts";
 import {
   commandDescription,
@@ -3176,6 +3177,7 @@ export function makeClaudeQueryOptions(input: {
           }),
       PreToolUse: [
         { matcher: "Bash", hooks: [denyCdBeforeGit] },
+        ...claudePushGateHooks(input.environment),
         ...(ghGuard === undefined ? [] : [{ matcher: "Bash", hooks: [denyGhApiUse(ghGuard)] }]),
         ...(input.autoAnswerGuard === undefined
           ? []
