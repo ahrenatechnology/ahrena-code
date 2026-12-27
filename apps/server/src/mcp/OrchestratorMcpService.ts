@@ -174,6 +174,7 @@ import {
   readableDelegatedTaskId,
   threadNotFound,
   validateThreadWaitTimeoutMs,
+  unavailable,
 } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -3567,19 +3568,9 @@ const make = Effect.gen(function* () {
           target: input.agentSelection ?? parent.thread.agentSelection,
           task: input.task,
           inheritedRole: roleOfThread(parent.thread.id, {
-            findThread: (threadId) =>
-              threadManagement
-                .getThreadShell(threadId)
-                .pipe(
-                  Effect.mapError((error) =>
-                    failure(
-                      "orchestration_error",
-                      `Unable to read thread ${threadId}: ${errorMessage(error)}`,
-                    ),
-                  ),
-                ),
-            getThreadRecords: loadThreadRecords,
-          }),
+            findThread: threadManagement.getThreadShell,
+            getThreadRecords: threadManagement.getThreadRecords,
+          }).pipe(Effect.mapError(unavailable)),
           turnMessage: ThreadManagementService.latestActiveRun(parent)
             ? loadThreadRecords(parent.thread.id, ["messages"], {
                 messageIds: [parentRun.userMessageId],
