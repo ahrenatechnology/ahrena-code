@@ -4,6 +4,7 @@ import {
   isCodexRejectedAudioInput,
 } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import * as Quiescence from "@t3tools/shared/Quiescence";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
@@ -41,7 +42,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Struct from "effect/Struct";
@@ -326,12 +326,14 @@ const PROMPT_REFUSAL_TAGS = [
 ] as const;
 
 // The holder can be letting go. Once only: the outbox does not retry this either.
+// The pause is marked as waiting so that test runners can settle and advance the clock past it.
 const retryThreadInUse = <A, E, R>(start: Effect.Effect<A, E, R>) =>
-  Effect.retry(start, {
-    schedule: Schedule.spaced("1 second"),
-    times: 1,
-    while: isProviderThreadInUse,
-  });
+  Effect.catchIf(start, isProviderThreadInUse, () =>
+    Quiescence.Quiescence.pipe(
+      Effect.flatMap((quiescence) => quiescence.waiting(Effect.sleep("1 second"))),
+      Effect.andThen(start),
+    ),
+  );
 
 const refusedBeforePrompt = (error: unknown): boolean =>
   // Loading the thread was refused, so nothing reached it.
