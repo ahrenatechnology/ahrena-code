@@ -703,6 +703,10 @@ export const OrchestrationV2AppThread = Schema.Struct({
   taskLane: Schema.optional(DistinctTaskLane),
   /** The role the thread was delegated under; heavy roles share the machine's run slots. */
   taskRole: Schema.optional(OrchestrationV2TaskRole),
+  /** Set when `/round-tl` opened the thread. A child or a fork does not inherit it. */
+  roleMode: Schema.optional(Schema.Literal("round")),
+  /** The operator's message that ordered this launch of its creator's own role. */
+  authorizedByMessageId: Schema.optional(MessageId),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -1422,6 +1426,8 @@ export const OrchestrationV2Subagent = Schema.Struct({
   remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
   /** The specialist a remote task runs as; a task here has it on its child thread. */
   agentSelection: Schema.optional(StoredFrameworkSpecialistSelection),
+  /** The operator's message that ordered this task for its parent's own role. */
+  authorizedByMessageId: Schema.optional(MessageId),
   noCanonicalFit: Schema.optional(NoCanonicalFit),
   /** Why the task runs here and not on the default execution machine. */
   fallback: Schema.optional(Schema.String),
@@ -3892,6 +3898,8 @@ export const OrchestrationV2Command = Schema.Union([
     taskRole: Schema.optional(OrchestrationV2TaskRole),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    /** Set by the server when an operator's order launches the caller's own role. */
+    authorizedByMessageId: Schema.optional(MessageId),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
     importedNativeThread: Schema.optional(
@@ -4067,6 +4075,8 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     title: Schema.optional(TrimmedNonEmptyString),
+    /** Set by the server when an operator's order gives another thread the caller's role. */
+    authorizedByMessageId: Schema.optional(MessageId),
     regenerateTitle: Schema.optional(Schema.Boolean),
     branch: Schema.optional(Schema.NullOr(GitRefName)),
     worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -4381,6 +4391,8 @@ export const OrchestrationV2Command = Schema.Union([
     sourcePoint: OrchestrationV2ThreadForkSourcePoint,
     title: Schema.optional(TrimmedNonEmptyString),
     sideChat: Schema.optional(Schema.Boolean),
+    /** Set by the server when an operator's order forks a thread of the caller's role. */
+    authorizedByMessageId: Schema.optional(MessageId),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
@@ -4641,6 +4653,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
     /** The specialist the thread there runs as; Ahrena Auto counts it as a handoff. */
     agentSelection: Schema.optional(StoredFrameworkSpecialistSelection),
+    authorizedByMessageId: Schema.optional(MessageId),
     noCanonicalFit: Schema.optional(NoCanonicalFit),
     /** Its run there is queued: the task is pending until `delegated_task.remote.start`. */
     queued: Schema.optional(Schema.Boolean),

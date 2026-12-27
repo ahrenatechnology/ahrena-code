@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { fxSubagentOutcome } from "./adapter.ts";
+import { extractFxSubagentUpdate, fxSubagentOutcome } from "./adapter.ts";
 
 describe("fx subagent replies", () => {
   it.each([0])("recovers incomplete Unicode escapes after %i literal backslashes", (slashes) => {
@@ -19,5 +19,26 @@ describe("fx subagent replies", () => {
     ['{"unexpected":"body"}', undefined],
   ])("retains existing normalization for %s", (text, expected) => {
     expect(fxSubagentOutcome(text)).toEqual(expected);
+  });
+});
+
+// The launch is reported after the child started, so it cannot be refused. This only records that
+// the update carries no role; the instructions and the child thread are tested in provider-core and
+// claudeAcp.
+it("#818/AC-8 #818/AC-7 carries no role in an fx spawn's update", () => {
+  expect(
+    extractFxSubagentUpdate({
+      toolCallId: "call-1",
+      status: "pending",
+      data: { name: "subagent", rawInput: { action: "run", task: "Plan it" } },
+    }),
+  ).toEqual({
+    nativeTaskId: "call-1",
+    childSessionId: null,
+    prompt: "Plan it",
+    title: null,
+    model: null,
+    status: "running",
+    result: null,
   });
 });

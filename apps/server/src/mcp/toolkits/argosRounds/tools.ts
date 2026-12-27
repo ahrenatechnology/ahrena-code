@@ -31,7 +31,7 @@ export const ReviewRoundResult = Schema.Union([ArgosRounds.RoundGrantSchema, Sta
 export const ArgosRoundsToolkit = Toolkit.make(
   Tool.make("ahrena_review_round", {
     description:
-      "The Argos review budget of a branch: three distinct heads, shared with the workflow review loop. Before reviewing a head, `claim` it; after, `publish` its verdict and findings. If the review settles nothing, `release` your claim; one neither published nor released stops counting after an hour. `granted: false` means the budget is spent: do not review, stop and escalate to a person with `openFindings`. A person resets the budget; an agent cannot. `status` reads what is spent. `headSha` is the full output of `git rev-parse HEAD`.",
+      "Argos review budget of a branch: three distinct heads, shared with workflows. `claim` a head before reviewing, `publish` its verdict and findings after. A claim with `reviewed` is judged: publish it on the PR, nothing more, unless it is a `comment` whose question got answered: then review again. `release` a claim that settled nothing, else it lapses in 1h. `granted: false`: budget spent; review nothing, escalate to a person with `openFindings`. Only a person resets it. `status` reads it. `headSha`: full `git rev-parse HEAD`.",
     parameters: ReviewRoundInput,
     success: ReviewRoundResult,
     failure: OrchestratorMcpFailure,

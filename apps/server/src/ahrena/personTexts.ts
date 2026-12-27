@@ -10,7 +10,7 @@ import type { ProjectionStoreV2Shape } from "../orchestration-v2/ProjectionStore
 // Stamped as the person's and holding other text: a model's summary of another thread, an issue's
 // body, a model's question stored with its answer, and a recovery's copy of any of them (a person's
 // own original stays in the thread).
-const WRITTEN_FOR_THE_PERSON =
+export const WRITTEN_FOR_THE_PERSON =
   /^(?:handoff:|server:start-development:|async-answer:|provider-recovery:)/;
 
 type Authorship = Pick<

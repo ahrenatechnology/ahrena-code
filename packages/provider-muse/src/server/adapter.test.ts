@@ -13,6 +13,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  ATHENA_FRAMEWORK_AGENT,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -1109,6 +1110,42 @@ describe("MuseAdapter", () => {
       yield* fake.emit("turn/completed", { turnId: nativeId, terminal: "completed" });
       assert.strictEqual((yield* turn.awaitTerminal()).status, "completed");
     }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
+  );
+
+  it.effect.each([
+    ["a role", ATHENA_FRAMEWORK_AGENT, true],
+    ["no role", null, false],
+  ] as const)(
+    "#818/AC-8 #818/AC-6 keeps a thread with %s off Muse's own subagents",
+    ([, agentSelection, told]) =>
+      Effect.gen(function* () {
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        yield* sessions.set({
+          environmentId: EnvironmentId.make("test-environment"),
+          threadId: THREAD_ID,
+          providerSessionId: "test-session",
+          providerInstanceId: INSTANCE_ID,
+          endpoint: "http://127.0.0.1:43210/mcp",
+          authorizationHeader: "Bearer thread-scoped-test-token",
+          browserToolsAvailable: false,
+        });
+        const fake = yield* makeMuse();
+        fake.host.initializeResult.grantedCapabilities.push("sessionMcp");
+        const { harness, thread } = yield* openMuse(fake);
+        Object.assign(thread.appThread, { agentSelection });
+        yield* thread.startTurn("Plan it");
+        const call = yield* fake.takeCall("turn/start");
+        const rule = "never start a subagent with a native tool";
+        assert.equal(JSON.stringify(call.params.input).includes(rule), told);
+        // The launch is reported after the child started, so no guard reads it.
+        yield* fake.emit("item/started", {
+          turnId: call.commandId!,
+          item: subagentItem(call.commandId!, { objective: "Plan it", role: "athena" }),
+        });
+        const created = yield* harness.awaitEventOf("app_thread.created");
+        assert.isUndefined(created.appThread.agentSelection);
+        yield* sessions.clear(THREAD_ID);
+      }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
   );
 
   it.effect("lists a running subagent under its turn item's native id as Muse reveals it", () =>

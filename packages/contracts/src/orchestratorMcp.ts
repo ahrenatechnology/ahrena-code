@@ -962,6 +962,8 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
      * server that predates it, which would drop an `agentSelection` and start a role-less thread.
      */
     canonicalRoleRevisions: Schema.optional(Schema.Array(Schema.String)),
+    /** Whether it takes `authorizedByMessageId` from a link. An older server rejects the argument. */
+    recordsSelfDelegationOrder: Schema.optional(Schema.Boolean),
   }),
 });
 export type OrchestratorMcpCapabilitiesResult = typeof OrchestratorMcpCapabilitiesResult.Type;

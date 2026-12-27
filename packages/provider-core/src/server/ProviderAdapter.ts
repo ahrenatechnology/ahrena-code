@@ -12,6 +12,7 @@ import {
   type AgentFeedbackMode,
   ChatAttachment,
   CheckpointId,
+  FrameworkSpecialistSelection,
   MessageId,
   ModelSelection,
   NodeId,
@@ -749,6 +750,28 @@ export interface AutoToolObserver {
   ) => void;
 }
 
+/** A provider's native subagent spawn, as its tool asks for it. */
+export interface NativeSubagentSpawn {
+  /** The requested agent type; absent for the provider's default agent. */
+  readonly agentType: string | undefined;
+  readonly task: string;
+  /** The type of the native subagent making the call; absent on the thread's own turn. */
+  readonly callerAgentType?: string | undefined;
+}
+
+export type NativeSubagentSpawnDecision =
+  | {
+      readonly allowed: true;
+      readonly authorizedByMessageId?: MessageId;
+      /** The framework agent the spawn named, which the child is recorded as. */
+      readonly agentSelection?: typeof FrameworkSpecialistSelection.Type;
+    }
+  | { readonly allowed: false; readonly reason: string };
+
+export type NativeSubagentSpawnGuard = (
+  spawn: NativeSubagentSpawn,
+) => Promise<NativeSubagentSpawnDecision>;
+
 export interface ProviderAdapterTurnInput {
   /** Internal recovery gate. Never serialized into a prompt or accepted from client RPC. */
   readonly recoveryEligibility?: {
@@ -766,6 +789,16 @@ export interface ProviderAdapterTurnInput {
     toolInput: unknown,
     askPerson?: AutoHoldAsk,
   ) => Promise<AutoAnswerVerdict>;
+  /**
+   * Internal. Asked before a native subagent starts. Adapters with a pre-execution hook that names
+   * the requested agent type call it; the others report a spawn only after it started.
+   */
+  readonly nativeSpawnGuard?: NativeSubagentSpawnGuard;
+  /**
+   * Internal. Set when a thread with no role of its own is held to one of the thread that opened
+   * it or sent to it: tools whose agents run past the spawn guard are withheld as from a role.
+   */
+  readonly inheritsAhrenaRole?: true;
   /** Internal. Set beside the guard: adapters with a post-execution hook report each result to it. */
   readonly autoToolObserver?: AutoToolObserver;
   readonly agentFeedback?: AgentFeedbackMode;

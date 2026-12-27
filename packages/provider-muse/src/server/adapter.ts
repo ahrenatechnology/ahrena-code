@@ -42,7 +42,11 @@ import * as Stream from "effect/Stream";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { AHRENA_CODE_BROWSER_TOOL_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  AHRENA_CODE_BROWSER_TOOL_INSTRUCTIONS,
+  holdsAhrenaRole,
+  UNGUARDED_SPAWN_RULE,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalog.ts";
 import {
@@ -2157,6 +2161,10 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                       }) +
                       (hasBrowserTools
                         ? `\n${AHRENA_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n`
+                        : "") +
+                      // No hook asks before Muse starts a subagent of its own.
+                      (hasT3Mcp && holdsAhrenaRole(turnInput.appThread)
+                        ? `\n${UNGUARDED_SPAWN_RULE.trim()}\n`
                         : ""),
                   },
                   ...parts,

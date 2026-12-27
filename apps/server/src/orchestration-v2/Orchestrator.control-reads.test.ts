@@ -4613,91 +4613,249 @@ it.effect.each([
   }),
 );
 
+const startRoleThread = Effect.fn("test.startRoleThread")(function* (input: {
+  readonly name: string;
+  readonly text: string;
+  readonly selection: typeof modelSelection;
+}) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const threadId = ThreadId.make(`${input.name}-parent`);
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make(`${input.name}-create`),
+    threadId,
+    projectId: ProjectId.make(`${input.name}-project`),
+    title: "Deliver feature",
+    modelSelection: input.selection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    agentSelection: ATHENA_FRAMEWORK_AGENT,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  yield* orchestrator.dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make(`${input.name}-start`),
+    threadId,
+    messageId: MessageId.make(`${input.name}-user`),
+    text: input.text,
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+    createdBy: "user",
+    creationSource: "web",
+  });
+  const parent = yield* orchestrator.getThreadProjection(threadId);
+  const run = parent.runs[0]!;
+  return {
+    threadId,
+    request: (commandId: string, task: string) => ({
+      type: "delegated_task.request" as const,
+      commandId: CommandId.make(`${input.name}-${commandId}`),
+      parentThreadId: threadId,
+      parentRunId: run.id,
+      parentNodeId: run.rootNodeId!,
+      task,
+      modelSelection: input.selection,
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+      createdBy: "agent" as const,
+      creationSource: "mcp" as const,
+    }),
+  };
+});
+
+const lane = {
+  objective: "Plan follow-up migration",
+  reason: "Independent planning while the parent implements",
+  expectedOutcome: "Return migration plan and risks",
+};
+
 it.effect(
-  "same-agent delegation requires a distinct lane and prevents duplicate and recursive lanes",
+  "#818/AC-1 #818/AC-5 #818/AC-7 refuses same-role delegation, with or without a lane",
   () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const parentThreadId = ThreadId.make("same-agent-lane-parent");
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        commandId: CommandId.make("lane-create"),
-        threadId: parentThreadId,
-        projectId: ProjectId.make("lane-project"),
-        title: "Deliver feature",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        agentSelection: ATHENA_FRAMEWORK_AGENT,
-        createdBy: "user",
-        creationSource: "web",
+      const { threadId, request } = yield* startRoleThread({
+        name: "refused",
+        text: "Athena, implement the feature",
+        selection: modelSelection,
       });
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("lane-start"),
-        threadId: parentThreadId,
-        messageId: MessageId.make("lane-user"),
-        text: "Implement the feature and plan independent follow-up work",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-        createdBy: "user",
-        creationSource: "web",
+      const attempts = [
+        request("inherited", "Plan the follow-up"),
+        { ...request("named", "Plan the follow-up"), agentSelection: ATHENA_FRAMEWORK_AGENT },
+        { ...request("lane", "Start another athena to plan"), lane },
+      ];
+      for (const attempt of attempts) {
+        const error = yield* orchestrator.dispatch(attempt).pipe(Effect.flip);
+        assert.equal(error._tag, "OrchestratorDispatchError");
+        assert.include(
+          String(error._tag === "OrchestratorDispatchError" ? error.cause : ""),
+          "self-delegation: athena never starts another athena; do the work in this thread",
+        );
+      }
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(after.subagents, 0);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "#818/AC-3 #818/AC-7 records the operator's order on the child and keeps lanes unique",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const name = "ordered";
+      const { threadId, request } = yield* startRoleThread({
+        name,
+        text: "Implement the feature, then start another athena to plan the follow-up",
+        selection: modelSelection,
       });
-      const parent = yield* orchestrator.getThreadProjection(parentThreadId);
-      const run = parent.runs[0]!;
-      const request = {
-        type: "delegated_task.request" as const,
-        commandId: CommandId.make("lane-missing"),
-        parentThreadId,
-        parentRunId: run.id,
-        parentNodeId: run.rootNodeId!,
-        task: "Plan the follow-up",
-        modelSelection,
-        runtimeMode: "full-access" as const,
-        interactionMode: "default" as const,
-        createdBy: "agent" as const,
-        creationSource: "mcp" as const,
-      };
-      assert.equal(
-        (yield* orchestrator.dispatch(request).pipe(Effect.flip))._tag,
-        "OrchestratorDispatchError",
-      );
-      const lane = {
-        objective: "Plan follow-up migration",
-        reason: "Independent planning while the parent implements",
-        expectedOutcome: "Return migration plan and risks",
-      };
-      const accepted = { ...request, commandId: CommandId.make("lane-accepted"), lane };
+      const accepted = { ...request("accepted", "Plan the follow-up"), lane };
       yield* orchestrator.dispatch(accepted);
       yield* orchestrator.dispatch(accepted);
-      const after = yield* orchestrator.getThreadProjection(parentThreadId);
+      const after = yield* orchestrator.getThreadProjection(threadId);
       assert.lengthOf(after.subagents, 1);
+      assert.equal(after.subagents[0]!.authorizedByMessageId, MessageId.make(`${name}-user`));
       const childId = after.subagents[0]!.childThreadId!;
       const child = yield* orchestrator.getThreadProjection(childId);
       assert.deepEqual(child.thread.taskLane, lane);
       assert.deepEqual(child.thread.agentSelection, ATHENA_FRAMEWORK_AGENT);
       assert.equal(
         (yield* orchestrator
-          .dispatch({ ...accepted, commandId: CommandId.make("lane-duplicate") })
+          .dispatch({ ...accepted, commandId: CommandId.make(`${name}-duplicate`) })
           .pipe(Effect.flip))._tag,
         "OrchestratorDispatchError",
       );
+      // The child's first message is its parent's, so it holds no order of its own.
       const childRun = child.runs[0]!;
-      assert.equal(
-        (yield* orchestrator
-          .dispatch({
-            ...accepted,
-            commandId: CommandId.make("lane-cycle"),
-            parentThreadId: childId,
-            parentRunId: childRun.id,
-            parentNodeId: childRun.rootNodeId!,
-          })
-          .pipe(Effect.flip))._tag,
-        "OrchestratorDispatchError",
+      const nested = yield* orchestrator
+        .dispatch({
+          ...accepted,
+          commandId: CommandId.make(`${name}-nested`),
+          parentThreadId: childId,
+          parentRunId: childRun.id,
+          parentNodeId: childRun.rootNodeId!,
+        })
+        .pipe(Effect.flip);
+      assert.include(
+        String(nested._tag === "OrchestratorDispatchError" ? nested.cause : ""),
+        "self-delegation: athena",
       );
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("#818/AC-4 #818/AC-7 a round-mode Athena starts one issue-mode Athena per issue", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const { threadId, request } = yield* startRoleThread({
+      name: "round",
+      text: "/round-tl acme/shop #230",
+      selection: modelSelection,
+    });
+    const parent = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(parent.thread.roleMode, "round");
+    yield* orchestrator.dispatch(request("first", "mode: issue\nDeliver #12"));
+    const after = yield* orchestrator.getThreadProjection(threadId);
+    const child = yield* orchestrator.getThreadProjection(after.subagents[0]!.childThreadId!);
+    assert.isUndefined(child.thread.roleMode);
+    assert.isUndefined(after.subagents[0]!.authorizedByMessageId);
+    for (const [id, task] of [
+      ["held", "mode: issue\nDeliver #12 again"],
+      ["forwarded", "/round-tl acme/shop #230"],
+      ["two", "mode: issue\nDeliver #13 and #14"],
+    ] as const)
+      assert.equal(
+        (yield* orchestrator.dispatch(request(id, task)).pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+    yield* orchestrator.dispatch(request("second", "mode: issue\nDeliver #13"));
+    assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).subagents, 2);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("#818/AC-2 #818/AC-4 a role-less thread an Athena opened acts as no other Athena", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const name = "role-less";
+    const { threadId } = yield* startRoleThread({
+      name,
+      text: "Athena, implement the feature",
+      selection: modelSelection,
+    });
+    const openedBy = Effect.fnUntraced(function* (input: {
+      readonly id: string;
+      readonly openerId: ThreadId;
+      readonly text: string;
+      readonly agentSelection?: typeof ATHENA_FRAMEWORK_AGENT;
+    }) {
+      const childId = ThreadId.make(`${name}-${input.id}`);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`${childId}-create`),
+        threadId: childId,
+        projectId: ProjectId.make(`${name}-project`),
+        title: "Opened by an agent",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        ...(input.agentSelection === undefined ? {} : { agentSelection: input.agentSelection }),
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`${childId}-start`),
+        threadId: childId,
+        messageId: MessageId.make(`${childId}-message`),
+        senderThreadId: input.openerId,
+        text: input.text,
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      return yield* orchestrator.getThreadProjection(childId);
+    });
+    const child = yield* openedBy({ id: "child", openerId: threadId, text: "Plan it" });
+    const grandchild = yield* openedBy({
+      id: "grandchild",
+      openerId: child.thread.id,
+      text: "Plan it",
+    });
+
+    for (const { thread, runs } of [child, grandchild]) {
+      const error = yield* orchestrator
+        .dispatch({
+          type: "delegated_task.request",
+          commandId: CommandId.make(`${thread.id}-delegate`),
+          parentThreadId: thread.id,
+          parentRunId: runs[0]!.id,
+          parentNodeId: runs[0]!.rootNodeId!,
+          task: "Plan the follow-up",
+          agentSelection: ATHENA_FRAMEWORK_AGENT,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdBy: "agent",
+          creationSource: "mcp",
+        })
+        .pipe(Effect.flip);
+      assert.include(
+        String(error._tag === "OrchestratorDispatchError" ? error.cause : ""),
+        "self-delegation: athena never starts another athena",
+      );
+      const round = yield* openedBy({
+        id: `${thread.id}-round`,
+        openerId: thread.id,
+        text: "/round-tl acme/shop #230",
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+      });
+      assert.isUndefined(round.thread.roleMode);
+    }
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("cancels an obsolete Auto recovery before draining its queued turn", () =>

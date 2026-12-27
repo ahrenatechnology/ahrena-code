@@ -9,6 +9,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
@@ -31,6 +33,7 @@ import { WorkflowAgents } from "../WorkflowAgents.ts";
 import * as WorkflowEngine from "../WorkflowEngine.ts";
 import { unavailable, WorkflowForge } from "../WorkflowForge.ts";
 import * as Workflows from "../Workflows.ts";
+import { compareVersions } from "./changeVersions.ts";
 import { builtInWorkflows } from "./definitions.ts";
 
 const sha = (commit: number) => commit.toString(16).padStart(40, "0");
@@ -1144,11 +1147,205 @@ flow("#704/AC-8 a run waiting on its review keeps its round", () =>
 flow("#704/AC-8 a head already reviewed spends no second round", () =>
   Effect.gen(function* () {
     const rounds = yield* reviewedElsewhere("feat/7", 91, 92, 0);
-    const { run, steps } = yield* play("review-change", pullRequest, { rounds });
-    assert.strictEqual(run.status, "completed", run.detail ?? "");
-    assert.include(steps, "publish/1");
+    const { run, steps, prompts } = yield* play("review-change", pullRequest, {
+      rounds,
+      answers: { escalation: { choice: "Descartar" } },
+    });
+    assert.strictEqual(run.status, "stopped", run.detail ?? "");
+    assert.deepStrictEqual(steps.slice(0, 2), ["change/1", "publish/1"]);
+    assert.include(prompts.get("publish/1") ?? "", "request-changes");
     const record = yield* rounds.load({ repository: "me/app", branch: "feat/7" });
     assert.strictEqual(record.rounds.length, 3);
+  }),
+);
+
+flow("#834/AC-3 review-change reuses the verdict of a head already judged and runs no lens", () =>
+  Effect.gen(function* () {
+    const rounds = inMemoryRoundStore();
+    yield* rounds.saveRound(
+      { repository: "me/app", branch: "feat/7" },
+      {
+        headSha: sha(0),
+        verdict: "approve",
+        findings: [],
+        source: "claude-code",
+        reviewedAt: "1969-12-31T00:00:00.000Z",
+      },
+    );
+    const { run, steps, prompts } = yield* play("review-change", pullRequest, { rounds });
+    assert.strictEqual(run.status, "completed", run.detail ?? "");
+    assert.deepStrictEqual(steps, ["change/1", "publish/1"]);
+    assert.include(prompts.get("publish/1") ?? "", "The verdict is decided: approve");
+    assert.deepStrictEqual(run.result, { verdict: "approve", headSha: sha(0), rounds: 1 });
+    const record = yield* rounds.load({ repository: "me/app", branch: "feat/7" });
+    assert.strictEqual(record.rounds.length, 1);
+  }),
+);
+
+/** A repository where one change was reviewed, then moved onto its base in several ways. */
+const versionsOfAChange = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ahrena-versions-" });
+  const identity = ["-c", "user.name=test", "-c", "user.email=test@localhost"];
+  const git = (...args: ReadonlyArray<string>) =>
+    Effect.map(
+      spawner.string(
+        ChildProcess.make("git", [...identity, "-c", "commit.gpgsign=false", ...args], {
+          cwd: directory,
+        }),
+      ),
+      (out) => out.trim(),
+    );
+  const write = (file: string, text: string) =>
+    fileSystem.writeFileString(path.join(directory, file), text);
+  const commit = Effect.fnUntraced(function* (message: string) {
+    yield* git("add", "-A");
+    yield* git("commit", "--quiet", "-m", message);
+    return yield* git("rev-parse", "HEAD");
+  });
+  yield* git("init", "--quiet", "-b", "main");
+  yield* write("a.ts", "one\n");
+  const base = yield* commit("base");
+  yield* git("checkout", "--quiet", "-b", "feat/7");
+  yield* write("a.ts", "one\ntwo\n");
+  const reviewed = yield* commit("add two");
+  // The base moves on a file the change does not touch.
+  yield* git("checkout", "--quiet", "main");
+  yield* write("c.ts", "c\n");
+  const moved = yield* commit("add c");
+  yield* git("checkout", "--quiet", "-b", "rebased", reviewed);
+  yield* git("rebase", "--quiet", "main");
+  const rebased = yield* git("rev-parse", "HEAD");
+  yield* git("checkout", "--quiet", "-b", "merged", reviewed);
+  yield* git("merge", "--quiet", "--no-edit", "main");
+  const merged = yield* git("rev-parse", "HEAD");
+  // The base moves on the change's own line, and the conflict is resolved with other code.
+  yield* git("checkout", "--quiet", "-b", "conflicting", base);
+  yield* write("a.ts", "ONE\n");
+  const conflicting = yield* commit("shout one");
+  yield* write("a.ts", "ONE\ntwo, resolved\n");
+  const resolved = yield* commit("add two");
+  // A binary file, which a text diff prints no hunk for, changes along with the move.
+  yield* git("checkout", "--quiet", "-b", "binary", base);
+  yield* write("tool.bin", "\u0000\u0001good");
+  const reviewedBinary = yield* commit("add a tool");
+  yield* git("checkout", "--quiet", "-b", "binary-swapped", moved);
+  yield* write("tool.bin", "\u0000\u0001EVIL!!");
+  const swappedBinary = yield* commit("add a tool");
+  // A submodule `.gitmodules` tells git to ignore, whose pointer alone moves with the base.
+  const point = Effect.fnUntraced(function* (at: string, message: string) {
+    yield* git("update-index", "--add", "--cacheinfo", `160000,${at},sub`);
+    yield* git("commit", "--quiet", "-m", message);
+    return yield* git("rev-parse", "HEAD");
+  });
+  yield* git("checkout", "--quiet", "-b", "submodule", base);
+  yield* write(".gitmodules", '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n');
+  yield* git("add", ".gitmodules");
+  const submoduleBase = yield* point(base, "add sub");
+  const reviewedSubmodule = yield* point(reviewed, "move sub");
+  yield* git("checkout", "--quiet", "-b", "submodule-moved", submoduleBase);
+  yield* write("e.ts", "e\n");
+  yield* git("add", "e.ts");
+  yield* git("commit", "--quiet", "-m", "add e");
+  const submoduleMoved = yield* git("rev-parse", "HEAD");
+  const swappedSubmodule = yield* point(moved, "move sub");
+  return {
+    reviewedSubmodule,
+    submoduleMoved,
+    swappedSubmodule,
+    directory,
+    base,
+    reviewed,
+    moved,
+    rebased,
+    merged,
+    conflicting,
+    resolved,
+    reviewedBinary,
+    swappedBinary,
+  };
+}).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+
+/** A budget whose last verdict is the one on `reviewed`, after the `earlier` heads. */
+const judgedAt = Effect.fnUntraced(function* (reviewed: string, ...earlier: ReadonlyArray<number>) {
+  const rounds = yield* reviewedElsewhere("feat/7", ...earlier);
+  yield* rounds.saveRound(
+    { repository: "me/app", branch: "feat/7" },
+    {
+      headSha: reviewed,
+      verdict: "approve",
+      findings: [{ ...finding("deferrable"), severity: "deferrable" }],
+      source: "claude-code",
+      reviewedAt: "1969-12-31T00:00:09.000Z",
+    },
+  );
+  return rounds;
+});
+
+/** A pull request now at `headSha` on `baseSha`, in `worktreePath`. */
+const pullRequestAt =
+  (worktreePath: string, baseSha: string, headSha: string) =>
+  ({ step }: Turn): Schema.Json | undefined => {
+    if (step.startsWith("change/")) return { ...changed, worktreePath, baseSha, headSha };
+    if (step.startsWith("publish/")) return { headSha };
+    if (step.endsWith("/route")) return { headSha, lenses: [] };
+    if (step.includes("/lens/")) return { headSha, findings: [] };
+    return undefined;
+  };
+
+flow("#834/AC-1 a head that only synced with main gets the last verdict and spends no round", () =>
+  Effect.gen(function* () {
+    const repository = yield* versionsOfAChange;
+    for (const synced of [repository.rebased, repository.merged]) {
+      // Its round was the budget's last, so a new head could not be reviewed.
+      const rounds = yield* judgedAt(repository.reviewed, 91, 92);
+      const { run, steps, prompts } = yield* play("review-change", pullRequest, {
+        rounds,
+        says: pullRequestAt(repository.directory, repository.moved, synced),
+      });
+      assert.strictEqual(run.status, "completed", run.detail ?? "");
+      assert.deepStrictEqual(steps, ["change/1", "publish/1"]);
+      const published = prompts.get("publish/1") ?? "";
+      assert.include(published, `at ${synced} `);
+      assert.include(published, "The verdict is decided: approve");
+      assert.include(published, "deferrable");
+      assert.deepStrictEqual(run.result, { verdict: "approve", headSha: synced, rounds: 1 });
+      const record = yield* rounds.load({ repository: "me/app", branch: "feat/7" });
+      assert.notInclude(
+        record.rounds.map((round) => round.headSha),
+        synced,
+      );
+      assert.strictEqual(record.rounds.length, 3);
+    }
+    // Code a conflict resolution changed, or a binary that changed, is no sync: the lenses read
+    // the head whole, and no interdiff narrows their brief.
+    for (const [reviewed, moved, head] of [
+      [repository.reviewed, repository.conflicting, repository.resolved],
+      [repository.reviewedBinary, repository.moved, repository.swappedBinary],
+      [repository.reviewedSubmodule, repository.submoduleMoved, repository.swappedSubmodule],
+    ] as const) {
+      const whole = yield* play("review-change", pullRequest, {
+        rounds: yield* judgedAt(reviewed),
+        says: pullRequestAt(repository.directory, moved, head),
+      });
+      assert.strictEqual(whole.run.status, "completed", whole.run.detail ?? "");
+      assert.include(whole.steps, "review/1/lens/ahrena-engineering-quality:reviewing-diffs");
+      const route = whole.prompts.get("review/1/route") ?? "";
+      assert.notInclude(route, "range-diff", head);
+      assert.notInclude(route, "two, resolved", head);
+    }
+    // A base written as an option reaches no git command: the head is compared with nothing.
+    for (const base of ["--independent", "-c", "main..feat"]) {
+      const compared = yield* compareVersions(
+        repository.directory,
+        base,
+        repository.reviewed,
+        repository.rebased,
+      );
+      assert.deepStrictEqual(compared, { kind: "other" }, base);
+    }
   }),
 );
 
