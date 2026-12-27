@@ -35,6 +35,7 @@ export function useAwsConnections(): {
   const published = useRef<DesktopAwsState | null>(null);
   const revision = useRef(0);
   const sending = useRef(false);
+  const reimported = useRef(new Set<string>());
   const { copyToClipboard } = useCopyToClipboard<void>({
     target: {
       target: "aws-device-code",
@@ -89,14 +90,38 @@ export function useAwsConnections(): {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The subscription is made once per mount; `accept` and `reportUnreachable` only call state setters and the toast manager.
   }, []);
 
+  // After a sleep the clock here passes an end before the desktop looks again, and it refuses a sign-in
+  // its view does not offer yet. Not `send`: a click meanwhile must not be dropped.
+  const reimportEnded = (atMs: number) => {
+    const ended = (published.current?.sessions ?? [])
+      .filter(
+        ({ status, expiresAt }) =>
+          status === "valid" && expiresAt !== null && Date.parse(expiresAt) <= atMs,
+      )
+      .map(({ id, expiresAt }) => `${id} ${expiresAt}`)
+      .filter((key) => !reimported.current.has(key));
+    const bridge = window.desktopBridge;
+    if (ended.length === 0 || !bridge?.controlAws) return;
+    for (const key of ended) reimported.current.add(key);
+    const initial = revision.current;
+    void bridge.controlAws({ action: "import" }).then((value) => {
+      if (revision.current === initial) accept(value);
+    }, reportUnreachable);
+  };
+
   const codeOnScreen = state?.flow?.deviceCode != null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The countdown and the time left read the clock, which only a timer moves.
   useEffect(() => {
     const timer = setInterval(
-      () => setNowMs(Date.now()),
+      () => {
+        const atMs = Date.now();
+        setNowMs(atMs);
+        reimportEnded(atMs);
+      },
       codeOnScreen ? CODE_TICK_MS : SLOW_TICK_MS,
     );
     return () => clearInterval(timer);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `reimportEnded` reads only refs and calls state setters; a new timer on every render would never fire.
   }, [codeOnScreen]);
 
   /** Sends one action and keeps the answer. Resolves to the answer, or null when nothing was sent. */

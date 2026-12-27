@@ -1063,6 +1063,23 @@ describe("#810/AC-4 T11 the expired login the tunnel's output reported", () => {
     expect(view.actions).toMatchObject({ start: false, loginAndStart: true });
   });
 
+  it.each([
+    ["expired", ago(1)],
+    ["expiring", inSeconds(60)],
+  ] as const)(
+    "offers no start on a session read %s before the desktop offers the sign-in",
+    (word, expiresAt) => {
+      const view = first(
+        state(
+          connection({ state: "stopped", actions: { ...failed.actions, loginAndStart: false } }),
+        ),
+        context({ aws: awsState(awsEntry({ expiresAt })), sessionNowMs: NOW }),
+      );
+      expect(view.session.state).toBe(word);
+      expect(view.actions).toMatchObject({ start: false, loginAndStart: false });
+    },
+  );
+
   it("drops the alert and offers start once a later sign-in of the session finished", () => {
     const view = first(state(failed), context({ signedInAtMs: new Map([["acme", NOW - 1_000]]) }));
     expect(view.session.state).toBe("valid");

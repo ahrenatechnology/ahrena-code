@@ -32,7 +32,10 @@ export interface AwsSessionReading {
   readonly time: { readonly phrase: AwsSessionTime["phrase"]; readonly iso: string } | null;
 }
 
-/** A run's "login expired" holds until a sign-in of the session finishes after it. */
+/**
+ * A run's "login expired" holds until a sign-in of the session finishes after it. Only a sign-in seen
+ * by this screen counts; one made in a terminal waits for the desktop to clear the error.
+ */
 export const isLoginFailureLive = (
   failedAtMs: number | undefined,
   signedInAtMs: number | undefined,

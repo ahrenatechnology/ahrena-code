@@ -222,6 +222,9 @@ function runFields(view: RunView, context: SsmViewContext, failures: ReadonlyMap
   const loginAndStart =
     view.actions.loginAndStart &&
     !(superseded && view.cloud !== null && !LOGIN_NEEDED.has(view.cloud.state));
+  // The desktop's actions lag an end only the clock has passed: no start until it offers the sign-in.
+  const awaitingSignIn =
+    !view.actions.loginAndStart && (reading?.state === "expired" || reading?.state === "expiring");
   const job = jobOf(view, context);
   const signIn =
     job?.step === "login"
@@ -251,7 +254,7 @@ function runFields(view: RunView, context: SsmViewContext, failures: ReadonlyMap
         : { sessionName: signIn.name, state: signIn.state },
     signInNotFinished: signInNotFinished(view),
     actions: {
-      start: view.actions.start && !loginAndStart && !missing,
+      start: view.actions.start && !loginAndStart && !awaitingSignIn && !missing,
       stop: view.actions.stop,
       reconnect: view.actions.reconnect && !missing,
       loginAndStart: loginAndStart && !missing,
