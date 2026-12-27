@@ -42,12 +42,13 @@ import {
   PREPARATION_RETRY_OUTPUT_PREFIX,
 } from "./DelegationBirthRetry.ts";
 import {
-  delegatedTaskText,
-  taskPlacement,
-  isSameRoleDelegation,
-  SAME_ROLE_NEEDS_LANE,
-  titleDelegatedTask,
-} from "./delegatedTaskText.ts";
+  guardSelfDelegation,
+  opensRoundMode,
+  rolesOfThread,
+  ROUND_COMMAND,
+  roundChildren,
+} from "./selfDelegation.ts";
+import { delegatedTaskText, taskPlacement, titleDelegatedTask } from "./delegatedTaskText.ts";
 import { HandoffBuilder, handoffSummary } from "./ExplicitHandoff.ts";
 import {
   FRAMEWORK_AGENTS,
@@ -5002,6 +5003,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { taskRole: command.taskRole }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
+      ...(command.authorizedByMessageId === undefined
+        ? {}
+        : { authorizedByMessageId: command.authorizedByMessageId }),
       lineage: {
         parentThreadId: null,
         relationshipToParent: null,
@@ -6393,6 +6397,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(command.agentSelection === undefined
               ? {}
               : { agentSelection: command.agentSelection, autoState: null, adHocAutoTally: null }),
+            ...(command.authorizedByMessageId === undefined
+              ? {}
+              : { authorizedByMessageId: command.authorizedByMessageId }),
             ...(command.handoffAction === undefined ? {} : { explicitHandoff }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
@@ -7658,6 +7665,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         transferId,
         targetThreadId: command.targetThreadId,
         ...(command.title === undefined ? {} : { title: command.title }),
+        ...(command.authorizedByMessageId === undefined
+          ? {}
+          : { authorizedByMessageId: command.authorizedByMessageId }),
         ...(command.sideChat ? { sideChat: true } : {}),
         ...(group === undefined ? {} : { group }),
         createdBy: command.createdBy,
@@ -8901,6 +8911,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    const openerThreadId = command.senderThreadId ?? projection.thread.lineage.parentThreadId;
+    if (
+      projection.thread.roleMode === undefined &&
+      ROUND_COMMAND.test(command.text) &&
+      opensRoundMode({
+        thread: projection.thread,
+        message: { ...command, id: command.messageId },
+        isOpening: projection.runs.length === 0,
+        openerRole:
+          command.createdBy === "agent" && openerThreadId !== null
+            ? (yield* rolesOfThread(openerThreadId, {
+                findThread,
+                getThreadRecords: projectionStore.getThreadRecords,
+              }).pipe(mapDispatchError(command))).has("athena")
+              ? "athena"
+              : undefined
+            : undefined,
+      })
+    ) {
+      const thread = { ...projection.thread, roleMode: "round" as const };
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: yield* DateTime.now,
+        payload: thread,
+      });
+      projection = { ...projection, thread };
+    }
     if (projection.thread.explicitHandoff?.status === "committed") {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -11893,14 +11934,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
 
-      if (
-        isSameRoleDelegation(parentProjection.thread.agentSelection, command.agentSelection) &&
-        !command.lane
-      )
+      const parentRecords = (
+        fields: Parameters<typeof projectionStore.getThreadRecords>[1],
+        options?: Parameters<typeof projectionStore.getThreadRecords>[2],
+      ) =>
+        projectionStore
+          .getThreadRecords(command.parentThreadId, fields, options)
+          .pipe(mapDispatchError(command));
+      const selfDelegation = yield* guardSelfDelegation({
+        caller: parentProjection.thread,
+        // A child that names no role runs its parent's.
+        target: command.agentSelection ?? parentProjection.thread.agentSelection,
+        task: command.task,
+        inheritedRoles: rolesOfThread(command.parentThreadId, {
+          findThread,
+          getThreadRecords: projectionStore.getThreadRecords,
+        }).pipe(mapDispatchError(command)),
+        // A run that already ended is no longer the operator's current turn.
+        turnMessage: isActiveRun(parentRun)
+          ? parentRecords(["messages"], { messageIds: [parentRun.userMessageId] }).pipe(
+              Effect.map((records) => records.messages[0]),
+            )
+          : Effect.undefined,
+        roundChildren: parentRecords(["subagents"]).pipe(
+          Effect.flatMap((records) => roundChildren({ tasks: records.subagents, findThread })),
+        ),
+      });
+      if (!selfDelegation.allowed)
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: SAME_ROLE_NEEDS_LANE,
+          cause: selfDelegation.reason,
         });
       if (command.lane) {
         const objective = command.lane.objective.trim().toLowerCase();
@@ -12089,6 +12153,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           now,
           createdBy: command.createdBy,
           creationSource: command.creationSource,
+          // A delegated child that names no role runs its parent's.
+          agentSelection: parentProjection.thread.agentSelection,
         }),
         ...(command.agentSelection ? { agentSelection: command.agentSelection } : {}),
         ...(noCanonicalFit ? { agentSelection: null } : {}),
@@ -12113,6 +12179,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: null,
         childThreadId,
         ...(noCanonicalFit ? { noCanonicalFit } : {}),
+        ...(selfDelegation.authorizedByMessageId === undefined
+          ? {}
+          : { authorizedByMessageId: selfDelegation.authorizedByMessageId }),
         ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
         nativeTaskRef: null,
         prompt: delegationTask,
@@ -13052,6 +13121,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         childThreadId: null,
         remoteChild: command.remoteChild,
         ...(command.agentSelection === undefined ? {} : { agentSelection: command.agentSelection }),
+        ...(command.authorizedByMessageId === undefined
+          ? {}
+          : { authorizedByMessageId: command.authorizedByMessageId }),
         ...(auto && command.noCanonicalFit ? { noCanonicalFit: command.noCanonicalFit } : {}),
         nativeTaskRef: null,
         prompt: command.task,

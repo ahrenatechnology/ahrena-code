@@ -53,6 +53,11 @@ export function hasAgentFilters(filters: AgentFilters): boolean {
   return filters.typeIds.length + filters.specialtyIds.length + filters.agentIds.length > 0;
 }
 
+/** Whether `/round-tl` opened the thread, so it coordinates a round instead of one issue. */
+export function isRoundModeThread(thread: { readonly roleMode?: "round" | undefined }): boolean {
+  return thread.roleMode === "round";
+}
+
 // Auto's executing child is not the interlocutor of the parent chat.
 export function coordinatingAgentId(thread: {
   readonly agentSelection?: { readonly id: string } | null | undefined;

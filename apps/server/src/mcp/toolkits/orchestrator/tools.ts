@@ -95,7 +95,7 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent with `task`. `title` is required. `agentSelection` applies a canonical Ahrena role. A same-role child needs `lane` with a distinct objective, reason and expectedOutcome. Never use delegation to continue the same task or reduce context. Ahrena Auto requires `handoff` (objective, decisions, artifacts, remaining work) and `agentSelection`, or `noCanonicalFit` only when no listed card covers the work; in `target` it may set only environmentId and projectId. No automatic parent history. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "Start one child agent with `task`. `title` is required. `agentSelection` applies a canonical Ahrena role. Your own role (also inherited when omitted) is refused, `lane` or not, unless the user asked for a new one in this turn or a `/round-tl` Athena starts one `mode: issue` child per issue. With no Ahrena role, a same-agent child may take a distinct `lane`. Never use delegation to continue the same task or reduce context. Ahrena Auto requires `handoff` (objective, decisions, artifacts, remaining work) and `agentSelection`, or `noCanonicalFit` only when no listed card covers the work; in `target` it may set only environmentId and projectId. No automatic parent history. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
   parameters: OrchestratorMcpDelegateTaskInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
