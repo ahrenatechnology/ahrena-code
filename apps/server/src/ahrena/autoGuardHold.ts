@@ -1,0 +1,134 @@
+// A direct-answer refusal the person may lift: what is held, how the card describes it, which call
+// an approval matches and what each answer does.
+import {
+  type AutoApprovedCall,
+  type AutoGuardHold,
+  type AutoGuardHoldAnswer,
+  canonicalJsonDigest,
+} from "@t3tools/contracts";
+
+import { CREDENTIAL_URL, JWT, TOKEN_PREFIX } from "../sensitiveText.ts";
+import { isCredentialFile, namesCredentialFile } from "./credentialFiles.ts";
+
+export interface HeldCall {
+  readonly toolName: string;
+  readonly toolInput: unknown;
+}
+
+export const autoCallFingerprint = ({ toolName, toolInput }: HeldCall): string =>
+  canonicalJsonDigest([toolName, toolInput ?? null]);
+
+const fieldsOf = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+
+const text = (value: unknown): string =>
+  typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+
+const replaced = (edit: unknown): string => {
+  const { old_string, new_string } = fieldsOf(edit);
+  return `replace:\n${text(old_string)}\nwith:\n${text(new_string)}`;
+};
+
+type Describe = (fields: Record<string, unknown>) => string;
+
+const command: Describe = (fields) => `Run the command:\n${text(fields.command)}`;
+
+const agent: Describe = (fields) =>
+  `Start ${fields.subagent_type === undefined ? "an" : `the ${text(fields.subagent_type)}`} agent with this prompt:\n${text(fields.prompt)}`;
+
+const DESCRIPTIONS: Readonly<Record<string, Describe>> = {
+  Bash: command,
+  Monitor: command,
+  Write: (fields) => `Write the file ${text(fields.file_path)}:\n${text(fields.content)}`,
+  Edit: (fields) => `Edit the file ${text(fields.file_path)}, ${replaced(fields)}`,
+  MultiEdit: (fields) =>
+    `Edit the file ${text(fields.file_path)}, ${[fields.edits].flat().map(replaced).join("\n")}`,
+  NotebookEdit: (fields) =>
+    `Edit the notebook ${text(fields.notebook_path)}:\n${text(fields.new_source)}`,
+  Agent: agent,
+  Task: agent,
+};
+
+function describeCall({ toolName, toolInput }: HeldCall): string {
+  const fields = fieldsOf(toolInput);
+  const known = Object.hasOwn(DESCRIPTIONS, toolName) ? DESCRIPTIONS[toolName] : undefined;
+  if (known !== undefined) return known(fields);
+  if (toolName.endsWith("ahrena_thread_send")) {
+    const { threadId, message, ...rest } = fields;
+    const options = Object.keys(rest).length === 0 ? "" : `\nOptions: ${text(rest)}`;
+    return `Send to the thread ${text(threadId)}:\n${text(message)}${options}`;
+  }
+  return `Call ${toolName} with:\n${text(toolInput)}`;
+}
+
+const SHELL_TOOLS = new Set(["Bash", "Monitor"]);
+
+// A card shows the call and a record keeps it, so a call that carries or sends a credential has none.
+function carriesCredential({ toolName, toolInput }: HeldCall): boolean {
+  const written = text(toolInput);
+  if ([TOKEN_PREFIX, JWT, CREDENTIAL_URL].some((shape) => written.search(shape) !== -1))
+    return true;
+  const { command, file_path } = fieldsOf(toolInput);
+  return SHELL_TOOLS.has(toolName)
+    ? namesCredentialFile(command)
+    : typeof file_path === "string" && isCredentialFile(file_path);
+}
+
+/**
+ * The hold of a refused call, or undefined when no card may lift it. `shown` is what a relayed call
+ * runs; the fingerprint and the stored input stay those of the call itself.
+ */
+export function makeAutoGuardHold(
+  call: HeldCall,
+  kind: AutoGuardHold["kind"],
+  shown: HeldCall = call,
+): AutoGuardHold | undefined {
+  if (carriesCredential(shown)) return undefined;
+  return {
+    toolName: call.toolName,
+    // A provider hands the guard a tool's input as parsed JSON.
+    toolInput: call.toolInput as AutoGuardHold["toolInput"],
+    fingerprint: autoCallFingerprint(call),
+    kind,
+    description: describeCall(shown),
+  };
+}
+
+/** True once for the approved call of a request: `spent` remembers it across that request's guards. */
+export function takeAutoApproval(
+  approved: AutoApprovedCall | undefined,
+  call: HeldCall,
+  spent: Set<string>,
+  requestId: string,
+): boolean {
+  if (approved === undefined || autoCallFingerprint(call) !== approved.fingerprint) return false;
+  const use = `${requestId}:${approved.fingerprint}`;
+  if (spent.has(use)) return false;
+  spent.add(use);
+  return true;
+}
+
+export type AutoGuardHoldOutcome =
+  | { readonly kind: "approve"; readonly approvedCall: AutoApprovedCall }
+  | { readonly kind: "refuse"; readonly reason: string };
+
+const NOT_RUN = "The call was held and did not run.";
+
+const REFUSALS: Readonly<Record<Exclude<AutoGuardHoldAnswer, "do-it">, (reply: string) => string>> =
+  {
+    "hand-to-specialist": () =>
+      `${NOT_RUN} The person chose to hand it to a specialist: route this work with delegate_task, following your normal routing, and do not run it yourself.`,
+    "dont-do-it": () =>
+      `${NOT_RUN} The person answered that you must not do it: do not run it, or try the same effect another way.`,
+    other: (reply) => `${NOT_RUN} The person replied instead:\n${reply}`,
+  };
+
+/** What the person's answer on the card does with the held call. */
+export function autoGuardHoldOutcome(
+  hold: AutoGuardHold,
+  response: { readonly answer: AutoGuardHoldAnswer; readonly reply?: string | undefined },
+): AutoGuardHoldOutcome {
+  return response.answer === "do-it"
+    ? { kind: "approve", approvedCall: { fingerprint: hold.fingerprint } }
+    : { kind: "refuse", reason: REFUSALS[response.answer](response.reply ?? "") };
+}

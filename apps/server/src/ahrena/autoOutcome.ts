@@ -1,4 +1,6 @@
 import {
+  type AutoApprovedCall,
+  type AutoGuardHold,
   type AutoSendDraft,
   ProviderDriverKind,
   type OrchestrationV2AppThread,
@@ -48,6 +50,8 @@ import {
   TOKEN_PREFIX,
 } from "../sensitiveText.ts";
 import { competenceKey } from "./adHocDelegation.ts";
+import { makeAutoGuardHold, takeAutoApproval } from "./autoGuardHold.ts";
+import { readsCredentialFile } from "./credentialFiles.ts";
 
 export const specialistTaskActive = (threadId: ThreadId): string =>
   `This specialist task is already active in ${threadId}. Continue it or reuse its original clientRequestId.`;
@@ -341,6 +345,7 @@ export function isAutoSpecialistAction(
   if (item.type === "command_execution") {
     const command = unwrapShellInvocation(item.input) ?? item.input;
     if (privateCall("Bash", { command }, options)) return true;
+    if (answer !== undefined && readsCredentialFile(command)) return true;
     return answer === undefined
       ? !isAllowedAutoShellCommand(command, options)
       : isRefusedAnswer(judgeAnswerShell(command, options), answer.requestedOperationalAction);
@@ -881,8 +886,26 @@ const OUTBOUND_VERBS = new Set(["send", "reply", "post", "comment"]);
 const MESSAGE_NOUNS = new Set(["message", "messages", "email", "emails", "mail", "dm", "chat"]);
 const DELIVERY_VERBS = new Set(["send", "sends", "schedule", "post"]);
 
-function isOutboundMessageTool(toolName: string): boolean {
+// `send_message_draft` with the text to keep and no draft named saves a draft. Without a message noun
+// (`send_draft`), or with a draft or an id to send, the call sends a stored one.
+function savesDraft(toolName: string, toolInput: unknown): boolean {
+  if (!toolName.startsWith("mcp__")) return false;
+  const [, server = "", ...tool] = toolName.split("__");
+  const serverTokens = new Set(nameTokens(server));
+  const tokens = nameTokens(tool.join("__"));
+  const own = tokens.slice(tokens.findIndex((token) => !serverTokens.has(token)));
+  if (!["send", "post"].includes(own[0] ?? "") || !/^drafts?$/.test(own.at(-1) ?? "")) return false;
+  if (!own.slice(1, -1).some((token) => MESSAGE_NOUNS.has(token))) return false;
+  const fields = Object.entries(recordOf(toolInput));
+  return (
+    fields.some(([key, value]) => SEND_BODY_KEYS.has(key) && typeof value === "string") &&
+    !fields.some(([key]) => /^id$|draft/i.test(key))
+  );
+}
+
+function isOutboundMessageTool(toolName: string, toolInput: unknown): boolean {
   if (!toolName.startsWith("mcp__") || resolveAhrenaMcpToolName(toolName) !== null) return false;
+  if (savesDraft(toolName, toolInput)) return false;
   const [, server = "", ...tool] = toolName.split("__");
   if (isT3McpServerName(server)) return false;
   const serverTokens = new Set(nameTokens(server));
@@ -896,9 +919,11 @@ function isOutboundMessageTool(toolName: string): boolean {
 function isOutboundMessageCall(toolName: string, toolInput: unknown): boolean {
   if (resolveAhrenaMcpToolName(toolName) === "tool_call") {
     const target = relayedTool(toolInput);
-    return typeof target === "string" && isOutboundMessageTool(target);
+    return (
+      typeof target === "string" && isOutboundMessageTool(target, recordOf(toolInput).arguments)
+    );
   }
-  return isOutboundMessageTool(toolName);
+  return isOutboundMessageTool(toolName, toolInput);
 }
 
 const SEND_ADDRESSING_KEYS: ReadonlySet<string> = new Set([
@@ -1066,7 +1091,9 @@ function judgeAnswerCall(
       ? judgeAnswerCall(target, recordOf(toolInput).arguments, shell)
       : "needs-ask";
   }
-  if (isOutboundMessageTool(toolName)) return "message";
+  // A draft stays with the user, but it is still a change in their account.
+  if (savesDraft(toolName, toolInput)) return "needs-ask";
+  if (isOutboundMessageTool(toolName, toolInput)) return "message";
   if (!isRefusedUnderAnswer(toolName)) return "allowed";
   // A dispatcher names what it runs in `operation`.
   const { operation } = recordOf(toolInput);
@@ -1082,6 +1109,15 @@ function judgedName(toolName: string, driver: ProviderDriverKind): string {
   if (resolveAhrenaMcpToolName(toolName) !== null) return toolName;
   if (NATIVE_TOOL_SEARCH.has(toolName.toLowerCase())) return "ToolSearch";
   return `mcp__${toolName.replace(".", "__")}`;
+}
+
+// What a relayed call runs, which is what a card must describe.
+function shownCall(toolName: string, toolInput: unknown) {
+  if (resolveAhrenaMcpToolName(toolName) !== "tool_call") return { toolName, toolInput };
+  const target = relayedTool(toolInput);
+  return typeof target === "string"
+    ? { toolName: target, toolInput: recordOf(toolInput).arguments }
+    : { toolName, toolInput };
 }
 
 // Why an answer-guarded turn will not start on a provider that cannot refuse a call before it runs.
@@ -1223,6 +1259,10 @@ export function makeAutoAnswerGuard(
     Partial<AutoRequestedSendOffer> & {
       readonly requestedOperationalAction?: boolean;
       readonly localEnvironmentId?: string | undefined;
+      /** The call the person approved on a card; it passes once. */
+      readonly approvedCall?: AutoApprovedCall | undefined;
+      /** Told of each refusal a card may lift, before the refusal returns. */
+      readonly onHold?: ((hold: AutoGuardHold) => void) | undefined;
     } = {},
 ): AutoAnswerGuard {
   const {
@@ -1232,6 +1272,8 @@ export function makeAutoAnswerGuard(
     isOwnThread,
     requestedOperationalAction = false,
     localEnvironmentId,
+    approvedCall,
+    onHold,
     ...writeRoots
   } = options;
   const shell = { ...writeRoots, cwd, localEnvironmentId };
@@ -1242,8 +1284,27 @@ export function makeAutoAnswerGuard(
     agent: AUTO_ANSWER_AGENT_REFUSAL,
     environment: AUTO_ANSWER_ENVIRONMENT_REFUSAL,
   };
+  // The refusal of a call the person may still approve, or null once their approval is taken.
+  const hold = (
+    kind: AutoGuardHold["kind"],
+    refusal: string,
+    toolName: string,
+    toolInput: unknown,
+  ): string | null => {
+    const held = { toolName, toolInput };
+    if (takeAutoApproval(approvedCall, held, spent, requestId)) return null;
+    const described = makeAutoGuardHold(held, kind, shownCall(toolName, toolInput));
+    if (described !== undefined) onHold?.(described);
+    return refusal;
+  };
   return async (toolName, toolInput) => {
     if (privateCall(toolName, toolInput, shell)) return AUTO_ANSWER_REFUSAL;
+    const shown = shownCall(toolName, toolInput);
+    if (
+      SHELL_BUILTINS.has(shown.toolName) &&
+      readsCredentialFile(recordOf(shown.toolInput).command)
+    )
+      return AUTO_ANSWER_REFUSAL;
     const call = judgeAnswerCall(toolName, toolInput, shell);
     if (isOutboundMessageCall(toolName, toolInput) && call !== "environment") {
       if (sendDraft === undefined || spent.has(requestId)) return AUTO_SEND_REFUSAL;
@@ -1253,14 +1314,18 @@ export function makeAutoAnswerGuard(
       spent.add(requestId);
       return send;
     }
-    if (call !== "allowed" && isRefusedAnswer(call, requestedOperationalAction))
-      return refusals[call];
+    if (call !== "allowed" && isRefusedAnswer(call, requestedOperationalAction)) {
+      if (call === "message" || call === "environment") return refusals[call];
+      const kind = call === "agent" ? "agent" : "action";
+      const refusal = hold(kind, refusals[call], toolName, toolInput);
+      if (refusal !== null) return refusal;
+    }
     const send = threadSendFields(toolName, toolInput);
     if (send !== null) {
       const allowed =
         (await sendsTo(send, isChildTask)) ||
         (isOwnThread !== undefined && (await sendsTo(send, isOwnThread)));
-      return allowed ? null : AUTO_ANSWER_THREAD_REFUSAL;
+      return allowed ? null : hold("thread", AUTO_ANSWER_THREAD_REFUSAL, toolName, toolInput);
     }
     if (exportFields(toolName, toolInput) === null) return null;
     const verdict = checkExport(toolName, toolInput);
@@ -1332,6 +1397,7 @@ export function autoAnswerGuardFor(
   isOwnThread?: (threadId: string) => Promise<boolean>,
   claudeConfigDirs?: ReadonlyArray<string> | null,
   localEnvironmentId?: string,
+  onHold?: (hold: AutoGuardHold) => void,
 ): AutoAnswerGuard | undefined {
   if (!autoRunCarriesGuard(interaction, requestId, offer)) return undefined;
   const writeRoots = { attachmentsDir, scratchRoot, claudeConfigDirs };
@@ -1345,6 +1411,8 @@ export function autoAnswerGuardFor(
           interaction.runtimeDecision.requestedThreadSend === true ? isOwnThread : undefined,
         ...(spent === undefined ? {} : { spent }),
         localEnvironmentId,
+        approvedCall: interaction.runtimeDecision.approvedCall,
+        onHold,
       })
     : makeAutoRestrictedWriteGuard(cwd, writeRoots);
 }

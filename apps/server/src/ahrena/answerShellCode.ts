@@ -167,12 +167,25 @@ const SED_COMMAND =
 const SED_FLAG =
   /(^|[;{}\n\d$/])\s*!?\s*s([^\w\s\\])(\\.|(?!\2)[^\\])*\2(\\.|(?!\2)[^\\])*\2[gpiImM\d]*e/;
 
+const SED_ADDRESS = String.raw`(\d+|\$|\/(\\.|[^/\\])*\/)`;
+const SED_PRINT = new RegExp(
+  String.raw`^\s*(${SED_ADDRESS}(\s*,\s*${SED_ADDRESS})?\s*!?\s*)?p\s*$`,
+);
+
+// `sed -n 'ADDRESS p' file...`: the script only prints, so what follows are files, whose paths could
+// otherwise read as a script (`/tmp/e` is also "run at a line matching tmp").
+const onlyPrints = (args: Words): boolean =>
+  args[0]?.text === "-n" &&
+  SED_PRINT.test(args[1]?.text ?? "") &&
+  args.slice(2).every((arg) => !isOption(arg.text) && !arg.splits);
+
 export const sed: Rule = (args) =>
   ask(
-    args.some((arg) => {
-      const script = arg.text.replace(/^(--expression=|-[A-Za-z]*e)/, "");
-      return SED_COMMAND.test(script) || SED_FLAG.test(script);
-    }),
+    !onlyPrints(args) &&
+      args.some((arg) => {
+        const script = arg.text.replace(/^(--expression=|-[A-Za-z]*e)/, "");
+        return SED_COMMAND.test(script) || SED_FLAG.test(script);
+      }),
   );
 
 // `!` runs a shell from an editor command, and `ex` also reads its commands from standard input.
