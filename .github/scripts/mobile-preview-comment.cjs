@@ -1,4 +1,5 @@
-const PROJECT_ID = "d763fcb8-d37c-41ea-a773-b54a0ab4a454";
+// A fork preview publishes to its own Expo project; everything else uses the shared one.
+const PROJECT_ID = process.env.AHRENA_CODE_EAS_PROJECT_ID || "d763fcb8-d37c-41ea-a773-b54a0ab4a454";
 const APP_SCHEME = "t3-code";
 
 function readState(body) {
