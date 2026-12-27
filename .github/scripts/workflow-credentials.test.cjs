@@ -696,7 +696,7 @@ test("#830 every job that runs fork code runs only on an isolated tag, never on 
       checked += 1;
       const condition = /^ {4}if: (.+)$/m.exec(block)?.[1] ?? "";
       // One of the terms ANDed together must be the guard itself, so no `!`,
-      // `||` or wrapping can turn it around.
+      // `||` or wrapping can turn it around (#830).
       assert.doesNotMatch(
         condition,
         /\|\||\$\{\{/,
@@ -706,7 +706,7 @@ test("#830 every job that runs fork code runs only on an isolated tag, never on 
         condition.split(" && ").includes(`startsWith(github.ref, '${ISOLATED_REF_PREFIX}')`),
         `${file} ${name} runs fork code on a run whose ref can be main, so it can write main's caches`,
       );
-      // Sticky disks are shared across refs, so the tag does not isolate them.
+      // Sticky disks are shared across refs, so the tag does not isolate them (#830).
       assert.doesNotMatch(
         block,
         /useblacksmith\/stickydisk/,
