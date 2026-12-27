@@ -2522,7 +2522,7 @@ export const layerServerConfigWsRpc = (options: {
           ownedMemory.setEnabled(enabled, mode ?? (enabled ? "protected" : "disabled")),
         [WS_METHODS.serverGetOwnedMemoryPreferences]: () => ownedMemory.getPreferences,
         [WS_METHODS.serverSetOwnedMemoryPreferences]: Effect.fn("OwnedMemory.setPreferences")(
-          function* ({ preferences, challenge }) {
+          function* ({ preferences }) {
             const live = (yield* serverAuth
               .listSessions()
               .pipe(Effect.orElseSucceed(() => []))).find(
@@ -2535,17 +2535,7 @@ export const layerServerConfigWsRpc = (options: {
               !DateTime.isGreaterThan(live.expiresAt, yield* DateTime.now)
             )
               return { status: "denied" } as const;
-            const interactive = [
-              "desktop-bootstrap",
-              "one-time-token",
-              EnvironmentAuth.CLOUD_CONNECT_SUBJECT,
-              EnvironmentAuth.INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
-            ].includes(live.subject);
-            return yield* ownedMemory.configure(
-              preferences,
-              interactive ? live.sessionId : undefined,
-              challenge,
-            );
+            return yield* ownedMemory.configure(preferences);
           },
         ),
         [WS_METHODS.serverRestartOwnedMemory]: () => ownedMemory.restart,

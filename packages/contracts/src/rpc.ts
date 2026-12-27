@@ -1314,7 +1314,6 @@ export const OwnedMemoryPreferences = Schema.Struct({
   maintenance: Schema.Literals(["daily", "weekly", "manual"]),
 }).check(Schema.makeFilter((value) => !value.semanticDedup || value.localEmbeddings));
 export type OwnedMemoryPreferences = typeof OwnedMemoryPreferences.Type;
-const challenge = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/));
 const preferencesUnavailable = Schema.Struct({
   status: Schema.Literal("unavailable"),
   correlationId: Schema.String.check(Schema.isUUID()),
@@ -1327,6 +1326,7 @@ const WsServerGetOwnedMemoryPreferencesRpc = Rpc.make(WS_METHODS.serverGetOwnedM
       preferences: OwnedMemoryPreferences,
       localModelInstalled: Schema.Boolean,
       supportsColdCompression: Schema.Boolean,
+      canEnableObservationRetention: Schema.Literal(false),
     }),
     preferencesUnavailable,
   ]),
@@ -1335,14 +1335,12 @@ const WsServerGetOwnedMemoryPreferencesRpc = Rpc.make(WS_METHODS.serverGetOwnedM
 const WsServerSetOwnedMemoryPreferencesRpc = Rpc.make(WS_METHODS.serverSetOwnedMemoryPreferences, {
   payload: Schema.Struct({
     preferences: OwnedMemoryPreferences,
-    challenge: Schema.optionalKey(challenge),
   }),
   success: Schema.Union([
     preferencesUnavailable,
     Schema.Struct({
       status: Schema.Literals(["denied", "unsupported", "applied", "rolled_back"]),
     }),
-    Schema.Struct({ status: Schema.Literal("confirmation_required"), challenge }),
   ]),
   error: EnvironmentAuthorizationError,
 });

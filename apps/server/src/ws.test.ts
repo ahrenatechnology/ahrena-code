@@ -6325,10 +6325,7 @@ const makeOwnedMemoryClient = Effect.fn("test.makeOwnedMemoryClient")(function* 
         ]),
     }),
     Layer.mock(OwnedMemory.OwnedMemory)({
-      configure: (_, actor) =>
-        Effect.succeed({
-          status: actor === "desktop-bootstrap" ? ("applied" as const) : ("denied" as const),
-        }),
+      configure: () => Effect.succeed({ status: "applied" as const }),
       getStatus: Effect.sync(() => status),
       restart: Effect.sync(() => {
         status = {
@@ -6369,7 +6366,7 @@ const makeOwnedMemoryClient = Effect.fn("test.makeOwnedMemoryClient")(function* 
   );
 });
 
-it.effect("#795/AC-1 passes the verified settings session to memory", () =>
+it.effect("#795/AC-1 allows preferences for a live settings session", () =>
   Effect.gen(function* () {
     const client = yield* makeOwnedMemoryClient([AuthSettingsWriteScope]);
     expect(

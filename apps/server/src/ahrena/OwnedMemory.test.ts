@@ -769,46 +769,115 @@ it.effect("#795/AC-2 rolls back a failed launch and saves offline without starti
       const service = yield* Memory.OwnedMemory;
       yield* drain;
       const next = { ...base, maintenance: "weekly" } as const;
-      assert.strictEqual((yield* service.configure(next, "owner")).status, "rolled_back");
+      assert.strictEqual((yield* service.configure(next)).status, "rolled_back");
       assert.deepStrictEqual(saved, base);
       assert.strictEqual((yield* service.getStatus).state, "ready");
       assert.strictEqual(f.launches.length, 3);
       yield* service.setEnabled(false);
       const expires = { ...next, observationRetentionDays: 30 };
-      assert.strictEqual((yield* service.configure(expires, undefined)).status, "denied");
-      const stale = yield* service.configure(expires, "owner");
-      if (stale.status !== "confirmation_required") return assert.fail("missing challenge");
-      yield* TestClock.adjust("60 seconds");
-      assert.strictEqual(
-        (yield* service.configure(expires, "owner", stale.challenge)).status,
-        "denied",
+      const settings = yield* service.getPreferences;
+      assert.isTrue(
+        settings.status === "available" && settings.canEnableObservationRetention === false,
       );
-      const request = yield* service.configure(expires, "owner");
-      assert.isTrue(request.status === "confirmation_required");
-      if (request.status !== "confirmation_required") return;
-      assert.strictEqual(
-        (yield* service.configure(expires, "other", request.challenge)).status,
-        "denied",
-      );
-      assert.strictEqual(
-        (yield* service.configure(
-          { ...expires, observationRetentionDays: 1 },
-          "owner",
-          request.challenge,
-        )).status,
-        "denied",
-      );
+      assert.strictEqual((yield* service.configure(expires)).status, "unsupported");
       assert.deepStrictEqual(saved, base);
+      saved = expires;
       assert.strictEqual(
-        (yield* service.configure(expires, "owner", request.challenge)).status,
-        "applied",
+        (yield* service.configure({ ...expires, observationRetentionDays: 1 })).status,
+        "unsupported",
       );
-      assert.strictEqual(
-        (yield* service.configure(expires, "owner", request.challenge)).status,
-        "denied",
-      );
-      assert.deepStrictEqual(saved, expires);
+      assert.strictEqual((yield* service.configure(next)).status, "applied");
+      assert.deepStrictEqual(saved, next);
       assert.strictEqual(f.launches.length, 3);
     }).pipe(Effect.provide(f.build(adapter, store)));
   }),
+);
+
+it.effect.each(["load", "installed", "save", "restore", "restoreFailure"] as const)(
+  "#795/AC-2 bounds %s and prevents control writes overlapping late preferences",
+  (stage) =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      const release = yield* Deferred.make<void>();
+      const entered = yield* Deferred.make<void>();
+      const suspended = Effect.uninterruptible(
+        Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))),
+      );
+      const base = {
+        localEmbeddings: false,
+        semanticDedup: false,
+        coldCompression: true,
+        maintenance: "daily",
+        observationRetentionDays: null,
+      } as const;
+      let saved: import("./OwnedMemoryPreferences.ts").OwnedMemoryPreferences = base;
+      let changing = false;
+      const store = Memory.Storage.of({
+        ...f.storage,
+        preferences: {
+          load: Effect.suspend(() =>
+            stage === "load" && changing ? suspended.pipe(Effect.as(saved)) : Effect.succeed(saved),
+          ),
+          save: (value) =>
+            Effect.gen(function* () {
+              const old = saved;
+              if (stage === "save" || (stage === "restore" && value.maintenance === "daily"))
+                yield* suspended;
+              if (stage === "restoreFailure" && value.maintenance === "daily")
+                return yield* Effect.fail("storage_unavailable" as const);
+              saved = value;
+              return old;
+            }).pipe(Effect.uninterruptible),
+        },
+      });
+      const runtime = Memory.Runtime.of({
+        installed: () =>
+          stage === "installed" ? suspended.pipe(Effect.as(true)) : Effect.succeed(true),
+        start: (input) =>
+          input.preferences?.maintenance === "weekly"
+            ? f.failure("start_failed").start(input)
+            : f.runtime.start(input),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Memory.OwnedMemory;
+        yield* drain;
+        changing = true;
+        const update = yield* Effect.forkChild(
+          service.configure({
+            ...base,
+            localEmbeddings: stage === "installed",
+            maintenance: "weekly",
+          }),
+        );
+        yield* drain;
+        const started = Deferred.isDoneUnsafe(entered);
+        yield* TestClock.adjust("6 seconds");
+        const returned = update.pollUnsafe() !== undefined;
+        const launches = f.launches.length;
+        const restart = yield* Effect.forkChild(service.restart);
+        yield* drain;
+        yield* TestClock.adjust("6 seconds");
+        const restarted = restart.pollUnsafe() !== undefined;
+        const disable = yield* Effect.forkChild(service.setEnabled(false));
+        yield* drain;
+        yield* TestClock.adjust("6 seconds");
+        const disabled = disable.pollUnsafe() !== undefined;
+        const beforeRelease = f.enabled();
+        yield* Deferred.succeed(release, undefined);
+        if (stage !== "restoreFailure") assert.isTrue(started);
+        assert.isTrue(returned);
+        assert.isTrue(restarted);
+        assert.isTrue(disabled);
+        assert.strictEqual((yield* Fiber.join(update)).status, "unavailable");
+        if (stage === "restore" || stage === "restoreFailure") assert.strictEqual(launches, 2);
+        if (stage !== "restoreFailure") {
+          assert.isTrue(beforeRelease);
+          assert.strictEqual((yield* Fiber.join(restart)).reason, "storage_unavailable");
+          assert.strictEqual((yield* Fiber.join(disable)).reason, "storage_unavailable");
+        }
+        assert.strictEqual((yield* service.setEnabled(false)).state, "disabled");
+        if (stage === "restore") assert.deepStrictEqual(saved, base);
+        if (stage === "save") assert.strictEqual(saved.maintenance, "weekly");
+      }).pipe(Effect.provide(f.build(runtime, store)));
+    }),
 );

@@ -93,7 +93,7 @@ it("#777/AC-3 natural intent can only authorize a proposal from this user's own 
   expect(ownedMemoryAccess(session, propose, { ...intent, threadId: "elsewhere" })).toBe("deny");
 });
 
-it("#795/AC-1 checks installed models and requires confirmation for a new expiry", () => {
+it("#795/AC-1 checks installed models and refuses a new expiry without independent authorization", () => {
   const base = {
     localEmbeddings: false,
     semanticDedup: false,
@@ -104,9 +104,9 @@ it("#795/AC-1 checks installed models and requires confirmation for a new expiry
   expect(preferenceDecision(base, { ...base, semanticDedup: true }, true)).toBe("unsupported");
   expect(preferenceDecision(base, { ...base, localEmbeddings: true }, false)).toBe("unsupported");
   const expires = { ...base, observationRetentionDays: 30 };
-  expect(preferenceDecision(base, expires, false)).toBe("confirm");
+  expect(preferenceDecision(base, expires, false)).toBe("unsupported");
   expect(preferenceDecision(expires, { ...expires, observationRetentionDays: 31 }, false)).toBe(
-    "confirm",
+    "unsupported",
   );
   expect(preferenceDecision(expires, base, false)).toBe("apply");
   expect(memoryEnvironment(base)).toMatchObject({

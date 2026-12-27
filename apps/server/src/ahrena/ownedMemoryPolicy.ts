@@ -93,12 +93,12 @@ export function preferenceDecision(
   previous: OwnedMemoryPreferences,
   next: OwnedMemoryPreferences,
   installed: boolean,
-): "unsupported" | "confirm" | "apply" {
+): "unsupported" | "apply" {
   if ((next.semanticDedup && !next.localEmbeddings) || (next.localEmbeddings && !installed))
     return "unsupported";
   return next.observationRetentionDays !== null &&
     previous.observationRetentionDays !== next.observationRetentionDays
-    ? "confirm"
+    ? "unsupported"
     : "apply";
 }
 

@@ -238,3 +238,32 @@ it("#795/AC-2 distinguishes rollback from applied and unavailable", () => {
   expect(decode({ ...failure, error: "private" })).toEqual(failure);
   expect(() => decode({ status: "confirmation_required" })).toThrow();
 });
+
+it("#795/AC-1 advertises blocked retention changes and issues no client challenge", () => {
+  const get = WsRpcGroup.requests.get("server.getOwnedMemoryPreferences");
+  const set = WsRpcGroup.requests.get("server.setOwnedMemoryPreferences");
+  if (!get || !set) throw new Error("Missing settings RPC");
+  const preferences = {
+    localEmbeddings: false,
+    semanticDedup: false,
+    coldCompression: true,
+    observationRetentionDays: null,
+    maintenance: "daily",
+  };
+  const settings = {
+    status: "available",
+    preferences,
+    localModelInstalled: false,
+    supportsColdCompression: true,
+    canEnableObservationRetention: false,
+  };
+  const decodeSettings = Schema.decodeSync(get.successSchema);
+  const decodeResult = Schema.decodeSync(set.successSchema);
+  const decodeInput = Schema.decodeSync(set.payloadSchema);
+  expect(decodeSettings(settings)).toEqual(settings);
+  const challenge = "a".repeat(43);
+  expect(() => decodeResult({ status: "confirmation_required", challenge })).toThrow();
+  expect(decodeInput({ preferences, challenge })).toEqual({
+    preferences,
+  });
+});
