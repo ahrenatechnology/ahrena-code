@@ -1241,8 +1241,17 @@ const versionsOfAChange = Effect.gen(function* () {
   yield* write("tool.bin", "\u0000\u0001EVIL!!");
   const swappedBinary = yield* commit("add a tool");
   return {
-    ...{ directory, base, reviewed, moved, rebased, merged, conflicting, resolved, fixed },
-    ...{ reviewedBinary, swappedBinary },
+    directory,
+    base,
+    reviewed,
+    moved,
+    rebased,
+    merged,
+    conflicting,
+    resolved,
+    fixed,
+    reviewedBinary,
+    swappedBinary,
   };
 }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
 
