@@ -1,5 +1,6 @@
 import { instanceClaudeConfigDirs } from "../ahrena/readRoots.ts";
 import { autoMemoryRequest } from "../ahrena/autoMemory.ts";
+import type { AutoSpentApprovals } from "../ahrena/autoGuardHold.ts";
 import {
   autoTally,
   autoAnswerGuardFor,
@@ -588,8 +589,8 @@ export const layerWithOptions = (
       const localEnvironmentId = Option.isSome(environmentIdentity)
         ? yield* environmentIdentity.value.getEnvironmentId
         : undefined;
-      // Send approvals already used, by request: a resumed turn builds a new guard for the same one.
-      const spentSendApprovals = new Set<string>();
+      // Approvals already used, by request: a resumed turn builds a new guard for the same one.
+      const spentApprovals: AutoSpentApprovals = new Set<string>();
       const autoRuns = new Map<
         string,
         {
@@ -778,10 +779,25 @@ export const layerWithOptions = (
           attachmentsDir,
           scratchRoot,
           { userFiles: autoOffersUserFiles(runtime.driver) },
-          spentSendApprovals,
+          spentApprovals,
           isOwnThreadOf(input.threadId),
           claudeConfigDirs,
           localEnvironmentId,
+          () =>
+            runPromise(
+              projectionStore.getRun(input.threadId, input.runId).pipe(
+                Effect.map((current) => current?.autoSpecialistInteraction),
+                // Unread, the card approves nothing.
+                Effect.catch((error) =>
+                  Effect.logWarning("orchestration-v2.auto-hold-read-failed", {
+                    operation: "readAutoGuardAnswer",
+                    threadId: input.threadId,
+                    runId: input.runId,
+                    errorTag: error._tag,
+                  }).pipe(Effect.as(undefined)),
+                ),
+              ),
+            ),
         );
         if (answerGuard !== undefined && runtime.enforcesAutoAnswerGuard !== true)
           return yield* refused(AUTO_ANSWER_GUARD_UNENFORCED);

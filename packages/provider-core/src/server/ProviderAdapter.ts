@@ -35,6 +35,7 @@ import {
   ProviderInstanceId,
   ProviderMcpSignInError,
   PositiveInt,
+  AutoGuardHold,
   ProviderUserInputAnswers,
   ProviderSessionId,
   ProviderThreadId,
@@ -727,6 +728,16 @@ export type AutoAnswerVerdict =
       readonly omitted?: ReadonlyArray<string>;
     };
 
+/**
+ * Opens the question card of a held call and waits for its answer, or undefined when the call was
+ * withdrawn. Passed by an adapter whose pre-execution hook can wait for a person.
+ */
+export type AutoHoldAsk = (
+  hold: AutoGuardHold,
+) => Promise<
+  { readonly nativeItemId: string; readonly answers: ProviderUserInputAnswers } | undefined
+>;
+
 /** What Auto's web-fetch checks are told of a turn's tool results. No call throws. */
 export interface AutoToolObserver {
   readonly toolResult: (toolName: string, toolInput: unknown, toolResponse: unknown) => void;
@@ -750,7 +761,11 @@ export interface ProviderAdapterTurnInput {
    * Internal. Set for an Auto turn: returns why a tool call must be refused before it runs, or null.
    * Adapters with a pre-execution hook that names the tool call it.
    */
-  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<AutoAnswerVerdict>;
+  readonly autoAnswerGuard?: (
+    toolName: string,
+    toolInput: unknown,
+    askPerson?: AutoHoldAsk,
+  ) => Promise<AutoAnswerVerdict>;
   /** Internal. Set beside the guard: adapters with a post-execution hook report each result to it. */
   readonly autoToolObserver?: AutoToolObserver;
   readonly agentFeedback?: AgentFeedbackMode;

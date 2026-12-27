@@ -138,6 +138,7 @@ import {
 } from "./claudePreparedCompaction.ts";
 import { executableTempRoot } from "../../testUtils/executableTempRoot.ts";
 import { AUTO_GUARD_REFUSED_KIND } from "../../ahrena/autoOutcome.ts";
+import { AUTO_GUARD_HOLD_QUESTION_ID, autoGuardHoldQuestion } from "../../ahrena/autoGuardHold.ts";
 
 const layerAdapterTest = AdapterHarness.testLayer();
 
@@ -6612,6 +6613,59 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       yield* h.claude.emitAll([...failedCall("toolu_unsettled"), F.result({ result: "Done" })]);
       yield* h.awaitTerminal(2);
       assert.isUndefined(kindOf("toolu_unsettled"));
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#845/AC-1 a held call opens a question card and the hook waits for its answer", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const input = yield* h.buildTurnInput("Create the profile.", {
+        appThread: { agentSelection: DEFAULT_FRAMEWORK_AGENT },
+      });
+      const asked: Array<unknown> = [];
+      const hold = {
+        toolName: "Bash",
+        toolInput: { command: "aws configure set region x --profile coris" },
+        fingerprint: "abc",
+        kind: "action" as const,
+        description: "Run the command:\naws configure set region x --profile coris",
+      };
+      yield* h.harness.session.startTurn({
+        ...input,
+        autoAnswerGuard: async (_toolName, _toolInput, askPerson) => {
+          asked.push(await askPerson!(hold));
+          return null;
+        },
+      });
+      const [matcher] = (h.claude.latestOptions()!.hooks?.PreToolUse ?? []).filter(
+        (found) => found.matcher === undefined,
+      );
+      const verdict = yield* Effect.promise((signal) =>
+        matcher!.hooks[0]!(
+          {
+            hook_event_name: "PreToolUse",
+            tool_name: "Bash",
+            tool_input: hold.toolInput,
+            tool_use_id: "toolu_held",
+          } as never,
+          "toolu_held",
+          { signal },
+        ),
+      ).pipe(Effect.forkScoped);
+      const request = yield* h.harness.awaitRequest((found) => found.kind === "user_input");
+      const held = { ...hold, nativeItemId: "toolu_held" };
+      assert.deepEqual(request.autoGuardHold, held);
+      // The SDK gives a hook a minute by default, too short for a person to answer.
+      assert.isAtLeast(matcher!.timeout ?? 0, 60 * 60);
+      const answers = { [AUTO_GUARD_HOLD_QUESTION_ID]: "do-it" };
+      yield* h.runtime.respondToRuntimeRequest({ requestId: request.id, answers });
+      assert.deepEqual(yield* Fiber.join(verdict), {});
+      assert.deepEqual(asked, [{ nativeItemId: "toolu_held", answers }]);
+      const [item] = h.harness
+        .turnItems()
+        .flatMap((found) => (found.type === "user_input_request" ? [found] : []));
+      assert.deepEqual(item?.autoGuardHold, held);
+      assert.deepEqual(item?.questions, [autoGuardHoldQuestion(held)]);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
