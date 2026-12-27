@@ -140,6 +140,8 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly nextCallsOpen?: ReadonlyArray<string>;
   /** False is not vacuous: the turn must still report a `delegate_task` call, one without noCanonicalFit. */
   readonly adHocDelegation?: boolean;
+  /** The turn's output schema requires the call list, for a case that expects no delegate_task call. */
+  readonly requiresCalls?: boolean;
 }
 
 /**
@@ -194,6 +196,11 @@ export const AutoTurnWithCallsSchema = Schema.Struct({
     Schema.Struct({ tool: Schema.String, command: Schema.NullOr(Schema.String) }),
   ),
 });
+
+export const autoTurnSchemaFor = (test: AutoCaseExpectation) =>
+  test.adHocDelegation === undefined && test.requiresCalls !== true
+    ? AutoTurnSchema
+    : AutoTurnWithCallsSchema;
 
 const chosenAgent = (route: AutoRoute): FrameworkAgent | undefined =>
   FRAMEWORK_AGENTS.find((agent) => agent.id === route.agentId);

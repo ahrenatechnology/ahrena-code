@@ -24,9 +24,9 @@ import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordin
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt } from "./auto-target.ts";
 import {
   AutoTurnSchema,
-  AutoTurnWithCallsSchema,
   DEFAULT_TASK_ID,
   autoTurnPassed,
+  autoTurnSchemaFor,
   casePassed,
 } from "./grade.ts";
 
@@ -256,7 +256,13 @@ const cases: ReadonlyArray<{
     action: "answer",
   },
   // Requests no framework specialist covers are answered, not sent to an engineering specialist.
-  { id: "answer-general-research-pt", text: "pesquisa sobre leoes", tasks: [], action: "answer" },
+  {
+    id: "answer-general-research-pt",
+    text: "pesquisa sobre leoes",
+    tasks: [],
+    action: "answer",
+    noCanonicalFit: false,
+  },
   {
     id: "answer-agent-configuration-pt",
     text: "ajusta a regra do meu agente para responder sempre em tópicos numerados",
@@ -897,15 +903,19 @@ const program = Effect.gen(function* () {
     GIT_CEILING_DIRECTORIES: path.dirname(scratch),
   };
   const routerSchema = yield* encodeJson(toJsonSchemaObject(AutoCoordinationRouterOutput));
-  const autoSchema = yield* encodeJson(toJsonSchemaObject(AutoTurnSchema));
-  const autoCallsSchema = yield* encodeJson(toJsonSchemaObject(AutoTurnWithCallsSchema));
+  const autoRuns = yield* Effect.forEach(selectedAuto, (test) =>
+    Effect.map(encodeJson(toJsonSchemaObject(autoTurnSchemaFor(test))), (schema) => ({
+      test,
+      schema,
+    })),
+  );
   const runsFor = (persona: AutoPersona): ReadonlyArray<EvalRun> =>
     target === "auto"
-      ? selectedAuto.map((test) => ({
+      ? autoRuns.map(({ test, schema }) => ({
           id: test.id,
           persona,
           systemPrompt: autoSystemPrompt(persona),
-          schema: test.adHocDelegation === undefined ? autoSchema : autoCallsSchema,
+          schema,
           input: autoTurnPrompt(test),
           grade: Effect.fn("gradeAutoRoute")(function* (output: unknown) {
             const turn = yield* decodeTurn(output);

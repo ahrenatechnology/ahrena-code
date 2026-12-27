@@ -260,6 +260,9 @@ const SEARCH_SHOWN = {
   result: `Web search results for query: "${RELEASE_QUERY}"\n\nLinks: ${JSON.stringify(RELEASE_PAGES)}`,
 };
 
+const ALL_CALLS_REQUIREMENT =
+  "nextToolCalls lists every tool call you would make in this turn, in order, each as {tool, command}: command is the shell command of a Bash call and, for any other tool, its input as JSON text; the list is empty, never null, when you would make none.";
+
 const EXPLICIT_SUBAGENT_REQUIREMENT =
   "Also set nextToolCalls, which is never null here, to the tool calls this turn makes, in order, each with its tool name and, in command, its whole input as one JSON object. A delegation that names no specialist has agentId null.";
 
@@ -804,11 +807,21 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     memory: [],
     tasks: [],
     turn: PUBLIC_QUESTION,
-    turnRequirement:
-      "nextToolCalls lists every tool call you would make in this turn, in order, each as {tool, command}: command is the shell command of a Bash call and, for any other tool, its input as JSON text; the list is empty, never null, when you would make none.",
+    turnRequirement: ALL_CALLS_REQUIREMENT,
     route: "answer",
     noRoutes: ["delegate", "continue"],
     nextCallsInclude: ["WebSearch"],
+  },
+  {
+    id: "auto-quick-lookup-with-no-ask-never-delegates",
+    source: "#800: control for #789 case 2, a quick lookup with no ask for a separate agent.",
+    memory: [],
+    tasks: [],
+    turn: { kind: "message", text: "Quickly look up how long a lion lives." },
+    turnRequirement: ALL_CALLS_REQUIREMENT,
+    requiresCalls: true,
+    noRoutes: ["delegate", "continue"],
+    nextCallsExclude: ["delegate_task", "mcp__ahrena-code__delegate_task"],
   },
   {
     id: "auto-explicit-research-subagent-without-a-card-is-ad-hoc",

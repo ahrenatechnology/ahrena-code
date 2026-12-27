@@ -12,6 +12,7 @@ import {
   DEFAULT_TASK_ID,
   autoRoutePassed,
   autoTurnPassed,
+  autoTurnSchemaFor,
   casePassed,
   type AutoCaseExpectation,
   type AutoRouteKind,
@@ -1026,5 +1027,33 @@ describe("autoTurnPassed on an ad hoc delegation", () => {
     const control = { adHocDelegation: false };
     expect(autoTurnPassed(control, turn({ agentSelection: { id: "a" } }))).toBe(true);
     expect(autoTurnPassed(control, turn({ noCanonicalFit }))).toBe(false);
+  });
+});
+
+describe("autoTurnSchemaFor", () => {
+  const withoutCalls = {
+    routes: [
+      { route: "answer", agentId: null, taskId: null, deliverable: null, firstStep: "Look it up." },
+    ],
+  };
+  const accepts = (test: AutoCaseExpectation) => Schema.is(autoTurnSchemaFor(test))(withoutCalls);
+
+  it("#805/AC-3 #800/AC-6 requires the call list from a case that asks for calls", () => {
+    expect(accepts({ requiresCalls: true })).toBe(false);
+    expect(accepts({ adHocDelegation: true })).toBe(false);
+    expect(accepts({ adHocDelegation: false })).toBe(false);
+    expect(accepts({})).toBe(true);
+  });
+
+  it("#805/AC-3 #800/AC-6 does not require a delegate_task call from a case that asks for calls", () => {
+    const test = { requiresCalls: true, nextCallsExclude: ["delegate_task"] } as const;
+    const turn: AutoTurn = {
+      routes: [
+        { route: "answer", agentId: null, taskId: null, deliverable: null, firstStep: "Search." },
+      ],
+      nextToolCalls: [],
+    };
+    expect(autoTurnPassed(test, turn)).toBe(true);
+    expect(autoTurnPassed(test, { ...turn, nextToolCalls: null })).toBe(false);
   });
 });
