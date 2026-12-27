@@ -67,7 +67,11 @@ describe("checkSelfDelegation", () => {
     "Dispare outra Athena para o layer de API",
     "abra uma athena para a issue 12",
     "please delegate to athena",
-    "I want a second ahrena-engineering-development:athena here",
+    "start another athena",
+    "abra uma nova athena",
+    "Athena, start a second ahrena-engineering-development:athena here",
+    "Por favor, delegue para uma nova athena",
+    "The layer is ready, now open another athena",
   ])("#818/AC-3 allows the operator order %j and names the message", (text) => {
     expect(check({ turnMessage: operator(text) })).toEqual({
       allowed: true,
@@ -81,6 +85,15 @@ describe("checkSelfDelegation", () => {
     "Não abra outra athena",
     "Start a new apollo",
     "> start a new athena\nWhat does this quote mean?",
+    "A outra Athena já cuida da #12, não precisa de mais ninguém",
+    "Why did you start another athena?",
+    "Athena opened another athena with the same brief; find out why",
+    "Open athena's last comment and fix it",
+    "Open athena’s last comment and fix it",
+    "Start another athena, or not?",
+    "Start another athena is what you must never do",
+    "A outra athena está rodando",
+    "I want a second ahrena-engineering-development:athena here",
   ])("#818/AC-3 does not read an order into %j", (text) => {
     expect(check({ turnMessage: operator(text) })).toEqual(refused);
   });

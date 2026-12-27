@@ -75,11 +75,16 @@ function isOperatorMessage(message: TurnMessage): boolean {
   );
 }
 
-const NEW_AGENT =
-  "(?:new|another|second|separate|additional|nov[ao]|outr[ao]|segund[ao]|mais uma?)\\s+(?:ahrena\\s+)?";
+// An order is an imperative: a launch verb opening its sentence or clause, after at most a few
+// polite words. A new-agent word counts only between that verb and the role.
+const CLAUSE_OPENING =
+  "(?:^|[,:])\\s*(?:[-*]\\s+|\\d+\\.\\s+)?(?:(?:please|now|then|also|and|ok|okay|por favor|agora|então|depois|também|e)(?:,\\s*|\\s+))*";
 const LAUNCH =
-  "(?:spawn|start|launch|open|delegate to|abra|abre|abrir|inicie|iniciar|dispare|disparar|delegue|chame)\\s+(?:(?:an?|the|uma?|para a|para o)\\s+)?";
+  "(?:spawn|start|launch|open|delegate to|delegue|abra|abre|inicie|dispare|chame)\\s+(?:(?:an?|the|uma?|para (?:a|o|uma?))\\s+)?";
+const NEW_AGENT =
+  "(?:(?:new|another|second|separate|additional|nov[ao]|outr[ao]|segund[ao]|mais uma?)\\s+(?:ahrena\\s+)?)?";
 const NEGATION = /(?<!\p{L})(?:never|not|no|without|don'?t|n[aã]o|nunca|sem|nem)(?!\p{L})/iu;
+const QUESTION = /\?[\s"'”’)\]*_]*$/u;
 
 /** Whether the text asks for a new agent of `role`. Naming the role alone asks for nothing. */
 function ordersRole(text: string, role: string): boolean {
@@ -88,18 +93,17 @@ function ordersRole(text: string, role: string): boolean {
     ...FRAMEWORK_AGENTS.filter((agent) => agent.name === role).map((agent) => agent.role),
   ];
   const order = new RegExp(
-    `(?<![\\p{L}\\p{N}_-])(?:${NEW_AGENT}|${LAUNCH})(?:ahrena-[a-z-]+:)?(?:${aliases.join("|")})(?![\\p{L}\\p{N}_-])`,
+    `${CLAUSE_OPENING}${LAUNCH}${NEW_AGENT}(?:ahrena-[a-z-]+:)?(?:${aliases.join("|")})(?![\\p{L}\\p{N}_-]|['’]s)`,
     "iu",
   );
   // Quoted lines and each sentence are read on their own, so a negation stays with its order.
   return text
     .split(/\r?\n/u)
     .filter((line) => !line.trimStart().startsWith(">"))
-    .flatMap((line) => line.split(/[.!?;](?:\s|$)/u))
-    .some((sentence) => {
-      const match = order.exec(sentence);
-      return match !== null && !NEGATION.test(sentence.slice(0, match.index));
-    });
+    .flatMap((line) => line.split(/(?<=[.!?;])\s+/u))
+    .some(
+      (sentence) => !QUESTION.test(sentence) && !NEGATION.test(sentence) && order.test(sentence),
+    );
 }
 
 const ISSUE_MODE = /\bmode\s*:\s*[`"']?issue\b/iu;
