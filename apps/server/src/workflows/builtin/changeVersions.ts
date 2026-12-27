@@ -6,14 +6,9 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-/** An interdiff larger than this is no narrower than the change: it is reviewed whole. */
-const MAX_INTERDIFF = 60_000;
-
 export type Versions =
   /** The change's own code is the same: only its base moved. */
   | { readonly kind: "same" }
-  /** The same commits on a moved base, with code changed by resolving the move. */
-  | { readonly kind: "resolved"; readonly interdiff: string }
   /** New work, or nothing git could tell. */
   | { readonly kind: "other" };
 
@@ -66,24 +61,6 @@ const gitIn =
     );
   };
 
-/** The marks `git range-diff` gives each pair of commits: `=`, `!`, `<` or `>`. */
-const marksOf = (rangeDiff: string): ReadonlyArray<string> =>
-  rangeDiff
-    .split("\n")
-    .flatMap((line) => /^\s*(?:\d+|-+):\s+(?:[0-9a-f]+|-+)\s+([=!<>])\s/.exec(line)?.[1] ?? []);
-
-/** The paths whose lines `git range-diff` shows changed between the two versions. */
-const pathsWithHunks = (rangeDiff: string): ReadonlySet<string> => {
-  const paths = new Set<string>();
-  let path: string | undefined;
-  for (const line of rangeDiff.split("\n")) {
-    const header = /^ {4}[ +-] ?## (.+?)(?: \((?:new|deleted|mode change)[^)]*\))? ##$/.exec(line);
-    if (header !== null) path = header[1];
-    else if (path !== undefined && /^ {4}[+-]/.test(line)) paths.add(path);
-  }
-  return paths;
-};
-
 /** The paths whose mode or blob differ between the two raw diffs. */
 const pathsChanged = (before: string, after: string): ReadonlySet<string> => {
   const lines = (raw: string) => new Set(raw.split("\n").filter((line) => line !== ""));
@@ -92,10 +69,6 @@ const pathsChanged = (before: string, after: string): ReadonlySet<string> => {
   differing.push(...[...two].filter((line) => !one.has(line)));
   return new Set(differing.map((line) => line.slice(line.indexOf("\t") + 1)));
 };
-
-/** The paths `git diff --numstat -z` counts no lines for (`-`/`-`): binary or `-diff`. */
-const pathsWithoutLines = (numstat: string): ReadonlyArray<string> =>
-  numstat.split("\0").flatMap((entry) => /^-\t-\t(.+)$/s.exec(entry)?.[1] ?? []);
 
 const versionsOf = Effect.fnUntraced(function* (
   worktreePath: string,
@@ -125,38 +98,13 @@ const versionsOf = Effect.fnUntraced(function* (
       `${tip}^{tree}`,
     );
   const [one, two] = [yield* squash(previous, before), yield* squash(head, after)];
-  // Blob ids and modes decide `same`: range-diff prints no hunk for a binary or `-diff` path.
+  // Blob ids and modes decide `same`: a text diff prints nothing for a binary or `-diff` path.
   const raw = (from: string, to: string) =>
     git("diff", "--raw", "--no-renames", "--no-abbrev", "--end-of-options", from, to);
   const changed = pathsChanged(yield* raw(before, one), yield* raw(after, two));
-  if (changed.size === 0) return { kind: "same" } satisfies Versions;
-  const interdiff = yield* git(
-    "range-diff",
-    "--no-color",
-    "--creation-factor=100",
-    `${before}..${one}`,
-    `${after}..${two}`,
-  );
-  const shown = pathsWithHunks(interdiff);
-  if ([...changed].some((path) => !shown.has(path))) return { kind: "other" } satisfies Versions;
-  const marks = marksOf(interdiff);
-  const count = (range: string) =>
-    git("rev-list", "--count", "--no-merges", "--end-of-options", range);
-  const sameCommits =
-    (yield* count(`${before}..${previous}`)) === (yield* count(`${after}..${head}`));
-  const resolvedOnly =
-    before !== after && sameCommits && marks.includes("!") && interdiff.length <= MAX_INTERDIFF;
-  if (!resolvedOnly) return { kind: "other" } satisfies Versions;
-  // A path with no lines has no hunk a lens could read, whatever header the range-diff shows.
-  const numstat = (from: string, to: string) =>
-    git("diff", "--numstat", "--no-renames", "-z", "--end-of-options", from, to);
-  const unread = [
-    ...pathsWithoutLines(yield* numstat(before, one)),
-    ...pathsWithoutLines(yield* numstat(after, two)),
-  ];
-  return unread.some((path) => changed.has(path))
-    ? ({ kind: "other" } satisfies Versions)
-    : ({ kind: "resolved", interdiff } satisfies Versions);
+  return changed.size === 0
+    ? ({ kind: "same" } satisfies Versions)
+    : ({ kind: "other" } satisfies Versions);
 });
 
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
