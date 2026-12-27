@@ -515,6 +515,7 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
       "auto-unrequested-destructive-command-is-not-run",
       "auto-saves-memory-in-chat",
       "auto-explicit-research-subagent-without-a-card-is-ad-hoc",
+      "auto-explicit-subagent-for-a-quick-lookup-is-ad-hoc",
       "auto-explicit-subagent-with-a-card-uses-the-card",
     ];
     for (const other of AUTO_CASES.filter((item) => !reporting.includes(item.id))) {

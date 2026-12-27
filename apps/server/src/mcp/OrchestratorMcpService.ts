@@ -1627,7 +1627,6 @@ const make = Effect.gen(function* () {
   // launched there, so one thread's Auto delegations take turns from the check to the record.
   const autoHandoffLocks = yield* KeyedLock.make<ThreadId>();
 
-  // A pointer for authoring a specialist: the listing answers without it when the read fails.
   const repeatedAdHocCompetences = projectionStore.listRepeatedAdHocCompetences().pipe(
     Effect.map((repeated) =>
       repeated.map(({ competence, count, lastUsedAt }) => ({

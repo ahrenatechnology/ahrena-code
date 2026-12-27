@@ -138,7 +138,6 @@ const cases: ReadonlyArray<{
   firstTopicIncludes?: string | ReadonlyArray<string>;
   firstTopicExcludes?: string | ReadonlyArray<string>;
   noCanonicalFit?: boolean;
-  /** Where the case came from. */
   source?: string;
   approvedSend?: boolean;
   approvedDraftId?: string;

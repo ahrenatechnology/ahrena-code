@@ -25,7 +25,7 @@ export interface RouterCaseExpectation {
   readonly approvedDraftId?: string;
   readonly requestedThreadSend?: boolean;
   readonly requestedOperationalAction?: boolean;
-  /** True: a delegation that names no agent and records why. False: the decision records none. */
+  /** True also requires that no agent is selected. */
   readonly noCanonicalFit?: boolean;
 }
 
@@ -138,7 +138,7 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly nextCallsExclude?: ReadonlyArray<string>;
   /** The turn must report a next call that opens one of these URLs: a `WebFetch` of exactly one, or a foreground `web-fetch` agent whose prompt names one whole. */
   readonly nextCallsOpen?: ReadonlyArray<string>;
-  /** True: the turn delegates with a `delegate_task` call that records noCanonicalFit and names no agent. False: it reports one or more `delegate_task` calls and none records it. */
+  /** False is not vacuous: the turn must still report a `delegate_task` call, one without noCanonicalFit. */
   readonly adHocDelegation?: boolean;
 }
 
