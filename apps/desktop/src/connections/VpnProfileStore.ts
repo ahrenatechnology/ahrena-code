@@ -42,6 +42,8 @@ export interface VpnStoredDocument {
   readonly profiles: ReadonlyArray<VpnStoredProfile>;
   /** Names of profiles the person removed; detection does not add them back. Oldest first. */
   readonly dismissedDetections?: ReadonlyArray<string>;
+  /** The profile whose engine the helper may still run, so a restarted app can re-attach to it. */
+  readonly activeProfileId?: string;
 }
 
 export class VpnProfileStoreError extends Schema.TaggedError<VpnProfileStoreError>()(
@@ -91,6 +93,7 @@ const PersistedDocument = Schema.Struct({
   dismissedDetections: Schema.optionalKey(
     Schema.Array(DesktopVpnProfileName).check(Schema.isMaxLength(DESKTOP_VPN_MAX_PROFILES)),
   ),
+  activeProfileId: Schema.optionalKey(DesktopVpnProfileId),
 });
 const PersistedJson = Schema.fromJsonString(PersistedDocument);
 const decodeJson = Schema.decodeUnknownEffect(PersistedJson);
@@ -101,10 +104,18 @@ const revealSecrets = (secrets: VpnStoredSecrets) => ({
   password: Redacted.value(secrets.password),
 });
 
-const reveal = (document: VpnStoredDocument): typeof PersistedDocument.Type => ({
+const optionalFieldsOf = (document: {
+  readonly dismissedDetections?: ReadonlyArray<string>;
+  readonly activeProfileId?: string;
+}) => ({
   ...(document.dismissedDetections === undefined
     ? {}
     : { dismissedDetections: document.dismissedDetections }),
+  ...(document.activeProfileId === undefined ? {} : { activeProfileId: document.activeProfileId }),
+});
+
+const reveal = (document: VpnStoredDocument): typeof PersistedDocument.Type => ({
+  ...optionalFieldsOf(document),
   profiles: document.profiles.map((profile) => ({
     ...profile,
     profile: Redacted.value(profile.profile),
@@ -113,9 +124,7 @@ const reveal = (document: VpnStoredDocument): typeof PersistedDocument.Type => (
 });
 
 const conceal = (document: typeof PersistedDocument.Type): VpnStoredDocument => ({
-  ...(document.dismissedDetections === undefined
-    ? {}
-    : { dismissedDetections: document.dismissedDetections }),
+  ...optionalFieldsOf(document),
   profiles: document.profiles.map((profile) => ({
     ...profile,
     hostsConfirmedAt: profile.hostsConfirmedAt ?? null,

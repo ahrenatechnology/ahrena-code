@@ -72,6 +72,8 @@ export interface VpnProfiles {
   readonly forget: (id: string) => Effect.Effect<void>;
   readonly remember: (id: string, secrets: Partial<VpnStoredSecrets>) => Effect.Effect<void>;
   readonly confirmHosts: (id: string) => Effect.Effect<void>;
+  /** Records which profile's engine the helper may run; `null` once none can be. */
+  readonly markActive: (id: string | null) => Effect.Effect<void>;
 }
 
 // Imports, removals and credential changes. Every write is one encrypted document; a failure to
@@ -258,6 +260,7 @@ export function makeProfiles({
     // A removed profile's name is kept, so detection does not list it again on the next run.
     const dismissed = (document.dismissedDetections ?? []).filter((name) => name !== profile.name);
     const saved = yield* persist({
+      ...document,
       profiles: document.profiles.filter((candidate) => candidate.id !== id),
       dismissedDetections: [...dismissed, profile.name].slice(-DESKTOP_VPN_MAX_PROFILES),
     });
@@ -294,5 +297,24 @@ export function makeProfiles({
       };
     });
 
-  return { load, find, require, importProfile, remove, setMode, forget, remember, confirmHosts };
+  // Not a choice the person made: a record that cannot be kept is logged by persist, never shown.
+  const markActive = Effect.fn("VpnProfiles.markActive")(function* (id: string | null) {
+    const document = yield* load;
+    if (document === null || (document.activeProfileId ?? null) === id) return;
+    const { activeProfileId: _previous, ...rest } = document;
+    yield* persist(id === null ? rest : { ...rest, activeProfileId: id });
+  });
+
+  return {
+    load,
+    find,
+    require,
+    importProfile,
+    remove,
+    setMode,
+    forget,
+    remember,
+    confirmHosts,
+    markActive,
+  };
 }
