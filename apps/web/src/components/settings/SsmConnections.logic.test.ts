@@ -254,6 +254,7 @@ describe("#445/AC-2 the section view", () => {
       state(
         connection({ cloud: { sessionId: "acme", state: "expiring", expiresAt: inSeconds(240) } }),
       ),
+      context({ aws: awsState(awsEntry({ expiresAt: inSeconds(240) })) }),
     );
     expect(expiring.session).toMatchObject({
       state: "expiring",
@@ -273,8 +274,10 @@ describe("#445/AC-2 the section view", () => {
       ["unavailable", "unavailable"],
       ["not-found", "removed"],
     ] as const) {
+      // The link speaks only for a session the desktop's AWS state has no row for.
       const mapped = first(
         state(connection({ cloud: { sessionId: "acme", state: link, expiresAt: null } })),
+        context({ aws: awsState() }),
       );
       expect(mapped.session.state).toBe(cell);
     }
@@ -1039,5 +1042,31 @@ describe("#522/AC-2 the import list leaves out what is already shown", () => {
       mapSsmState(state(connection()), context({ importPanel: { status: "reading" } }))
         ?.importPanel,
     ).toEqual({ status: "reading" });
+  });
+});
+
+describe("#810/AC-4 T11 the expired login the tunnel's output reported", () => {
+  const failed = connection({
+    state: "failing",
+    lastError: { reason: "sso-expired", at: ago(60), exitCode: 255, holder: null, session: null },
+    actions: { start: true, stop: false, reconnect: true, loginAndStart: true },
+  });
+
+  it("reads expired on the card although the probe says valid, with sign-in-and-start", () => {
+    const view = first(state(failed));
+    expect(view.session).toEqual({
+      state: "expired",
+      name: "acme",
+      time: { phrase: "last-known", atTime: "15:04" },
+    });
+    expect(view.reason).toEqual({ kind: "sso-expired", session: "acme", expiredAtTime: null });
+    expect(view.actions).toMatchObject({ start: false, loginAndStart: true });
+  });
+
+  it("drops the alert and offers start once a later sign-in of the session finished", () => {
+    const view = first(state(failed), context({ signedInAtMs: new Map([["acme", NOW - 1_000]]) }));
+    expect(view.session.state).toBe("valid");
+    expect(view.reason).toBeNull();
+    expect(view.actions).toMatchObject({ start: true, loginAndStart: false });
   });
 });

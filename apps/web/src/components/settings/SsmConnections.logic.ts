@@ -2,7 +2,6 @@ import {
   DESKTOP_SSM_MACHINE_ID_MAX_LENGTH,
   DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH,
   DesktopSsmConnectionConfig,
-  type DesktopAwsSessionEntry,
   type DesktopAwsState,
   type DesktopSsmCloudLink,
   type DesktopSsmConnectionView,
@@ -15,6 +14,13 @@ import {
 import * as Schema from "effect/Schema";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+import {
+  desktopSessionFacts,
+  isLoginFailureLive,
+  loginFailuresOf,
+  readAwsSession,
+  type AwsSessionReading,
+} from "./awsSession.logic";
 import { formatCountdown, formatSpan } from "./connectionsFormat.logic";
 import type {
   AwsSectionView,
@@ -46,6 +52,10 @@ export interface SsmViewContext {
   readonly readFailed: boolean;
   /** The desktop build answers machine searches. */
   readonly canSearchMachines: boolean;
+  /** When each session's sign-in last finished, by session id. */
+  readonly signedInAtMs?: ReadonlyMap<string, number> | undefined;
+  /** The clock every surface reads an AWS session by; `nowMs` where the caller has one clock. */
+  readonly sessionNowMs?: number | undefined;
   readonly resolve?: MessageResolver;
 }
 
@@ -81,66 +91,74 @@ const instantOf = (iso: string | null): number | null => {
   return Number.isNaN(ms) ? null : ms;
 };
 
+/** The run's "login expired" of a session, and whether a later sign-in outdated it. */
+interface LoginEvidence {
+  readonly loginFailedAtMs: number | undefined;
+  readonly signedInAtMs: number | undefined;
+}
+
+function readingOf(
+  view: RunView,
+  context: SsmViewContext,
+  evidence: LoginEvidence,
+): AwsSessionReading | null {
+  const { cloud } = view;
+  if (cloud === null) return null;
+  return readAwsSession(
+    { ...desktopSessionFacts(cloud.sessionId, context.aws, cloud), ...evidence },
+    context.sessionNowMs ?? context.nowMs,
+  );
+}
+
+const timeOf = (
+  reading: AwsSessionReading | null,
+  context: SsmViewContext,
+): AwsSessionTime | null => {
+  const time = reading?.time ?? null;
+  return time === null ? null : { phrase: time.phrase, atTime: context.formatTime(time.iso) };
+};
+
 function sessionCell(
   view: RunView,
-  entry: DesktopAwsSessionEntry | undefined,
+  reading: AwsSessionReading | null,
   context: SsmViewContext,
 ): SsmSessionCell {
-  const { cloud } = view;
-  if (cloud === null) return { state: "none", name: "", time: null };
-  const name = cloud.sessionId;
-  const timeAt = (phrase: AwsSessionTime["phrase"], iso: string | null): AwsSessionTime | null =>
-    iso === null || instantOf(iso) === null ? null : { phrase, atTime: context.formatTime(iso) };
-  switch (cloud.state) {
-    case "valid":
-      return { state: "valid", name, time: timeAt("expires", cloud.expiresAt) };
-    case "expiring": {
-      const resolve = context.resolve ?? m;
-      const expiresAtMs = instantOf(cloud.expiresAt) ?? context.nowMs;
-      return {
-        state: "expiring",
-        name,
-        span: formatSpan(minutesBetween(context.nowMs, expiresAtMs), resolve),
-        time: timeAt("expires", cloud.expiresAt),
-      };
-    }
-    case "expired":
-      return { state: "expired", name, time: timeAt("expired", entry?.expiresAt ?? null) };
-    case "never":
-      return { state: "none", name, time: null };
-    case "unknown":
-      return { state: "check-failed", name, time: timeAt("last-known", cloud.expiresAt) };
-    case "unavailable":
-      return { state: "unavailable", name, time: timeAt("last-known", cloud.expiresAt) };
-    case "not-found":
-      return { state: "removed", name, time: null };
+  if (view.cloud === null || reading === null) return { state: "none", name: "", time: null };
+  const name = view.cloud.sessionId;
+  const time = timeOf(reading, context);
+  const { state } = reading;
+  if (state !== "expiring") {
+    // `not-checked` is an environment's word; this Mac reads its sessions from the desktop.
+    return { state: state === "not-checked" ? "check-failed" : state, name, time };
   }
+  const nowMs = context.sessionNowMs ?? context.nowMs;
+  const expiresAtMs = instantOf(reading.time?.iso ?? null) ?? nowMs;
+  const span = formatSpan(minutesBetween(nowMs, expiresAtMs), context.resolve ?? m);
+  return { state, name, span, time };
+}
+
+/** When the desktop's own drop says the session ended, if that time has passed. */
+function droppedAtTime(view: RunView, context: SsmViewContext): string | null {
+  const iso = view.lastError?.session?.expiredAt ?? null;
+  const ms = instantOf(iso);
+  if (iso === null || ms === null || ms > (context.sessionNowMs ?? context.nowMs)) return null;
+  return context.formatTime(iso);
 }
 
 function reasonOf(
   view: RunView,
-  entry: DesktopAwsSessionEntry | undefined,
+  reading: AwsSessionReading | null,
   context: SsmViewContext,
 ): SsmReason | null {
   const error = view.lastError;
   if (error === null) return null;
   switch (error.reason) {
     case "sso-expired": {
-      // The desktop's own drop names the session and when it ended.
-      const dropped = error.session;
-      const expiredAt =
-        dropped !== null
-          ? dropped.expiredAt
-          : view.cloud?.state === "expired"
-            ? (entry?.expiresAt ?? null)
-            : null;
+      const time = timeOf(reading, context);
       return {
         kind: "sso-expired",
-        session: dropped?.sessionId ?? view.cloud?.sessionId ?? null,
-        expiredAtTime:
-          expiredAt === null || instantOf(expiredAt) === null
-            ? null
-            : context.formatTime(expiredAt),
+        session: error.session?.sessionId ?? view.cloud?.sessionId ?? null,
+        expiredAtTime: time?.phrase === "expired" ? time.atTime : droppedAtTime(view, context),
       };
     }
     case "port-busy": {
@@ -189,8 +207,21 @@ function signInNotFinished(view: RunView): boolean {
 }
 
 /** The fields of a card that come from the run itself, whichever source the card has. */
-function runFields(view: RunView, context: SsmViewContext) {
-  const entry = context.aws?.sessions.find((candidate) => candidate.id === view.cloud?.sessionId);
+function runFields(view: RunView, context: SsmViewContext, failures: ReadonlyMap<string, number>) {
+  const sessionId = view.cloud?.sessionId;
+  const evidence: LoginEvidence = {
+    loginFailedAtMs: sessionId === undefined ? undefined : failures.get(sessionId),
+    signedInAtMs: sessionId === undefined ? undefined : context.signedInAtMs?.get(sessionId),
+  };
+  const reading = readingOf(view, context, evidence);
+  // A sign-in finished since this card's run said the login expired: that failure says no more.
+  const superseded =
+    view.lastError?.reason === "sso-expired" &&
+    evidence.signedInAtMs !== undefined &&
+    !isLoginFailureLive(Date.parse(view.lastError.at), evidence.signedInAtMs);
+  const loginAndStart =
+    view.actions.loginAndStart &&
+    !(superseded && view.cloud !== null && !LOGIN_NEEDED.has(view.cloud.state));
   const job = jobOf(view, context);
   const signIn =
     job?.step === "login"
@@ -201,7 +232,7 @@ function runFields(view: RunView, context: SsmViewContext) {
   return {
     state: view.state,
     sinceTime: view.since === null || view.state === "up" ? null : context.formatTime(view.since),
-    session: sessionCell(view, entry, context),
+    session: sessionCell(view, reading, context),
     ports: view.ports.map((port) => ({
       localPort: port.localPort,
       remotePort: port.remotePort,
@@ -212,7 +243,7 @@ function runFields(view: RunView, context: SsmViewContext) {
       view.state === "up" && view.ports.length > 0
         ? { responding, total: view.ports.length }
         : null,
-    reason: reasonOf(view, entry, context),
+    reason: superseded ? null : reasonOf(view, reading, context),
     job,
     signIn:
       signIn === undefined || view.cloud === null
@@ -220,10 +251,10 @@ function runFields(view: RunView, context: SsmViewContext) {
         : { sessionName: signIn.name, state: signIn.state },
     signInNotFinished: signInNotFinished(view),
     actions: {
-      start: view.actions.start && !view.actions.loginAndStart && !missing,
+      start: view.actions.start && !loginAndStart && !missing,
       stop: view.actions.stop,
       reconnect: view.actions.reconnect && !missing,
-      loginAndStart: view.actions.loginAndStart && !missing,
+      loginAndStart: loginAndStart && !missing,
     },
   };
 }
@@ -234,6 +265,7 @@ const spanSince = (fromMs: number | null, context: SsmViewContext): string | nul
 function connectionView(
   view: DesktopSsmConnectionView,
   context: SsmViewContext,
+  failures: ReadonlyMap<string, number>,
 ): SsmConnectionView {
   const { config } = view;
   const sinceMs = instantOf(view.since);
@@ -245,7 +277,7 @@ function connectionView(
         ? instantOf(view.tunnel?.since ?? null)
         : null;
   return {
-    ...runFields(view, context),
+    ...runFields(view, context, failures),
     id: config.id,
     origin: "saved",
     name: config.label,
@@ -278,7 +310,11 @@ function connectionView(
  * A machine from machines.json or `~/.ssh/config`, drawn with the connection card. Its commands
  * stay in the desktop, so the card owes no target, region or user, and nothing of it is saved here.
  */
-function machineView(view: DesktopSsmMachineView, context: SsmViewContext): SsmConnectionView {
+function machineView(
+  view: DesktopSsmMachineView,
+  context: SsmViewContext,
+  failures: ReadonlyMap<string, number>,
+): SsmConnectionView {
   // A tunnel holds the port while the far side answers or stays silent, whatever the state says.
   const holdsPort = view.ports.some(
     (port) =>
@@ -286,7 +322,7 @@ function machineView(view: DesktopSsmMachineView, context: SsmViewContext): SsmC
   );
   const sinceMs = instantOf(view.since);
   return {
-    ...runFields(view, context),
+    ...runFields(view, context, failures),
     id: view.id,
     origin: "machine",
     name: view.label,
@@ -402,9 +438,10 @@ export function mapSsmState(
 ): SsmSectionView | null {
   if (state?.status === "disabled") return null;
   const connections = state?.connections ?? [];
+  const failures = loginFailuresOf(state);
   return {
-    connections: connections.map((view) => connectionView(view, context)),
-    machines: (state?.machines ?? []).map((view) => machineView(view, context)),
+    connections: connections.map((view) => connectionView(view, context, failures)),
+    machines: (state?.machines ?? []).map((view) => machineView(view, context, failures)),
     awsSessions: sessionOptions(context.aws),
     regions: [
       ...new Set([

@@ -277,7 +277,7 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
       awsState({
         session: {
           status: "valid",
-          expiresAt: "2026-12-19T22:02:00.000Z",
+          expiresAt: "2099-12-19T22:02:00.000Z",
           profiles: [],
           activeProfile: { accountId: "123456789012", roleName: "AdministratorAccess" },
         },

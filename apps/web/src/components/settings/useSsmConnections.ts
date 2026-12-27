@@ -50,6 +50,9 @@ export function useSsmConnections(aws: {
   readonly state: DesktopAwsState | null;
   readonly view: AwsSectionView | null;
   readonly actions: AwsSectionActions;
+  /** The clock and the finished sign-ins the IAM Identity Center rows are read by. */
+  readonly nowMs?: number;
+  readonly signedInAtMs?: ReadonlyMap<string, number>;
 }): {
   readonly view: SsmSectionView | null;
   readonly state: DesktopSsmState | null;
@@ -273,6 +276,8 @@ export function useSsmConnections(aws: {
           formatTime: (iso) => formatShortTimestamp(iso, timestampFormat),
           aws: aws.state,
           awsView: aws.view,
+          signedInAtMs: aws.signedInAtMs,
+          sessionNowMs: aws.nowMs,
           proxyLines,
           importPanel,
           readFailed,

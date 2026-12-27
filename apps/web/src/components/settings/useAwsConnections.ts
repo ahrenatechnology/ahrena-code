@@ -7,6 +7,7 @@ import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { toastManager } from "../ui/toast";
 import { mapAwsState } from "./AwsConnections.logic";
+import { finishedSignIns } from "./awsSession.logic";
 import type { AwsSectionActions, AwsSectionView } from "./connectionsView";
 
 const SLOW_TICK_MS = 30_000;
@@ -21,11 +22,17 @@ export function useAwsConnections(): {
   readonly state: DesktopAwsState | null;
   readonly view: AwsSectionView | null;
   readonly actions: AwsSectionActions;
+  /** The clock the AWS sessions are read by, on every section. */
+  readonly nowMs: number;
+  /** When each session's sign-in last finished while this screen was open, by session id. */
+  readonly signedInAtMs: ReadonlyMap<string, number>;
 } {
   const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [state, setState] = useState<DesktopAwsState | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [signedInAtMs, setSignedInAtMs] = useState<ReadonlyMap<string, number>>(new Map());
+  const published = useRef<DesktopAwsState | null>(null);
   const revision = useRef(0);
   const sending = useRef(false);
   const { copyToClipboard } = useCopyToClipboard<void>({
@@ -40,8 +47,16 @@ export function useAwsConnections(): {
   });
 
   const accept = (value: DesktopAwsState) => {
+    const finished = published.current === null ? [] : finishedSignIns(published.current, value);
+    published.current = value;
+    const atMs = Date.now();
+    if (finished.length > 0) {
+      setSignedInAtMs(
+        (current) => new Map([...current, ...finished.map((id) => [id, atMs] as const)]),
+      );
+    }
     setState(value);
-    setNowMs(Date.now());
+    setNowMs(atMs);
   };
   const reportUnreachable = () => {
     toastManager.add({ type: "error", title: gt`Could not reach the desktop app.` });
@@ -127,5 +142,5 @@ export function useAwsConnections(): {
           nowMs,
           formatTime: (iso) => formatShortTimestamp(iso, timestampFormat),
         });
-  return { state, view, actions };
+  return { state, view, actions, nowMs, signedInAtMs };
 }
