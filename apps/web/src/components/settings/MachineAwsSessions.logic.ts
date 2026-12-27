@@ -49,6 +49,19 @@ export interface MachineAwsViewInput {
 }
 
 type SessionEntry = Extract<MachineAwsEntry, { readonly kind: "session" }>;
+const STATE_OF_ROW: Record<MachineAwsRow["state"], SessionEntry["state"]> = {
+  valid: "valid",
+  expiring: "expiring",
+  expired: "expired",
+  never: "none",
+  unknown: "not-checked",
+};
+
+const timeOf = (row: MachineAwsRow, atTime: string): SessionEntry["time"] => {
+  if (atTime === "") return null;
+  if (row.state === "expired") return { phrase: "expired", atTime };
+  return { phrase: row.signingIn || row.state === "unknown" ? "last-known" : "expires", atTime };
+};
 type MachineGroup = MachineAwsSessionsView["outOfScope"][number];
 
 /** The one line a row is known by across renders: its machine and its session. */
@@ -115,7 +128,8 @@ function sessionEntry(
     kind: "session",
     key,
     row: shown,
-    expiresAtTime: time === "" ? null : time,
+    state: shown.signingIn ? "signing-in" : STATE_OF_ROW[shown.state],
+    time: timeOf(shown, time),
     profiles: extra.profiles,
     codeRemaining: remainingOf(shown.deviceCode, input.nowMs),
     outcome: shown.signingIn ? null : extra.outcome,

@@ -243,25 +243,34 @@ describe("#445/AC-2 the section view", () => {
     expect(expired.session).toEqual({
       state: "expired",
       name: "acme",
-      expired: { atTime: "13:57", span: "7 min" },
+      time: { phrase: "expired", atTime: "13:57" },
     });
     const unknownExpiry = first(
       state(connection({ cloud: { sessionId: "acme", state: "expired", expiresAt: null } })),
       context({ aws: awsState(awsEntry({ status: "expired", expiresAt: null })) }),
     );
-    expect(unknownExpiry.session).toEqual({ state: "expired", name: "acme", expired: null });
+    expect(unknownExpiry.session).toEqual({ state: "expired", name: "acme", time: null });
     const expiring = first(
       state(
         connection({ cloud: { sessionId: "acme", state: "expiring", expiresAt: inSeconds(240) } }),
       ),
     );
-    expect(expiring.session).toEqual({ state: "expiring", name: "acme", span: "4 min" });
+    expect(expiring.session).toMatchObject({
+      state: "expiring",
+      name: "acme",
+      span: "4 min",
+      time: { phrase: "expires" },
+    });
     const valid = first(state(connection()));
-    expect(valid.session).toEqual({ state: "valid", name: "acme", expiresAtTime: "15:04" });
+    expect(valid.session).toEqual({
+      state: "valid",
+      name: "acme",
+      time: { phrase: "expires", atTime: "15:04" },
+    });
     for (const [link, cell] of [
       ["never", "none"],
-      ["unknown", "none"],
-      ["unavailable", "error"],
+      ["unknown", "check-failed"],
+      ["unavailable", "unavailable"],
       ["not-found", "removed"],
     ] as const) {
       const mapped = first(
@@ -432,8 +441,8 @@ describe("#445/AC-2 the section view", () => {
       failing({ reason: "sso-expired", at, exitCode: null, holder: null, session: null }).reason,
     ).toEqual({
       kind: "sso-expired",
-      times: null,
-      fromRecord: true,
+      session: "acme",
+      expiredAtTime: null,
     });
   });
 
@@ -474,7 +483,7 @@ describe("#445/AC-2 the section view", () => {
     expect(fromRecord.reason).toEqual({ kind: "port-busy-record" });
   });
 
-  it("derives an expired-session reason with the times when the session itself is expired", () => {
+  it("derives an expired-session reason with the time when the session itself is expired", () => {
     const view = first(
       state(
         connection({
@@ -492,16 +501,7 @@ describe("#445/AC-2 the section view", () => {
       ),
       context({ aws: awsState(awsEntry({ status: "expired", expiresAt: ago(7 * 60) })) }),
     );
-    expect(view.reason).toEqual({
-      kind: "sso-expired",
-      times: {
-        session: "acme",
-        expiredAtTime: "13:57",
-        expiredSpan: "7 min",
-        droppedAtTime: "14:01",
-      },
-      fromRecord: false,
-    });
+    expect(view.reason).toEqual({ kind: "sso-expired", session: "acme", expiredAtTime: "13:57" });
   });
 
   it("carries the proxy command line of the connection, and the saved identity file", () => {
@@ -677,7 +677,7 @@ describe("#445/AC-2 the import panel", () => {
 describe("#445/AC-2 what the card says when the desktop ends or fails a tunnel", () => {
   const droppedBy = { sessionId: "acme", expiredAt: ago(7 * 60) };
 
-  it("names the session and the time of a drop the desktop made, with no claim of a record", () => {
+  it("names the session and the time of a drop the desktop made", () => {
     const view = first(
       state(
         connection({
@@ -695,19 +695,10 @@ describe("#445/AC-2 what the card says when the desktop ends or fails a tunnel",
         }),
       ),
     );
-    expect(view.reason).toEqual({
-      kind: "sso-expired",
-      times: {
-        session: "acme",
-        expiredAtTime: "13:57",
-        expiredSpan: "7 min",
-        droppedAtTime: "14:02",
-      },
-      fromRecord: false,
-    });
+    expect(view.reason).toEqual({ kind: "sso-expired", session: "acme", expiredAtTime: "13:57" });
   });
 
-  it("states no times, and no record, when the drop carries no expiry instant", () => {
+  it("states no time when the drop carries no expiry instant", () => {
     const view = first(
       state(
         connection({
@@ -723,7 +714,7 @@ describe("#445/AC-2 what the card says when the desktop ends or fails a tunnel",
         }),
       ),
     );
-    expect(view.reason).toEqual({ kind: "sso-expired", times: null, fromRecord: false });
+    expect(view.reason).toEqual({ kind: "sso-expired", session: "acme", expiredAtTime: null });
   });
 
   it("marks a tunnel the desktop is closing, and one whose stop did not finish", () => {
@@ -856,7 +847,7 @@ describe("#520/AC-1 the machines the desktop reports", () => {
 
   it("draws a machine with no linked session and no port without a name for the session", () => {
     const view = firstMachine(withMachines([machine({ cloud: null, port: null, ports: [] })]));
-    expect(view.session).toEqual({ state: "none", name: "" });
+    expect(view.session).toEqual({ state: "none", name: "", time: null });
     expect(view.ports).toEqual([]);
     expect(view.portsRead).toBeNull();
   });
@@ -888,7 +879,7 @@ describe("#520/AC-1 the machines the desktop reports", () => {
       tunnelRunning: false,
       session: { state: "expired", name: "acme" },
       actions: { start: false, loginAndStart: true, reconnect: true },
-      reason: { kind: "sso-expired", fromRecord: false },
+      reason: { kind: "sso-expired", session: "acme" },
     });
   });
 

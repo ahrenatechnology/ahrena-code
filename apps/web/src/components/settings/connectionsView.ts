@@ -154,17 +154,31 @@ export type SsmState = "up" | "down" | "failing" | "starting" | "stopping" | "st
 export type SsmKind = "ssh-over-ssm" | "port-forward";
 export type SsmPortState = "responding" | "nothing-listening" | "busy" | "outside-tunnel";
 
-export type SsmSessionCell =
-  | { readonly state: "valid"; readonly name: string; readonly expiresAtTime: string }
-  | { readonly state: "expiring"; readonly name: string; readonly span: string }
-  | {
-      readonly state: "expired";
-      readonly name: string;
-      /** `null` when the session does not say when it expired. */
-      readonly expired: { readonly atTime: string; readonly span: string } | null;
-    }
-  | { readonly state: "none" | "error"; readonly name: string }
-  | { readonly state: "removed"; readonly name: string };
+export type AwsSessionWord =
+  | "valid"
+  | "expiring"
+  | "expired"
+  | "check-failed"
+  | "signing-in"
+  | "none"
+  | "unavailable"
+  | "removed";
+
+/** `last-known` is a cached time that no longer says whether the session works. */
+export interface AwsSessionTime {
+  readonly phrase: "expires" | "expired" | "last-known";
+  readonly atTime: string;
+}
+
+/** `name` is empty when no AWS session is linked to the card. */
+export type SsmSessionCell = {
+  readonly name: string;
+  /** `null` when no time is known. */
+  readonly time: AwsSessionTime | null;
+} & (
+  | { readonly state: "expiring"; readonly span: string }
+  | { readonly state: Exclude<AwsSessionWord, "expiring"> }
+);
 
 export interface SsmPortView {
   /** `null` until a forwarded port's tunnel is up: the Mac side takes a free port each time. */
@@ -178,14 +192,9 @@ export interface SsmPortView {
 export type SsmReason =
   | {
       readonly kind: "sso-expired";
-      /** The times are absent when the reason comes from a run's record. */
-      readonly times: {
-        readonly session: string;
-        readonly expiredAtTime: string;
-        readonly expiredSpan: string;
-        readonly droppedAtTime: string;
-      } | null;
-      readonly fromRecord: boolean;
+      readonly session: string | null;
+      /** `null` when no passed time is known. */
+      readonly expiredAtTime: string | null;
     }
   | { readonly kind: "port-busy"; readonly port: number; readonly process: string }
   | { readonly kind: "port-busy-record" }
@@ -193,7 +202,12 @@ export type SsmReason =
   | { readonly kind: "host-unknown" }
   | { readonly kind: "key-refused" }
   | { readonly kind: "core-not-answering" }
-  | { readonly kind: "exit-code"; readonly code: number | null };
+  | { readonly kind: "proxy-command-failed"; readonly outputTail?: readonly string[] }
+  | {
+      readonly kind: "exit-code";
+      readonly code: number | null;
+      readonly outputTail?: readonly string[];
+    };
 
 export type SsmJobStep = "login" | "start" | "stop" | "read";
 

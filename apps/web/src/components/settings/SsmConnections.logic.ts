@@ -18,6 +18,7 @@ import { m, type MessageResolver } from "../../i18n/messages";
 import { formatCountdown, formatSpan } from "./connectionsFormat.logic";
 import type {
   AwsSectionView,
+  AwsSessionTime,
   SsmAwsSessionOption,
   SsmMachineSearchView,
   SsmConnectionDraft,
@@ -86,44 +87,33 @@ function sessionCell(
   context: SsmViewContext,
 ): SsmSessionCell {
   const { cloud } = view;
-  if (cloud === null) return { state: "none", name: "" };
+  if (cloud === null) return { state: "none", name: "", time: null };
   const name = cloud.sessionId;
-  const resolve = context.resolve ?? m;
-  const expiresAtMs = instantOf(cloud.expiresAt);
+  const timeAt = (phrase: AwsSessionTime["phrase"], iso: string | null): AwsSessionTime | null =>
+    iso === null || instantOf(iso) === null ? null : { phrase, atTime: context.formatTime(iso) };
   switch (cloud.state) {
     case "valid":
-      return {
-        state: "valid",
-        name,
-        expiresAtTime: cloud.expiresAt === null ? "" : context.formatTime(cloud.expiresAt),
-      };
-    case "expiring":
+      return { state: "valid", name, time: timeAt("expires", cloud.expiresAt) };
+    case "expiring": {
+      const resolve = context.resolve ?? m;
+      const expiresAtMs = instantOf(cloud.expiresAt) ?? context.nowMs;
       return {
         state: "expiring",
         name,
-        span: formatSpan(minutesBetween(context.nowMs, expiresAtMs ?? context.nowMs), resolve),
-      };
-    case "expired": {
-      const expiredAtMs = instantOf(entry?.expiresAt ?? null);
-      return {
-        state: "expired",
-        name,
-        expired:
-          entry?.expiresAt == null || expiredAtMs === null
-            ? null
-            : {
-                atTime: context.formatTime(entry.expiresAt),
-                span: formatSpan(minutesBetween(expiredAtMs, context.nowMs), resolve),
-              },
+        span: formatSpan(minutesBetween(context.nowMs, expiresAtMs), resolve),
+        time: timeAt("expires", cloud.expiresAt),
       };
     }
+    case "expired":
+      return { state: "expired", name, time: timeAt("expired", entry?.expiresAt ?? null) };
     case "never":
+      return { state: "none", name, time: null };
     case "unknown":
-      return { state: "none", name };
+      return { state: "check-failed", name, time: timeAt("last-known", cloud.expiresAt) };
     case "unavailable":
-      return { state: "error", name };
+      return { state: "unavailable", name, time: timeAt("last-known", cloud.expiresAt) };
     case "not-found":
-      return { state: "removed", name };
+      return { state: "removed", name, time: null };
   }
 }
 
@@ -134,41 +124,23 @@ function reasonOf(
 ): SsmReason | null {
   const error = view.lastError;
   if (error === null) return null;
-  const resolve = context.resolve ?? m;
   switch (error.reason) {
     case "sso-expired": {
-      // The desktop's own drop names the session and when it ended, so the card owes no record.
+      // The desktop's own drop names the session and when it ended.
       const dropped = error.session;
-      if (dropped !== null) {
-        const droppedAtMs = instantOf(dropped.expiredAt);
-        return {
-          kind: "sso-expired",
-          times:
-            dropped.expiredAt === null || droppedAtMs === null
-              ? null
-              : {
-                  session: dropped.sessionId,
-                  expiredAtTime: context.formatTime(dropped.expiredAt),
-                  expiredSpan: formatSpan(minutesBetween(droppedAtMs, context.nowMs), resolve),
-                  droppedAtTime: context.formatTime(error.at),
-                },
-          fromRecord: false,
-        };
-      }
-      const fromRecord = view.cloud?.state !== "expired";
-      const expiredAtMs = instantOf(entry?.expiresAt ?? null);
-      if (fromRecord || entry?.expiresAt == null || expiredAtMs === null) {
-        return { kind: "sso-expired", times: null, fromRecord };
-      }
+      const expiredAt =
+        dropped !== null
+          ? dropped.expiredAt
+          : view.cloud?.state === "expired"
+            ? (entry?.expiresAt ?? null)
+            : null;
       return {
         kind: "sso-expired",
-        times: {
-          session: view.cloud?.sessionId ?? "",
-          expiredAtTime: context.formatTime(entry.expiresAt),
-          expiredSpan: formatSpan(minutesBetween(expiredAtMs, context.nowMs), resolve),
-          droppedAtTime: context.formatTime(error.at),
-        },
-        fromRecord: false,
+        session: dropped?.sessionId ?? view.cloud?.sessionId ?? null,
+        expiredAtTime:
+          expiredAt === null || instantOf(expiredAt) === null
+            ? null
+            : context.formatTime(expiredAt),
       };
     }
     case "port-busy": {

@@ -14,6 +14,45 @@ import {
 } from "../ui/alert-dialog";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import type { AwsSessionTime, AwsSessionWord } from "./connectionsView";
+
+/** The one word per AWS session state, shared by every surface that names it. */
+export function awsSessionWord(
+  state: AwsSessionWord | "not-checked",
+  gt: ReturnType<typeof useGT>,
+): string {
+  switch (state) {
+    case "valid":
+      return gt`Valid`;
+    case "expiring":
+      return gt`Expiring`;
+    case "expired":
+      return gt({ context: "AWS session state, feminine" })`Expired`;
+    case "check-failed":
+      return gt({ context: "AWS session state" })`Check failed`;
+    case "signing-in":
+      return gt`Waiting for you`;
+    case "none":
+      return gt`No session`;
+    case "unavailable":
+      return gt`AWS CLI unavailable`;
+    case "removed":
+      return gt`Session removed`;
+    case "not-checked":
+      return gt({ context: "AWS session state, feminine" })`Not checked`;
+  }
+}
+
+export function awsSessionPhrase(time: AwsSessionTime, gt: ReturnType<typeof useGT>): string {
+  switch (time.phrase) {
+    case "expires":
+      return gt`expires at ${{ time: time.atTime }}`;
+    case "expired":
+      return gt`expired at ${{ time: time.atTime }}`;
+    case "last-known":
+      return gt`last known expiry ${{ time: time.atTime }}`;
+  }
+}
 
 /** Wraps a control that is disabled so its reason can still be read by hover and by keyboard focus. */
 export function DisabledReason({

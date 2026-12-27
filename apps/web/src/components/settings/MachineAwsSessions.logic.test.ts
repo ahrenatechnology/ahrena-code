@@ -146,7 +146,7 @@ describe("buildMachineAwsView rows", () => {
       ],
       [],
     ]);
-    expect(rows.map((entry) => entry.expiresAtTime)).toEqual(["t(22:02)", "t(09:15)", "t(09:15)"]);
+    expect(rows.map((entry) => entry.time?.atTime)).toEqual(["t(22:02)", "t(09:15)", "t(09:15)"]);
   });
 
   it("leaves out the environment the desktop hosts and a session the machine reports no expiry for", () => {
@@ -156,7 +156,7 @@ describe("buildMachineAwsView rows", () => {
     });
 
     expect(view.entries).toHaveLength(1);
-    expect(sessionsOf(view.entries)[0]?.expiresAtTime).toBeNull();
+    expect(sessionsOf(view.entries)[0]?.time).toBeNull();
   });
 
   it("draws no Mac rows without a desktop", () => {
