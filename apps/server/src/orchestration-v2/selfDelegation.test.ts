@@ -94,6 +94,14 @@ describe("checkSelfDelegation", () => {
     expect(check({ turnMessage: guestSent("Start another athena.") })).toEqual(refused);
   });
 
+  it.each(["provider-recovery:run-1", "server:start-development:1", "async-answer:request-1"])(
+    "#818/AC-3 reads no order from the composed message %s",
+    (id) => {
+      const composed = { ...operator("Start another athena."), id: MessageId.make(id) };
+      expect(check({ turnMessage: composed })).toEqual(refused);
+    },
+  );
+
   it("#818/AC-3 reads an apollo order with the same grammar", () => {
     const self = { agentSelection: apollo };
     expect(

@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import { WRITTEN_FOR_THE_PERSON } from "../ahrena/personTexts.ts";
 import { HANDOFF_HEADING } from "./delegatedTaskText.ts";
 
 type Selection = { readonly id: string } | null | undefined;
@@ -59,8 +60,8 @@ export function ahrenaRole(selection: Selection): string | undefined {
     : selection.id.slice(selection.id.lastIndexOf(":") + 1);
 }
 
-// Text the server or another agent composed can be stored as a user's message.
-const COMPOSED_MESSAGE_ID = /^(?:server|handoff):/u;
+// Any `server:` message is composed, beside the ones `WRITTEN_FOR_THE_PERSON` names.
+const SERVER_MESSAGE_ID = /^server:/u;
 
 function isOperatorMessage(message: TurnMessage): boolean {
   return (
@@ -74,7 +75,8 @@ function isOperatorMessage(message: TurnMessage): boolean {
     message.workflowScript !== true &&
     // A guest's line the owner sent is stored as the owner's, and holds a guest's words.
     message.context?.guest === undefined &&
-    !COMPOSED_MESSAGE_ID.test(message.id)
+    !SERVER_MESSAGE_ID.test(message.id) &&
+    !WRITTEN_FOR_THE_PERSON.test(message.id)
   );
 }
 
