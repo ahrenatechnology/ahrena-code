@@ -17757,18 +17757,26 @@ const recordDelegatedTask = Effect.fnUntraced(function* (input: {
   });
 });
 
-const createChats = Effect.fnUntraced(function* (...chats: ReadonlyArray<string>) {
+const adHocProjectId = ProjectId.make("project:ad-hoc");
+
+const createChat = Effect.fnUntraced(function* (
+  chat: string,
+  overrides: Parameters<typeof makeThread>[2] = {},
+) {
   const store = yield* ProjectionStore.ProjectionStoreV2;
-  for (const chat of chats) {
-    yield* store.apply(
-      threadCreatedEvent(`event:ad-hoc:${chat}`, makeThread(ThreadId.make(chat), adHocDay(10))),
-    );
-  }
+  const thread = makeThread(ThreadId.make(chat), adHocDay(10), {
+    projectId: adHocProjectId,
+    ...overrides,
+  });
+  yield* store.apply(threadCreatedEvent(`event:ad-hoc:${chat}`, thread));
 });
+
+const createChats = (...chats: ReadonlyArray<string>) =>
+  Effect.forEach(chats, (chat) => createChat(chat), { discard: true });
 
 const listedCompetences = Effect.gen(function* () {
   const store = yield* ProjectionStore.ProjectionStoreV2;
-  const listed = yield* store.listRepeatedAdHocCompetences();
+  const listed = yield* store.listRepeatedAdHocCompetences(adHocProjectId);
   return listed.map(({ lastUsedAt, ...entry }) => ({
     ...entry,
     lastUsedAt: DateTime.formatIso(lastUsedAt),
@@ -17849,6 +17857,7 @@ it.effect("#804/AC-1 leaves out single uses, canonical tasks and deleted chats",
       threadId: ThreadId.make("chat:deleted"),
       occurredAt: adHocDay(12),
       payload: makeThread(ThreadId.make("chat:deleted"), adHocDay(10), {
+        projectId: adHocProjectId,
         deletedAt: adHocDay(12),
       }),
     });
@@ -17861,5 +17870,33 @@ it.effect("#804/AC-1 leaves out single uses, canonical tasks and deleted chats",
         lastUsedAt: "2026-12-11T12:00:00.000Z",
       },
     ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+/** One ad hoc use in the listed project and a later one in `chat:other`, by distinct children. */
+const listedWithOtherChat = Effect.fnUntraced(function* (
+  overrides: Parameters<typeof makeThread>[2],
+) {
+  yield* createChats("chat:local");
+  yield* createChat("chat:other", overrides);
+  const task = { competence: "legal review" };
+  yield* recordDelegatedTask({ ...task, id: "t1", chat: "chat:local", child: "child:1", day: 11 });
+  yield* recordDelegatedTask({ ...task, id: "t2", chat: "chat:other", child: "child:2", day: 12 });
+  return yield* listedCompetences;
+});
+
+it.effect("#804/AC-1 does not count another project's tasks", () =>
+  Effect.gen(function* () {
+    const listed = yield* listedWithOtherChat({ projectId: ProjectId.make("project:elsewhere") });
+    assert.deepStrictEqual(listed, []);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("#804/AC-1 does not count tasks of a thread that arrived over a peer link", () =>
+  Effect.gen(function* () {
+    const listed = yield* listedWithOtherChat({
+      linkOrigin: { sessionId: "session:peer", label: "Peer", access: "full-access" },
+    });
+    assert.deepStrictEqual(listed, []);
   }).pipe(Effect.provide(layerTest)),
 );

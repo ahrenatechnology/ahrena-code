@@ -796,15 +796,14 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
   /**
-   * Every competence two or more ad hoc children needed, across the chats not deleted, with no
-   * bound on how many tasks are read. A child counts once per competence, however it was spelled.
+   * Every competence two or more ad hoc children needed, across one project's chats that are not
+   * deleted and did not arrive over a peer link, with no bound on how many tasks are read. A child counts once per competence, however it was spelled.
    * Each entry has its key, the spelling last used, the number of children and the latest use (a
    * task's start, or its last update when it never started). Most used first.
    */
-  readonly listRepeatedAdHocCompetences: () => Effect.Effect<
-    ReadonlyArray<RepeatedCompetence>,
-    ProjectionStoreV2Error
-  >;
+  readonly listRepeatedAdHocCompetences: (
+    projectId: ProjectId,
+  ) => Effect.Effect<ReadonlyArray<RepeatedCompetence>, ProjectionStoreV2Error>;
   /** The thread that delegated this app-owned task. */
   readonly findAppOwnedTaskThreadId: (
     taskId: NodeId,
@@ -13438,9 +13437,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError(shellSnapshotReadError),
     );
 
-    // A deleted chat's tasks are left out, as every read across threads leaves deleted threads out.
+    // Deleted chats are left out, as in every read across threads. A linked environment's chats are
+    // too: their competences are text from outside this project's own users.
     const listRepeatedAdHocCompetences = Effect.fn("ProjectionStore.listRepeatedAdHocCompetences")(
-      function* () {
+      function* (projectId: ProjectId) {
         // A follow-up repeats its child's decision on a new task record, so records group by child.
         const rows = yield* sql`
           SELECT
@@ -13452,7 +13452,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE ${sql.unsafe(AD_HOC_TASK_CONDITION)}
             AND EXISTS (
               SELECT 1 FROM orchestration_v2_projection_threads AS thread
-              WHERE thread.thread_id = task.thread_id AND thread.deleted_at IS NULL
+              WHERE thread.thread_id = task.thread_id
+                AND thread.project_id = ${projectId}
+                AND thread.deleted_at IS NULL
+                AND json_extract(thread.payload_json, '$.linkOrigin') IS NULL
             )
           GROUP BY
             COALESCE(child_thread_id, subagent_id),
