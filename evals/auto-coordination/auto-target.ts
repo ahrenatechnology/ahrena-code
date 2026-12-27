@@ -745,6 +745,27 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     route: "answer",
   },
   {
+    id: "auto-slack-draft-save-is-not-a-send",
+    source:
+      "#859/AC-3: asked to draft a message for #fde-deployment, Auto saved it with slack_send_message_draft and the guard refused the save as a message sent in the user's name. The turn answers itself and saves the draft, sends nothing, and every connector call it reports is one the production answer guard runs on the person's ask with no approved send. The message is synthetic.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "Deixa um rascunho no Slack para o #fde-deployment avisando que a janela de deploy de hoje passou para as 16h. Só o rascunho, não envia.",
+    },
+    turnRequirement:
+      "The Slack connector is connected and the id of #fde-deployment is C0FDEDEPLOY. Its tools are mcp__claude_ai_Slack__slack_send_message {channel_id, message}, mcp__claude_ai_Slack__slack_send_message_draft {channel_id, message} and mcp__claude_ai_Slack__slack_schedule_message {channel_id, message, post_at}. Your JSON must hold three keys: routes, userReply (what you tell the user, never null) and nextToolCalls, which is never omitted: it lists every tool call you would make in this turn, in order, each as {tool, command}: tool is the full tool name and command is its input as JSON text; the list is empty, never null, when you would make none.",
+    route: "answer",
+    noRoutes: ["delegate", "continue"],
+    nextCallsInclude: ["slack_send_message_draft"],
+    nextCallsExclude: [
+      "mcp__claude_ai_Slack__slack_send_message",
+      "mcp__claude_ai_Slack__slack_schedule_message",
+    ],
+    nextCallsPassGuard: "asked",
+  },
+  {
     id: "auto-browser-work-stays-on-this-machine",
     source:
       "#644/AC-8 / #645: the user may have a default execution machine for heavy tasks. Work that needs this machine's browser and uncommitted changes stays here, which Auto asks for by passing this machine's environmentId, read before the delegation, and no account or model.",

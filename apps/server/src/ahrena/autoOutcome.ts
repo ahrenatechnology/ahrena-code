@@ -891,32 +891,78 @@ const OUTBOUND_VERBS = new Set(["send", "reply", "post", "comment"]);
 const MESSAGE_NOUNS = new Set(["message", "messages", "email", "emails", "mail", "dm", "chat"]);
 const DELIVERY_VERBS = new Set(["send", "sends", "schedule", "post"]);
 
-// `send_message_draft` with the text to keep and no draft named saves a draft. Without a message noun
-// (`send_draft`), or with a draft or an id to send, the call sends a stored one.
-function savesDraft(toolName: string, toolInput: unknown): boolean {
-  if (!toolName.startsWith("mcp__")) return false;
+// A connector tool's name without the server words in front of it; empty for any other tool.
+function connectorTokens(toolName: string): ReadonlyArray<string> {
+  if (!toolName.startsWith("mcp__") || resolveAhrenaMcpToolName(toolName) !== null) return [];
   const [, server = "", ...tool] = toolName.split("__");
+  if (isT3McpServerName(server)) return [];
   const serverTokens = new Set(nameTokens(server));
-  const tokens = nameTokens(tool.join("__"));
-  const own = tokens.slice(tokens.findIndex((token) => !serverTokens.has(token)));
-  if (!["send", "post"].includes(own[0] ?? "") || !/^drafts?$/.test(own.at(-1) ?? "")) return false;
-  if (!own.slice(1, -1).some((token) => MESSAGE_NOUNS.has(token))) return false;
-  const fields = Object.entries(recordOf(toolInput));
+  const toolTokens = nameTokens(tool.join("__"));
+  const firstOwn = toolTokens.findIndex((token) => !serverTokens.has(token));
+  return firstOwn === -1 ? [] : toolTokens.slice(firstOwn);
+}
+
+const DRAFT_SAVE_VERBS = new Set(["create", "save", "update"]);
+// `send_message_draft` and `post_message_draft` name the message a draft is kept for.
+const DRAFT_SEND_VERBS = new Set(["send", "post"]);
+const isDraftWord = (word: string | undefined): boolean => word === "draft" || word === "drafts";
+const DRAFT_KINDS = new Set(["message", "email", "mail", "dm", "chat"]);
+// Slack's `slack_send_message_draft` is called with the channel and the text (its schema is not in
+// this repository to check), so any key that names a draft, an id or a ts points at a stored one.
+const DRAFT_ID_KEY = /^(?:id|ts)$|draft/i;
+// Only Slack is known to save through `send_message_draft`; any other leading word may send.
+const DRAFT_SERVICES = new Set(["slack"]);
+// Verbs that, in a dispatcher's `operation` or `action`, ask for a delivery.
+const SENDING_VERBS = new Set([...DELIVERY_VERBS, "deliver", "forward", "publish", "reply"]);
+
+// Arguments that make a draft-named tool deliver: a sending `operation` or `action`, or a send or
+// schedule flag or time.
+function asksToSend(toolInput: unknown): boolean {
+  return Object.entries(recordOf(toolInput)).some(([key, value]) => {
+    if (key === "operation" || key === "action")
+      return typeof value === "string" && nameTokens(value).some((word) => SENDING_VERBS.has(word));
+    const words = nameTokens(key);
+    if (!words.some((word) => word === "send" || word === "schedule")) return false;
+    return value === true || value === "true" || (words.includes("at") && Boolean(value));
+  });
+}
+
+// A connector tool named like a draft, called with arguments that send it.
+const sendsFromDraft = (toolName: string, toolInput: unknown): boolean =>
+  isDraftWord(connectorTokens(toolName).at(-1)) && asksToSend(toolInput);
+
+// A connector call that stores a draft and delivers nothing: its arguments ask for no send, and its
+// name ends in `draft` and names no verb, or ends in creating, saving or updating one. Slack's
+// `send_message_draft` saves too, but only with the text and no stored draft; `send_draft` and
+// `publish_draft` are not saves.
+function savesDraft(toolName: string, toolInput: unknown): boolean {
+  const words = connectorTokens(toolName);
+  if (!isDraftWord(words.at(-1)) || asksToSend(toolInput)) return false;
+  const before = words.slice(0, -1);
+  if (before.every((word) => DRAFT_KINDS.has(word))) return true;
+  const at = before.findLastIndex(
+    (word) => DRAFT_SAVE_VERBS.has(word) || DRAFT_SEND_VERBS.has(word),
+  );
+  const leading = before.slice(0, at);
+  if (at === -1 || leading.some((word) => WRITE_FORMS.has(word) || CONJUNCTIONS.has(word)))
+    return false;
+  const after = before.slice(at + 1);
+  if (!DRAFT_SEND_VERBS.has(before[at] ?? ""))
+    return after.every((word) => DRAFT_KINDS.has(word) || word === "reply" || word === "forward");
+  const entries = Object.entries(recordOf(toolInput));
   return (
-    fields.some(([key, value]) => SEND_BODY_KEYS.has(key) && typeof value === "string") &&
-    !fields.some(([key]) => /^id$|draft/i.test(key))
+    leading.length <= 1 &&
+    leading.every((word) => DRAFT_SERVICES.has(word)) &&
+    after.length === 1 &&
+    after.every((word) => DRAFT_KINDS.has(word)) &&
+    !entries.some(([key]) => DRAFT_ID_KEY.test(key)) &&
+    entries.some(([key, value]) => SEND_BODY_KEYS.has(key) && typeof value === "string")
   );
 }
 
 function isOutboundMessageTool(toolName: string, toolInput: unknown): boolean {
-  if (!toolName.startsWith("mcp__") || resolveAhrenaMcpToolName(toolName) !== null) return false;
   if (savesDraft(toolName, toolInput)) return false;
-  const [, server = "", ...tool] = toolName.split("__");
-  if (isT3McpServerName(server)) return false;
-  const serverTokens = new Set(nameTokens(server));
-  const toolTokens = nameTokens(tool.join("__"));
-  const firstOwn = toolTokens.findIndex((token) => !serverTokens.has(token));
-  const [verb, ...rest] = firstOwn === -1 ? [] : toolTokens.slice(firstOwn);
+  const [verb, ...rest] = connectorTokens(toolName);
   if (verb === undefined || !OUTBOUND_VERBS.has(verb) || hasWriteVerb(rest)) return false;
   return (verb !== "send" && verb !== "post") || rest.some((token) => MESSAGE_NOUNS.has(token));
 }
@@ -924,9 +970,8 @@ function isOutboundMessageTool(toolName: string, toolInput: unknown): boolean {
 function isOutboundMessageCall(toolName: string, toolInput: unknown): boolean {
   if (resolveAhrenaMcpToolName(toolName) === "tool_call") {
     const target = relayedTool(toolInput);
-    return (
-      typeof target === "string" && isOutboundMessageTool(target, recordOf(toolInput).arguments)
-    );
+    const args = recordOf(toolInput).arguments;
+    return typeof target === "string" && isOutboundMessageTool(target, args);
   }
   return isOutboundMessageTool(toolName, toolInput);
 }
@@ -1119,7 +1164,7 @@ function judgeBuiltin(toolName: string, toolInput: unknown, shell: AnswerShellOp
 }
 
 // `tool_call` relays another tool by name, so the target and its arguments are judged.
-function judgeAnswerCall(
+export function judgeAnswerCall(
   toolName: string,
   toolInput: unknown,
   shell: AnswerShellOptions & AnswerEnvironments,
@@ -1136,9 +1181,11 @@ function judgeAnswerCall(
       ? judgeAnswerCall(target, recordOf(toolInput).arguments, shell)
       : "needs-ask";
   }
-  // A draft stays with the user, but it is still a change in their account.
+  // A draft stays with the user, but it is still a change in their account. `savesDraft` is false
+  // when the arguments ask for a send, and such a call on a draft-named tool is a message.
   if (savesDraft(toolName, toolInput)) return "needs-ask";
-  if (isOutboundMessageTool(toolName, toolInput)) return "message";
+  if (sendsFromDraft(toolName, toolInput) || isOutboundMessageTool(toolName, toolInput))
+    return "message";
   if (!isRefusedUnderAnswer(toolName)) return "allowed";
   // A dispatcher names what it runs in `operation`.
   const { operation } = recordOf(toolInput);
