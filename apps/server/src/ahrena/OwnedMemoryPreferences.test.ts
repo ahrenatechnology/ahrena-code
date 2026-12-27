@@ -24,7 +24,7 @@ const defaults = {
   localEmbeddings: false,
   semanticDedup: false,
   coldCompression: false,
-  retainRawObservations: false,
+  observationRetentionDays: null,
   maintenance: "daily",
 } as const;
 
@@ -61,6 +61,28 @@ it.effect("#824/AC-1 isolates settings by environment without enabling disabled 
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+it.effect("#824/AC-1 preserves the last valid observation retention period", () =>
+  Effect.gen(function* () {
+    const { state } = yield* fixture();
+    const settings = yield* Preferences.make(state, { supportsColdCompression: false });
+    assert.isNull((yield* settings.load).observationRetentionDays);
+    for (const observationRetentionDays of [7, 30]) {
+      yield* settings.save({ ...defaults, observationRetentionDays });
+      assert.strictEqual((yield* settings.load).observationRetentionDays, observationRetentionDays);
+    }
+    for (const observationRetentionDays of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      assert.strictEqual(
+        yield* Effect.flip(settings.save({ ...defaults, observationRetentionDays })),
+        "storage_unavailable",
+      );
+      assert.strictEqual((yield* settings.load).observationRetentionDays, 30);
+    }
+    const previous = yield* settings.save(defaults);
+    assert.strictEqual(previous.observationRetentionDays, 30);
+    assert.isNull((yield* settings.load).observationRetentionDays);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("#824/AC-2 rejects links and invalid preference files on load and save", () =>
   Effect.gen(function* () {
     const { fs, state, external } = yield* fixture();
@@ -84,6 +106,7 @@ it.effect("#824/AC-2 rejects links and invalid preference files on load and save
       "{",
       "{}",
       " ".repeat(5000) + JSON.stringify(defaults),
+      JSON.stringify({ ...defaults, observationRetentionDays: 0 }),
       JSON.stringify({ ...defaults, maintenance: "hourly" }),
       JSON.stringify({ ...defaults, semanticDedup: true }),
       JSON.stringify({ ...defaults, coldCompression: true }),

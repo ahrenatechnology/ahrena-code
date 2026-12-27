@@ -8,7 +8,7 @@ const Preferences = Schema.Struct({
   localEmbeddings: Schema.Boolean,
   semanticDedup: Schema.Boolean,
   coldCompression: Schema.Boolean,
-  retainRawObservations: Schema.Boolean,
+  observationRetentionDays: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
   maintenance: Schema.Literals(["daily", "weekly", "manual"]),
 });
 
@@ -55,7 +55,7 @@ export const make = Effect.fn("OwnedMemoryPreferences.make")(function* (
         localEmbeddings: false,
         semanticDedup: false,
         coldCompression: supportsColdCompression,
-        retainRawObservations: false,
+        observationRetentionDays: null,
         maintenance: "daily",
       } satisfies OwnedMemoryPreferences;
     const file = yield* fs.open(target, { flag: "r" });
