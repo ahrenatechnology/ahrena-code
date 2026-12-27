@@ -240,6 +240,7 @@ export function privateReadRoots(
     const state = NodePath.dirname(options.attachmentsDir);
     protect(NodePath.join(state, "owned-memory"));
     protect(NodePath.join(state, "owned-memory-enabled"));
+    protect(NodePath.join(state, "owned-memory-preferences.json"));
   }
   if (checkout !== null) {
     const local = NodePath.join(checkout.real, ".claude", "projects");

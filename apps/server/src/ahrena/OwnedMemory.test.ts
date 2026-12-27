@@ -735,3 +735,80 @@ it.effect("fails closed on a failed downgrade and refuses inconsistent enable re
     );
   }),
 );
+
+it.effect("#795/AC-2 rolls back a failed launch and saves offline without starting memory", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    const base = {
+      localEmbeddings: false,
+      semanticDedup: false,
+      coldCompression: true,
+      maintenance: "daily",
+      observationRetentionDays: null,
+    } as const;
+    let saved: import("./OwnedMemoryPreferences.ts").OwnedMemoryPreferences = base;
+    const store = Memory.Storage.of({
+      ...f.storage,
+      preferences: {
+        load: Effect.sync(() => saved),
+        save: (value) =>
+          Effect.sync(() => {
+            const old = saved;
+            saved = value;
+            return old;
+          }),
+      },
+    });
+    const adapter = Memory.Runtime.of({
+      start: (input) =>
+        input.preferences?.maintenance === "weekly"
+          ? f.failure("start_failed").start(input)
+          : f.runtime.start(input),
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* Memory.OwnedMemory;
+      yield* drain;
+      const next = { ...base, maintenance: "weekly" } as const;
+      assert.strictEqual((yield* service.configure(next, "owner")).status, "rolled_back");
+      assert.deepStrictEqual(saved, base);
+      assert.strictEqual((yield* service.getStatus).state, "ready");
+      assert.strictEqual(f.launches.length, 3);
+      yield* service.setEnabled(false);
+      const expires = { ...next, observationRetentionDays: 30 };
+      assert.strictEqual((yield* service.configure(expires, undefined)).status, "denied");
+      const stale = yield* service.configure(expires, "owner");
+      if (stale.status !== "confirmation_required") return assert.fail("missing challenge");
+      yield* TestClock.adjust("60 seconds");
+      assert.strictEqual(
+        (yield* service.configure(expires, "owner", stale.challenge)).status,
+        "denied",
+      );
+      const request = yield* service.configure(expires, "owner");
+      assert.isTrue(request.status === "confirmation_required");
+      if (request.status !== "confirmation_required") return;
+      assert.strictEqual(
+        (yield* service.configure(expires, "other", request.challenge)).status,
+        "denied",
+      );
+      assert.strictEqual(
+        (yield* service.configure(
+          { ...expires, observationRetentionDays: 1 },
+          "owner",
+          request.challenge,
+        )).status,
+        "denied",
+      );
+      assert.deepStrictEqual(saved, base);
+      assert.strictEqual(
+        (yield* service.configure(expires, "owner", request.challenge)).status,
+        "applied",
+      );
+      assert.strictEqual(
+        (yield* service.configure(expires, "owner", request.challenge)).status,
+        "denied",
+      );
+      assert.deepStrictEqual(saved, expires);
+      assert.strictEqual(f.launches.length, 3);
+    }).pipe(Effect.provide(f.build(adapter, store)));
+  }),
+);

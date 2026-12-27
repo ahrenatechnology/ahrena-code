@@ -1,3 +1,7 @@
+import type { OwnedMemoryPreferences, make as makePreferences } from "./OwnedMemoryPreferences.ts";
+import { preferenceDecision } from "./ownedMemoryPolicy.ts";
+import * as Equal from "effect/Equal";
+import * as Clock from "effect/Clock";
 import type { OwnedMemoryMode } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Fiber from "effect/Fiber";
@@ -50,9 +54,11 @@ export interface RuntimeHandle {
 export class Runtime extends Context.Service<
   Runtime,
   {
+    readonly installed?: (directory: string) => Effect.Effect<boolean>;
     // Return immediately, before asynchronous acquisition. Stop must also be nonblocking.
     readonly start: (input: {
       readonly directory: string;
+      readonly preferences?: OwnedMemoryPreferences;
       readonly host: "127.0.0.1";
       readonly token: Redacted.Redacted<string>;
       readonly inheritEnvironment: false;
@@ -69,6 +75,7 @@ export class Storage extends Context.Service<
   Storage,
   {
     readonly directory: string;
+    readonly preferences?: Effect.Success<ReturnType<typeof makePreferences>>;
     readonly load: Effect.Effect<Preference, "storage_unavailable">;
     readonly save: (
       enabled: boolean,
@@ -77,9 +84,29 @@ export class Storage extends Context.Service<
   }
 >()("ahrena-code/ahrena/OwnedMemory/Storage") {}
 
+type PreferencesUnavailable = { readonly status: "unavailable"; readonly correlationId: string };
+type ConfigurationResult =
+  | PreferencesUnavailable
+  | { readonly status: "denied" | "unsupported" | "rolled_back" | "applied" }
+  | { readonly status: "confirmation_required"; readonly challenge: string };
+type Settings =
+  | {
+      readonly status: "available";
+      readonly preferences: OwnedMemoryPreferences;
+      readonly localModelInstalled: boolean;
+      readonly supportsColdCompression: true;
+    }
+  | PreferencesUnavailable;
+
 export class OwnedMemory extends Context.Service<
   OwnedMemory,
   {
+    readonly getPreferences: Effect.Effect<Settings>;
+    readonly configure: (
+      next: OwnedMemoryPreferences,
+      actor: string | undefined,
+      challenge?: string,
+    ) => Effect.Effect<ConfigurationResult>;
     readonly getInstance: Effect.Effect<Option.Option<Instance>>;
     readonly getStatus: Effect.Effect<OwnedMemoryStatus>;
     readonly setEnabled: (
@@ -150,9 +177,13 @@ const make = Effect.gen(function* () {
     if (exitWatch) yield* Fiber.join(exitWatch);
     return Deferred.isDoneUnsafe(handle.exited);
   });
-  const attempt = Effect.fnUntraced(function* () {
+  const attempt = Effect.fnUntraced(function* (readiness?: Deferred.Deferred<boolean>) {
     const bytes = yield* random.randomBytes(32);
+    const preferences = storage.preferences
+      ? yield* storage.preferences.load.pipe(Effect.timeout("5 seconds"))
+      : undefined;
     const handle = runtime.start({
+      ...(preferences ? { preferences } : {}),
       directory: storage.directory,
       host: "127.0.0.1",
       token: Redacted.make(Buffer.from(bytes).toString("base64url")),
@@ -202,21 +233,28 @@ const make = Effect.gen(function* () {
       }),
     };
     status = { ...status, state: "ready" };
+    if (readiness) Deferred.doneUnsafe(readiness, Effect.succeed(true));
     yield* Deferred.await(handle.exited);
     instance = undefined;
   });
-  const supervise = Effect.fn("OwnedMemory.supervise")(function* () {
+  const supervise = Effect.fn("OwnedMemory.supervise")(function* (
+    readiness?: Deferred.Deferred<boolean>,
+  ) {
     for (;;) {
-      const result = yield* attempt().pipe(
+      const result = yield* attempt(readiness).pipe(
         Effect.catchDefect(() => Effect.fail("start_failed" as const)),
         Effect.result,
       );
-      if (Result.isFailure(result)) {
+      if (Result.isFailure(result) || (readiness && !Deferred.isDoneUnsafe(readiness))) {
         yield* revoke();
+        if (readiness) Deferred.doneUnsafe(readiness, Effect.succeed(false));
         status = {
           ...status,
           state: "unavailable",
-          reason: result.failure === "runtime_unavailable" ? "runtime_unavailable" : "start_failed",
+          reason:
+            Result.isFailure(result) && result.failure === "runtime_unavailable"
+              ? "runtime_unavailable"
+              : "start_failed",
         };
         return;
       }
@@ -236,6 +274,7 @@ const make = Effect.gen(function* () {
   const applyPreference = Effect.fnUntraced(function* (
     stopped: boolean,
     next: Result.Result<Preference, "storage_unavailable">,
+    readiness?: Deferred.Deferred<boolean>,
   ) {
     if (Result.isFailure(next)) {
       status = { ...status, state: "unavailable", reason: "storage_unavailable" };
@@ -252,7 +291,7 @@ const make = Effect.gen(function* () {
     if (!stopped || closed) {
       status = { ...status, state: "unavailable", reason: "start_failed" };
     } else if (status.enabled) {
-      worker = yield* Effect.forkDetach(supervise());
+      worker = yield* Effect.forkDetach(Effect.interruptible(supervise(readiness)));
     }
     return status;
   });
@@ -315,6 +354,92 @@ const make = Effect.gen(function* () {
       return status;
     return yield* replace(Effect.suspend(() => storage.save(enabled, mode)).pipe(Effect.as(mode)));
   }, lock.withPermits(1));
+  const installed = runtime.installed?.(storage.directory) ?? Effect.succeed(false);
+  const unavailable = Effect.fnUntraced(function* (operation: "getPreferences" | "configure") {
+    const correlationId = yield* random.uuidV4();
+    yield* Effect.logWarning("memory.preferences-unavailable", { operation, correlationId });
+    return { status: "unavailable", correlationId } as const;
+  });
+  const getPreferences: Effect.Effect<Settings> = Effect.gen(function* () {
+    const preferences = storage.preferences && (yield* Effect.option(storage.preferences.load));
+    if (!preferences || Option.isNone(preferences)) return yield* unavailable("getPreferences");
+    return {
+      status: "available",
+      preferences: preferences.value,
+      localModelInstalled: yield* installed,
+      supportsColdCompression: true,
+    } as const;
+  }).pipe(lock.withPermits(1));
+  const restartReady = Effect.fnUntraced(function* () {
+    const signal = Deferred.makeUnsafe<boolean>();
+    status = { ...status, state: "restarting", reason: null };
+    const stopped = yield* stop();
+    yield* applyPreference(stopped, Result.succeed(status.mode), signal);
+    const ready =
+      stopped &&
+      !closed &&
+      (yield* Deferred.await(signal).pipe(
+        Effect.timeoutOrElse({ duration: "40 seconds", orElse: () => Effect.succeed(false) }),
+      ));
+
+    return ready && Option.isSome(yield* getInstance);
+  });
+  let confirmation:
+    | {
+        actor: string;
+        challenge: string;
+        expires: number;
+        change: readonly OwnedMemoryPreferences[];
+      }
+    | undefined;
+  const configure = Effect.fn("OwnedMemory.configure")(
+    function* (
+      next: OwnedMemoryPreferences,
+      actor: string | undefined,
+      challenge?: string,
+    ): Effect.fn.Return<ConfigurationResult, "storage_unavailable"> {
+      const store = storage.preferences;
+      if (
+        !store ||
+        closed ||
+        pending ||
+        (!worker && status.state === "starting") ||
+        status.reason === "storage_unavailable"
+      )
+        return yield* unavailable("configure");
+      const previous = yield* store.load;
+      const decision = preferenceDecision(previous, next, yield* installed);
+      if (decision === "unsupported") return { status: "unsupported" };
+      if (decision === "confirm") {
+        if (!actor) return { status: "denied" };
+        const now = yield* Clock.currentTimeMillis;
+        const change = [previous, next];
+        if (!challenge) {
+          const nonce = Buffer.from(yield* random.randomBytes(32)).toString("base64url");
+          confirmation = { actor, challenge: nonce, change, expires: now + 60000 };
+          return { status: "confirmation_required", challenge: nonce };
+        }
+        if (
+          confirmation?.actor !== actor ||
+          confirmation.challenge !== challenge ||
+          confirmation.expires <= now ||
+          !Equal.equals(confirmation.change, change)
+        )
+          return { status: "denied" };
+      } else if (challenge) return { status: "denied" };
+      confirmation = undefined;
+      if (Equal.equals(previous, next) && (status.state === "ready" || status.state === "disabled"))
+        return { status: "applied" };
+      const old = yield* store.save(next);
+      if (!status.enabled || (yield* restartReady())) return { status: "applied" };
+      yield* store.save(old);
+      if (yield* restartReady()) return { status: "rolled_back" };
+      return yield* unavailable("configure");
+    },
+    Effect.catch(() => unavailable("configure")),
+    Effect.uninterruptible,
+    lock.withPermits(1),
+  );
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
       closed = true;
@@ -326,7 +451,14 @@ const make = Effect.gen(function* () {
       ? Option.some(instance)
       : Option.none<Instance>(),
   );
-  return OwnedMemory.of({ getStatus: Effect.sync(() => status), getInstance, setEnabled, restart });
+  return OwnedMemory.of({
+    getPreferences,
+    configure,
+    getStatus: Effect.sync(() => status),
+    getInstance,
+    setEnabled,
+    restart,
+  });
 });
 
 export const layer = Layer.effect(OwnedMemory, make);

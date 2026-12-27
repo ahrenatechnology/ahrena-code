@@ -1,6 +1,11 @@
 import { expect, it } from "vite-plus/test";
 
-import { ownedMemoryAccess, canManageMemory } from "./ownedMemoryPolicy.ts";
+import {
+  ownedMemoryAccess,
+  canManageMemory,
+  memoryEnvironment,
+  preferenceDecision,
+} from "./ownedMemoryPolicy.ts";
 
 const scope = { instanceId: "instance-a", projectId: "project-a" };
 const session = { ...scope, threadId: "thread-a", available: true };
@@ -86,4 +91,41 @@ it("#777/AC-3 natural intent can only authorize a proposal from this user's own 
   expect(ownedMemoryAccess(session, write, intent)).toBe("deny");
   expect(ownedMemoryAccess(session, propose, { ...intent, source: "memory" })).toBe("deny");
   expect(ownedMemoryAccess(session, propose, { ...intent, threadId: "elsewhere" })).toBe("deny");
+});
+
+it("#795/AC-1 checks installed models and requires confirmation for a new expiry", () => {
+  const base = {
+    localEmbeddings: false,
+    semanticDedup: false,
+    coldCompression: true,
+    maintenance: "weekly",
+    observationRetentionDays: null,
+  } as const;
+  expect(preferenceDecision(base, { ...base, semanticDedup: true }, true)).toBe("unsupported");
+  expect(preferenceDecision(base, { ...base, localEmbeddings: true }, false)).toBe("unsupported");
+  const expires = { ...base, observationRetentionDays: 30 };
+  expect(preferenceDecision(base, expires, false)).toBe("confirm");
+  expect(preferenceDecision(expires, { ...expires, observationRetentionDays: 31 }, false)).toBe(
+    "confirm",
+  );
+  expect(preferenceDecision(expires, base, false)).toBe("apply");
+  expect(memoryEnvironment(base)).toMatchObject({
+    AI_MEMORY_EMBEDDING_PROVIDER: "none",
+    AI_MEMORY_DECAY__COMPACT_COLD_EPISODIC: "true",
+    AI_MEMORY_DECAY__OBSERVATION_RETENTION_DAYS: "0",
+    AI_MEMORY_MAINTENANCE__FORGET_SWEEP_INTERVAL_SECS: "604800",
+  });
+  expect(
+    memoryEnvironment({
+      ...expires,
+      maintenance: "manual",
+      localEmbeddings: true,
+      semanticDedup: true,
+    }),
+  ).toMatchObject({
+    AI_MEMORY_EMBEDDING_PROVIDER: "local",
+    AI_MEMORY_DECAY__DEDUP_COLD_CLUSTERS: "true",
+    AI_MEMORY_MAINTENANCE__ENABLED: "false",
+    AI_MEMORY_DECAY__OBSERVATION_RETENTION_DAYS: "30",
+  });
 });

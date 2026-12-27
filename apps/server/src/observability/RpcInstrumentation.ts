@@ -94,6 +94,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverGetOwnedMemoryStatus]: "server",
   [WS_METHODS.serverManageOwnedMemory]: "server",
   [WS_METHODS.serverSetOwnedMemoryEnabled]: "server",
+  [WS_METHODS.serverGetOwnedMemoryPreferences]: "server",
+  [WS_METHODS.serverSetOwnedMemoryPreferences]: "server",
   [WS_METHODS.serverRestartOwnedMemory]: "server",
   [WS_METHODS.threadHandoffOptions]: "threadHandoff",
   [WS_METHODS.threadHandoffStart]: "threadHandoff",

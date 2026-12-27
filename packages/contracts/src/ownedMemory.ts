@@ -38,6 +38,7 @@ const scope = Schema.Union([
 export const OwnedMemoryRequest = Schema.Struct({
   scope,
   action: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("maintenance"), dryRun: Schema.Boolean }),
     Schema.Struct({ kind: Schema.Literal("pages") }),
     Schema.Struct({
       kind: Schema.Literals([
@@ -81,6 +82,14 @@ export const OwnedMemoryRequest = Schema.Struct({
 });
 export type OwnedMemoryRequest = typeof OwnedMemoryRequest.Type;
 export const OwnedMemoryResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("maintenance"),
+    dryRun: Schema.Boolean,
+    candidates: NonNegativeInt,
+    observationsPrunable: NonNegativeInt,
+    observationsPruned: NonNegativeInt,
+    hardDeleted: NonNegativeInt,
+  }),
   Schema.Struct({
     status: Schema.Literal("activity"),
     retention: Schema.Literal("runtime"),

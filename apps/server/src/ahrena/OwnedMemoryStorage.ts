@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as ServerConfig from "../config.ts";
+import * as Preferences from "./OwnedMemoryPreferences.ts";
 import * as OwnedMemory from "./OwnedMemory.ts";
 
 export const make = Effect.fn("OwnedMemoryStorage.make")(function* (stateDir: string) {
@@ -96,7 +97,8 @@ export const make = Effect.fn("OwnedMemoryStorage.make")(function* (stateDir: st
     if (value !== "disabled") yield* prepare;
     return value;
   }).pipe(Effect.mapError(() => "storage_unavailable" as const));
-  return OwnedMemory.Storage.of({ directory, load, save });
+  const preferences = yield* Preferences.make(stateDir, { supportsColdCompression: true });
+  return OwnedMemory.Storage.of({ directory, load, save, preferences });
 });
 
 export const layer = Layer.effect(

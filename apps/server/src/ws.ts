@@ -1251,6 +1251,8 @@ const SERVER_CONFIG_WS_RPC_TAGS = [
   WS_METHODS.serverManageOwnedMemory,
   WS_METHODS.serverGetOwnedMemoryStatus,
   WS_METHODS.serverSetOwnedMemoryEnabled,
+  WS_METHODS.serverGetOwnedMemoryPreferences,
+  WS_METHODS.serverSetOwnedMemoryPreferences,
   WS_METHODS.serverRestartOwnedMemory,
   WS_METHODS.chatGroupsSync,
   WS_METHODS.serverUpdateSettings,
@@ -2518,6 +2520,34 @@ export const layerServerConfigWsRpc = (options: {
         [WS_METHODS.serverGetOwnedMemoryStatus]: () => ownedMemory.getStatus,
         [WS_METHODS.serverSetOwnedMemoryEnabled]: ({ enabled, mode }) =>
           ownedMemory.setEnabled(enabled, mode ?? (enabled ? "protected" : "disabled")),
+        [WS_METHODS.serverGetOwnedMemoryPreferences]: () => ownedMemory.getPreferences,
+        [WS_METHODS.serverSetOwnedMemoryPreferences]: Effect.fn("OwnedMemory.setPreferences")(
+          function* ({ preferences, challenge }) {
+            const live = (yield* serverAuth
+              .listSessions()
+              .pipe(Effect.orElseSucceed(() => []))).find(
+              (entry) => entry.sessionId === currentSession.sessionId,
+            );
+            if (
+              !live ||
+              live.subject !== currentSession.subject ||
+              !live.scopes.includes(AuthSettingsWriteScope) ||
+              !DateTime.isGreaterThan(live.expiresAt, yield* DateTime.now)
+            )
+              return { status: "denied" } as const;
+            const interactive = [
+              "desktop-bootstrap",
+              "one-time-token",
+              EnvironmentAuth.CLOUD_CONNECT_SUBJECT,
+              EnvironmentAuth.INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
+            ].includes(live.subject);
+            return yield* ownedMemory.configure(
+              preferences,
+              interactive ? live.sessionId : undefined,
+              challenge,
+            );
+          },
+        ),
         [WS_METHODS.serverRestartOwnedMemory]: () => ownedMemory.restart,
         [WS_METHODS.serverGetSettings]: (_input) =>
           Effect.map(serverSettings.getSettings, (settings) =>

@@ -255,3 +255,34 @@ it.effect(
       expect(attempts).toBe(1);
     }),
 );
+
+it.effect("#795/AC-2 scopes manual maintenance and returns only sweep counts", () =>
+  Effect.gen(function* () {
+    const service = fixture((name, args) => {
+      expect(name).toBe("memory_forget_sweep");
+      expect(args).toMatchObject({
+        dry_run: true,
+        project: expect.any(String),
+        workspace: expect.any(String),
+      });
+      return response({
+        dry_run: true,
+        candidates_evaluated: 5,
+        observations_prunable: 3,
+        observations_pruned: 0,
+        hard_deleted: 0,
+        expired: ["private"],
+      });
+    });
+    expect(
+      yield* manageMemory(service, { scope, action: { kind: "maintenance", dryRun: true } }),
+    ).toEqual({
+      status: "maintenance",
+      dryRun: true,
+      candidates: 5,
+      observationsPrunable: 3,
+      observationsPruned: 0,
+      hardDeleted: 0,
+    });
+  }),
+);

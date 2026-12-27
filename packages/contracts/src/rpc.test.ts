@@ -202,3 +202,39 @@ describe("owned memory management", () => {
     expect(accepts({ kind: "create", path: "notes/../test.md", body: "test" })).toBe(false);
   });
 });
+
+it("#795/AC-1 guards memory preferences and rejects invalid retention and dedup", () => {
+  const rpc = WsRpcGroup.requests.get("server.setOwnedMemoryPreferences");
+  if (!rpc) throw new Error("Missing settings RPC");
+  const decode = Schema.decodeUnknownSync(rpc.payloadSchema);
+  const preferences = {
+    localEmbeddings: false,
+    semanticDedup: false,
+    coldCompression: true,
+    observationRetentionDays: null,
+    maintenance: "manual",
+  };
+  expect(decode({ preferences })).toEqual({ preferences });
+  for (const patch of [
+    { semanticDedup: true },
+    { observationRetentionDays: 0 },
+    { observationRetentionDays: 1.5 },
+    { maintenance: "hourly" },
+  ]) {
+    expect(() => decode({ preferences: { ...preferences, ...patch } })).toThrow();
+  }
+  expect(CLIENT_GUARDED_RPC_SCOPES).toMatchObject({
+    "server.getOwnedMemoryPreferences": AuthSettingsWriteScope,
+    "server.setOwnedMemoryPreferences": AuthSettingsWriteScope,
+  });
+});
+it("#795/AC-2 distinguishes rollback from applied and unavailable", () => {
+  const rpc = WsRpcGroup.requests.get("server.setOwnedMemoryPreferences");
+  if (!rpc) throw new Error("Missing settings RPC");
+  const decode = Schema.decodeUnknownSync(rpc.successSchema);
+  for (const status of ["rolled_back", "applied"]) expect(decode({ status })).toEqual({ status });
+  expect(() => decode({ status: "unavailable" })).toThrow();
+  const failure = { status: "unavailable", correlationId: "12345678-1234-4234-8234-123456789012" };
+  expect(decode({ ...failure, error: "private" })).toEqual(failure);
+  expect(() => decode({ status: "confirmation_required" })).toThrow();
+});

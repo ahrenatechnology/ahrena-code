@@ -424,3 +424,23 @@ it.effect("silently cancels Windows verification before authentication", () =>
     expect(f.warn).not.toHaveBeenCalled();
   }),
 );
+
+it.effect("#795/AC-1 refuses to launch local embeddings without a complete offline model", () =>
+  Effect.gen(function* () {
+    const f = fixture();
+    const service = make({ ...f, platform: "linux", isAbsolute: () => true });
+    const h = service.start({
+      ...input,
+      preferences: {
+        localEmbeddings: true,
+        semanticDedup: true,
+        coldCompression: true,
+        maintenance: "daily",
+        observationRetentionDays: null,
+      },
+    });
+    yield* Effect.flip(Deferred.await(h.ready));
+    expect(f.spawn).not.toHaveBeenCalled();
+    yield* Deferred.await(h.exited);
+  }),
+);

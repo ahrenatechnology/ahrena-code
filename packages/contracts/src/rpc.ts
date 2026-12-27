@@ -719,6 +719,8 @@ export const WS_METHODS = {
   serverManageOwnedMemory: "server.manageOwnedMemory",
   serverGetOwnedMemoryStatus: "server.getOwnedMemoryStatus",
   serverSetOwnedMemoryEnabled: "server.setOwnedMemoryEnabled",
+  serverGetOwnedMemoryPreferences: "server.getOwnedMemoryPreferences",
+  serverSetOwnedMemoryPreferences: "server.setOwnedMemoryPreferences",
   serverRestartOwnedMemory: "server.restartOwnedMemory",
   serverGetSettings: "server.getSettings",
   chatGroupsSync: "chatGroups.sync",
@@ -1301,6 +1303,47 @@ const WsServerGetOwnedMemoryStatusRpc = Rpc.make(WS_METHODS.serverGetOwnedMemory
 const WsServerSetOwnedMemoryEnabledRpc = Rpc.make(WS_METHODS.serverSetOwnedMemoryEnabled, {
   payload: ownedMemorySettings.check(consistentMemoryMode),
   success: OwnedMemoryStatus,
+  error: EnvironmentAuthorizationError,
+});
+
+export const OwnedMemoryPreferences = Schema.Struct({
+  localEmbeddings: Schema.Boolean,
+  semanticDedup: Schema.Boolean,
+  coldCompression: Schema.Boolean,
+  observationRetentionDays: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
+  maintenance: Schema.Literals(["daily", "weekly", "manual"]),
+}).check(Schema.makeFilter((value) => !value.semanticDedup || value.localEmbeddings));
+export type OwnedMemoryPreferences = typeof OwnedMemoryPreferences.Type;
+const challenge = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/));
+const preferencesUnavailable = Schema.Struct({
+  status: Schema.Literal("unavailable"),
+  correlationId: Schema.String.check(Schema.isUUID()),
+});
+const WsServerGetOwnedMemoryPreferencesRpc = Rpc.make(WS_METHODS.serverGetOwnedMemoryPreferences, {
+  payload: Schema.Struct({}),
+  success: Schema.Union([
+    Schema.Struct({
+      status: Schema.Literal("available"),
+      preferences: OwnedMemoryPreferences,
+      localModelInstalled: Schema.Boolean,
+      supportsColdCompression: Schema.Boolean,
+    }),
+    preferencesUnavailable,
+  ]),
+  error: EnvironmentAuthorizationError,
+});
+const WsServerSetOwnedMemoryPreferencesRpc = Rpc.make(WS_METHODS.serverSetOwnedMemoryPreferences, {
+  payload: Schema.Struct({
+    preferences: OwnedMemoryPreferences,
+    challenge: Schema.optionalKey(challenge),
+  }),
+  success: Schema.Union([
+    preferencesUnavailable,
+    Schema.Struct({
+      status: Schema.Literals(["denied", "unsupported", "applied", "rolled_back"]),
+    }),
+    Schema.Struct({ status: Schema.Literal("confirmation_required"), challenge }),
+  ]),
   error: EnvironmentAuthorizationError,
 });
 
@@ -3068,6 +3111,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerManageOwnedMemoryRpc,
   WsServerGetOwnedMemoryStatusRpc,
   WsServerSetOwnedMemoryEnabledRpc,
+  WsServerGetOwnedMemoryPreferencesRpc,
+  WsServerSetOwnedMemoryPreferencesRpc,
   WsServerRestartOwnedMemoryRpc,
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,

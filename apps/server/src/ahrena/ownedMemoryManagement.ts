@@ -63,6 +63,18 @@ const briefing = Schema.Struct({
 });
 const saved = Schema.Struct(pageFields);
 const deleted = Schema.Struct({ path: Schema.String, deleted: Schema.Literal(true) });
+const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const decodeSweep = Schema.decodeOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      dry_run: Schema.Boolean,
+      candidates_evaluated: count,
+      observations_prunable: count,
+      observations_pruned: count,
+      hard_deleted: count,
+    }),
+  ),
+);
 const decodePage = Schema.decodeOption(Schema.fromJsonString(pageSchema));
 const decodeRelated = Schema.decodeOption(Schema.fromJsonString(related));
 const decodeBriefing = Schema.decodeOption(Schema.fromJsonString(briefing));
@@ -267,6 +279,22 @@ const execute = Effect.fnUntraced(function* (tools: Tools, action: Action, actor
         retention: "runtime",
         stage,
         events: autoActivity(tools.instance, tools.projectId, stage),
+      });
+    }
+    case "maintenance": {
+      const report = yield* call(
+        "memory_forget_sweep",
+        { ...coordinates, dry_run: action.dryRun },
+        decodeSweep,
+      );
+      if (report.dry_run !== action.dryRun) return yield* Effect.fail("unavailable" as const);
+      return yield* validate({
+        status: "maintenance",
+        dryRun: report.dry_run,
+        candidates: report.candidates_evaluated,
+        observationsPrunable: report.observations_prunable,
+        observationsPruned: report.observations_pruned,
+        hardDeleted: report.hard_deleted,
       });
     }
     case "health":

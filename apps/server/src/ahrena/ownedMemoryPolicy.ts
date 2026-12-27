@@ -1,3 +1,4 @@
+import type { OwnedMemoryPreferences } from "./OwnedMemoryPreferences.ts";
 interface Scope {
   readonly instanceId: string;
   readonly projectId: string;
@@ -86,4 +87,31 @@ export function canManageMemory(
     expected.subject === current.subject &&
     expected.projectId === current.projectId
   );
+}
+
+export function preferenceDecision(
+  previous: OwnedMemoryPreferences,
+  next: OwnedMemoryPreferences,
+  installed: boolean,
+): "unsupported" | "confirm" | "apply" {
+  if ((next.semanticDedup && !next.localEmbeddings) || (next.localEmbeddings && !installed))
+    return "unsupported";
+  return next.observationRetentionDays !== null &&
+    previous.observationRetentionDays !== next.observationRetentionDays
+    ? "confirm"
+    : "apply";
+}
+
+export function memoryEnvironment(value: OwnedMemoryPreferences): Readonly<Record<string, string>> {
+  const interval = value.maintenance === "weekly" ? "604800" : "86400";
+  return {
+    AI_MEMORY_EMBEDDING_PROVIDER: value.localEmbeddings ? "local" : "none",
+    ...(value.localEmbeddings ? { AI_MEMORY_EMBEDDING_MODEL: "all-MiniLM-L6-v2" } : {}),
+    AI_MEMORY_DECAY__DEDUP_COLD_CLUSTERS: String(value.semanticDedup),
+    AI_MEMORY_DECAY__COMPACT_COLD_EPISODIC: String(value.coldCompression),
+    AI_MEMORY_DECAY__OBSERVATION_RETENTION_DAYS: String(value.observationRetentionDays ?? 0),
+    AI_MEMORY_MAINTENANCE__ENABLED: String(value.maintenance !== "manual"),
+    AI_MEMORY_MAINTENANCE__FORGET_SWEEP_INTERVAL_SECS: interval,
+    AI_MEMORY_MAINTENANCE__LINT_INTERVAL_SECS: interval,
+  };
 }
