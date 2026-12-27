@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { CommandId } from "@t3tools/contracts";
+import { CommandId, TextGenerationError } from "@t3tools/contracts";
 
 import {
   boundedRejectionReason,
@@ -73,4 +73,31 @@ it("#481/AC-3 an infrastructure failure or an unknown error is not definitive", 
     ),
   );
   assert.isUndefined(definitiveStartRejectionReason(new Error("provider unavailable")));
+});
+
+it("#857/AC-2 Auto routing a provider cannot do is definitive; a failed generation is not", () => {
+  assert.equal(
+    definitiveStartRejectionReason(
+      new TextGenerationError({
+        operation: "generateAutoCoordination",
+        detail: "provider-internal detail",
+        unsupported: true,
+      }),
+    ),
+    "This provider cannot route in Auto; choose another model.",
+  );
+  assert.isUndefined(
+    definitiveStartRejectionReason(
+      new TextGenerationError({ operation: "generateAutoCoordination", detail: "timed out" }),
+    ),
+  );
+  assert.isUndefined(
+    definitiveStartRejectionReason(
+      new TextGenerationError({
+        operation: "generateWorkflowDraft",
+        detail: "cannot draft",
+        unsupported: true,
+      }),
+    ),
+  );
 });
