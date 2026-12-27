@@ -243,29 +243,41 @@ describe("#445/AC-2 the section view", () => {
     expect(expired.session).toEqual({
       state: "expired",
       name: "acme",
-      expired: { atTime: "13:57", span: "7 min" },
+      time: { phrase: "expired", atTime: "13:57" },
     });
     const unknownExpiry = first(
       state(connection({ cloud: { sessionId: "acme", state: "expired", expiresAt: null } })),
       context({ aws: awsState(awsEntry({ status: "expired", expiresAt: null })) }),
     );
-    expect(unknownExpiry.session).toEqual({ state: "expired", name: "acme", expired: null });
+    expect(unknownExpiry.session).toEqual({ state: "expired", name: "acme", time: null });
     const expiring = first(
       state(
         connection({ cloud: { sessionId: "acme", state: "expiring", expiresAt: inSeconds(240) } }),
       ),
+      context({ aws: awsState(awsEntry({ expiresAt: inSeconds(240) })) }),
     );
-    expect(expiring.session).toEqual({ state: "expiring", name: "acme", span: "4 min" });
+    expect(expiring.session).toMatchObject({
+      state: "expiring",
+      name: "acme",
+      span: "4 min",
+      time: { phrase: "expires" },
+    });
     const valid = first(state(connection()));
-    expect(valid.session).toEqual({ state: "valid", name: "acme", expiresAtTime: "15:04" });
+    expect(valid.session).toEqual({
+      state: "valid",
+      name: "acme",
+      time: { phrase: "expires", atTime: "15:04" },
+    });
     for (const [link, cell] of [
       ["never", "none"],
-      ["unknown", "none"],
-      ["unavailable", "error"],
+      ["unknown", "check-failed"],
+      ["unavailable", "unavailable"],
       ["not-found", "removed"],
     ] as const) {
+      // The link speaks only for a session the desktop's AWS state has no row for.
       const mapped = first(
         state(connection({ cloud: { sessionId: "acme", state: link, expiresAt: null } })),
+        context({ aws: awsState() }),
       );
       expect(mapped.session.state).toBe(cell);
     }
@@ -304,7 +316,7 @@ describe("#445/AC-2 the section view", () => {
     });
   });
 
-  it("draws the running job with its elapsed time, and no limit when the desktop sets none", () => {
+  it("#810/AC-1 T10 draws the running job with its elapsed time and the session the band states", () => {
     const view = first(
       state(
         connection({
@@ -323,6 +335,7 @@ describe("#445/AC-2 the section view", () => {
       ),
     );
     expect(view.job).toEqual({ step: "login", elapsed: "1:15", limit: "2:00", thenStart: true });
+    expect(view.session).toMatchObject({ state: "valid", name: "acme" });
     const noLimit = first(
       state(
         connection({
@@ -432,8 +445,8 @@ describe("#445/AC-2 the section view", () => {
       failing({ reason: "sso-expired", at, exitCode: null, holder: null, session: null }).reason,
     ).toEqual({
       kind: "sso-expired",
-      times: null,
-      fromRecord: true,
+      session: "acme",
+      expiredAtTime: null,
     });
   });
 
@@ -474,7 +487,7 @@ describe("#445/AC-2 the section view", () => {
     expect(fromRecord.reason).toEqual({ kind: "port-busy-record" });
   });
 
-  it("derives an expired-session reason with the times when the session itself is expired", () => {
+  it("derives an expired-session reason with the time when the session itself is expired", () => {
     const view = first(
       state(
         connection({
@@ -492,16 +505,7 @@ describe("#445/AC-2 the section view", () => {
       ),
       context({ aws: awsState(awsEntry({ status: "expired", expiresAt: ago(7 * 60) })) }),
     );
-    expect(view.reason).toEqual({
-      kind: "sso-expired",
-      times: {
-        session: "acme",
-        expiredAtTime: "13:57",
-        expiredSpan: "7 min",
-        droppedAtTime: "14:01",
-      },
-      fromRecord: false,
-    });
+    expect(view.reason).toEqual({ kind: "sso-expired", session: "acme", expiredAtTime: "13:57" });
   });
 
   it("carries the proxy command line of the connection, and the saved identity file", () => {
@@ -677,7 +681,7 @@ describe("#445/AC-2 the import panel", () => {
 describe("#445/AC-2 what the card says when the desktop ends or fails a tunnel", () => {
   const droppedBy = { sessionId: "acme", expiredAt: ago(7 * 60) };
 
-  it("names the session and the time of a drop the desktop made, with no claim of a record", () => {
+  it("names the session and the time of a drop the desktop made", () => {
     const view = first(
       state(
         connection({
@@ -695,19 +699,10 @@ describe("#445/AC-2 what the card says when the desktop ends or fails a tunnel",
         }),
       ),
     );
-    expect(view.reason).toEqual({
-      kind: "sso-expired",
-      times: {
-        session: "acme",
-        expiredAtTime: "13:57",
-        expiredSpan: "7 min",
-        droppedAtTime: "14:02",
-      },
-      fromRecord: false,
-    });
+    expect(view.reason).toEqual({ kind: "sso-expired", session: "acme", expiredAtTime: "13:57" });
   });
 
-  it("states no times, and no record, when the drop carries no expiry instant", () => {
+  it("states no time when the drop carries no expiry instant", () => {
     const view = first(
       state(
         connection({
@@ -723,7 +718,7 @@ describe("#445/AC-2 what the card says when the desktop ends or fails a tunnel",
         }),
       ),
     );
-    expect(view.reason).toEqual({ kind: "sso-expired", times: null, fromRecord: false });
+    expect(view.reason).toEqual({ kind: "sso-expired", session: "acme", expiredAtTime: null });
   });
 
   it("marks a tunnel the desktop is closing, and one whose stop did not finish", () => {
@@ -822,6 +817,22 @@ describe("#520/AC-1 the machines the desktop reports", () => {
     });
   });
 
+  it("#771/AC-1 reads a running tunnel from the machine's own port, not the other forwards", () => {
+    const port = { label: null, holder: null, remotePort: 80 };
+    const view = firstMachine(
+      withMachines([
+        machine({
+          state: "down",
+          ports: [
+            { ...port, localPort: 15432, probe: "outside" },
+            { ...port, localPort: 18080, probe: "responding" },
+          ],
+        }),
+      ]),
+    );
+    expect(view.tunnelRunning).toBe(false);
+  });
+
   it("names the source that blocks a stop when the desktop cannot read it", () => {
     expect(firstMachine(withMachines([machine({ sourceUnreadable: true })])).stopBlockedBy).toBe(
       "machines-json",
@@ -840,7 +851,7 @@ describe("#520/AC-1 the machines the desktop reports", () => {
 
   it("draws a machine with no linked session and no port without a name for the session", () => {
     const view = firstMachine(withMachines([machine({ cloud: null, port: null, ports: [] })]));
-    expect(view.session).toEqual({ state: "none", name: "" });
+    expect(view.session).toEqual({ state: "none", name: "", time: null });
     expect(view.ports).toEqual([]);
     expect(view.portsRead).toBeNull();
   });
@@ -872,7 +883,7 @@ describe("#520/AC-1 the machines the desktop reports", () => {
       tunnelRunning: false,
       session: { state: "expired", name: "acme" },
       actions: { start: false, loginAndStart: true, reconnect: true },
-      reason: { kind: "sso-expired", fromRecord: false },
+      reason: { kind: "sso-expired", session: "acme" },
     });
   });
 
@@ -927,6 +938,35 @@ describe("#520/AC-1 the machines the desktop reports", () => {
       ]),
     );
     expect(view.reason).toEqual(row);
+  });
+
+  it.each([
+    ["proxy-command-failed", { kind: "proxy-command-failed" }],
+    ["exit-code", { kind: "exit-code", code: 255 }],
+  ] as const)("#771/AC-2 keeps the last output lines of a %s run", (reason, row) => {
+    const failed = (outputTail?: string[]) =>
+      firstMachine(
+        withMachines([
+          machine({
+            state: "failing",
+            ports: [],
+            port: null,
+            lastError: {
+              reason,
+              at: ago(5),
+              exitCode: 255,
+              holder: null,
+              session: null,
+              ...(outputTail === undefined ? {} : { outputTail }),
+            },
+          }),
+        ]),
+      ).reason;
+    expect(failed(["closed by <host>"])).toStrictEqual({
+      ...row,
+      outputTail: ["closed by <host>"],
+    });
+    expect(failed()).toStrictEqual(row);
   });
 
   it("draws the running job of a machine, with the sign-in of its linked session", () => {
@@ -1032,5 +1072,48 @@ describe("#522/AC-2 the import list leaves out what is already shown", () => {
       mapSsmState(state(connection()), context({ importPanel: { status: "reading" } }))
         ?.importPanel,
     ).toEqual({ status: "reading" });
+  });
+});
+
+describe("#810/AC-4 T11 the expired login the tunnel's output reported", () => {
+  const failed = connection({
+    state: "failing",
+    lastError: { reason: "sso-expired", at: ago(60), exitCode: 255, holder: null, session: null },
+    actions: { start: true, stop: false, reconnect: true, loginAndStart: true },
+  });
+
+  it("reads expired on the card although the probe says valid, with sign-in-and-start", () => {
+    const view = first(state(failed));
+    expect(view.session).toEqual({
+      state: "expired",
+      name: "acme",
+      time: { phrase: "last-known", atTime: "15:04" },
+    });
+    expect(view.reason).toEqual({ kind: "sso-expired", session: "acme", expiredAtTime: null });
+    expect(view.actions).toMatchObject({ start: false, loginAndStart: true });
+  });
+
+  it.each([
+    ["expired", ago(1)],
+    ["expiring", inSeconds(60)],
+  ] as const)(
+    "offers no start on a session read %s before the desktop offers the sign-in",
+    (word, expiresAt) => {
+      const view = first(
+        state(
+          connection({ state: "stopped", actions: { ...failed.actions, loginAndStart: false } }),
+        ),
+        context({ aws: awsState(awsEntry({ expiresAt })), sessionNowMs: NOW }),
+      );
+      expect(view.session.state).toBe(word);
+      expect(view.actions).toMatchObject({ start: false, loginAndStart: false });
+    },
+  );
+
+  it("drops the alert and offers start once a later sign-in of the session finished", () => {
+    const view = first(state(failed), context({ signedInAtMs: new Map([["acme", NOW - 1_000]]) }));
+    expect(view.session.state).toBe("valid");
+    expect(view.reason).toBeNull();
+    expect(view.actions).toMatchObject({ start: true, loginAndStart: false });
   });
 });

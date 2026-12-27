@@ -4,6 +4,7 @@ import {
   isCodexRejectedAudioInput,
 } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import * as Quiescence from "@t3tools/shared/Quiescence";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
@@ -108,6 +109,7 @@ import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2M
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
   ContextHandoffBackgroundWorkError,
+  isProviderThreadInUse,
   knownProviderFailureMessage,
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
@@ -323,7 +325,19 @@ const PROMPT_REFUSAL_TAGS = [
   "ClaudeMcpRegistrationTimeoutError",
 ] as const;
 
+// The holder can be letting go. Once only: the outbox does not retry this either.
+// The pause is marked as waiting so that test runners can settle and advance the clock past it.
+const retryThreadInUse = <A, E, R>(start: Effect.Effect<A, E, R>) =>
+  Effect.catchIf(start, isProviderThreadInUse, () =>
+    Quiescence.Quiescence.pipe(
+      Effect.flatMap((quiescence) => quiescence.waiting(Effect.sleep("1 second"))),
+      Effect.andThen(start),
+    ),
+  );
+
 const refusedBeforePrompt = (error: unknown): boolean =>
+  // Loading the thread was refused, so nothing reached it.
+  Predicate.isTagged(error, "ProviderAdapterThreadInUseError") ||
   PROMPT_REFUSAL_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||
   (isProviderAdapterTurnStartError(error) && error.refusedBeforePrompt === true) ||
   (isProviderAdapterProtocolError(error) &&
@@ -685,10 +699,13 @@ export const layer: Layer.Layer<
         readonly itemProviderThreadId: OrchestrationV2ProviderThread["id"] | null;
         readonly item:
           | Pick<Extract<OrchestrationV2TurnItem, { type: "error" }>, "type" | "title" | "failure">
-          | Pick<
+          | (Pick<
               Extract<OrchestrationV2TurnItem, { type: "compaction" }>,
               "type" | "title" | "driver" | "summary"
-            >
+            > & {
+              /** A compaction that did not run, in a run that still ends well. */
+              readonly status?: "cancelled";
+            })
           | Pick<
               Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
               "type" | "title" | "input" | "output" | "exitCode"
@@ -1991,7 +2008,32 @@ export const layer: Layer.Layer<
       ) {
         const loaded = yield* Effect.result(load);
         if (loaded._tag === "Success") return loaded.success;
-        if (input.willRetry === true && !outcomeUnknown(loaded.failure)) {
+        const threadInUse = isProviderThreadInUse(loaded.failure);
+        // A compaction Ahrena sent ahead of a message is not worth a second error: skip it, and
+        // the message behind it reports the thread once.
+        if (threadInUse && idleCompactionOf(providerMessage) !== undefined) {
+          yield* writeBeforeStart({
+            run,
+            rootNode,
+            attempt,
+            turnItems: projection.turnItems,
+            signal: "thread-in-use-compaction",
+            status: "completed",
+            now: yield* DateTime.now,
+            providerInstanceId: run.providerInstanceId,
+            itemProviderThreadId: providerThread.id,
+            item: {
+              type: "compaction",
+              status: "cancelled",
+              title: "Context not compacted",
+              driver: session.driver,
+              summary: loaded.failure.message,
+            },
+          });
+          return undefined;
+        }
+        // A thread in use was already retried once, at the resume.
+        if (input.willRetry === true && !threadInUse && !outcomeUnknown(loaded.failure)) {
           return yield* loaded.failure;
         }
         yield* settleStartFailure({
@@ -2894,16 +2936,18 @@ export const layer: Layer.Layer<
                       : "Rejected native history",
                 }),
               )
-            : session.resumeThread({
-                providerThread,
-                threadId: projection.thread.id,
-                modelSelection: run.modelSelection,
-                runtimePolicy: resolvedRuntimePolicy,
-                importedNativeSession,
-                ...(run.restartContinuationOfRunId === undefined
-                  ? {}
-                  : { restartContinuationRunId: run.id }),
-              }),
+            : Effect.suspend(() =>
+                session.resumeThread({
+                  providerThread,
+                  threadId: projection.thread.id,
+                  modelSelection: run.modelSelection,
+                  runtimePolicy: resolvedRuntimePolicy,
+                  importedNativeSession,
+                  ...(run.restartContinuationOfRunId === undefined
+                    ? {}
+                    : { restartContinuationRunId: run.id }),
+                }),
+              ).pipe(retryThreadInUse),
         );
         if (resumed._tag === "Success" && nativeSessionLacksKeptTurns) {
           const {
@@ -3349,6 +3393,23 @@ export const layer: Layer.Layer<
           ],
         });
       });
+      // A turn start reloads a thread let go since the resume, and can be refused the same way.
+      const turnSession: typeof session = {
+        ...session,
+        startTurn: (input) => Effect.suspend(() => session.startTurn(input)).pipe(retryThreadInUse),
+        ...(session.resumeTurn === undefined
+          ? {}
+          : {
+              resumeTurn: (input) =>
+                Effect.suspend(() => session.resumeTurn!(input)).pipe(retryThreadInUse),
+            }),
+        ...(session.compactThread === undefined
+          ? {}
+          : {
+              compactThread: (input) =>
+                Effect.suspend(() => session.compactThread!(input)).pipe(retryThreadInUse),
+            }),
+      };
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
       const inlineDeliveryLock = yield* Semaphore.make(1);
@@ -3389,7 +3450,7 @@ export const layer: Layer.Layer<
             persist: persistHandoff,
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
-          const start = compact ? session.compactThread! : session.startTurn;
+          const start = compact ? turnSession.compactThread! : turnSession.startTurn;
           const activeSideChatHandoff = sideChatHandoffForThread(targetThread);
           const pendingSideChatHandoff =
             activeSideChatHandoff === undefined
@@ -3440,7 +3501,7 @@ export const layer: Layer.Layer<
           const text = slashCommand ? userText : withInlineContext(context, requestText);
           const operation =
             turnInput.resume && !prompted
-              ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
+              ? (turnSession.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
                 Effect.fail(
                   new ProviderAdapter.ProviderResumeUnsupportedError({
                     driver: session.driver,
@@ -3651,8 +3712,8 @@ export const layer: Layer.Layer<
         ),
       );
       const pendingContextSession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+        ? makeDeliverySession(turnSession, startWithHandoffs)
+        : turnSession;
       // Queued runs and provider-native retries must read the policy again at delivery time.
       const deliverySession: typeof session = {
         ...pendingContextSession,
@@ -3700,6 +3761,7 @@ export const layer: Layer.Layer<
         appThread: projection.thread,
         providerSessionId,
         session: deliverySession,
+        cancelsRefusedCompaction: idleCompactionOf(providerMessage) !== undefined,
         run: runningRun,
         recoveryNotice: projection.turnItems.find(
           (item): item is Extract<OrchestrationV2TurnItem, { type: "system_notice" }> =>

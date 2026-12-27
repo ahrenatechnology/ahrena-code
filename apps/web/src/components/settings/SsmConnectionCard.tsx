@@ -9,7 +9,7 @@ import { MenuItem } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { AwsSignInPanel } from "./AwsSignInPanel";
-import { DisabledReason, RowMenu } from "./ConnectionsParts";
+import { awsSessionPhrase, awsSessionWord, DisabledReason, RowMenu } from "./ConnectionsParts";
 import type {
   SsmConnectionView,
   SsmJobStep,
@@ -149,30 +149,20 @@ function sessionCell(
   cell: SsmSessionCell,
   gt: Gt,
 ): { readonly value: string; readonly detail: string | null } {
-  switch (cell.state) {
-    case "valid":
-      return {
-        value: gt`Valid`,
-        detail: gt`${{ session: cell.name }} · expires at ${{ time: cell.expiresAtTime }}`,
-      };
-    case "expiring":
-      return {
-        value: gt`Expires in ${{ span: cell.span }}`,
-        detail: gt`${{ session: cell.name }} · the tunnel drops with it`,
-      };
-    case "expired":
-      return cell.expired === null
-        ? { value: gt`Expired`, detail: cell.name }
-        : {
-            value: gt`Expired ${{ span: cell.expired.span }} ago`,
-            detail: gt`${{ session: cell.name }} · expired at ${{ time: cell.expired.atTime }}`,
-          };
-    case "none":
-    case "error":
-      return { value: gt`No session`, detail: cell.name === "" ? null : cell.name };
-    case "removed":
-      return { value: gt`Session removed`, detail: null };
-  }
+  const value = awsSessionWord(cell.state, gt);
+  if (cell.state === "removed" || cell.name === "") return { value, detail: null };
+  return {
+    value,
+    detail: cell.time === null ? cell.name : `${cell.name} · ${awsSessionPhrase(cell.time, gt)}`,
+  };
+}
+
+function sessionLine(cell: SsmSessionCell, gt: Gt): string | null {
+  if (cell.name === "") return null;
+  const state = awsSessionWord(cell.state, gt);
+  return cell.time === null
+    ? gt`AWS session: ${{ state }}`
+    : gt`AWS session: ${{ state }} · ${{ time: awsSessionPhrase(cell.time, gt) }}`;
 }
 
 function portsCell(
@@ -226,21 +216,26 @@ function startBlockedReason(blockedBy: SsmConnectionView["stopBlockedBy"], gt: G
 function reasonCopy(
   reason: SsmReason,
   gt: Gt,
-): { readonly title: string; readonly description: string | null; readonly source: string | null } {
+): {
+  readonly title: string;
+  readonly description: string | null;
+  readonly source: string | null;
+  readonly outputTail?: readonly string[] | undefined;
+} {
   const record = gt`from a known pattern in this run's record`;
   switch (reason.kind) {
     case "sso-expired":
-      return reason.times === null
-        ? {
-            title: gt`Tunnel down · SSO expired.`,
-            description: null,
-            source: reason.fromRecord ? record : null,
-          }
-        : {
-            title: gt`Tunnel down · SSO expired ${{ span: reason.times.expiredSpan }} ago.`,
-            description: gt`The session ${{ session: reason.times.session }}, which this connection uses, expired at ${{ time: reason.times.expiredAtTime }} and the tunnel dropped at ${{ time2: reason.times.droppedAtTime }}. Sign in to AWS and the tunnel comes up right after.`,
-            source: null,
-          };
+      return {
+        title:
+          reason.expiredAtTime === null
+            ? gt`AWS login expired`
+            : gt`AWS login expired at ${{ time: reason.expiredAtTime }}`,
+        description:
+          reason.session === null
+            ? null
+            : gt`The session ${{ session: reason.session }} can no longer get credentials for this connection. Sign in again and the tunnel comes back.`,
+        source: null,
+      };
     case "port-busy":
       return {
         title: gt`Port ${{ port: reason.port }} busy on this Mac by ${{ process: reason.process }}.`,
@@ -273,6 +268,13 @@ function reasonCopy(
         description: null,
         source: null,
       };
+    case "proxy-command-failed":
+      return {
+        title: gt`Tunnel down · the SSH ProxyCommand failed.`,
+        description: gt`The command that opens the way through AWS (ProxyCommand) ended with an error before the SSH connection started. Check the lines below and try again. If it repeats, run the start command in a terminal.`,
+        source: null,
+        outputTail: reason.outputTail,
+      };
     case "exit-code":
       return {
         title:
@@ -281,6 +283,7 @@ function reasonCopy(
             : gt`The command exited with code ${{ code: reason.code }}.`,
         description: gt`No known reason showed up. The details are in Diagnostics.`,
         source: gt`no pattern recognized the output`,
+        outputTail: reason.outputTail,
       };
   }
 }
@@ -290,7 +293,6 @@ function ReasonAlert({
   canLoginAndStart,
   canReconnect,
   startBlockedReason: blockedReason,
-  sessionName,
   connectionId,
   actions,
 }: {
@@ -298,42 +300,47 @@ function ReasonAlert({
   readonly canLoginAndStart: boolean;
   readonly canReconnect: boolean;
   readonly startBlockedReason: string | null;
-  readonly sessionName: string;
   readonly connectionId: string;
   readonly actions: SsmSectionActions;
 }): ReactElement {
   const gt = useGT();
   const copy = reasonCopy(reason, gt);
-  const signInActions = reason.kind === "sso-expired" && canLoginAndStart;
+  const outputTail = copy.outputTail ?? [];
+  const signInAction = reason.kind === "sso-expired" && canLoginAndStart;
   return (
     <Alert variant="error">
       <CircleAlertIcon />
       <AlertTitle>{copy.title}</AlertTitle>
-      {copy.description === null && copy.source === null ? null : (
+      {copy.description === null && copy.source === null && outputTail.length === 0 ? null : (
         <AlertDescription>
           {copy.description === null ? null : <span className="block">{copy.description}</span>}
+          {outputTail.length === 0 ? null : (
+            <span className="block">
+              <span className="block text-xs font-medium">
+                <T>Last lines of the output</T>
+              </span>
+              <code className="block whitespace-pre-wrap break-all font-mono text-xs">
+                {outputTail.join("\n")}
+              </code>
+            </span>
+          )}
           {copy.source === null ? null : (
             <span className="block text-xs text-muted-foreground">{copy.source}</span>
           )}
         </AlertDescription>
       )}
-      {signInActions || canReconnect ? (
+      {signInAction || canReconnect ? (
         <AlertAction>
-          {signInActions ? (
-            <>
-              <Button size="sm" variant="outline" onClick={() => actions.onSignInOnly(sessionName)}>
-                <T>Sign in only</T>
+          {signInAction ? (
+            <DisabledReason reason={blockedReason}>
+              <Button
+                size="sm"
+                disabled={blockedReason !== null}
+                onClick={() => actions.onLoginAndStart(connectionId)}
+              >
+                <T>Sign in and reconnect</T>
               </Button>
-              <DisabledReason reason={blockedReason}>
-                <Button
-                  size="sm"
-                  disabled={blockedReason !== null}
-                  onClick={() => actions.onLoginAndStart(connectionId)}
-                >
-                  <T>Sign in to AWS and start the tunnel</T>
-                </Button>
-              </DisabledReason>
-            </>
+            </DisabledReason>
           ) : (
             <Button size="sm" variant="outline" onClick={() => actions.onReconnect(connectionId)}>
               <T>Try again</T>
@@ -364,14 +371,12 @@ function JobBand({
     : signingIn
       ? gt`Signing in to AWS…`
       : gt`Starting the tunnel…`;
-  const validUntil = connection.session.state === "valid" ? connection.session.expiresAtTime : null;
   const description = stopping
     ? gt`The ports stop forwarding to this Mac.`
     : signingIn
       ? gt`Waiting for you in the browser. When it ends, the tunnel comes up on its own.`
-      : validUntil === null
-        ? null
-        : gt`The AWS session is valid until ${{ time: validUntil }}; now the connection opens.`;
+      : null;
+  const session = stopping ? null : sessionLine(connection.session, gt);
   const steps = STEP_ORDER.filter((step) => step !== "login" || job.thenStart || signingIn);
   const stepLabels: Record<SsmJobStep, string> = {
     login: gt`signing in to AWS`,
@@ -385,6 +390,7 @@ function JobBand({
         <Spinner />
         <div className="min-w-0 grow">
           <p className="text-sm font-medium">{title}</p>
+          {session === null ? null : <p className="text-xs text-muted-foreground">{session}</p>}
           {description === null ? null : (
             <p className="text-xs text-muted-foreground">{description}</p>
           )}
@@ -601,9 +607,7 @@ export function SsmConnectionCard({
               <T>The AWS sign-in did not finish</T>
             </AlertTitle>
             <AlertDescription>
-              <T>
-                The tunnel was not started. Use "Sign in to AWS and start the tunnel" to try again.
-              </T>
+              <T>The tunnel was not started. Try signing in again.</T>
             </AlertDescription>
           </Alert>
         ) : null}
@@ -613,7 +617,6 @@ export function SsmConnectionCard({
             canLoginAndStart={available.loginAndStart}
             canReconnect={available.reconnect}
             startBlockedReason={startBlockedReason(connection.stopBlockedBy, gt)}
-            sessionName={connection.session.name}
             connectionId={connection.id}
             actions={actions}
           />

@@ -1,4 +1,5 @@
-import { beforeEach } from "vite-plus/test";
+import { initializeGT } from "gt-react";
+import { afterAll, beforeEach } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
 
 declare module "vite-plus/test/browser" {
@@ -37,5 +38,17 @@ beforeEach(async () => {
   await commands.resetPointer();
 });
 
-// The app initializes GT at startup; components using its hooks need the same here.
-await import("../src/i18n/initializeI18n");
+// The app initializes GT at startup; components using its hooks need the same here. GT keeps the
+// locale in a cookie, which files running in this origin share and clearing above cannot scope,
+// so each file names its own: one file's pt-BR render must not start another file in pt-BR.
+const cookieSuffix = crypto.getRandomValues(new Uint32Array(2)).join("-");
+const localeCookieName = `generaltranslation.locale-${cookieSuffix}`;
+// Imported here, not at the top, so no app module loads before storage is cleared.
+const { GT_CONFIG } = await import("../src/i18n/gtConfig");
+initializeGT({ ...GT_CONFIG, localeCookieName });
+
+// Expired with the file: every file's cookie would otherwise ride on each request to the test
+// server until the headers no longer fit.
+afterAll(() => {
+  document.cookie = `${localeCookieName}=;path=/;max-age=0`;
+});

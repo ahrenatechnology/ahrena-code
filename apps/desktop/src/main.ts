@@ -293,7 +293,7 @@ const layerDesktopApplication = Layer.mergeAll(
   DesktopWebLinks.layer,
   DesktopApplicationMenu.layer,
   DesktopConnectionsTray.layer.pipe(
-    Layer.provide(layerDesktopSsm),
+    Layer.provide(Layer.mergeAll(layerDesktopAws, layerDesktopSsm)),
     Layer.provideMerge(layerDesktopVpn),
   ),
   DesktopLinuxUrlHandler.layer,

@@ -3790,6 +3790,7 @@
     ["usage"],
     " medan den här datorn är överbelastad. Att stoppa den hjälper resten."
   ],
+  "3dfea5720723bed0": "Det gick inte att återuppta tråden.",
   "3d6039f3e56f6448": "Väntar på värdens status",
   "3b9a568cd929340c": [
     [
@@ -8245,6 +8246,55 @@
   "dd07bcf545851ad4": "Kunde inte skicka feedback till OpenAI",
   "b194c0c461e28712": ["Feedback skickad till OpenAI.\n\nTråd-ID: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Kunde inte skicka feedback till OpenAI.\n\n", ["errorMessage"]],
+  "93dc9cb609f6b3c3": "En tidigare Ahrena Code-session håller fortfarande den här konversationen.",
+  "dcf66252d3296e5f": "Använd Återuppta här för att fortsätta i den här sessionen när den andra har avslutats.",
+  "d5ab468494d4c9a9": "Du kan fortsätta här när den sessionen har avslutats.",
+  "83512cec194074c3": [
+    "En tidigare Ahrena Code-session håller fortfarande den här konversationen, sedan omkring ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "En extern klient, ChatGPT:s skrivbordsapp, håller den här konversationen.",
+  "f035561e7631cb42": [
+    "En extern klient, ChatGPT:s skrivbordsapp, har hållit den här konversationen sedan ungefär ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "En extern klient, Codex-appen, håller den här konversationen.",
+  "11b9f2f7e2f022ae": [
+    "En extern klient, Codex-appen, har hållit den här konversationen sedan ungefär ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "En extern klient, Codex CLI, håller den här konversationen.",
+  "ddd5212b19d5a50f": [
+    "En extern klient, Codex CLI, har hållit den här konversationen sedan ungefär ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "En extern klient, ett redigerartillägg, håller den här konversationen.",
+  "a29f6a0115797a69": [
+    "En extern klient, ett redigerartillägg, har hållit den här konversationen sedan ungefär ",
+    ["time"],
+    "."
+  ],
+  "c855d0e59c93085b": "En annan Codex-process håller den här konversationen.",
+  "6136cd1a4367ef85": [
+    "En annan Codex-process har hållit den här konversationen sedan omkring ",
+    ["time"],
+    "."
+  ],
+  "c9fa874acaf14d89": "Ahrena Code har fortfarande den här konversationen öppen",
+  "c61217fe891cce63": "Avsluta ChatGPT-appen",
+  "cdab65ebc34e6fd0": "Avsluta Codex-appen",
+  "a9580b14aef0a353": "Stäng Codex CLI",
+  "695403d6ea9fc54e": "Stäng redigerartillägget",
+  "ed8c26ac332149fc": "Stäng den andra Codex-klienten",
+  "c8a2dfd04711551a": ["Process ", ["name"], "."],
+  "d99510b078ef97a6": ["Process ", ["name"], " (pid ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Process med pid ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Att bara avsluta dess motor hjälper inte, eftersom appen startar den igen.",
+  "11f259fdf40f66ce": "Återuppta här",
   "7c3356f5c9b20257": "<1 min",
   "99176868269d7231": "Mer",
   "9d8419ae066f8832": "Ändra ordning",

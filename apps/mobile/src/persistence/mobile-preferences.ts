@@ -259,7 +259,8 @@ export class MobilePreferencesStore extends Context.Service<
   }
 >()("@t3tools/mobile/persistence/mobile-preferences/MobilePreferencesStore") {}
 
-const isReadAloudSettings = Schema.is(ReadAloudSettings);
+// Decoded rather than checked, so settings stored before a field existed keep the rest.
+const decodeReadAloudSettings = Schema.decodeUnknownOption(ReadAloudSettings);
 const isToolCallVisibility = Schema.is(ToolCallVisibility);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
@@ -333,7 +334,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
   } = {};
 
-  if (isReadAloudSettings(parsed.readAloud)) preferences.readAloud = parsed.readAloud;
+  const readAloud = decodeReadAloudSettings(parsed.readAloud);
+  if (Option.isSome(readAloud)) preferences.readAloud = readAloud.value;
 
   if (Array.isArray(parsed.hiddenNavigationTabs)) {
     preferences.hiddenNavigationTabs = parsed.hiddenNavigationTabs.filter(
