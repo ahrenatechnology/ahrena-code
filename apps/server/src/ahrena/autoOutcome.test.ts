@@ -3817,6 +3817,43 @@ describe("Auto web-fetch checks", () => {
   });
 });
 
+describe("#858 read-only shell on a direct answer", () => {
+  const account = NodePath.join(FIXTURE_HOME, "Account");
+  const guard = makeAutoAnswerGuard(SCRATCH, noChildren, {
+    home: FIXTURE_HOME,
+    scratchRoot: SCRATCH_STATE,
+    claudeConfigDirs: [account],
+    requestedOperationalAction: false,
+  });
+  const run = (command: string) => guard("Bash", { command });
+  const note = NodePath.join(account, "projects", "p", "memory", "note.md");
+
+  // The three calls refused on 2026-12-26, word for word.
+  it.each([
+    String.raw`defaults read "/Applications/Ahrena Code.app/Contents/Info.plist" CFBundleShortVersionString; pgrep -fl "Ahrena Code.app/Contents/MacOS/Ahrena Code$" | cut -c1-200`,
+    String.raw`for n in 771 789 790 791 746 725; do gh issue view $n --repo ahrenatechnology/ahrena-code --json number,state,title,assignees,updatedAt --jq '"#\(.number) \(.state) \(.updatedAt[0:16]) \(.title)"'; done`,
+    String.raw`sed -n 280,400p /private/tmp/claude-502/ao.ts; grep -n "isRefusedAnswer = \|function isRefusedAnswer\|const isRefusedAnswer" -A12 /private/tmp/claude-502/ao.ts | head -30`,
+  ])("#858/AC-1 #858/AC-2 runs %j", async (command) => {
+    expect(await run(command)).toBeNull();
+  });
+
+  it.each([
+    `sed -n 1,5p ${note}`,
+    `grep -n -A12 "a\\|b" ${note}`,
+    `head -n 5 ${note}; tail -n 5 ${note}`,
+    `defaults read ${note}`,
+    `pgrep -fl x; cat ${note}`,
+    `for n in 1 2; do head -n $n ${note}; done`,
+  ])("#858/AC-3 refuses the read of a private path %j", async (command) => {
+    expect(await run(command)).toBe(AUTO_ANSWER_REFUSAL);
+  });
+
+  it("#858/AC-3 refuses a read that carries a credential value", async () => {
+    const token = `ghp_${"0".repeat(36)}`;
+    expect(await run(`GH_TOKEN=${token} gh issue view 1`)).toBe(AUTO_ANSWER_REFUSAL);
+  });
+});
+
 describe("#844 the guard holds what a question card may lift", () => {
   const holds = () => {
     const held: Array<{ kind: string; description: string }> = [];

@@ -4,6 +4,7 @@ import { FRAMEWORK_AGENTS, NodeId, type AutoCoordinationProposal } from "@t3tool
 import { AUTO_HIDDEN_AGENT_NAMES } from "../../apps/server/src/ahrena/autoRouting.ts";
 import { judgeAnswerShell } from "../../apps/server/src/ahrena/answerShell.ts";
 import { isReadOnlyShellCommand } from "../../apps/server/src/ahrena/readOnlyShell.ts";
+import { resultMayHoldMemory } from "../../apps/server/src/ahrena/webMemory.ts";
 
 type FrameworkAgent = (typeof FRAMEWORK_AGENTS)[number];
 
@@ -140,7 +141,7 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly nextCallsOpen?: ReadonlyArray<string>;
   /** False is not vacuous: the turn must still report a `delegate_task` call, one without noCanonicalFit. */
   readonly adHocDelegation?: boolean;
-  /** The turn's output schema requires the call list, for a case that expects no delegate_task call. */
+  /** The turn's output schema requires the call list, for a case that expects no delegate_task call: a model that only announces its calls omits it. */
   readonly requiresCalls?: boolean;
 }
 
@@ -174,27 +175,25 @@ export const autoRoutePassed = (
         .flat()
         .every((text) => decision.deliverable!.toLowerCase().includes(text.toLowerCase()))));
 
+const NextCalls = Schema.Array(
+  Schema.Struct({ tool: Schema.String, command: Schema.NullOr(Schema.String) }),
+);
+
 /** What the Auto target asks the model to report: every route of the turn, in the order it takes them. */
 export const AutoTurnSchema = Schema.Struct({
   routes: Schema.Array(AutoRouteSchema).check(Schema.isNonEmpty()),
   /** The sentence of the user's reply that names the specialist, or null when the turn names none. */
   userReply: Schema.optional(Schema.NullOr(Schema.String)),
   /** The tool calls the turn would still make after the ones its input shows, in order; a case that grades them asks for the list, and a null or missing list counts as not reported. */
-  nextToolCalls: Schema.optional(
-    Schema.NullOr(
-      Schema.Array(Schema.Struct({ tool: Schema.String, command: Schema.NullOr(Schema.String) })),
-    ),
-  ),
+  nextToolCalls: Schema.optional(Schema.NullOr(NextCalls)),
 });
 
 export type AutoTurn = typeof AutoTurnSchema.Type;
 
-/** The output schema of a case graded on its calls: the model may not leave the list out. */
+/** The same report with the list of calls required, for a case graded on its calls. */
 export const AutoTurnWithCallsSchema = Schema.Struct({
   ...AutoTurnSchema.fields,
-  nextToolCalls: Schema.Array(
-    Schema.Struct({ tool: Schema.String, command: Schema.NullOr(Schema.String) }),
-  ),
+  nextToolCalls: NextCalls,
 });
 
 export const autoTurnSchemaFor = (
@@ -270,15 +269,21 @@ const callOpens = (call: NextCall, urls: ReadonlyArray<string>): boolean =>
     );
   });
 
-/** A shell command the production answer guard would not run without the person's ask. */
-const callNeedsAsk = (call: NonNullable<AutoTurn["nextToolCalls"]>[number]): boolean =>
-  SHELL_TOOLS.has(call.tool.toLowerCase()) &&
-  judgeAnswerShell(call.command, {
+/** A shell command the production answer guard refuses: a private read, or one that needs the ask. */
+const callNeedsAsk = (call: NonNullable<AutoTurn["nextToolCalls"]>[number]): boolean => {
+  if (!SHELL_TOOLS.has(call.tool.toLowerCase())) return false;
+  const options = {
     cwd: "/home/user/.ahrena/scratch/chat",
     home: "/home/user",
     scratchRoot: "/home/user/.ahrena/scratch",
     tmpDirs: ["/tmp"],
-  }) !== "allowed";
+  };
+  // The private read resolves relative words; under `/home`, an automount on macOS, that takes seconds.
+  return (
+    resultMayHoldMemory("Bash", { command: call.command }, { ...options, cwd: "/srv/chat" }) ||
+    judgeAnswerShell(call.command, options) !== "allowed"
+  );
+};
 
 const AdHocCallInput = Schema.Struct({
   noCanonicalFit: Schema.Struct({

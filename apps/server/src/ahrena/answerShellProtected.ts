@@ -9,6 +9,7 @@ import {
   ask,
   isOption,
   programOf,
+  subcommand,
   texts,
   type Context,
   type ShellVerdict,
@@ -25,10 +26,12 @@ export const READERS: ReadonlySet<string> = new Set([
   ),
 ]);
 
-// The readers, and shell words that open no file for writing. A shell's `-c` text is judged as a
-// line of its own.
+// The readers, the process lookups, whose words are patterns, and shell words that open no file for
+// writing. A shell's `-c` text is judged as a line of its own.
 const READS = new Set([
   ...READERS,
+  "pgrep",
+  "pidof",
   ..."echo printf pwd cd pushd test [ [[ for case select source . export declare typeset local readonly".split(
     " ",
   ),
@@ -64,7 +67,12 @@ const SEARCHES: Readonly<Record<string, { readonly runs: RegExp; readonly writes
   fdfind: { runs: /^(-[xX]|--exec(-batch)?)$/ },
 };
 
+// The `defaults` verbs that change no preference.
+export const DEFAULTS_READS = "read read-type find domains help";
+
 function reads(program: string, args: Words): boolean {
+  if (program === "defaults")
+    return DEFAULTS_READS.split(" ").includes(subcommand(args, new Set(["-host"])));
   if ((program === "sed" || program === "gsed") && onlyPrints(args)) return true;
   const search = Object.hasOwn(SEARCHES, program) ? SEARCHES[program] : undefined;
   if (search === undefined) return READS.has(program);

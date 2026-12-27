@@ -227,3 +227,34 @@ describe("web memory", () => {
     assert.isTrue(grepFrom(null, {}, NodePath.resolve("store")));
   });
 });
+
+describe("#858 shell escapes are not paths", () => {
+  const home = "/home/test";
+  const bash = (command: string) => resultMayHoldMemory("Bash", { command }, { cwd: null, home });
+
+  it.each([
+    String.raw`gh issue view 1 --json number --jq '"#\(.number) \(.state)"'`,
+    String.raw`grep -n "a = \|function a\|const a" -A12 /tmp/a.ts`,
+    String.raw`grep -n "\<word\>\=\;\&" /tmp/a.ts`,
+    String.raw`find /tmp/x \( -name a -o -name b \)`,
+    String.raw`grep -E "^\s*a\s*=" /tmp/a.ts`,
+    String.raw`grep -E "\s*" /tmp/a.ts`,
+    String.raw`grep -n "a \|\." /tmp/a.ts`,
+  ])("#858/AC-1 takes no memory text from %j", (command) => {
+    assert.isFalse(bash(command), command);
+  });
+
+  it.each([
+    String.raw`grep -r wire \/`,
+    String.raw`grep -r wire "/"`,
+    String.raw`find / \( -name a \)`,
+    String.raw`grep -r "a\|b" /home`,
+    String.raw`grep -r "\(a\)" ~/.claude`,
+    String.raw`cat /home/test/.claude/projects/p/a\(1\).md`,
+    String.raw`cat /home/test/.claude/pro\jects/p/a.md`,
+    String.raw`bash -c 'grep -r wire \/'`,
+    String.raw`grep -r wire ~/\.*`,
+  ])("#858/AC-3 still takes memory text from %j", (command) => {
+    assert.isTrue(bash(command), command);
+  });
+});

@@ -31,6 +31,7 @@ import {
 } from "./answerShellCode.ts";
 import { git } from "./answerShellGit.ts";
 import {
+  DEFAULTS_READS,
   namesWritten,
   PLAIN,
   PREFIXES,
@@ -73,6 +74,7 @@ import {
   type ShellVerdict,
   type Words,
 } from "./answerShellWords.ts";
+import { JWT, TOKEN_PREFIX } from "../sensitiveText.ts";
 import { expandHome } from "./protectedPaths.ts";
 import { parseShellCommands, type ShellCommand, type ShellWord } from "./readOnlyShell.ts";
 import { contains, resolveReal } from "./readRoots.ts";
@@ -313,7 +315,7 @@ const RULES: Readonly<Record<string, Rule>> = {
   journalctl: (args) =>
     ask(hasLongFlag(args, ["--vacuum-size", "--vacuum-time", "--vacuum-files", "--rotate"])),
   sysctl,
-  defaults: reading("read read-type find domains help", ["-host"]),
+  defaults: reading(DEFAULTS_READS, ["-host"]),
   simctl: (args) => ask(texts(args).some((word) => /^(delete|erase)$/.test(word))),
   uv: packageManager,
   poetry: packageManager,
@@ -523,9 +525,19 @@ function judgeCommand(command: ShellCommand, context: Context): ShellVerdict {
   return worst(verdicts);
 }
 
+const URL_PASSWORD = /:\/\/[^\s/@:$]+:[^\s/@$]+@/;
+
+// The value itself on the line: a password in a URL, or a token or JWT of a real one's length. A
+// digit keeps names such as `npm_config_registry` out.
+const carriesCredential = (line: string): boolean =>
+  URL_PASSWORD.test(line) ||
+  [TOKEN_PREFIX, JWT].some((pattern) =>
+    Array.from(line.matchAll(pattern)).some(([value]) => value.length >= 20 && /\d/.test(value)),
+  );
+
 export function judgeAnswerShell(command: unknown, options: AnswerShellOptions = {}): ShellVerdict {
   if (typeof command !== "string") return "needs-ask";
-  return judgeLine(command, {
+  const judged = judgeLine(command, {
     options,
     line: command,
     moved: false,
@@ -536,4 +548,5 @@ export function judgeAnswerShell(command: unknown, options: AnswerShellOptions =
     judgeWords: (words, context) =>
       judgeCommand({ words, fed: false, redirects: [], writes: [] }, context),
   });
+  return worst([judged, ask(carriesCredential(command))]);
 }

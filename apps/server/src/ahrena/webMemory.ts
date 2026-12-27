@@ -172,6 +172,9 @@ export function classifyMemoryResult(
   if (toolName === "Bash" || toolName === "Monitor") {
     const line = String(command).replace(/\\\n/g, " ");
     if (reachesStore(cwd, true) && searchesWorkingDirectory(line, shellPaths)) return true;
+    // In a POSIX shell `\x` is `x`, so `\|` in a pattern leaves no lone `/`.
+    const unescaped = (text: string) =>
+      paths.sep === "/" ? text.replace(/\\([\s\S])/g, "$1") : text;
     const words = new Set<string>();
     const addPath = (word: string) => {
       if (word === "" || word.startsWith("-")) return;
@@ -179,7 +182,7 @@ export function classifyMemoryResult(
     };
     // Parsed operands retain literal shell delimiters that the fallback splits below.
     const addOperand = (text: string) => {
-      const word = normalizeSeparators(text, paths);
+      const word = normalizeSeparators(unescaped(text), paths);
       words.add(word);
       addPath(word);
     };
@@ -192,8 +195,8 @@ export function classifyMemoryResult(
       }
     }
     for (const root of roots) {
-      const { spelled, reaches } = reachOfMemory(root, line, home, paths);
-      if (reaches) return true;
+      if (reachOfMemory(root, line, home, paths).reaches) return true;
+      const { spelled } = reachOfMemory(root, unescaped(line), home, paths);
       for (const word of spelled.split(/[\s;&|()<>=]+/)) addPath(word);
     }
     return [...words].some((word) => reachesStore(word, true));
