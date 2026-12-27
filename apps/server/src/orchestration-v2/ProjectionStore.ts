@@ -795,12 +795,6 @@ export interface ProjectionStoreV2Shape {
   readonly listAppOwnedChildThreadIds: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
-  /**
-   * Every competence two or more ad hoc children needed, across one project's chats that are not
-   * deleted and did not arrive over a peer link, with no bound on how many tasks are read. A child counts once per competence, however it was spelled.
-   * Each entry has its key, the spelling last used, the number of children and the latest use (a
-   * task's start, or its last update when it never started). Most used first.
-   */
   readonly listRepeatedAdHocCompetences: (
     projectId: ProjectId,
   ) => Effect.Effect<ReadonlyArray<RepeatedCompetence>, ProjectionStoreV2Error>;
@@ -2948,7 +2942,6 @@ const isInlineWorkOutput = (payloadJson: string) => {
 
 type ProjectionStoreServices = SqlClient.SqlClient | Digest.Digest;
 
-/** One ad hoc child's latest use of a competence, as that competence was stored. */
 const AdHocUseRow = Schema.Struct({
   childId: Schema.String,
   noCanonicalFit: Schema.fromJsonString(NoCanonicalFit),
@@ -2956,11 +2949,7 @@ const AdHocUseRow = Schema.Struct({
 });
 const decodeAdHocUseRows = Schema.decodeUnknownEffect(Schema.Array(AdHocUseRow));
 
-/**
- * SQL cannot strip accents, so one child can still have a row per spelling of a competence. Keeps
- * only the latest of them.
- */
-function latestUsePerChild(uses: ReadonlyArray<typeof AdHocUseRow.Type>) {
+function latestUseAcrossSpellingsPerChild(uses: ReadonlyArray<typeof AdHocUseRow.Type>) {
   const oldestFirst = uses.toSorted(
     (left, right) => left.usedAt.epochMilliseconds - right.usedAt.epochMilliseconds,
   );
@@ -13437,12 +13426,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError(shellSnapshotReadError),
     );
 
-    // Deleted chats are left out, as in every read across threads. A linked environment's chats are
-    // too: their competences are text from outside this project's own users.
     const listRepeatedAdHocCompetences = Effect.fn("ProjectionStore.listRepeatedAdHocCompetences")(
       function* (projectId: ProjectId) {
-        // A follow-up repeats its child's decision on a new task record, so records group by child.
-        const rows = yield* sql`
+        const threadIsLiveAndWrittenByOwnUsers = sql`
+          thread.deleted_at IS NULL
+          AND json_extract(thread.payload_json, '$.linkOrigin') IS NULL
+        `;
+        const rowsWithFollowUpsCollapsed = yield* sql`
           SELECT
             COALESCE(child_thread_id, subagent_id) AS "childId",
             json_extract(payload_json, '$.noCanonicalFit') AS "noCanonicalFit",
@@ -13454,16 +13444,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               SELECT 1 FROM orchestration_v2_projection_threads AS thread
               WHERE thread.thread_id = task.thread_id
                 AND thread.project_id = ${projectId}
-                AND thread.deleted_at IS NULL
-                AND json_extract(thread.payload_json, '$.linkOrigin') IS NULL
+                AND ${threadIsLiveAndWrittenByOwnUsers}
             )
           GROUP BY
             COALESCE(child_thread_id, subagent_id),
             json_extract(payload_json, '$.noCanonicalFit.competence')
         `;
-        const uses = yield* decodeAdHocUseRows(rows);
+        const uses = yield* decodeAdHocUseRows(rowsWithFollowUpsCollapsed);
         return repeatedCompetences(
-          latestUsePerChild(uses).map(({ noCanonicalFit, usedAt }) => ({
+          latestUseAcrossSpellingsPerChild(uses).map(({ noCanonicalFit, usedAt }) => ({
             noCanonicalFit,
             startedAt: usedAt,
             updatedAt: usedAt,

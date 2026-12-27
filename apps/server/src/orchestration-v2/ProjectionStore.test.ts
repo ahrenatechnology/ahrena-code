@@ -17712,7 +17712,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
 
 const adHocDay = (day: number) => DateTime.makeUnsafe(`2026-12-${day}T12:00:00.000Z`);
 
-/** Records one delegated task of `chat`; a null competence is a task that needed no decision. */
+const NEEDED_NO_DECISION = null;
+
 const recordDelegatedTask = Effect.fnUntraced(function* (input: {
   readonly id: string;
   readonly chat: string;
@@ -17845,8 +17846,8 @@ it.effect("#804/AC-1 leaves out single uses, canonical tasks and deleted chats",
       ["t2", "chat:deleted", "child:2", "legal review"],
       ["t3", "chat:kept", "child:3", "legal review"],
       ["t4", "chat:kept", "child:4", "data modeling"],
-      ["t5", "chat:kept", "child:5", null],
-      ["t6", "chat:kept", "child:6", null],
+      ["t5", "chat:kept", "child:5", NEEDED_NO_DECISION],
+      ["t6", "chat:kept", "child:6", NEEDED_NO_DECISION],
     ] as const;
     for (const [id, chat, child, competence] of tasks) {
       yield* recordDelegatedTask({ id, chat, child, competence, day: 11 });
@@ -17873,8 +17874,7 @@ it.effect("#804/AC-1 leaves out single uses, canonical tasks and deleted chats",
   }).pipe(Effect.provide(layerTest)),
 );
 
-/** One ad hoc use in the listed project and a later one in `chat:other`, by distinct children. */
-const listedWithOtherChat = Effect.fnUntraced(function* (
+const listedAfterUseHereAndInOtherChat = Effect.fnUntraced(function* (
   overrides: Parameters<typeof makeThread>[2],
 ) {
   yield* createChats("chat:local");
@@ -17887,14 +17887,16 @@ const listedWithOtherChat = Effect.fnUntraced(function* (
 
 it.effect("#804/AC-1 does not count another project's tasks", () =>
   Effect.gen(function* () {
-    const listed = yield* listedWithOtherChat({ projectId: ProjectId.make("project:elsewhere") });
+    const listed = yield* listedAfterUseHereAndInOtherChat({
+      projectId: ProjectId.make("project:elsewhere"),
+    });
     assert.deepStrictEqual(listed, []);
   }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("#804/AC-1 does not count tasks of a thread that arrived over a peer link", () =>
   Effect.gen(function* () {
-    const listed = yield* listedWithOtherChat({
+    const listed = yield* listedAfterUseHereAndInOtherChat({
       linkOrigin: { sessionId: "session:peer", label: "Peer", access: "full-access" },
     });
     assert.deepStrictEqual(listed, []);
