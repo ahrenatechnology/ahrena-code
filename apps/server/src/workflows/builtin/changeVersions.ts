@@ -93,6 +93,10 @@ const pathsChanged = (before: string, after: string): ReadonlySet<string> => {
   return new Set(differing.map((line) => line.slice(line.indexOf("\t") + 1)));
 };
 
+/** The paths `git diff --numstat -z` counts no lines for (`-`/`-`): binary or `-diff`. */
+const pathsWithoutLines = (numstat: string): ReadonlyArray<string> =>
+  numstat.split("\0").flatMap((entry) => /^-\t-\t(.+)$/s.exec(entry)?.[1] ?? []);
+
 const versionsOf = Effect.fnUntraced(function* (
   worktreePath: string,
   base: string,
@@ -142,9 +146,17 @@ const versionsOf = Effect.fnUntraced(function* (
     (yield* count(`${before}..${previous}`)) === (yield* count(`${after}..${head}`));
   const resolvedOnly =
     before !== after && sameCommits && marks.includes("!") && interdiff.length <= MAX_INTERDIFF;
-  return resolvedOnly
-    ? ({ kind: "resolved", interdiff } satisfies Versions)
-    : ({ kind: "other" } satisfies Versions);
+  if (!resolvedOnly) return { kind: "other" } satisfies Versions;
+  // A path with no lines has no hunk a lens could read, whatever header the range-diff shows.
+  const numstat = (from: string, to: string) =>
+    git("diff", "--numstat", "--no-renames", "-z", "--end-of-options", from, to);
+  const unread = [
+    ...pathsWithoutLines(yield* numstat(before, one)),
+    ...pathsWithoutLines(yield* numstat(after, two)),
+  ];
+  return unread.some((path) => changed.has(path))
+    ? ({ kind: "other" } satisfies Versions)
+    : ({ kind: "resolved", interdiff } satisfies Versions);
 });
 
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
