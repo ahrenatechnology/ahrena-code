@@ -2662,6 +2662,16 @@ describe("#859 a draft save is not a send", () => {
     [SLACK_DRAFT, { ...CONTENT, draft_ref: "d1" }],
     [SLACK_DRAFT, { ...CONTENT, draftTs: "1700000000.000100" }],
     [SLACK_DRAFT, { ...CONTENT, ts: "1700000000.000100" }],
+    [SLACK_DRAFT, { ...CONTENT, draft_key: "d1" }],
+    [SLACK_DRAFT, { ...CONTENT, draft_uuid: "d1" }],
+    [SLACK_DRAFT, { ...CONTENT, draft_message_id: "d1" }],
+    [SLACK_DRAFT, { ...CONTENT, existing_draft: "d1" }],
+    [SLACK_DRAFT, { ...CONTENT, stored_draft: "d1" }],
+    [SLACK_DRAFT, { ...CONTENT, draftName: "d1" }],
+    // Words before the send verb that name no service.
+    ["mcp__x__auto_send_message_draft", CONTENT],
+    ["mcp__x__bulk_send_message_draft", CONTENT],
+    ["mcp__x__now_send_message_draft", CONTENT],
   ];
   const answered = (requestedOperationalAction: boolean, sendDraft?: typeof STORED) =>
     makeAutoAnswerGuard(CWD, noChildren, {

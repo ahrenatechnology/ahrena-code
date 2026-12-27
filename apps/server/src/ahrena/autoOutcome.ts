@@ -901,8 +901,10 @@ const DRAFT_SEND_VERBS = new Set(["send", "post"]);
 const isDraftWord = (word: string | undefined): boolean => word === "draft" || word === "drafts";
 const DRAFT_KINDS = new Set(["message", "email", "mail", "dm", "chat"]);
 // Slack's `slack_send_message_draft` is called with the channel and the text (its schema is not in
-// this repository to check), so a key that names a stored draft asks for something else.
-const DRAFT_ID_KEY = /^(?:id|ts|drafts?|.*draft_?(?:ids?|refs?|ts))$/i;
+// this repository to check), so any key that names a draft, an id or a ts points at a stored one.
+const DRAFT_ID_KEY = /^(?:id|ts)$|draft/i;
+// The services a `send_message_draft` name may lead with; any other leading word may change the verb.
+const DRAFT_SERVICES = new Set(["slack", "gmail", "outlook", "teams", "google", "microsoft"]);
 // Verbs that, in a dispatcher's `operation` or `action`, ask for a delivery.
 const SENDING_VERBS = new Set([...DELIVERY_VERBS, "deliver", "forward", "publish", "reply"]);
 
@@ -942,6 +944,8 @@ function savesDraft(toolName: string, toolInput: unknown): boolean {
     return after.every((word) => DRAFT_KINDS.has(word) || word === "reply" || word === "forward");
   const entries = Object.entries(recordOf(toolInput));
   return (
+    leading.length <= 1 &&
+    leading.every((word) => DRAFT_SERVICES.has(word)) &&
     after.length === 1 &&
     after.every((word) => DRAFT_KINDS.has(word)) &&
     !entries.some(([key]) => DRAFT_ID_KEY.test(key)) &&
