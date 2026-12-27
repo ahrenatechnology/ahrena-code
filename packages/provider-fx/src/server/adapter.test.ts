@@ -22,9 +22,10 @@ describe("fx subagent replies", () => {
   });
 });
 
-// The launch is reported after the child started, so it cannot be refused; Ahrena Code registers no
-// Ahrena agent type with fx, and nothing read here gives the child a role.
-it("#818/AC-8 #818/AC-7 reads no role from an fx spawn", () => {
+// The launch is reported after the child started, so it cannot be refused. This only records that
+// the update carries no role; the instructions and the child thread are tested in provider-core and
+// claudeAcp.
+it("#818/AC-8 #818/AC-7 carries no role in an fx spawn's update", () => {
   expect(
     extractFxSubagentUpdate({
       toolCallId: "call-1",

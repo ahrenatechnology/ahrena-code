@@ -49,6 +49,7 @@ import {
   RunId,
   ThreadId,
   DEFAULT_FRAMEWORK_AGENT,
+  ATHENA_FRAMEWORK_AGENT,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -6586,42 +6587,55 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("#818/AC-8 #818/AC-3 stores the order's id on the native child it allowed", () =>
-    Effect.gen(function* () {
-      const h = yield* makeClaudeHarness();
-      const input = yield* h.buildTurnInput("Start another athena.");
-      const order = input.message.messageId;
-      yield* h.harness.session.startTurn({
-        ...input,
-        nativeSpawnGuard: async () => ({ allowed: true, authorizedByMessageId: order }),
-      });
-      const toolInput = { subagent_type: "athena", prompt: "Plan it" };
-      const [matcher] = (h.claude.latestOptions()!.hooks?.PreToolUse ?? []).filter(
-        (entry) => entry.matcher === "Agent|Task",
-      );
-      yield* Effect.promise((signal) =>
-        matcher!.hooks[0]!(
-          {
-            hook_event_name: "PreToolUse",
-            tool_name: "Agent",
-            tool_input: toolInput,
-            tool_use_id: "toolu_ordered",
-          } as never,
-          "toolu_ordered",
-          { signal },
-        ),
-      );
-      yield* h.claude.emitAll([
-        F.assistantToolUse({ id: "toolu_ordered", name: "Agent", input: toolInput }),
-        F.taskStarted({ taskId: "task-ordered", toolUseId: "toolu_ordered", prompt: "Plan it" }),
-        F.taskNotification({ taskId: "task-ordered", status: "completed" }),
-        F.result({ result: "Done" }),
-      ]);
-      yield* h.awaitTerminal(1);
-      const children = h.harness.subagents();
-      assert.isNotEmpty(children);
-      for (const child of children) assert.equal(child.authorizedByMessageId, order);
-    }).pipe(Effect.provide(layerAdapterTest)),
+  it.effect(
+    "#818/AC-8 #818/AC-3 stores the order's id and the named agent on the native child",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const input = yield* h.buildTurnInput("Start another athena.");
+        const order = input.message.messageId;
+        yield* h.harness.session.startTurn({
+          ...input,
+          nativeSpawnGuard: async () => ({
+            allowed: true,
+            authorizedByMessageId: order,
+            agentSelection: ATHENA_FRAMEWORK_AGENT,
+          }),
+        });
+        const toolInput = { subagent_type: "athena", prompt: "Plan it" };
+        const [matcher] = (h.claude.latestOptions()!.hooks?.PreToolUse ?? []).filter(
+          (entry) => entry.matcher === "Agent|Task",
+        );
+        yield* Effect.promise((signal) =>
+          matcher!.hooks[0]!(
+            {
+              hook_event_name: "PreToolUse",
+              tool_name: "Agent",
+              tool_input: toolInput,
+              tool_use_id: "toolu_ordered",
+            } as never,
+            "toolu_ordered",
+            { signal },
+          ),
+        );
+        yield* h.claude.emitAll([
+          F.assistantToolUse({ id: "toolu_ordered", name: "Agent", input: toolInput }),
+          F.taskStarted({ taskId: "task-ordered", toolUseId: "toolu_ordered", prompt: "Plan it" }),
+          F.taskNotification({ taskId: "task-ordered", status: "completed" }),
+          F.result({ result: "Done" }),
+        ]);
+        yield* h.awaitTerminal(1);
+        const children = h.harness.subagents();
+        assert.isNotEmpty(children);
+        for (const child of children) {
+          assert.equal(child.authorizedByMessageId, order);
+          assert.deepEqual(child.agentSelection, ATHENA_FRAMEWORK_AGENT);
+        }
+        const created = h.harness.eventsOf("app_thread.created");
+        assert.isNotEmpty(created);
+        for (const event of created)
+          assert.deepEqual(event.appThread.agentSelection, ATHENA_FRAMEWORK_AGENT);
+      }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect("#694/AC-2 marks only a call the Auto guard refused as refused before it ran", () =>

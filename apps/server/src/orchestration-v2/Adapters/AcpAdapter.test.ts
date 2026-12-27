@@ -18,6 +18,7 @@ import {
   type ProviderUserInputAnswers,
   type RuntimeMode,
   ThreadId,
+  ATHENA_FRAMEWORK_AGENT,
 } from "@t3tools/contracts";
 import {
   ACP_EMPTY_OPTION_VALUE,
@@ -2995,6 +2996,30 @@ describe("AcpAdapter", () => {
       assert.isAtLeast(outputs.length, 2);
       assert.isAtMost(Math.max(...outputs.map((o) => o.length)), 320 * 1024);
       assert.equal(outputs.at(-1), full.slice(-320 * 1024));
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("#818/AC-8 sends a role thread's ACP agent to delegate_task, never a native tool", () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("acp-role");
+      const threadId = ThreadId.make("thread-acp-role");
+      yield* setMcpSession({ id: "acp-role", threadId, instanceId });
+      const prompts: Array<string> = [];
+      const acp = yield* openAcpHarness({
+        instanceId,
+        threadId,
+        runtime: {
+          onPrompt: (payload) =>
+            Effect.sync(() => {
+              prompts.push(promptText(payload));
+              return END_TURN;
+            }),
+        },
+      });
+      Object.assign(acp.thread.appThread, { agentSelection: ATHENA_FRAMEWORK_AGENT });
+      yield* acp.thread.turn("Plan it");
+      assert.include(prompts[0] ?? "", "never start a subagent with a native tool");
+      assert.notInclude(prompts[0] ?? "", "use your native tool");
     }).pipe(Effect.provide(layerTest)),
   );
 

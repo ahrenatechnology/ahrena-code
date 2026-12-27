@@ -150,6 +150,7 @@ import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
 import {
   startsWithT3PromptInstructions,
   stripSentT3PromptInstructions,
+  holdsAhrenaRole,
   t3AcpPromptWithInstructions,
   withSentPromptBlocks,
   type T3AcpInstructionState,
@@ -12290,6 +12291,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             hasT3Mcp: mcpSession !== undefined,
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
             hasBrowserTools: mcpSession?.capabilities?.has("preview") === true,
+            hasAhrenaRole: holdsAhrenaRole(turnInput.appThread),
             ...(toolExposure === undefined ? {} : { toolExposure }),
           } satisfies T3AcpInstructionState;
           const userText =

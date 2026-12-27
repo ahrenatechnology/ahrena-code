@@ -2,7 +2,7 @@
  * The self-delegation rule for a provider's native subagent spawn, asked by the adapter before
  * the child starts.
  */
-import { FRAMEWORK_AGENTS, type ThreadId } from "@t3tools/contracts";
+import { FRAMEWORK_AGENTS, FRAMEWORK_REVISION, type ThreadId } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
@@ -20,10 +20,10 @@ import {
 /** Claude's agent type for a child that is the caller again, with its conversation and role. */
 const FORK_AGENT_TYPE = "fork";
 
-const frameworkRole = (agentType: string) => {
-  const role = ahrenaRole({ id: agentType });
-  return FRAMEWORK_AGENTS.some((agent) => agent.name === role) ? role : undefined;
-};
+const frameworkAgent = (role: string | undefined) =>
+  FRAMEWORK_AGENTS.find((agent) => agent.name === role);
+
+const frameworkRole = (agentType: string) => frameworkAgent(ahrenaRole({ id: agentType }))?.name;
 
 /** One guard per turn: it remembers the issue sessions it allowed before they are projected. */
 export function makeNativeSpawnGuard(
@@ -71,7 +71,13 @@ export function makeNativeSpawnGuard(
       : spawn.agentType === undefined
         ? undefined
         : ahrenaRole({ id: spawn.agentType });
-    const allowed: ProviderAdapter.NativeSubagentSpawnDecision = { allowed: true };
+    const agent = frameworkAgent(target);
+    const allowed: ProviderAdapter.NativeSubagentSpawnDecision = {
+      allowed: true,
+      ...(agent === undefined
+        ? {}
+        : { agentSelection: { id: agent.id, revision: FRAMEWORK_REVISION } }),
+    };
     if (target === undefined) return allowed;
     if (target === callerRole)
       return { allowed: false as const, reason: selfDelegationRefusal(target) };
@@ -85,6 +91,6 @@ export function makeNativeSpawnGuard(
     });
     if (decision.allowed && target === ahrenaRole(thread.agentSelection))
       granted.push({ agentSelection: { id: target }, task: spawn.task, held: true });
-    return decision;
+    return decision.allowed ? { ...allowed, ...decision } : decision;
   }, permit.withPermit);
 }

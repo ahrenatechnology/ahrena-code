@@ -3196,6 +3196,7 @@ export function makeClaudeQueryOptions(input: {
             : ((input.frameworkRole ?? Boolean(input.frameworkInstructions))
                 ? t3CodeOrchestrationSections(true, true, input.frameworkAuto, {
                     widgetRouting: input.homeWidgetsAvailable === true,
+                    nativeSpawnGuarded: true,
                   }).join("\n\n")
                 : t3CodeOrchestrationInstructions({
                     widgetRouting: input.homeWidgetsAvailable === true,
@@ -7543,8 +7544,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         let autoToolObserver: ProviderAdapter.AutoToolObserver | undefined;
         // By native thread, read per spawn: a query outlives the turn that opened it.
         const nativeSpawnGuards = new Map<string, ProviderAdapter.NativeSubagentSpawnGuard>();
-        // The operator's message that ordered a spawn, until its task records it.
-        const spawnOrdersByToolUseId = new Map<string, MessageId>();
+        // What the guard granted a spawn (the ordering message, the agent), until its task records it.
+        const spawnGrantsByToolUseId = new Map<
+          string,
+          Pick<OrchestrationV2Subagent, "authorizedByMessageId" | "agentSelection">
+        >();
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.
         const resultLedgerUsage = new WeakMap<SDKMessage, ClaudeLedgerUsage>();
         const resultsReportingNewContextWindow = new WeakSet<SDKMessage>();
@@ -10333,8 +10337,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     )
                   : undefined));
           const model = input.model ?? priorTask?.model ?? null;
-          const order =
-            input.toolUseId === undefined ? undefined : spawnOrdersByToolUseId.get(input.toolUseId);
+          const grant =
+            input.toolUseId === undefined ? undefined : spawnGrantsByToolUseId.get(input.toolUseId);
           const movesToCurrentRun =
             input.reopen === true && input.status === "running" && existingSubagent !== undefined;
           const task = {
@@ -10360,7 +10364,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               result: null,
               startedAt: now,
             }),
-            ...(order === undefined ? {} : { authorizedByMessageId: order }),
+            ...grant,
             status: input.status,
             ...(movesToCurrentRun ? { runId: input.context.input.runId } : {}),
             ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
@@ -10484,6 +10488,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               now,
               createdBy: "agent",
               creationSource: "provider",
+              agentSelection: task.agentSelection,
             });
             // Recovery cannot tell whether the child thread was already persisted.
             yield* emitProviderEvent({
@@ -16348,8 +16353,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               const decision = (await nativeSpawnGuards.get(nativeThreadId)?.(spawn)) ?? {
                 allowed: true,
               };
-              if (decision.allowed && decision.authorizedByMessageId !== undefined)
-                spawnOrdersByToolUseId.set(toolUseId, decision.authorizedByMessageId);
+              if (decision.allowed) {
+                const { allowed: _allowed, ...grant } = decision;
+                spawnGrantsByToolUseId.set(toolUseId, grant);
+              }
               return decision;
             },
             ...(pullRequestGate === undefined ? {} : { pullRequestGate }),

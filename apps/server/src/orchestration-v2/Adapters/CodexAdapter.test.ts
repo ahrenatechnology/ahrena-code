@@ -37,6 +37,7 @@ import {
   ThreadId,
   TurnItemId,
   type ServerProviderModel,
+  ATHENA_FRAMEWORK_AGENT,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
@@ -7073,7 +7074,7 @@ describe("CodexAdapter subagents, rollback, fork & unconfirmed Stop", () => {
   );
 
   it.effect.each(["activity", "spawn", "activity then spawn"] as const)(
-    "#818/AC-8 creates a child from %s with no effort or role of the spawn's own parent",
+    "#818/AC-8 creates a child from %s with neither the parent's effort nor its role",
     (source) =>
       Effect.gen(function* () {
         const { harness, thread } = yield* openCodexHarness({
@@ -7112,6 +7113,7 @@ describe("CodexAdapter subagents, rollback, fork & unconfirmed Stop", () => {
               }),
           },
         });
+        Object.assign(thread.appThread, { agentSelection: ATHENA_FRAMEWORK_AGENT });
         yield* thread.turn("Spawn.", {
           modelSelection: {
             ...CODEX_TEST_MODEL_SELECTION,
@@ -7125,7 +7127,8 @@ describe("CodexAdapter subagents, rollback, fork & unconfirmed Stop", () => {
             ?.value,
           source === "spawn" ? "high" : undefined,
         );
-        // The spawn names no agent type, so its task records no role of its own.
+        // The spawn names no agent type, so neither the child nor its task records a role.
+        assert.isNull(created[0]?.appThread.agentSelection);
         for (const task of harness.subagents()) assert.isUndefined(task.agentSelection);
         if (source !== "activity") {
           const completed = harness.subagents().find((s) => s.status === "completed");

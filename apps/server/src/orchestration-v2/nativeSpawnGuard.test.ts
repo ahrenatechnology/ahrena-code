@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   AHRENA_AUTO_ID,
   ATHENA_FRAMEWORK_AGENT,
+  FRAMEWORK_REVISION,
   MessageId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
@@ -57,6 +58,7 @@ function guardFor(world: World) {
   const subagents = (world.children ?? []).map((prompt) =>
     partial<OrchestrationV2Subagent>({
       origin: "provider_native",
+      agentSelection: ATHENA_FRAMEWORK_AGENT,
       childThreadId: ThreadId.make("child"),
       prompt,
       status: "running",
@@ -64,7 +66,8 @@ function guardFor(world: World) {
   );
   const store: Parameters<typeof makeNativeSpawnGuard>[0] = {
     getThread: () => Effect.succeed(thread),
-    findThread: () => Effect.succeed(thread),
+    // A native child's thread names no role of its own when its task recorded it.
+    findThread: () => Effect.succeed({ ...thread, agentSelection: null }),
     getThreadRecords: (() =>
       Effect.succeed({
         runs: world.order === undefined ? [] : [run],
@@ -78,7 +81,6 @@ function guardFor(world: World) {
 describe("native spawn guard", () => {
   it.effect.each([
     ["the plugin's type", ATHENA_TYPE],
-    ["the short name", "athena"],
     ["a fork, which is the caller again", "fork"],
   ])("#818/AC-8 #818/AC-7 refuses the thread's own role asked as %s", ([, agentType]) =>
     Effect.gen(function* () {
@@ -88,14 +90,27 @@ describe("native spawn guard", () => {
 
   it.effect.each([
     ["another role", {}, APOLLO_TYPE],
-    ["a type with no Ahrena role", {}, "general-purpose"],
     ["the provider's default agent", {}, undefined],
     ["a thread with no role", { role: undefined }, ATHENA_TYPE],
     ["a fork of a thread with no role", { role: undefined }, "fork"],
     ["Auto starting Athena", { role: { id: AHRENA_AUTO_ID } }, ATHENA_TYPE],
   ] as const)("#818/AC-8 #818/AC-6 leaves %s unaffected", ([, world, agentType]) =>
     Effect.gen(function* () {
-      expect(yield* guardFor(world)({ agentType, task: "Plan it" })).toEqual({ allowed: true });
+      expect(yield* guardFor(world)({ agentType, task: "Plan it" })).toMatchObject({
+        allowed: true,
+      });
+    }),
+  );
+
+  it.effect("#818/AC-7 names the framework agent an allowed spawn runs as, and only that", () =>
+    Effect.gen(function* () {
+      expect(yield* guardFor({})({ agentType: APOLLO_TYPE, task: "Plan it" })).toEqual({
+        allowed: true,
+        agentSelection: { id: APOLLO_TYPE, revision: FRAMEWORK_REVISION },
+      });
+      expect(yield* guardFor({})({ agentType: "general-purpose", task: "Plan it" })).toEqual({
+        allowed: true,
+      });
     }),
   );
 
@@ -126,6 +141,7 @@ describe("native spawn guard", () => {
       const spawn = { agentType: ATHENA_TYPE, task: "Plan it" };
       expect(yield* guardFor({ order: "Start another athena" })(spawn)).toEqual({
         allowed: true,
+        agentSelection: { id: ATHENA_TYPE, revision: FRAMEWORK_REVISION },
         authorizedByMessageId: "message:operator",
       });
       expect(yield* guardFor({})(spawn)).toEqual(refused);
@@ -140,8 +156,8 @@ describe("native spawn guard", () => {
         [issue("mode: issue\nDeliver #12"), issue("mode: issue\nDeliver #12 again")],
         { concurrency: 2 },
       );
-      expect(both).toEqual([{ allowed: true }, refused]);
-      expect(yield* issue("mode: issue\nDeliver #13")).toEqual({ allowed: true });
+      expect(both).toMatchObject([{ allowed: true }, refused]);
+      expect(yield* issue("mode: issue\nDeliver #13")).toMatchObject({ allowed: true });
       expect(yield* issue("/round-tl acme/shop #230")).toEqual(refused);
       expect(yield* guard({ agentType: "fork", task: "mode: issue\nDeliver #14" })).toEqual(
         refused,

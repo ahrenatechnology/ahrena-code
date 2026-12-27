@@ -12144,6 +12144,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           now,
           createdBy: command.createdBy,
           creationSource: command.creationSource,
+          // A delegated child that names no role runs its parent's.
+          agentSelection: parentProjection.thread.agentSelection,
         }),
         ...(command.agentSelection ? { agentSelection: command.agentSelection } : {}),
         // Without this the child would inherit Auto from its parent.

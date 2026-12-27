@@ -3,9 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { extractDevinSubagentUpdate } from "./devinAcp.ts";
 
 describe("extractDevinSubagentUpdate", () => {
-  // The launch is reported after the child started, so it cannot be refused; Ahrena Code registers
-  // no Ahrena agent type with this provider, and nothing read here gives the child a role.
-  it("#818/AC-8 #818/AC-7 reads no role from a Devin spawn", () => {
+  // The launch is reported after the child started, so it cannot be refused. This only records that
+  // the update carries no role; the instructions and the child thread are tested in provider-core and
+  // claudeAcp.
+  it("#818/AC-8 #818/AC-7 carries no role in a Devin spawn's update", () => {
     expect(
       extractDevinSubagentUpdate({
         toolCallId: "call-1",

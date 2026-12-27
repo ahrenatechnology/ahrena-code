@@ -254,7 +254,8 @@ export const roundChildren = Effect.fn("selfDelegation.roundChildren")(function*
           child.settledAt !== null ||
           child.settledOverride === "settled");
       return {
-        agentSelection: child == null ? task.agentSelection : child.agentSelection,
+        // A native child's thread may be unprojected; its task records the role it was given.
+        agentSelection: child?.agentSelection ?? task.agentSelection,
         // Its handoff may name other issues; only the task says which one it holds.
         task: task.prompt.split(HANDOFF_HEADING)[0]!,
         held: !gone && !RELEASED_STATUSES.includes(task.status),

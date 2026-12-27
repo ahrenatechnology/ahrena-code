@@ -11,6 +11,7 @@ import {
   type AgentFeedbackMode,
   ChatAttachment,
   CheckpointId,
+  FrameworkSpecialistSelection,
   MessageId,
   ModelSelection,
   NodeId,
@@ -746,7 +747,12 @@ export interface NativeSubagentSpawn {
 }
 
 export type NativeSubagentSpawnDecision =
-  | { readonly allowed: true; readonly authorizedByMessageId?: MessageId }
+  | {
+      readonly allowed: true;
+      readonly authorizedByMessageId?: MessageId;
+      /** The framework agent the spawn named, which the child is recorded as. */
+      readonly agentSelection?: typeof FrameworkSpecialistSelection.Type;
+    }
   | { readonly allowed: false; readonly reason: string };
 
 export type NativeSubagentSpawnGuard = (

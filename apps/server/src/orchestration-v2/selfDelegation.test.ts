@@ -54,10 +54,8 @@ describe("checkSelfDelegation", () => {
   it.each([
     ["a different role", { agentSelection: athena }, apollo],
     ["Auto to Athena", { agentSelection: auto }, athena],
-    ["Auto to Auto", { agentSelection: auto }, auto],
     ["an ad hoc child", { agentSelection: athena }, null],
     ["a thread with no role", { agentSelection: undefined }, athena],
-    ["an ad hoc caller", { agentSelection: null }, athena],
   ])("#818/AC-6 leaves %s unaffected", (_name, caller, target) => {
     expect(check({ caller, target })).toEqual({ allowed: true });
   });

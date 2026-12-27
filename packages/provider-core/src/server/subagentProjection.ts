@@ -135,6 +135,8 @@ export function makeSubagentChildThread(input: {
   readonly now: DateTime.Utc;
   readonly createdBy: OrchestrationV2Actor;
   readonly creationSource: OrchestrationV2CreationSource;
+  /** The role the child runs as. Never the parent's by default. */
+  readonly agentSelection?: OrchestrationV2AppThread["agentSelection"];
 }): OrchestrationV2AppThread {
   // The remote parent delegated the parent thread, not its subagents.
   // Nor does a subagent take part in its parent's move, or join its group.
@@ -145,10 +147,12 @@ export function makeSubagentChildThread(input: {
     authorizedByMessageId: _authorizedByMessageId,
     handoff: _handoff,
     group: _group,
+    agentSelection: _agentSelection,
     ...inherited
   } = input.parentThread;
   return {
     ...inherited,
+    agentSelection: input.agentSelection ?? null,
     createdBy: input.createdBy,
     creationSource: input.creationSource,
     id: input.childThreadId,
