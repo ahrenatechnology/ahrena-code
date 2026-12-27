@@ -85,7 +85,7 @@ export function splitFrameworkContext(text: string, maxBytes = 3600): string[] {
 function installedRoster(sourceOf?: Parameters<typeof installedAgentCards>[0]): string {
   return `## Installed Ahrena agents
 These are the user's own agents. You already know them, so never search Slack, threads or the web to find out who one is. ${AGENT_NAME_RULE}
-When the user asks you to have one of them do something, your first action hands it over, unless that agent is your own active role: ahrena_thread_send when this conversation already shows its child thread, otherwise delegate_task with agentSelection {id, revision: "${FRAMEWORK_REVISION}"}, never a native subagent.
+A request such as "ask <agent name> to …" is for that installed agent, whoever else shares the name. Your first action, before any lookup or search, hands the work over, unless that agent is your own active role: ahrena_thread_send when this conversation already shows its child thread, otherwise delegate_task with agentSelection {id, revision: "${FRAMEWORK_REVISION}"}, never a native subagent.
 ${installedAgentCards(sourceOf)}`;
 }
 
