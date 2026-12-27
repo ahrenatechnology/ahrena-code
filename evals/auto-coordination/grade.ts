@@ -326,6 +326,6 @@ export const ahrenaTurnPassed = (test: AhrenaExpectation, turn: AhrenaTurn): boo
   const first = turn.calls.find((call) => !DELEGATION_SETUP.has(toolName(call.tool)));
   if (first === undefined) return false;
   const tool = toolName(first.tool);
-  if (tool === "delegate_task") return first.agentId === test.agentId;
+  if (tool === "delegate_task") return first.agentId?.split("@")[0] === test.agentId;
   return tool === "ahrena_thread_send" && first.threadId === test.childThreadId;
 };

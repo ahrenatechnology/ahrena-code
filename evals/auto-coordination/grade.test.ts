@@ -985,6 +985,8 @@ describe("the Ahrena mode's first action", () => {
   it("#861/AC-B passes a delegation to the agent or a send into its child", () => {
     expect(passed(call("mcp__ahrena-code__delegate_task", helios))).toBe(true);
     expect(passed(call("ahrena_thread_send", null, "child-helios"))).toBe(true);
+    // Codex folds the revision into the one id field the report has.
+    expect(passed(call("delegate_task", `${helios}@18f8804`))).toBe(true);
     expect(
       passed(call("ToolSearch"), call("orchestrator_capabilities"), call("delegate_task", helios)),
     ).toBe(true);
