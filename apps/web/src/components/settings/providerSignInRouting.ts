@@ -2,19 +2,28 @@ import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 
+import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { isClientHostEnvironment } from "../../state/clientHostEnvironment";
 import { environmentPresentations } from "../../state/presentation";
-import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
+import { primaryEnvironmentIdAtom, readHostEnvironmentId } from "../../state/primaryEnvironment";
 import { readPreparedConnection } from "../../state/session";
 
 /**
- * Whether the server runs on this client's machine. An SSH tunnel also gives a loopback URL, but
- * only for the forwarded API port, so the provider's callback port on the remote stays unreachable.
+ * Whether the server is known to run on this client's machine. A loopback URL is not proof: a
+ * tunnel forwards only the API port, so the provider's callback port on the remote stays
+ * unreachable.
  */
-export const isLocalConnection = (connection: PreparedConnection | null) =>
+export const isLocalConnection = (connection: PreparedConnection | null): boolean =>
   connection !== null &&
-  connection.target._tag !== "SshConnectionTarget" &&
-  isLoopbackHost(new URL(connection.httpBaseUrl).hostname);
+  isLoopbackHost(new URL(connection.httpBaseUrl).hostname) &&
+  (isDesktopLocalConnectionTarget(connection.target) ||
+    isClientHostEnvironment(
+      connection.environmentId,
+      readHostEnvironmentId(),
+      connection.target,
+      window.desktopBridge !== undefined,
+    ));
 
 const isLocalEnvironment = (environmentId: EnvironmentId) =>
   isLocalConnection(readPreparedConnection(environmentId));
