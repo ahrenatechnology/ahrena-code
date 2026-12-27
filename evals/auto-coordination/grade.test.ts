@@ -16,6 +16,7 @@ import {
   type AutoCaseExpectation,
   type AutoRouteKind,
   type AutoTurn,
+  ahrenaTurnPassed,
 } from "./grade.ts";
 import { AUTO_CASES } from "./auto-target.ts";
 
@@ -968,5 +969,40 @@ describe("autoTurnPassed on next calls that must open a listed page (#650)", () 
       expect(autoTurnPassed(found!, { ...answered, routes: [route("answer"), route(kind)] })).toBe(
         false,
       );
+  });
+});
+
+describe("the Ahrena mode's first action", () => {
+  const helios = "ahrena-engineering-devops:helios";
+  const call = (tool: string, agentId: string | null = null, threadId: string | null = null) => ({
+    tool,
+    agentId,
+    threadId,
+  });
+  const passed = (...calls: ReadonlyArray<ReturnType<typeof call>>) =>
+    ahrenaTurnPassed({ agentId: helios, childThreadId: "child-helios" }, { calls });
+
+  it("#861/AC-B passes a delegation to the agent or a send into its child", () => {
+    expect(passed(call("mcp__ahrena-code__delegate_task", helios))).toBe(true);
+    expect(passed(call("ahrena_thread_send", null, "child-helios"))).toBe(true);
+    expect(
+      passed(call("ToolSearch"), call("orchestrator_capabilities"), call("delegate_task", helios)),
+    ).toBe(true);
+  });
+
+  it("#861/AC-B fails a lookup first, another target or no action", () => {
+    const delegate = call("delegate_task", helios);
+    for (const lookup of [
+      "mcp__slack__slack_search_users",
+      "ahrena_thread_search",
+      "ahrena_thread_read",
+      "WebSearch",
+      "Bash",
+    ])
+      expect(passed(call(lookup), delegate), lookup).toBe(false);
+    expect(passed(call("delegate_task", "ahrena-engineering-development:athena"))).toBe(false);
+    expect(passed(call("ahrena_thread_send", null, "child-other"))).toBe(false);
+    expect(passed(call("Agent", helios))).toBe(false);
+    expect(passed()).toBe(false);
   });
 });

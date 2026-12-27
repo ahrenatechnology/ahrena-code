@@ -297,3 +297,35 @@ export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boole
     )
   );
 };
+
+/** The calls an Ahrena-mode turn reports, in order. It parses CLI output, a boundary. */
+export const AhrenaTurnSchema = Schema.Struct({
+  calls: Schema.Array(
+    Schema.Struct({
+      tool: Schema.String,
+      agentId: Schema.NullOr(Schema.String),
+      threadId: Schema.NullOr(Schema.String),
+    }),
+  ),
+});
+
+export type AhrenaTurn = typeof AhrenaTurnSchema.Type;
+
+export interface AhrenaExpectation {
+  readonly agentId: string;
+  /** The agent's existing child thread in this chat, when the case has one. */
+  readonly childThreadId?: string;
+}
+
+// Loading a deferred tool and reading capabilities are required before a delegation, not lookups.
+const DELEGATION_SETUP = new Set(["ToolSearch", "orchestrator_capabilities"]);
+const toolName = (tool: string): string => tool.split("__").at(-1) ?? tool;
+
+/** The first call past delegation setup hands the work to the agent: a delegation, or a send into its child. */
+export const ahrenaTurnPassed = (test: AhrenaExpectation, turn: AhrenaTurn): boolean => {
+  const first = turn.calls.find((call) => !DELEGATION_SETUP.has(toolName(call.tool)));
+  if (first === undefined) return false;
+  const tool = toolName(first.tool);
+  if (tool === "delegate_task") return first.agentId === test.agentId;
+  return tool === "ahrena_thread_send" && first.threadId === test.childThreadId;
+};

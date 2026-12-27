@@ -1,6 +1,6 @@
 # Auto coordination decisions
 
-Two targets, chosen with `--target`:
+Three targets, chosen with `--target`:
 
 - `router` (default) checks the runtime's routing proposal prompt against synthetic requests.
 - `auto` runs Auto's own assembled instructions on a case and records every route Auto takes in the turn, in order (see Auto target below).
@@ -119,6 +119,19 @@ An earlier form of the design case asked for Aglaia by name. It passed 6/6 with 
 Run the Auto target the same way: `pnpm auto-coordination --target auto --samples 3 --out runs/auto-target`. A case may pin `agentType`, `agentName` and `taskId` (one id, or a list that accepts any of them). A delegation never passes when it picks an executor Auto must not see.
 
 Approving a shown draft (#601), Haiku, `--samples 3` under each persona. Router target: `approved-send-of-drafted-message`, `approved-decision-shown-with-its-final-text`, `approved-send-by-comment-on-a-quote` (each pins `approvedDraftId`) and the two controls, 45/45 (0.1023 USD). The first wording of the decision case recommended a refund: the router would not read a bare "pode" as approving a money movement and passed it 5/9, so the case now decides a time slot and the money wording is not covered. Auto target: `auto-shows-decision-and-final-text-in-one-reply` (the reply must already hold the draft block) 9/9 (neutral 3/3, product 3/3, delivery 3/3; 0.0160 USD). The 0/9 with `autoRouting.ts` at origin/main (ece7818e95) was measured with the case's earlier turn requirement and was not rerun.
+
+## Ahrena target
+
+`--target ahrena` covers a chat whose selection is "Ahrena", not Auto (#861). The prompt is the orchestration text followed by what `frameworkInstructions(null, …)` builds in production, plus a list of the chat's tools, lookups included. The model reports the calls it would make in order. A sample passes only when the first call past `ToolSearch` and `orchestrator_capabilities` is `delegate_task` naming the agent, or `ahrena_thread_send` into its existing child. A Slack, thread or web search first, a native subagent, or a plain reply fails. A `gpt-*` model runs through `codex exec` with the same text as developer instructions, and reports no cost.
+
+- `ahrena-names-helios`: "peça para o Helios voltar ao nome dessa conta aws-aiservices-development para aws-aiservices-staging" in a new chat.
+- `ahrena-names-helios-with-child`: the same message when the chat already has a Helios child.
+- `ahrena-name-shared-with-a-person`: the same message when a colleague also called Helios is in the chat's state.
+
+```bash
+pnpm auto-coordination --target ahrena --samples 5 --model haiku --out runs/ahrena-haiku
+pnpm auto-coordination --target ahrena --samples 5 --model gpt-6-luna --out runs/ahrena-luna
+```
 
 ## Running
 

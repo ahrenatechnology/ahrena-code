@@ -22,7 +22,15 @@ import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGeneration
 import { serializeAssistantCitation } from "../../packages/shared/src/assistantCitations.ts";
 import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordination.ts";
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt } from "./auto-target.ts";
-import { AutoTurnSchema, DEFAULT_TASK_ID, autoTurnPassed, casePassed } from "./grade.ts";
+import { AHRENA_CASES, ahrenaSystemPrompt, ahrenaTurnPrompt } from "./ahrena-target.ts";
+import {
+  AhrenaTurnSchema,
+  AutoTurnSchema,
+  DEFAULT_TASK_ID,
+  ahrenaTurnPassed,
+  autoTurnPassed,
+  casePassed,
+} from "./grade.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -34,8 +42,8 @@ const { values } = NodeUtil.parseArgs({
     persona: { type: "string", default: "neutral,product,delivery" },
   },
 });
-if (values.target !== "router" && values.target !== "auto")
-  throw new Error("--target is router or auto.");
+if (values.target !== "router" && values.target !== "auto" && values.target !== "ahrena")
+  throw new Error("--target is router, auto or ahrena.");
 const target = values.target;
 const EVAL_PERSONAS: ReadonlyArray<AutoPersona> = ["neutral", "product", "delivery"];
 const personas = (values.persona ?? "").split(",").map((name) => name.trim());
@@ -46,9 +54,11 @@ const samples = Number(values.samples);
 if (!values.out || !Number.isInteger(samples) || samples < 1)
   throw new Error("Pass --out <directory> and positive --samples.");
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const encodeString = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeDecision = Schema.decodeUnknownEffect(AutoCoordinationRouterOutput);
 const decodeTurn = Schema.decodeUnknownEffect(AutoTurnSchema);
+const decodeAhrenaTurn = Schema.decodeUnknownEffect(AhrenaTurnSchema);
 const decodeEnvelope = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -807,8 +817,30 @@ interface EvalRun {
 const ids = values.case?.split(",");
 const selected = ids === undefined ? cases : cases.filter((c) => ids.includes(c.id));
 const selectedAuto = ids === undefined ? AUTO_CASES : AUTO_CASES.filter((c) => ids.includes(c.id));
-if ((target === "auto" ? selectedAuto : selected).length === 0)
-  throw new Error("--case matched no case ids.");
+const selectedAhrena =
+  ids === undefined ? AHRENA_CASES : AHRENA_CASES.filter((c) => ids.includes(c.id));
+const selectedByTarget = { router: selected, auto: selectedAuto, ahrena: selectedAhrena };
+if (selectedByTarget[target].length === 0) throw new Error("--case matched no case ids.");
+
+/** Codex has no system prompt flag, so the assembled text goes in as developer instructions. */
+const codexArgs = (test: EvalRun, schemaFile: string, lastMessage: string): Array<string> => [
+  "exec",
+  "--model",
+  values.model,
+  "--ignore-user-config",
+  "--skip-git-repo-check",
+  "--ephemeral",
+  "--sandbox",
+  "read-only",
+  ...(test.systemPrompt === undefined
+    ? []
+    : ["--config", `developer_instructions=${encodeString(test.systemPrompt)}`]),
+  "--output-schema",
+  schemaFile,
+  "--output-last-message",
+  lastMessage,
+  "-",
+];
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -870,7 +902,24 @@ const program = Effect.gen(function* () {
             return { passed: casePassed(expected, decision, chosen), decision };
           }),
         }));
-  const runs = evalPersonas.flatMap(runsFor);
+  const ahrenaSchema = yield* encodeJson(toJsonSchemaObject(AhrenaTurnSchema));
+  const ahrenaRuns = (systemPrompt: string): ReadonlyArray<EvalRun> =>
+    selectedAhrena.map((test) => ({
+      id: test.id,
+      // Personas are Auto's; an Ahrena chat has none.
+      persona: "neutral",
+      systemPrompt,
+      schema: ahrenaSchema,
+      input: ahrenaTurnPrompt(test),
+      grade: Effect.fn("gradeAhrenaTurn")(function* (output: unknown) {
+        const turn = yield* decodeAhrenaTurn(output);
+        return { passed: ahrenaTurnPassed(test, turn), decision: turn };
+      }),
+    }));
+  const runs =
+    target === "ahrena"
+      ? ahrenaRuns(yield* Effect.promise(ahrenaSystemPrompt))
+      : evalPersonas.flatMap(runsFor);
   const byPersona: Record<string, { passed: number; total: number }> = {};
   let passedCount = 0;
   let total = 0;
@@ -878,29 +927,37 @@ const program = Effect.gen(function* () {
   for (const test of runs) {
     const tally = (byPersona[test.persona] ??= { passed: 0, total: 0 });
     for (let sample = 0; sample < samples; sample += 1) {
+      const codex = values.model.startsWith("gpt-");
+      const schemaFile = path.join(scratch, "schema.json");
+      const lastMessage = path.join(scratch, "last-message.json");
+      if (codex) yield* fs.writeFileString(schemaFile, test.schema);
       const response = yield* Effect.gen(function* () {
         const child = yield* spawner.spawn(
           ChildProcess.make(
-            "claude",
-            [
-              "-p",
-              "--model",
-              values.model,
-              ...(test.systemPrompt === undefined ? [] : ["--system-prompt", test.systemPrompt]),
-              "--output-format",
-              "json",
-              "--json-schema",
-              test.schema,
-              "--tools",
-              "",
-              "--strict-mcp-config",
-              "--setting-sources",
-              "",
-              "--disable-slash-commands",
-              "--no-session-persistence",
-              "--permission-mode",
-              "dontAsk",
-            ],
+            codex ? "codex" : "claude",
+            codex
+              ? codexArgs(test, schemaFile, lastMessage)
+              : [
+                  "-p",
+                  "--model",
+                  values.model,
+                  ...(test.systemPrompt === undefined
+                    ? []
+                    : ["--system-prompt", test.systemPrompt]),
+                  "--output-format",
+                  "json",
+                  "--json-schema",
+                  test.schema,
+                  "--tools",
+                  "",
+                  "--strict-mcp-config",
+                  "--setting-sources",
+                  "",
+                  "--disable-slash-commands",
+                  "--no-session-persistence",
+                  "--permission-mode",
+                  "dontAsk",
+                ],
             {
               cwd: scratch,
               env: childEnv,
@@ -922,9 +979,15 @@ const program = Effect.gen(function* () {
             operation: "generateAutoCoordination",
             detail: `CLI exited ${code}: ${(stderr || stdout).slice(0, 1000)}`,
           });
-        return stdout;
+        return codex ? yield* fs.readFileString(lastMessage) : stdout;
       }).pipe(Effect.timeout("120 seconds"), Effect.scoped);
-      const envelope = yield* decodeEnvelope(response);
+      const envelope = codex
+        ? {
+            structured_output: yield* decodeJson(response),
+            result: undefined,
+            total_cost_usd: undefined,
+          }
+        : yield* decodeEnvelope(response);
       const { passed, decision } = yield* test.grade(
         envelope.structured_output ?? (yield* decodeJson(envelope.result ?? "null")),
       );
