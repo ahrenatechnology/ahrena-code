@@ -2,6 +2,7 @@ import { graphemeSegmenter } from "../../../utils/graphemePrefix.ts";
 
 import {
   type CommandId,
+  type MessageId,
   type ProviderUserInputAnswers,
   type RuntimeRequestId,
   ThreadId,
@@ -19,6 +20,8 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { forwardedWithOrder, guardCallerSelfDelegation } from "../../callerSelfDelegation.ts";
+import { requireRemoteCanonicalRolesFor } from "../../../peer/canonicalRoles.ts";
 import {
   dispatchFailure,
   newCommandId,
@@ -176,6 +179,22 @@ const required = <A>(value: A | undefined, name: string) =>
         }),
       )
     : Effect.succeed(value);
+/**
+ * The order's id for giving `agentSelection` to the thread `threadId`. The caller's own thread
+ * starts nobody; a link's caller has no thread here, and its server already asked.
+ */
+const orderForThread = Effect.fn("mcp.orderForThread")(function* (input: {
+  readonly threadId: ThreadId;
+  readonly agentSelection: { readonly id: string } | null | undefined;
+  readonly claimed: MessageId | undefined;
+}) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  if (scope.client?.linked === true) return input.claimed;
+  return input.threadId === scope.thread?.threadId
+    ? undefined
+    : yield* guardCallerSelfDelegation({ agentSelection: input.agentSelection });
+});
+
 const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A, E, R>(
   handle: (params: P) => Effect.Effect<A, E, R>,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
@@ -250,126 +269,190 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       };
     }),
   ),
-  ahrena_thread_transfer: McpToolAccess.either(
-    (input) => input.action === "status",
-    McpToolAccess.reads((input) =>
-      Effect.gen(function* () {
-        const { projection } = yield* readThread(input.threadId, ["contextTransfers"]);
-        return {
-          transfers: projection.contextTransfers.map(
-            ({ id, sourceThreadId, targetThreadId, status }) => ({
-              id,
-              sourceThreadId,
-              targetThreadId,
-              status,
-            }),
-          ),
-        };
-      }),
-    ),
-    McpToolAccess.writesThreads(
-      (input) => [input.threadId, input.targetThreadId],
-      (input) =>
+  ahrena_thread_transfer: McpToolAccess.beforeForwarding(
+    McpToolAccess.either(
+      (input) => input.action === "status",
+      McpToolAccess.reads((input) =>
         Effect.gen(function* () {
-          const sourcePoint = input.sourcePoint ?? { type: "latest_stable" as const };
-          const { threads, projection } = yield* readThread(input.threadId);
-          const commandId = yield* newCommandId();
-          if (input.action === "merge_back") {
-            const targetThreadId = yield* required(input.targetThreadId, "targetThreadId");
-            yield* readThread(targetThreadId);
+          const { projection } = yield* readThread(input.threadId, ["contextTransfers"]);
+          return {
+            transfers: projection.contextTransfers.map(
+              ({ id, sourceThreadId, targetThreadId, status }) => ({
+                id,
+                sourceThreadId,
+                targetThreadId,
+                status,
+              }),
+            ),
+          };
+        }),
+      ),
+      McpToolAccess.writesThreads(
+        (input) => [input.threadId, input.targetThreadId],
+        (input) =>
+          Effect.gen(function* () {
+            const sourcePoint = input.sourcePoint ?? { type: "latest_stable" as const };
+            const { threads, projection } = yield* readThread(input.threadId);
+            const commandId = yield* newCommandId();
+            if (input.action === "merge_back") {
+              const targetThreadId = yield* required(input.targetThreadId, "targetThreadId");
+              yield* readThread(targetThreadId);
+              const result = yield* threads
+                .dispatch({
+                  type: "thread.merge_back",
+                  commandId,
+                  sourceThreadId: projection.thread.id,
+                  targetThreadId,
+                  sourcePoint,
+                  createdBy: "agent",
+                  creationSource: "mcp",
+                })
+                .pipe(Effect.mapError(dispatchFailure));
+              return { sequence: result.sequence, targetThreadId };
+            }
+            // The fork runs as its source's role, so it is asked as a new thread of that role.
+            const scope = yield* McpInvocationContext.McpInvocationContext;
+            const authorizedByMessageId =
+              scope.client?.linked === true
+                ? input.authorizedByMessageId
+                : yield* guardCallerSelfDelegation({
+                    agentSelection: projection.thread.agentSelection,
+                  });
+            const targetThreadId = ThreadId.make(`${commandId}:fork`);
+            const title = firstLineTitle(input.title);
             const result = yield* threads
               .dispatch({
-                type: "thread.merge_back",
+                type: "thread.fork",
                 commandId,
                 sourceThreadId: projection.thread.id,
                 targetThreadId,
                 sourcePoint,
+                ...(title === undefined ? {} : { title }),
+                ...(authorizedByMessageId === undefined ? {} : { authorizedByMessageId }),
                 createdBy: "agent",
                 creationSource: "mcp",
               })
               .pipe(Effect.mapError(dispatchFailure));
             return { sequence: result.sequence, targetThreadId };
-          }
-          const targetThreadId = ThreadId.make(`${commandId}:fork`);
-          const title = firstLineTitle(input.title);
-          const result = yield* threads
-            .dispatch({
-              type: "thread.fork",
-              commandId,
-              sourceThreadId: projection.thread.id,
-              targetThreadId,
-              sourcePoint,
-              ...(title === undefined ? {} : { title }),
-              createdBy: "agent",
-              creationSource: "mcp",
-            })
-            .pipe(Effect.mapError(dispatchFailure));
-          return { sequence: result.sequence, targetThreadId };
-        }),
+          }),
+      ),
     ),
-  ),
-  ahrena_thread_configure: McpToolAccess.either(
-    (input) => input.modelSelection === undefined && input.agentSelection === undefined,
-    McpToolAccess.reads((input) =>
+    (params, forwarding, scope, environmentId) =>
       Effect.gen(function* () {
-        const {
-          projection: { thread },
-        } = yield* readThread(input.threadId);
-        return {
-          threadId: thread.id,
-          ...(thread.agentSelection === undefined ? {} : { agentSelection: thread.agentSelection }),
-          modelSelection: thread.modelSelection,
-          runtimeMode: thread.runtimeMode,
-          interactionMode: thread.interactionMode,
-        };
+        if (params.action !== "fork" || params.threadId === undefined)
+          return forwardedWithOrder(params, undefined, undefined);
+        const { caller } = yield* readCaller();
+        if (caller?.agentSelection == null) return forwardedWithOrder(params, undefined, undefined);
+        // The role to ask about is the source's, which only its own environment knows.
+        const source = yield* forwarding.call(
+          scope,
+          ThreadToolkit.tools.ahrena_thread_configure,
+          environmentId,
+          { threadId: params.threadId },
+        );
+        const agentSelection = "agentSelection" in source ? source.agentSelection : undefined;
+        const authorizedByMessageId = yield* guardCallerSelfDelegation({ agentSelection });
+        const features =
+          authorizedByMessageId === undefined
+            ? undefined
+            : yield* requireRemoteCanonicalRolesFor(
+                { agentSelection },
+                forwarding,
+                scope,
+                environmentId,
+              );
+        return forwardedWithOrder(params, authorizedByMessageId, features);
       }),
-    ),
-    writesThread((input) =>
-      Effect.gen(function* () {
-        if (input.agentSelection !== undefined) {
-          if (input.modelSelection !== undefined)
-            return yield* new OrchestratorMcpFailure({
-              code: "orchestration_error",
-              message: "Change the agent and model separately.",
+  ),
+  ahrena_thread_configure: McpToolAccess.beforeForwarding(
+    McpToolAccess.either(
+      (input) => input.modelSelection === undefined && input.agentSelection === undefined,
+      McpToolAccess.reads((input) =>
+        Effect.gen(function* () {
+          const {
+            projection: { thread },
+          } = yield* readThread(input.threadId);
+          return {
+            threadId: thread.id,
+            ...(thread.agentSelection === undefined
+              ? {}
+              : { agentSelection: thread.agentSelection }),
+            modelSelection: thread.modelSelection,
+            runtimeMode: thread.runtimeMode,
+            interactionMode: thread.interactionMode,
+          };
+        }),
+      ),
+      writesThread((input) =>
+        Effect.gen(function* () {
+          if (input.agentSelection !== undefined) {
+            if (input.modelSelection !== undefined)
+              return yield* new OrchestratorMcpFailure({
+                code: "orchestration_error",
+                message: "Change the agent and model separately.",
+              });
+            const {
+              threads,
+              projection: { thread },
+            } = yield* readThread(input.threadId);
+            const authorizedByMessageId = yield* orderForThread({
+              threadId: thread.id,
+              agentSelection: input.agentSelection,
+              claimed: input.authorizedByMessageId,
             });
+            const result = yield* threads
+              .dispatch({
+                type: "thread.metadata.update",
+                threadId: thread.id,
+                commandId: yield* newCommandId(),
+                agentSelection: input.agentSelection,
+                ...(authorizedByMessageId === undefined ? {} : { authorizedByMessageId }),
+              })
+              .pipe(Effect.mapError(dispatchFailure));
+            return { sequence: result.sequence };
+          }
+          const modelSelection = yield* required(input.modelSelection, "modelSelection");
           const {
             threads,
             projection: { thread },
           } = yield* readThread(input.threadId);
+          const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+          yield* refuseAgentModePick({
+            callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
+            picked: modelSelection.options,
+            descriptors: providerOptionDescriptors(
+              providers.find((provider) => provider.instanceId === modelSelection.instanceId),
+            ),
+            held:
+              thread.modelSelection.instanceId === modelSelection.instanceId
+                ? thread.modelSelection.options
+                : undefined,
+          });
+          const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
           const result = yield* threads
             .dispatch({
-              type: "thread.metadata.update",
+              type,
               threadId: thread.id,
               commandId: yield* newCommandId(),
-              agentSelection: input.agentSelection,
+              modelSelection,
             })
             .pipe(Effect.mapError(dispatchFailure));
           return { sequence: result.sequence };
-        }
-        const modelSelection = yield* required(input.modelSelection, "modelSelection");
-        const {
-          threads,
-          projection: { thread },
-        } = yield* readThread(input.threadId);
-        const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
-        yield* refuseAgentModePick({
-          callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
-          picked: modelSelection.options,
-          descriptors: providerOptionDescriptors(
-            providers.find((provider) => provider.instanceId === modelSelection.instanceId),
-          ),
-          held:
-            thread.modelSelection.instanceId === modelSelection.instanceId
-              ? thread.modelSelection.options
-              : undefined,
-        });
-        const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
-        const result = yield* threads
-          .dispatch({ type, threadId: thread.id, commandId: yield* newCommandId(), modelSelection })
-          .pipe(Effect.mapError(dispatchFailure));
-        return { sequence: result.sequence };
-      }),
+        }),
+      ),
     ),
+    (params, forwarding, scope, environmentId) =>
+      Effect.gen(function* () {
+        // A thread named on another environment is never the caller's.
+        const authorizedByMessageId = yield* guardCallerSelfDelegation({
+          agentSelection: params.agentSelection,
+        });
+        const features =
+          authorizedByMessageId === undefined
+            ? undefined
+            : yield* requireRemoteCanonicalRolesFor(params, forwarding, scope, environmentId);
+        return forwardedWithOrder(params, authorizedByMessageId, features);
+      }),
   ),
   ahrena_pending_request: McpToolAccess.either(
     (input) => input.action !== "respond",

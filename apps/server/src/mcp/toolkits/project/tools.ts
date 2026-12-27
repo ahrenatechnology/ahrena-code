@@ -28,6 +28,7 @@ import {
   SourceControlCloneRepositoryResult,
   OrchestratorMcpThreadImportInput,
   OrchestratorMcpThreadImportResult,
+  MessageId,
 } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
 import * as DocumentText from "../../../provider/DocumentText.ts";
@@ -224,6 +225,8 @@ const ThreadLaunchTool = Tool.make("ahrena_thread_launch", {
     ),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    /** Set by a linked environment whose operator ordered this; ignored otherwise. */
+    authorizedByMessageId: Schema.optional(MessageId).annotateKey({ unadvertised: true }),
     /** Set with `delegatedFrom`: the role of the delegated task; ignored otherwise. */
     taskRole: Schema.optional(OrchestratorMcpTaskRole).annotateKey({ unadvertised: true }),
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */

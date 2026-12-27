@@ -4002,6 +4002,8 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     title: Schema.optional(TrimmedNonEmptyString),
+    /** Set by the server when an operator's order gives another thread the caller's role. */
+    authorizedByMessageId: Schema.optional(MessageId),
     regenerateTitle: Schema.optional(Schema.Boolean),
     branch: Schema.optional(Schema.NullOr(GitRefName)),
     worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -4316,6 +4318,8 @@ export const OrchestrationV2Command = Schema.Union([
     sourcePoint: OrchestrationV2ThreadForkSourcePoint,
     title: Schema.optional(TrimmedNonEmptyString),
     sideChat: Schema.optional(Schema.Boolean),
+    /** Set by the server when an operator's order forks a thread of the caller's role. */
+    authorizedByMessageId: Schema.optional(MessageId),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({

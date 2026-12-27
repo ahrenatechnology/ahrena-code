@@ -3442,6 +3442,7 @@ const make = Effect.gen(function* () {
           scheduledTasks: true,
           maxBatchThreads: 20,
           canonicalRoleRevisions: COMPATIBLE_FRAMEWORK_REVISIONS,
+          recordsSelfDelegationOrder: true,
         },
       };
     }),

@@ -6396,6 +6396,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(command.agentSelection === undefined
               ? {}
               : { agentSelection: command.agentSelection, autoState: null, adHocAutoTally: null }),
+            ...(command.authorizedByMessageId === undefined
+              ? {}
+              : { authorizedByMessageId: command.authorizedByMessageId }),
             ...(command.handoffAction === undefined ? {} : { explicitHandoff }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
@@ -7661,6 +7664,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         transferId,
         targetThreadId: command.targetThreadId,
         ...(command.title === undefined ? {} : { title: command.title }),
+        ...(command.authorizedByMessageId === undefined
+          ? {}
+          : { authorizedByMessageId: command.authorizedByMessageId }),
         ...(command.sideChat ? { sideChat: true } : {}),
         ...(group === undefined ? {} : { group }),
         createdBy: command.createdBy,

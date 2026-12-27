@@ -11,6 +11,7 @@ import {
   OrchestrationV2ThreadProjection,
   ThreadGroup,
   ThreadId,
+  type MessageId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -63,6 +64,8 @@ export interface ThreadForkServiceV2Shape {
     readonly sideChat?: boolean;
     /** The group the fork joins: its source's, or one made for both. Not for a side chat. */
     readonly group?: ThreadGroup;
+    /** The operator's message that ordered this fork of the caller's own role. */
+    readonly authorizedByMessageId?: MessageId;
     readonly createdBy: OrchestrationV2Actor;
     readonly creationSource: OrchestrationV2CreationSource;
     readonly createdAt: DateTime.Utc;
@@ -121,6 +124,9 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
       const targetThread: OrchestrationV2AppThread = {
         ...inherited,
         ...(input.group === undefined ? {} : { group: input.group }),
+        ...(input.authorizedByMessageId === undefined
+          ? {}
+          : { authorizedByMessageId: input.authorizedByMessageId }),
         // PR context follows the conversation; watches and review ownership stay with the source.
         pullRequests: input.sourceProjection.thread.pullRequests?.map(
           ({ watch: _watch, reviewTarget: _reviewTarget, ...link }) => link,

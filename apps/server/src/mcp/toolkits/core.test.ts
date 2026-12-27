@@ -53,6 +53,7 @@ import {
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
+import * as PeerForwarding from "../../peer/PeerForwarding.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
@@ -162,6 +163,8 @@ interface CoreSupportOptions {
   readonly wrapScheduledTasks?: (
     real: ScheduledTaskService.ScheduledTaskService["Service"],
   ) => Partial<ScheduledTaskService.ScheduledTaskService["Service"]>;
+  /** What the linked environments answer, as the peer forwarding relays it. */
+  readonly peerForwarding?: Partial<PeerForwarding.PeerForwarding["Service"]>;
 }
 
 const seedThreadsLayer = (
@@ -269,6 +272,13 @@ const layerCoreSupport = (options: CoreSupportOptions = {}) => {
 
   return Layer.mergeAll(
     layerSupport,
+    options.peerForwarding === undefined
+      ? Layer.empty
+      : Layer.succeed(
+          PeerForwarding.PeerForwarding,
+          // Only what these calls reach.
+          options.peerForwarding as PeerForwarding.PeerForwarding["Service"],
+        ),
     layerThreads,
     layerScheduledTasks,
     DocumentText.layer.pipe(Layer.provide(layerSupport)),
@@ -956,6 +966,199 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
     ),
   );
 });
+
+const athena = {
+  id: "ahrena-engineering-development:athena",
+  revision: FRAMEWORK_REVISION,
+} as const;
+const selfRefusal = {
+  code: "invalid_request",
+  message: "self-delegation: athena never starts another athena; do the work in this thread",
+};
+const otherThread = ThreadId.make("mcp-core-other-thread");
+const box = EnvironmentId.make("mcp-core-box");
+
+/** An Athena thread whose current turn says `text`, beside one idle thread with no role. */
+const callTools = (input: {
+  readonly text: string;
+  readonly calls: ReadonlyArray<readonly [string, Record<string, unknown>]>;
+  readonly invocation?: McpInvocationContext.McpInvocationScope;
+  /** The role the thread on the linked environment runs. */
+  readonly remoteRole?: typeof athena;
+}) => {
+  const dispatched: Array<unknown> = [];
+  const forwarded: Array<{ readonly name: string; readonly params: unknown }> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const results = yield* Effect.forEach(input.calls, ([name, args]) =>
+      server
+        .callTool({ name, arguments: args })
+        .pipe(
+          Effect.provideService(
+            McpInvocationContext.McpInvocationContext,
+            input.invocation ?? scope,
+          ),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        ),
+    );
+    return { results, dispatched, forwarded };
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: [
+          {
+            ...McpToolAccessTestkit.liveThreadShell(threadId),
+            agentSelection: athena,
+          },
+          McpToolAccessTestkit.liveThreadShell(otherThread, { activeRunId: null }),
+        ],
+        wrapThreads: (real) => ({
+          getThreadRecords: (id, fields, options) =>
+            id === threadId && (fields as ReadonlyArray<string>).includes("messages")
+              ? (Effect.succeed({
+                  messages: [
+                    { id: "m:1", createdBy: "user", creationSource: "web", text: input.text },
+                  ],
+                }) as unknown as ReturnType<typeof real.getThreadRecords>)
+              : real.getThreadRecords(id, fields, options),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+              return { sequence: 1, storedEvents: [] };
+            }),
+        }),
+        peerForwarding: {
+          call: (_scope, tool, _environmentId, params) =>
+            Effect.sync(() => {
+              forwarded.push({ name: tool.name, params });
+              if (tool.name === "orchestrator_capabilities")
+                return {
+                  features: {
+                    canonicalRoleRevisions: [FRAMEWORK_REVISION],
+                    recordsSelfDelegationOrder: true,
+                  },
+                } as never;
+              return {
+                threadId: otherThread,
+                ...(input.remoteRole === undefined ? {} : { agentSelection: input.remoteRole }),
+                sequence: 1,
+                targetThreadId: ThreadId.make("remote-fork"),
+                modelSelection: { instanceId: "codex", model: "gpt-5" },
+                runtimeMode: "full-access",
+                interactionMode: "default",
+              } as never;
+            }),
+          links: () => Effect.succeed({ links: [] } as never),
+        },
+      }),
+    ),
+  );
+};
+
+const configureOther = [
+  "ahrena_thread_configure",
+  { threadId: otherThread, agentSelection: athena },
+] as const;
+const forkOwn = ["ahrena_thread_transfer", { action: "fork" }] as const;
+
+it.effect("#818/AC-2 an Athena cannot give its role to another thread, or fork itself", () =>
+  Effect.gen(function* () {
+    const { results, dispatched } = yield* callTools({
+      text: "Athena, deliver it",
+      calls: [configureOther, forkOwn],
+    });
+    expect(results.map(declaredFailure)).toMatchObject([selfRefusal, selfRefusal]);
+    expect(dispatched).toEqual([]);
+  }),
+);
+
+it.effect("#818/AC-3 the operator's order allows it and names the message", () =>
+  Effect.gen(function* () {
+    const { results, dispatched } = yield* callTools({
+      text: "Start another athena",
+      calls: [configureOther, forkOwn],
+    });
+    expect(results.map((result) => result.isError)).toEqual([false, false]);
+    expect(dispatched).toMatchObject([
+      { type: "thread.metadata.update", authorizedByMessageId: "m:1" },
+      { type: "thread.fork", authorizedByMessageId: "m:1" },
+    ]);
+  }),
+);
+
+it.effect("#818/AC-6 leaves its own thread's role and another role unaffected", () =>
+  Effect.gen(function* () {
+    const { results, dispatched } = yield* callTools({
+      text: "Athena, deliver it",
+      calls: [
+        ["ahrena_thread_configure", { agentSelection: athena }],
+        [
+          "ahrena_thread_configure",
+          {
+            threadId: otherThread,
+            agentSelection: { ...athena, id: "ahrena-engineering-backend:apollo" },
+          },
+        ],
+      ],
+    });
+    expect(results.map((result) => result.isError)).toEqual([false, false]);
+    expect(dispatched).toHaveLength(2);
+    for (const command of dispatched) expect(command).not.toHaveProperty("authorizedByMessageId");
+  }),
+);
+
+it.effect("#818/AC-2 asks the same of a linked environment's threads before the call leaves", () =>
+  Effect.gen(function* () {
+    const calls = [
+      ["ahrena_thread_configure", { ...configureOther[1], environmentId: box }],
+      ["ahrena_thread_transfer", { action: "fork", threadId: otherThread, environmentId: box }],
+    ] as const;
+    const refused = yield* callTools({ text: "Deliver it", calls, remoteRole: athena });
+    expect(refused.results.map(declaredFailure)).toMatchObject([selfRefusal, selfRefusal]);
+    expect(
+      refused.forwarded.filter(({ params }) => "agentSelection" in (params as object)),
+    ).toEqual([]);
+    expect(refused.forwarded.filter(({ name }) => name === "ahrena_thread_transfer")).toEqual([]);
+
+    const ordered = yield* callTools({
+      text: "Start another athena",
+      calls,
+      remoteRole: athena,
+    });
+    expect(ordered.results.map((result) => result.isError)).toEqual([false, false]);
+    expect(
+      ordered.forwarded.filter(
+        ({ params }) => (params as { authorizedByMessageId?: string }).authorizedByMessageId,
+      ),
+    ).toMatchObject([
+      { name: "ahrena_thread_configure", params: { authorizedByMessageId: "m:1" } },
+      { name: "ahrena_thread_transfer", params: { authorizedByMessageId: "m:1" } },
+    ]);
+  }),
+);
+
+it.effect("#818/AC-3 takes the order's id from a linked environment only", () =>
+  Effect.gen(function* () {
+    const claimed = {
+      threadId: otherThread,
+      agentSelection: athena,
+      authorizedByMessageId: "remote:1",
+    };
+    const linked = clientScope("full-access");
+    const received = yield* callTools({
+      text: "",
+      calls: [["ahrena_thread_configure", claimed]],
+      invocation: { ...linked, client: { ...linked.client!, linked: true } },
+    });
+    expect(received.dispatched).toMatchObject([{ authorizedByMessageId: "remote:1" }]);
+
+    const forged = yield* callTools({
+      text: "Start another athena",
+      calls: [["ahrena_thread_configure", claimed]],
+    });
+    expect(forged.dispatched).toMatchObject([{ authorizedByMessageId: "m:1" }]);
+  }),
+);
 
 it.effect("hides act-as-caller tools from a client caller", () =>
   Effect.gen(function* () {

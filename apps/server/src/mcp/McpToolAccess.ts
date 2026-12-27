@@ -86,14 +86,15 @@ let forwardedOf: <Handler>(
 
 /**
  * What a call bound for a linked environment asks of that environment before it
- * goes, such as a feature it must advertise. It sees where the call is going.
+ * goes, such as a feature it must advertise. It sees where the call is going,
+ * and returns the parameters to send.
  */
 type BeforeForwarding<P> = (
   params: P,
   forwarding: PeerForwarding.PeerForwarding["Service"],
   scope: McpInvocationContext.McpInvocationScope,
   environmentId: EnvironmentId,
-) => Effect.Effect<unknown, OrchestratorMcpFailure, Effect.Services<typeof writingCaller>>;
+) => Effect.Effect<P, OrchestratorMcpFailure, Effect.Services<typeof writingCaller>>;
 let beforeForwardingOf: <Handler>(
   declaration: Declaration<Handler>,
 ) => BeforeForwarding<never> | undefined;
@@ -551,9 +552,10 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
-        if (before !== undefined) yield* before(params, forwarding.value, scope, target);
+        const sent =
+          before === undefined ? params : yield* before(params, forwarding.value, scope, target);
         const result = yield* forwarding.value.call(scope, tool, target, {
-          ...params,
+          ...sent,
           environmentId,
         });
         return forwarded === undefined ? result : yield* forwarded(params, target, result);

@@ -1485,12 +1485,14 @@ it.effect.each([
         revision: FRAMEWORK_REVISION,
       } as const;
       const box = EnvironmentId.make("environment-box");
+      const features = { records: true };
       const launchFrom = Effect.fn("test.launchFrom")(function* (
         text: string,
         params: Record<string, unknown>,
       ) {
         const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
         const forwarded: Array<string> = [];
+        const sent: Array<Record<string, unknown>> = [];
         const callerId = ThreadId.make("thread:athena-caller");
         return yield* Effect.scoped(
           Effect.gen(function* () {
@@ -1510,10 +1512,28 @@ it.effect.each([
                 ],
               },
               peerForwarding: {
-                call: (_scope: unknown, tool: { readonly name: string }) => {
+                call: (
+                  _scope: unknown,
+                  tool: { readonly name: string },
+                  _environmentId: unknown,
+                  args: unknown,
+                ) => {
                   forwarded.push(tool.name);
+                  if (tool.name === "ahrena_thread_launch") {
+                    sent.push(args as Record<string, unknown>);
+                    return Effect.succeed({
+                      threadId: ThreadId.make("thread:there"),
+                      projectId: (args as { projectId: ProjectId }).projectId,
+                      modelSelection: { instanceId: ProviderInstanceId.make(driver), model },
+                      runId: null,
+                      status: null,
+                    }) as never;
+                  }
                   return Effect.succeed({
-                    features: { canonicalRoleRevisions: [FRAMEWORK_REVISION] },
+                    features: {
+                      canonicalRoleRevisions: [FRAMEWORK_REVISION],
+                      recordsSelfDelegationOrder: features.records,
+                    },
                   }) as never;
                 },
                 links: () => Effect.succeed({ links: [] } as never),
@@ -1524,7 +1544,7 @@ it.effect.each([
               title: "Build the API layer",
               ...params,
             } as never);
-            return { result: result.at(-1)?.result, launched, forwarded };
+            return { result: result.at(-1)?.result, launched, forwarded, sent };
           }),
         );
       });
@@ -1547,6 +1567,32 @@ it.effect.each([
       const ordered = yield* launchFrom("Launch a new athena for it", { agentSelection: athena });
       expect(ordered.launched[0]?.authorizedByMessageId).toBe("m:1");
 
+      // The thread there is the child, so the order's id travels with its launch.
+      const orderedThere = yield* launchFrom("Launch a new athena for it", {
+        agentSelection: athena,
+        environmentId: box,
+      });
+      expect(orderedThere.sent).toMatchObject([{ authorizedByMessageId: "m:1" }]);
+
+      // An agent's own claim never travels.
+      const claimed = yield* launchFrom("Athena, deliver it", {
+        environmentId: box,
+        authorizedByMessageId: "forged",
+      });
+      expect(claimed.sent).toHaveLength(1);
+      expect(claimed.sent[0]).not.toHaveProperty("authorizedByMessageId");
+      const local = yield* launchFrom("Athena, deliver it", { authorizedByMessageId: "forged" });
+      expect(local.launched[0]?.authorizedByMessageId).toBeUndefined();
+
+      // An environment that cannot record it still takes the launch.
+      features.records = false;
+      const older = yield* launchFrom("Launch a new athena for it", {
+        agentSelection: athena,
+        environmentId: box,
+      });
+      expect(older.sent).toHaveLength(1);
+      expect(older.sent[0]).not.toHaveProperty("authorizedByMessageId");
+
       // AC-6: another role, or none, needs no order.
       for (const params of [
         { agentSelection: { ...athena, id: "ahrena-engineering-backend:apollo" } },
@@ -1557,4 +1603,23 @@ it.effect.each([
         expect(other.launched[0]?.authorizedByMessageId).toBeUndefined();
       }
     }),
+);
+
+it.effect("#818/AC-3 stores the order's id on a thread a linked environment launches", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        linked: true,
+      });
+      yield* call("ahrena_thread_launch", {
+        projectId,
+        title: "Build the API layer",
+        authorizedByMessageId: "remote:1",
+      } as never);
+      expect(launched[0]?.authorizedByMessageId).toBe("remote:1");
+    }),
+  ),
 );

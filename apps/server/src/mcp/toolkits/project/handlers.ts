@@ -26,7 +26,6 @@ import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import { resolveProjectFilePath } from "../../../project/T3ProjectFileLoader.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
-import { guardSelfDelegation } from "../../../orchestration-v2/selfDelegation.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import * as PullRequestReview from "../../../pullRequest/PullRequestReview.ts";
@@ -55,6 +54,7 @@ import {
 } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { forwardedWithOrder, guardCallerSelfDelegation } from "../../callerSelfDelegation.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import { checkWorkflowStepTitle } from "../../../orchestration-v2/childSessionTitle.ts";
@@ -239,39 +239,6 @@ const withSavedProjectSettingsAfterCreate = withSavedProjectSettings.pipe(
 );
 
 const NOTICE_WAIT_MS = 24 * 60 * 60 * 1000;
-
-/**
- * A thread launching its own role needs the operator's order. A launched thread is no child task,
- * so a round's one-session-per-issue rule cannot be kept here and grants nothing.
- */
-const guardSelfLaunch = Effect.fn("mcp.guardSelfLaunch")(function* (input: {
-  readonly agentSelection?: { readonly id: string } | undefined;
-  readonly message?: string | undefined;
-}) {
-  if (input.agentSelection === undefined) return undefined;
-  const { threads, caller } = yield* loadCaller();
-  if (caller === undefined) return undefined;
-  const decision = yield* guardSelfDelegation({
-    caller,
-    target: input.agentSelection,
-    task: input.message ?? "",
-    turnMessage: Effect.gen(function* () {
-      const { runs } = yield* threads.getThreadRecords(caller.id, ["runs"]);
-      const run = ThreadManagement.latestActiveRun({ runs });
-      if (run === undefined) return undefined;
-      const { messages } = yield* threads.getThreadRecords(caller.id, ["messages"], {
-        messageIds: [run.userMessageId],
-      });
-      return messages[0];
-    }).pipe(Effect.mapError(unavailable)),
-  });
-  if (!decision.allowed)
-    return yield* new OrchestratorMcpFailure({
-      code: "invalid_request",
-      message: decision.reason,
-    });
-  return decision.authorizedByMessageId;
-});
 
 /**
  * For `notifyOnCompletion`: queues one message to the caller once the launch's first run and the
@@ -504,7 +471,16 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             );
       // A replayed launch was allowed when it first ran, in a turn that may be over.
-      const authorizedByMessageId = replaying ? undefined : yield* guardSelfLaunch(input);
+      // A link's caller has no thread here; its own server asked, and names the order.
+      const authorizedByMessageId =
+        linkOrigin !== undefined
+          ? input.authorizedByMessageId
+          : replaying
+            ? undefined
+            : yield* guardCallerSelfDelegation({
+                agentSelection: input.agentSelection,
+                task: input.message,
+              });
       // A replayed launch already holds its pull request, which may have merged since.
       const reviewPullRequest =
         input.reviewPullRequest === undefined || replaying
@@ -828,9 +804,19 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   ahrena_thread_launch: McpToolAccess.afterForwarding(
     // A server that predates canonical roles would drop the role and start the thread without it.
     McpToolAccess.beforeForwarding(launchesThread, (params, forwarding, scope, environmentId) =>
-      guardSelfLaunch(params).pipe(
-        Effect.andThen(requireRemoteCanonicalRolesFor(params, forwarding, scope, environmentId)),
-      ),
+      Effect.gen(function* () {
+        const authorizedByMessageId = yield* guardCallerSelfDelegation({
+          agentSelection: params.agentSelection,
+          task: params.message,
+        });
+        const features = yield* requireRemoteCanonicalRolesFor(
+          params,
+          forwarding,
+          scope,
+          environmentId,
+        );
+        return forwardedWithOrder(params, authorizedByMessageId, features);
+      }),
     ),
     (input, environmentId, launched) =>
       Effect.gen(function* () {
