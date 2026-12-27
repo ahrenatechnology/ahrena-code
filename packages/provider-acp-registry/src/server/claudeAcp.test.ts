@@ -1,16 +1,108 @@
-import { ATHENA_FRAMEWORK_AGENT, NodeId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { describe, expect, it } from "@effect/vitest";
+import { ProviderInstanceId } from "@t3tools/contracts";
+import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
+import { defaultAcpInitializeResult } from "@t3tools/provider-acp/testing";
 import { t3AcpPromptWithInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
-import { appThread } from "@t3tools/provider-testing/adapterHarness";
-import * as DateTime from "effect/DateTime";
-import { describe, expect, it } from "vite-plus/test";
+import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as EffectAcpErrors from "effect-acp/errors";
 
-import { extractClaudeSubagentUpdate } from "./claudeAcp.ts";
+import { AcpRegistrySettings } from "../settings.ts";
+import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
+import { makeAcpRegistryAdapter } from "./adapter.ts";
+import { claudeNativeSpawnRequest } from "./claudeAcp.ts";
+
+const stubHttpLayer = Layer.succeed(
+  HttpClient.HttpClient,
+  HttpClient.make((request) =>
+    Effect.succeed(
+      HttpClientResponse.fromWeb(request, Response.json({ version: "1.0.0", agents: [] })),
+    ),
+  ),
+);
+
+const decodeSettings = Schema.decodeSync(AcpRegistrySettings);
+const CLAUDE_SETTINGS = decodeSettings({ enabled: true, agentId: "claude-acp" });
+const OTHER_SETTINGS = decodeSettings({ enabled: true, agentId: "fixture-agent" });
+
+/** The `_meta` the registry adapter sends with each session it sets up for an agent. */
+const sessionMetaFor = Effect.fn("sessionMetaFor")(function* (settings: AcpRegistrySettings) {
+  const { agentId } = settings;
+  let meta: unknown;
+  const adapter = yield* makeAcpRegistryAdapter({
+    instanceId: ProviderInstanceId.make(agentId),
+    settings,
+    environment: {},
+    selfInvocation: yield* resolveSelfInvocation(),
+    // Opening stops here: the runtime input is all this reads.
+    makeRuntime: (input) =>
+      Effect.suspend(() => {
+        meta = input.sessionMeta?.(defaultAcpInitializeResult());
+        return Effect.fail(new EffectAcpErrors.AcpSpawnError({ command: agentId, cause: "stop" }));
+      }),
+  });
+  yield* Effect.exit(
+    AdapterHarness.open(adapter, {
+      modelSelection: { instanceId: ProviderInstanceId.make(agentId), model: "default" },
+    }),
+  );
+  return meta;
+});
 
 describe("Claude ACP native spawns", () => {
-  // Claude Code under ACP loads the user's plugins, Ahrena agents among them, and reports a launch
-  // after the child started, so no guard refuses it. What holds is the two things asserted here.
-  it("#818/AC-8 #818/AC-7 steers a role thread to delegate_task and records a spawn without a role", () => {
+  // Claude Code runs `Agent` without asking, in every permission mode, unless a rule says to ask.
+  it.effect("#818/AC-8 asks Claude, and no other agent, before every native spawn", () =>
+    Effect.gen(function* () {
+      expect(yield* sessionMetaFor(CLAUDE_SETTINGS)).toEqual({
+        claudeCode: { options: { settings: { permissions: { ask: ["Agent", "Task"] } } } },
+      });
+      expect(yield* sessionMetaFor(OTHER_SETTINGS)).toBeUndefined();
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        AcpRegistrySupport.layerFromHost.pipe(
+          Layer.provide(stubHttpLayer),
+          Layer.provideMerge(AdapterHarness.testLayer()),
+        ),
+      ),
+    ),
+  );
+
+  it("#818/AC-8 reads the role and task of the spawn Claude asks to start", () => {
+    const request = (toolCall: object) =>
+      ({ sessionId: "session", options: [], toolCall }) as Parameters<
+        typeof claudeNativeSpawnRequest
+      >[0];
+    const rawInput = { subagent_type: "athena", prompt: "Plan it" };
+    const none = () => undefined;
+    expect(
+      claudeNativeSpawnRequest(request({ toolCallId: "call", name: "Agent", rawInput }), none),
+    ).toEqual({ agentType: "athena", task: "Plan it" });
+    // A nested spawn whose parent call is unknown still counts as a subagent's.
+    expect(
+      claudeNativeSpawnRequest(
+        request({
+          toolCallId: "call",
+          name: "Task",
+          rawInput,
+          _meta: { claudeCode: { parentToolUseId: "gone" } },
+        }),
+        none,
+      ),
+    ).toEqual({ agentType: "athena", task: "Plan it", callerAgentType: "" });
+    expect(
+      claudeNativeSpawnRequest(
+        request({ toolCallId: "call", name: "Bash", rawInput: { command: "ls" } }),
+        none,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("#818/AC-8 keeps a role thread's Claude ACP agent on delegate_task", () => {
     const prompt = t3AcpPromptWithInstructions({
       prompt: "Plan it",
       state: {
@@ -21,33 +113,7 @@ describe("Claude ACP native spawns", () => {
         hasAhrenaRole: true,
       },
     });
-    expect(prompt).toContain("never start a subagent with a native tool: use `delegate_task`");
+    expect(prompt).toContain("never start a subagent with a native tool");
     expect(prompt).not.toContain("use your native tool");
-
-    const spawned = extractClaudeSubagentUpdate({
-      toolCallId: "call-1",
-      status: "completed",
-      data: { name: "Agent", rawInput: { subagent_type: "athena", prompt: "Plan it" } },
-    });
-    expect(spawned).toMatchObject({ prompt: "Plan it" });
-
-    const now = DateTime.makeUnsafe(0);
-    const modelSelection = { instanceId: ProviderInstanceId.make("claude-acp"), model: "default" };
-    const child = makeSubagentChildThread({
-      parentThread: {
-        ...appThread({ threadId: ThreadId.make("parent"), modelSelection, now }),
-        agentSelection: ATHENA_FRAMEWORK_AGENT,
-      },
-      childThreadId: ThreadId.make("child"),
-      parentNodeId: NodeId.make("node"),
-      activeProviderThreadId: null,
-      providerInstanceId: modelSelection.instanceId,
-      modelSelection,
-      title: "Child",
-      now,
-      createdBy: "agent",
-      creationSource: "provider",
-    });
-    expect(child.agentSelection).toBeUndefined();
   });
 });

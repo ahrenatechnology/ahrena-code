@@ -21,11 +21,12 @@ export interface T3CodeOrchestrationOptions {
   readonly nativeSpawnGuarded?: boolean;
 }
 
-// Only Claude's `Agent` asks a guard before it starts, so only Claude may offer it to a role.
+// Only the Claude adapter offers its `Agent` to a role. Every other provider is told to use
+// `delegate_task`, Claude over ACP included, whose refusal cannot tell the agent why.
 const GUARDED_SPAWN_RULE =
-  " With an Ahrena role, start subagents only with `Agent` or `delegate_task`, never `Workflow`, whose agents are not guarded.";
-const UNGUARDED_SPAWN_RULE =
-  " With an Ahrena role, never start a subagent with a native tool: use `delegate_task`.";
+  " With an Ahrena role, start subagents only with `Agent` or `delegate_task`; never `Workflow`, even when asked, because its agents are not guarded.";
+export const UNGUARDED_SPAWN_RULE =
+  " With an Ahrena role, never start a subagent with a native tool or `Workflow`, even when asked: use `delegate_task`.";
 
 /** Whether the thread runs an Ahrena role, which Auto, a router, is not. */
 export const holdsAhrenaRole = (thread: {

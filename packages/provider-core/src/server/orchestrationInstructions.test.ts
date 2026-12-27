@@ -244,7 +244,7 @@ describe("native spawns of a role thread", () => {
     hasBrowserTools: false,
   } as const;
   const unguarded =
-    "With an Ahrena role, never start a subagent with a native tool: use `delegate_task`.";
+    "With an Ahrena role, never start a subagent with a native tool or `Workflow`, even when asked: use `delegate_task`.";
 
   it("#818/AC-8 sends an ACP, Cursor or OpenCode role thread to delegate_task only", () => {
     const texts = [
@@ -284,11 +284,14 @@ describe("native spawns of a role thread", () => {
   });
 
   // A Workflow script picks its agents' types as it runs, so no guard reads them before they start.
-  it("#818/AC-8 keeps a Claude role thread off Workflow, whose agents are not guarded", () => {
+  it("#818/AC-8 keeps a Claude role thread off Workflow, even when the user asks for one", () => {
     const claude = t3CodeOrchestrationSections(true, true, false, {
       nativeSpawnGuarded: true,
     }).join("\n");
-    assert.include(claude, "never `Workflow`, whose agents are not guarded");
+    assert.include(
+      claude,
+      "With an Ahrena role, start subagents only with `Agent` or `delegate_task`; never `Workflow`, even when asked, because its agents are not guarded.",
+    );
     assert.notInclude(claude, unguarded);
   });
 });

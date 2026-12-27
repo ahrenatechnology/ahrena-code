@@ -791,6 +791,14 @@ export interface AcpAdapterFlavor {
     toolCall: AcpToolCallState,
   ) => AcpAdapterSubagentUpdate | undefined;
   readonly isProvisionalSubagentTool?: (toolCall: AcpToolCallState) => boolean;
+  /**
+   * The native subagent a permission request asks to start. Only a flavor whose agent asks before
+   * every start sets it; the turn's spawn guard then answers, whatever the runtime policy.
+   */
+  readonly nativeSpawnRequest?: (
+    request: EffectAcpSchema.RequestPermissionRequest,
+    trackedTool: (toolCallId: string) => AcpToolCallState | undefined,
+  ) => ProviderAdapter.NativeSubagentSpawn | undefined;
   readonly normalizeToolCall?: (toolCall: AcpToolCallState) => AcpToolCallState;
   readonly isCancelledToolCall?: (payload: unknown) => boolean;
   readonly extractProposedPlanMarkdown?: (toolCall: AcpToolCallState) => string | undefined;
@@ -3073,6 +3081,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         // Client terminals run with server privileges; apply turn policy and prior user approvals.
         const clientPolicyGrants = makeAcpClientPolicyGrants();
         let latestRuntimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy = input.runtimePolicy;
+        // Background subagents spawn after their turn settled.
+        let latestNativeSpawnGuard: ProviderAdapter.NativeSubagentSpawnGuard | undefined;
         const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         const activeTurn = yield* Ref.make<ActiveAcpTurn | null>(null);
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
@@ -10063,8 +10073,36 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 trackedTurn !== null && params.sessionId === (yield* Ref.get(activeSessionId))
                   ? trackedTurn.tools.get(params.toolCall.toolCallId)
                   : undefined;
+              // Asked only so a spawn can be refused: an allowed one runs as it did unasked.
+              const spawn = flavor.nativeSpawnRequest?.(params, (toolCallId) =>
+                trackedTurn?.tools.get(toolCallId),
+              );
+              let spawnDisposition: AcpPermissionDisposition | undefined;
+              if (spawn !== undefined) {
+                const guard = latestNativeSpawnGuard;
+                // A guard that fails answers the request with an error, so nothing starts.
+                const decision =
+                  guard === undefined
+                    ? ({ allowed: true } as const)
+                    : yield* Effect.tryPromise({
+                        try: () => guard(spawn),
+                        catch: (cause) =>
+                          new EffectAcpErrors.AcpTransportError({
+                            detail: "The native spawn guard failed",
+                            cause,
+                          }),
+                      });
+                if (!decision.allowed) {
+                  yield* Effect.logWarning("ACP native subagent spawn refused", {
+                    toolCallId: params.toolCall.toolCallId,
+                    reason: decision.reason,
+                  });
+                }
+                spawnDisposition = decision.allowed ? "allow" : "deny";
+              }
               if (
-                (followsAgentWorkState &&
+                (spawnDisposition === undefined &&
+                  followsAgentWorkState &&
                   dispositionFor(latestRuntimePolicy, policyRequest(arrivalTool)) === "ask") ||
                 (postSettleContinuationEnabled && flavor.wakeOnDetachedRequest)
               ) {
@@ -10077,16 +10115,22 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   const context = followsAgentWorkState
                     ? yield* Ref.get(activeTurn)
                     : yield* activeContext;
-                  const disposition = dispositionFor(
-                    context?.input.runtimePolicy ?? latestRuntimePolicy,
-                    policyRequest(
-                      params.sessionId === (yield* Ref.get(activeSessionId))
-                        ? context?.tools.get(params.toolCall.toolCallId)
-                        : undefined,
-                    ),
-                  );
+                  const disposition =
+                    spawnDisposition ??
+                    dispositionFor(
+                      context?.input.runtimePolicy ?? latestRuntimePolicy,
+                      policyRequest(
+                        params.sessionId === (yield* Ref.get(activeSessionId))
+                          ? context?.tools.get(params.toolCall.toolCallId)
+                          : undefined,
+                      ),
+                    );
                   if (disposition === "allow") {
-                    const optionId = selectAutoApprovedPermissionOption(answerableParams);
+                    // A spawn is allowed once: a standing rule would end the asking.
+                    const optionId =
+                      spawnDisposition === undefined
+                        ? selectAutoApprovedPermissionOption(answerableParams)
+                        : selectPermissionOptionId(answerableParams, "accept");
                     return {
                       _tag: "Immediate" as const,
                       response:
@@ -12784,6 +12828,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             useProviderThreadIdentity(turnInput.providerThread);
             // load/resume can invoke client methods; install the incoming policy before activation.
             latestRuntimePolicy = turnInput.runtimePolicy;
+            latestNativeSpawnGuard = turnInput.nativeSpawnGuard;
             const requestedSessionId = yield* nativeThreadId(driver, turnInput.providerThread);
             const restartAfterInterrupt = yield* restartRuntimeAfterTeardownIfRequired(
               turnInput.threadId,

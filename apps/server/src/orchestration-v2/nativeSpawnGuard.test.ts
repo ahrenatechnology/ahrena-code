@@ -89,10 +89,8 @@ describe("native spawn guard", () => {
   );
 
   it.effect.each([
-    ["another role", {}, APOLLO_TYPE],
     ["the provider's default agent", {}, undefined],
     ["a thread with no role", { role: undefined }, ATHENA_TYPE],
-    ["a fork of a thread with no role", { role: undefined }, "fork"],
     ["Auto starting Athena", { role: { id: AHRENA_AUTO_ID } }, ATHENA_TYPE],
   ] as const)("#818/AC-8 #818/AC-6 leaves %s unaffected", ([, world, agentType]) =>
     Effect.gen(function* () {
@@ -102,16 +100,18 @@ describe("native spawn guard", () => {
     }),
   );
 
-  it.effect("#818/AC-7 names the framework agent an allowed spawn runs as, and only that", () =>
-    Effect.gen(function* () {
-      expect(yield* guardFor({})({ agentType: APOLLO_TYPE, task: "Plan it" })).toEqual({
-        allowed: true,
-        agentSelection: { id: APOLLO_TYPE, revision: FRAMEWORK_REVISION },
-      });
-      expect(yield* guardFor({})({ agentType: "general-purpose", task: "Plan it" })).toEqual({
-        allowed: true,
-      });
-    }),
+  it.effect(
+    "#818/AC-6 #818/AC-7 names the framework agent an allowed spawn runs as, and only that",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* guardFor({})({ agentType: APOLLO_TYPE, task: "Plan it" })).toEqual({
+          allowed: true,
+          agentSelection: { id: APOLLO_TYPE, revision: FRAMEWORK_REVISION },
+        });
+        expect(yield* guardFor({})({ agentType: "general-purpose", task: "Plan it" })).toEqual({
+          allowed: true,
+        });
+      }),
   );
 
   it.effect("#818/AC-8 refuses a native subagent starting its own role, whatever the thread", () =>

@@ -54,6 +54,8 @@ import {
   normalizeDevinSessionUpdate,
   normalizeDevinToolCall,
   registerMistralVibeAcpExtensions,
+  claudeNativeSpawnRequest,
+  extractClaudeSubagentUpdate,
 } from "@t3tools/provider-acp-registry/testing";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
@@ -76,6 +78,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Latch from "effect/Latch";
 import * as Option from "effect/Option";
@@ -89,6 +92,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import { makeTurnInput } from "./AcpAdapter.testkit.ts";
+import { makeNativeSpawnGuard } from "../nativeSpawnGuard.ts";
 import {
   antigravityApprovalPresentation,
   normalizeAntigravityToolCall,
@@ -3020,6 +3024,127 @@ describe("AcpAdapter", () => {
       yield* acp.thread.turn("Plan it");
       assert.include(prompts[0] ?? "", "never start a subagent with a native tool");
       assert.notInclude(prompts[0] ?? "", "use your native tool");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  const claudeSpawn = (
+    toolCallId: string,
+    subagentType: string,
+    task: string,
+    parentToolUseId?: string,
+  ) => ({
+    sessionId: SESSION_ID,
+    toolCall: {
+      ...(parentToolUseId === undefined ? {} : { _meta: { claudeCode: { parentToolUseId } } }),
+      toolCallId,
+      name: "Agent",
+      kind: "think" as const,
+      rawInput: { subagent_type: subagentType, prompt: task },
+    },
+    options: [
+      { optionId: "allow-once", name: "Yes", kind: "allow_once" as const },
+      { optionId: "allow-always", name: "Always", kind: "allow_always" as const },
+      { optionId: "reject", name: "No", kind: "reject_once" as const },
+    ],
+  });
+
+  // A turn of a Claude ACP thread that holds Athena, asked through the guard the session manager sets.
+  const claudeRoleTurn = Effect.fn("claudeRoleTurn")(function* (world: {
+    readonly order: string;
+    readonly roleMode?: "round";
+  }) {
+    const acp = yield* openAcpHarness({
+      runtimeMode: "approval-required",
+      flavor: {
+        nativeSpawnRequest: claudeNativeSpawnRequest,
+        extractSubagentUpdate: extractClaudeSubagentUpdate,
+      },
+      runtime: { onPrompt: () => Effect.never },
+    });
+    const input = yield* acp.turnInputFor(acp.thread.currentProviderThread(), "go");
+    const thread = {
+      ...input.appThread,
+      agentSelection: ATHENA_FRAMEWORK_AGENT,
+      roleMode: world.roleMode,
+    };
+    const userMessageId = input.message.messageId;
+    const store: Parameters<typeof makeNativeSpawnGuard>[0] = {
+      getThread: () => Effect.succeed(thread),
+      findThread: () => Effect.succeed(null),
+      getThreadRecords: (() =>
+        Effect.succeed({
+          runs: [{ ordinal: 1, status: "running", userMessageId }],
+          messages: [
+            { id: userMessageId, createdBy: "user", creationSource: "web", text: world.order },
+          ],
+          subagents: [],
+        })) as Parameters<typeof makeNativeSpawnGuard>[0]["getThreadRecords"],
+    };
+    const guard = makeNativeSpawnGuard(store, acp.threadId);
+    const runGuard = yield* FiberSet.makeRuntimePromise<never>();
+    yield* acp.harness.session.startTurn({
+      ...input,
+      nativeSpawnGuard: (spawn) => runGuard(guard(spawn)),
+    });
+    const ask = (request: ReturnType<typeof claudeSpawn>) =>
+      acp
+        .controller()
+        .requestPermission(request)
+        .pipe(
+          Effect.map((response) =>
+            response.outcome.outcome === "selected" ? response.outcome.optionId : "cancelled",
+          ),
+        );
+    return { acp, ask };
+  });
+
+  it.effect("#818/AC-8 #818/AC-1 refuses a Claude ACP agent's same-role spawn before it runs", () =>
+    Effect.gen(function* () {
+      const { acp, ask } = yield* claudeRoleTurn({ order: "Plan it" });
+      assert.equal(
+        yield* ask(claudeSpawn("own", "ahrena-engineering-development:athena", "Plan it")),
+        "reject",
+      );
+      assert.equal(yield* ask(claudeSpawn("bare", "athena", "Plan it")), "reject");
+      // Another role and the provider's own agents run as they did before the ask, with no card.
+      assert.equal(
+        yield* ask(claudeSpawn("other", "ahrena-engineering-backend:apollo", "Plan it")),
+        "allow-once",
+      );
+      assert.equal(yield* ask(claudeSpawn("plain", "general-purpose", "Look")), "allow-once");
+      assert.isEmpty(acp.items().filter((item) => item.type === "approval_request"));
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("#818/AC-8 #818/AC-3 lets a Claude ACP spawn through on the operator's order", () =>
+    Effect.gen(function* () {
+      const { ask } = yield* claudeRoleTurn({ order: "Start another athena" });
+      assert.equal(yield* ask(claudeSpawn("own", "athena", "Plan it")), "allow-once");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("#818/AC-8 #818/AC-4 gives a Claude ACP round one spawn per issue", () =>
+    Effect.gen(function* () {
+      const { ask } = yield* claudeRoleTurn({ order: "/round-tl acme/shop", roleMode: "round" });
+      const task = "mode: issue\nDeliver #12";
+      assert.equal(yield* ask(claudeSpawn("first", "athena", task)), "allow-once");
+      assert.equal(yield* ask(claudeSpawn("second", "athena", task)), "reject");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("#818/AC-8 reads a Claude ACP subagent's own role for the spawn it asks", () =>
+    Effect.gen(function* () {
+      const { acp, ask } = yield* claudeRoleTurn({ order: "Plan it" });
+      yield* emit(
+        acp.controller(),
+        u.tc("parent-agent", "Review", "think", "pending", {
+          name: "Agent",
+          rawInput: { subagent_type: "ahrena-engineering-backend:apollo", prompt: "Review" },
+        }),
+      );
+      yield* acp.harness.awaitEventOf("subagent.updated");
+      const own = "ahrena-engineering-backend:apollo";
+      assert.equal(yield* ask(claudeSpawn("nested", own, "Again", "parent-agent")), "reject");
     }).pipe(Effect.provide(layerTest)),
   );
 

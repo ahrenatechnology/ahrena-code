@@ -135,7 +135,10 @@ export function makeSubagentChildThread(input: {
   readonly now: DateTime.Utc;
   readonly createdBy: OrchestrationV2Actor;
   readonly creationSource: OrchestrationV2CreationSource;
-  /** The role the child runs as, never the parent's by default. Absent, not null, is no role. */
+  /**
+   * The role the child runs as, never the parent's by default. Storage writes an absent one as null,
+   * so an ad hoc child is told apart by `noCanonicalFit`, not by null.
+   */
   readonly agentSelection?: OrchestrationV2AppThread["agentSelection"];
 }): OrchestrationV2AppThread {
   // The remote parent delegated the parent thread, not its subagents.

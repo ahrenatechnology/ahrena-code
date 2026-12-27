@@ -774,7 +774,7 @@ export interface ProviderAdapterTurnInput {
   readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<AutoAnswerVerdict>;
   /**
    * Internal. Asked before a native subagent starts. Adapters with a pre-execution hook that names
-   * the requested agent type call it; the others' native spawn carries no Ahrena role.
+   * the requested agent type call it; the others report a spawn only after it started.
    */
   readonly nativeSpawnGuard?: NativeSubagentSpawnGuard;
   /** Internal. Set beside the guard: adapters with a post-execution hook report each result to it. */
