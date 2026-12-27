@@ -25,6 +25,21 @@ run-name: "${{ format('Mobile preview of #{0} at {1}', inputs.pr_number, inputs.
 # GitHub's protection instead, so the preview label no longer starts a fork
 # build; the dispatch above replaces it.
 #
+# Off main's cache scope (#830): a run's cache token can write entries under the
+# run's ref, and every run on main restores main's entries. The PR's code holds
+# that token whatever the steps pass it: it runs on the same machine as the
+# runner, with sudo, so `cache: false` and dropping the token from the steps
+# cannot keep it out. So no job that runs the PR's code runs on main. The run
+# dispatched from main only checks the request, tags main's commit as
+# mobile-preview-fork/<run> and dispatches this workflow on that tag. The run
+# on the tag uses this same file, as main had it, and does the build; its caches
+# live under the tag, which only that run reads. Its last job deletes the tag;
+# a tag whose run never started stays, harmless, as nothing restores from it.
+# On the tag, GitHub sees github-actions[bot] as the deployer, so the
+# environment's "Prevent self-review" cannot stop a requester approving their
+# own build; main's run names the requester. Blacksmith sticky disks are not
+# scoped by ref, so the builds below mount none (cache: "false").
+#
 # Same-repo PRs deploy on every push while labeled, via mobile-eas-preview.yml.
 
 on:
@@ -45,15 +60,16 @@ permissions:
 jobs:
   request:
     name: Preview request
-    # Only from main: dispatched from another branch, this file itself would be
-    # that branch's unreviewed copy.
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # From main, or from the tag the isolate job makes at main's commit: from
+    # another branch, this file itself would be that branch's unreviewed copy.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/mobile-preview-fork/')
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: write
     outputs:
+      authorized: ${{ steps.authorize.outputs.authorized }}
       sha: ${{ steps.pin.outputs.sha }}
       pr_number: ${{ steps.authorize.outputs.pr_number }}
     steps:
@@ -66,18 +82,25 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr_number }}
           HEAD_SHA: ${{ inputs.head_sha }}
+          ISOLATED_REF_PREFIX: refs/tags/mobile-preview-fork/
         with:
           script: |
             core.setOutput("authorized", "false");
             const actor = context.actor;
-            const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              username: actor,
-            });
-            if (!["admin", "maintain", "write"].includes(access.permission)) {
-              core.warning(`${actor} has ${access.permission} access; a fork preview needs write access. Nothing built.`);
-              return;
+            // On the isolated tag, the dispatcher is the isolate job's token,
+            // which acts only after this check passed for a person on main.
+            const fromIsolate =
+              actor === "github-actions[bot]" && context.ref.startsWith(process.env.ISOLATED_REF_PREFIX);
+            if (!fromIsolate) {
+              const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                username: actor,
+              });
+              if (!["admin", "maintain", "write"].includes(access.permission)) {
+                core.warning(`${actor} has ${access.permission} access; a fork preview needs write access. Nothing built.`);
+                return;
+              }
             }
             const number = Number(process.env.PR_NUMBER);
             const sha = process.env.HEAD_SHA ?? "";
@@ -109,16 +132,30 @@ jobs:
       # The jobs below take it from this job's output. Nothing is requested
       # unless the environment exists with required reviewers: a workflow that
       # names a missing environment creates it without any.
+      # Only on the isolated tag, the run that builds.
       - id: pin
         name: Name the commit to build
-        if: steps.authorize.outputs.authorized == 'true'
+        if: steps.authorize.outputs.authorized == 'true' && startsWith(github.ref, 'refs/tags/mobile-preview-fork/')
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           ENVIRONMENT: mobile-preview-fork
           PR_NUMBER: ${{ steps.authorize.outputs.pr_number }}
           HEAD_SHA: ${{ inputs.head_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         with:
           script: |
+            // A sanity check, not a control: a tag at another commit runs that
+            // commit's copy of this file, which need not hold this check. Who
+            // may create these tags is the control (#830).
+            const { data: onMain } = await github.rest.repos.compareCommitsWithBasehead({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              basehead: `${process.env.DEFAULT_BRANCH}...${context.sha}`,
+            });
+            if (!["behind", "identical"].includes(onMain.status)) {
+              core.setFailed(`${context.ref} is not a commit of ${process.env.DEFAULT_BRANCH}. Nothing built.`);
+              return;
+            }
             const name = process.env.ENVIRONMENT;
             let rules = [];
             try {
@@ -143,7 +180,8 @@ jobs:
             }
             const repository = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}`;
             const body = [
-              `Mobile preview requested by ${context.actor} for commit [\`${sha}\`](${repository}/pull/${number}/commits/${sha}).`,
+              // On the tag the dispatcher is the isolate job; the person is named on main's run.
+              `Mobile preview requested${context.actor === "github-actions[bot]" ? "" : ` by ${context.actor}`} for commit [\`${sha}\`](${repository}/pull/${number}/commits/${sha}).`,
               "",
               `It builds after an approval in the \`${name}\` environment: [review this run](${repository}/actions/runs/${context.runId}). Approving builds exactly this commit; a later push needs a new request.`,
             ].join("\n");
@@ -156,10 +194,60 @@ jobs:
             });
             core.setOutput("sha", sha);
 
+  # From main: tag main's commit and dispatch this workflow there, so the jobs
+  # that run the PR's code write caches under that tag, never under main (#830).
+  # It runs nothing from the PR and reads no secret.
+  isolate:
+    name: Move the build off main
+    needs: request
+    if: needs.request.outputs.authorized == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - id: dispatch
+        name: Dispatch the build on an isolated tag
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          ISOLATED_REF_PREFIX: refs/tags/mobile-preview-fork/
+          PR_NUMBER: ${{ needs.request.outputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        with:
+          script: |
+            const ref = `${process.env.ISOLATED_REF_PREFIX}${context.runId}-${context.runAttempt}`;
+            await github.rest.git.createRef({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref,
+              sha: context.sha,
+            });
+            try {
+              await github.request("POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches", {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id: "mobile-eas-preview-fork.yml",
+                ref,
+                inputs: { pr_number: process.env.PR_NUMBER, head_sha: process.env.HEAD_SHA },
+              });
+            } catch (error) {
+              // No run on the tag will delete it, so this job does.
+              await github.rest.git.deleteRef({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: ref.replace(/^refs\//, ""),
+              });
+              throw error;
+            }
+            await core.summary
+              .addRaw(`Requested by ${context.actor}. The build runs on \`${ref}\`, off main's cache scope, and waits there for approval.`, true)
+              .write();
+
   preview:
     name: EAS Preview
     needs: request
-    if: needs.request.outputs.sha != ''
+    if: needs.request.outputs.sha != '' && startsWith(github.ref, 'refs/tags/mobile-preview-fork/')
     runs-on: blacksmith-8vcpu-ubuntu-2404
     environment:
       name: mobile-preview-fork
@@ -236,9 +324,8 @@ jobs:
         if: steps.expo-token.outputs.present == 'true'
         uses: ./.trusted/.github/actions/drop-checkout-credentials
 
-      # No caches: a run dispatched from main saves them under main's scope,
-      # where trusted workflows with other secrets would restore what PR code
-      # wrote.
+      # No caches: the PR's code must not restore what an earlier build wrote.
+      # The tag keeps what it writes out of main's scope (#830).
       - name: Setup Vite+
         if: steps.expo-token.outputs.present == 'true'
         uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
@@ -362,7 +449,7 @@ jobs:
   android-build:
     name: Android preview client
     needs: [request, preview]
-    if: needs.preview.outputs.build == 'true'
+    if: needs.preview.outputs.build == 'true' && startsWith(github.ref, 'refs/tags/mobile-preview-fork/')
     runs-on: blacksmith-32vcpu-ubuntu-2404
     timeout-minutes: 60
     environment:
@@ -443,7 +530,7 @@ jobs:
   ios-build:
     name: iOS preview client
     needs: [request, preview]
-    if: needs.preview.outputs.ios_build == 'true'
+    if: needs.preview.outputs.ios_build == 'true' && startsWith(github.ref, 'refs/tags/mobile-preview-fork/')
     runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 60
     environment:
@@ -548,3 +635,27 @@ jobs:
           IOS_GROUP: ${{ needs.preview.outputs.ios_group }}
           IOS_CLIENT: ${{ needs.ios-build.outputs.client || needs.preview.outputs.ios_client }}
         run: node .github/scripts/mobile-preview-comment.cjs
+
+  # The tag served only this run. It runs nothing from the PR and reads no secret.
+  release-ref:
+    name: Delete the isolated tag
+    needs: [request, preview, android-build, ios-build, comment]
+    if: always() && startsWith(github.ref, 'refs/tags/mobile-preview-fork/')
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Delete the tag
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            try {
+              await github.rest.git.deleteRef({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: context.ref.replace(/^refs\//, ""),
+              });
+            } catch (error) {
+              if (error.status !== 404 && error.status !== 422) throw error;
+            }
