@@ -1,4 +1,8 @@
-import type { DesktopSsmConnectionView, DesktopSsmState } from "@t3tools/contracts";
+import type {
+  DesktopSsmConnectionView,
+  DesktopSsmMachineView,
+  DesktopSsmState,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-i18n";
 import { m } from "../../i18n/messages.ts";
@@ -39,6 +43,8 @@ type TrayView = Pick<
   DesktopSsmConnectionView,
   "state" | "since" | "ports" | "lastError" | "job"
 > & {
+  /** `null` for a machine no AWS session is linked to. */
+  readonly cloud: DesktopSsmMachineView["cloud"];
   readonly label: string;
   readonly tunnel: DesktopSsmConnectionView["tunnel"];
   /** A machine's own port, the only one that speaks for it; absent for a saved connection. */
@@ -78,6 +84,16 @@ const status = (view: TrayView, now: number): string => {
   return m(msg("No connection"));
 };
 
+/** The card's rule: the session's cached end once passed, else the passed time the drop names. */
+const expiredLogin = (view: TrayView, now: number): string => {
+  const at = [view.cloud?.expiresAt, view.lastError?.session?.expiredAt].find(
+    (iso): iso is string => iso != null && epoch(iso) <= now,
+  );
+  return at === undefined
+    ? m(msg("AWS login expired"))
+    : m(msg`AWS login expired at ${{ time: clock(at) }}`);
+};
+
 const reason = (view: TrayView, now: number): string | null => {
   const error = view.lastError;
   if (view.tunnel?.stopFailed === true) return m(msg("The tunnel did not stop in time"));
@@ -91,12 +107,8 @@ const reason = (view: TrayView, now: number): string | null => {
   }
   if (error === null || view.state === "stopped") return null;
   switch (error.reason) {
-    case "sso-expired": {
-      const expiresAt = error.session?.expiredAt ?? null;
-      return expiresAt === null
-        ? m(msg("Tunnel down: SSO expired"))
-        : m(msg`Tunnel down: SSO expired ${{ span: span(now - epoch(expiresAt)) }} ago`);
-    }
+    case "sso-expired":
+      return expiredLogin(view, now);
     case "port-busy":
       return error.holder === null
         ? m(msg("Port busy on this Mac"))
@@ -110,6 +122,7 @@ const reason = (view: TrayView, now: number): string | null => {
     case "key-refused":
       return m(msg("Tunnel down: SSH key refused"));
     case "proxy-command-failed":
+      return m(msg("Tunnel down: the SSH ProxyCommand failed"));
     case "exit-code":
       return error.exitCode === null
         ? m(msg("Tunnel down: the start command did not finish"))

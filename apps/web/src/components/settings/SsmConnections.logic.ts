@@ -145,6 +145,9 @@ function droppedAtTime(view: RunView, context: SsmViewContext): string | null {
   return context.formatTime(iso);
 }
 
+const outputTailOf = ({ outputTail }: NonNullable<RunView["lastError"]>) =>
+  outputTail === undefined ? {} : { outputTail };
+
 function reasonOf(
   view: RunView,
   reading: AwsSessionReading | null,
@@ -176,8 +179,9 @@ function reasonOf(
     case "core-not-answering":
       return { kind: "core-not-answering" };
     case "proxy-command-failed":
+      return { kind: "proxy-command-failed", ...outputTailOf(error) };
     case "exit-code":
-      return { kind: "exit-code", code: error.exitCode };
+      return { kind: "exit-code", code: error.exitCode, ...outputTailOf(error) };
   }
 }
 

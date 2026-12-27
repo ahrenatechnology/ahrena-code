@@ -353,7 +353,9 @@ it("#810/AC-4 states the expired login found by the probe with one action, then 
     .element(screen.getByText(`Login da AWS expirou às ${expiredAt}`, { exact: true }))
     .toBeVisible();
   await expect
-    .element(screen.getByRole("button", { name: "Entrar e reconectar", exact: true }))
+    .element(
+      screen.getByRole("alert").getByRole("button", { name: "Entrar e reconectar", exact: true }),
+    )
     .toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Só entrar", exact: true }))
@@ -537,7 +539,9 @@ it("#810/AC-4 states the expired login the tunnel output reported, although the 
     screen.getByRole("button", { name: "Entrar na AWS e subir o túnel", exact: true }).elements(),
   ).toHaveLength(0);
 
-  await userEvent.click(screen.getByRole("button", { name: "Entrar e reconectar", exact: true }));
+  await userEvent.click(
+    screen.getByRole("alert").getByRole("button", { name: "Entrar e reconectar", exact: true }),
+  );
   expect(desktop.controlSsm).toHaveBeenCalledExactlyOnceWith({
     action: "login-and-start",
     id: "workstation",
@@ -604,6 +608,11 @@ it.each([
     await expect
       .element(screen.getByRole("alert"))
       .toMatchTextContent(new RegExp(outputTail.join("\\s*")));
+    await expect
+      .element(
+        screen.getByRole("alert").getByRole("button", { name: "Tentar novamente", exact: true }),
+      )
+      .toBeVisible();
     expect(await auditAccessibility(screen.container)).toEqual([]);
   },
 );

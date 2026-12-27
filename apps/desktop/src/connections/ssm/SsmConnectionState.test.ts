@@ -528,7 +528,7 @@ describe("#445/AC-2 one state when the session a live tunnel started with has ex
       { status: "idle", connections: [ended], problem: null, storeUnreadable: false },
       T0,
     ).map((line) => line.label);
-    assert.isTrue(tray.some((line) => line.includes("SSO expired")));
+    assert.isTrue(tray.some((line) => line.includes("AWS login expired")));
     assert.isFalse(tray.some((line) => line.includes("did not stop")));
   });
 });
