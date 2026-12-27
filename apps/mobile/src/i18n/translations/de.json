@@ -8303,9 +8303,11 @@
   "dd07bcf545851ad4": "Feedback konnte nicht an OpenAI gesendet werden",
   "b194c0c461e28712": ["Feedback an OpenAI gesendet.\n\nThread-ID: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Feedback konnte nicht an OpenAI gesendet werden.\n\n", ["errorMessage"]],
-  "d0376a33895af0f2": "Eine frühere Ahrena-Code-Sitzung hält diese Unterhaltung.",
-  "89044ba334999ae8": [
-    "Eine frühere Ahrena-Code-Sitzung hält diese Unterhaltung seit etwa ",
+  "93dc9cb609f6b3c3": "Eine frühere Ahrena-Code-Sitzung hält diese Unterhaltung noch.",
+  "dcf66252d3296e5f": "Mit „Hier fortsetzen“ machen Sie in dieser Sitzung weiter, sobald jene Sitzung beendet ist.",
+  "d5ab468494d4c9a9": "Sie können hier fortfahren, sobald jene Sitzung beendet ist.",
+  "83512cec194074c3": [
+    "Eine frühere Ahrena-Code-Sitzung hält diese Unterhaltung noch, seit etwa ",
     ["time"],
     "."
   ],
@@ -8333,9 +8335,9 @@
     ["time"],
     "."
   ],
-  "3e5a01d3b71f9aed": "Ein externer Client, ein anderer Codex-Client, hält diese Unterhaltung.",
-  "a7f3522d4717412d": [
-    "Ein externer Client, ein anderer Codex-Client, hält diese Unterhaltung seit etwa ",
+  "c855d0e59c93085b": "Ein anderer Codex-Prozess hält diese Unterhaltung.",
+  "6136cd1a4367ef85": [
+    "Ein anderer Codex-Prozess hält diese Unterhaltung seit etwa ",
     ["time"],
     "."
   ],

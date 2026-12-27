@@ -22,6 +22,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 export function ThreadInUseCard(props: {
   thread: EnvironmentThreadShell;
   environmentId: EnvironmentId;
+  canOperate: boolean;
 }) {
   return isThreadInUse(props.thread.runtime) ? <ThreadInUseCardContent {...props} /> : null;
 }
@@ -29,9 +30,11 @@ export function ThreadInUseCard(props: {
 function ThreadInUseCardContent({
   thread,
   environmentId,
+  canOperate,
 }: {
   thread: EnvironmentThreadShell;
   environmentId: EnvironmentId;
+  canOperate: boolean;
 }) {
   const m = useMessages();
   const startTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
@@ -40,7 +43,7 @@ function ThreadInUseCardContent({
   );
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
-  const inUse = detail ? deriveThreadInUse(detail.projection, thread.runtime) : null;
+  const inUse = detail ? deriveThreadInUse(detail.projection, thread.runtime, canOperate) : null;
   if (inUse === null) return null;
   const since = inUse.holder?.since
     ? new Date(inUse.holder.since).toLocaleString(undefined, {
@@ -50,7 +53,7 @@ function ThreadInUseCardContent({
         minute: "2-digit",
       })
     : null;
-  const copy = describeThreadInUse(inUse.holder, since, m);
+  const copy = describeThreadInUse(inUse.holder, since, m, inUse.retry !== null);
 
   async function send(retry: ThreadInUseRetry) {
     setPending(true);

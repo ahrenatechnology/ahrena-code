@@ -3767,9 +3767,11 @@
   "b194c0c461e28712": ["Feedback skickad till OpenAI.\n\nTråd-ID: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Kunde inte skicka feedback till OpenAI.\n\n", ["errorMessage"]],
   "4f6f8b15315d1da7": "Ett fel uppstod.",
-  "d0376a33895af0f2": "En tidigare Ahrena Code-session håller den här konversationen.",
-  "89044ba334999ae8": [
-    "En tidigare Ahrena Code-session har hållit den här konversationen sedan ungefär ",
+  "93dc9cb609f6b3c3": "En tidigare Ahrena Code-session håller fortfarande den här konversationen.",
+  "dcf66252d3296e5f": "Använd Återuppta här för att fortsätta i den här sessionen när den andra har avslutats.",
+  "d5ab468494d4c9a9": "Du kan fortsätta här när den sessionen har avslutats.",
+  "83512cec194074c3": [
+    "En tidigare Ahrena Code-session håller fortfarande den här konversationen, sedan omkring ",
     ["time"],
     "."
   ],
@@ -3797,9 +3799,9 @@
     ["time"],
     "."
   ],
-  "3e5a01d3b71f9aed": "En extern klient, en annan Codex-klient, håller den här konversationen.",
-  "a7f3522d4717412d": [
-    "En extern klient, en annan Codex-klient, har hållit den här konversationen sedan ungefär ",
+  "c855d0e59c93085b": "En annan Codex-process håller den här konversationen.",
+  "6136cd1a4367ef85": [
+    "En annan Codex-process har hållit den här konversationen sedan omkring ",
     ["time"],
     "."
   ],

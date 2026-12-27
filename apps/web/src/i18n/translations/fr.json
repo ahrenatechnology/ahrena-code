@@ -3821,9 +3821,11 @@
   "b194c0c461e28712": ["Commentaires envoyés à OpenAI.\n\nID du fil : `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Impossible d’envoyer les commentaires à OpenAI.\n\n", ["errorMessage"]],
   "4f6f8b15315d1da7": "Une erreur s’est produite.",
-  "d0376a33895af0f2": "Une précédente session d’Ahrena Code détient cette conversation.",
-  "89044ba334999ae8": [
-    "Une précédente session d’Ahrena Code détient cette conversation depuis environ ",
+  "93dc9cb609f6b3c3": "Une précédente session d’Ahrena Code détient encore cette conversation.",
+  "dcf66252d3296e5f": "Utilisez Reprendre ici pour continuer dans cette session une fois l’autre terminée.",
+  "d5ab468494d4c9a9": "Vous pourrez continuer ici une fois cette session terminée.",
+  "83512cec194074c3": [
+    "Une précédente session d’Ahrena Code détient encore cette conversation, depuis environ ",
     ["time"],
     "."
   ],
@@ -3851,9 +3853,9 @@
     ["time"],
     "."
   ],
-  "3e5a01d3b71f9aed": "Un client externe, un autre client Codex, détient cette conversation.",
-  "a7f3522d4717412d": [
-    "Un client externe, un autre client Codex, détient cette conversation depuis environ ",
+  "c855d0e59c93085b": "Un autre processus Codex détient cette conversation.",
+  "6136cd1a4367ef85": [
+    "Un autre processus Codex détient cette conversation depuis environ ",
     ["time"],
     "."
   ],

@@ -8140,9 +8140,11 @@
   "dd07bcf545851ad4": "Could not send feedback to OpenAI",
   "b194c0c461e28712": ["Feedback sent to OpenAI.\n\nThread ID: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Could not send feedback to OpenAI.\n\n", ["errorMessage"]],
-  "d0376a33895af0f2": "An earlier Ahrena Code session is holding this conversation.",
-  "89044ba334999ae8": [
-    "An earlier Ahrena Code session has held this conversation since about ",
+  "93dc9cb609f6b3c3": "An earlier Ahrena Code session is still holding this conversation.",
+  "dcf66252d3296e5f": "Use Resume here to continue in this session once that session has finished.",
+  "d5ab468494d4c9a9": "You can continue here once that session has finished.",
+  "83512cec194074c3": [
+    "An earlier Ahrena Code session still holds this conversation, since about ",
     ["time"],
     "."
   ],
@@ -8170,9 +8172,9 @@
     ["time"],
     "."
   ],
-  "3e5a01d3b71f9aed": "An external client, another Codex client, is holding this conversation.",
-  "a7f3522d4717412d": [
-    "An external client, another Codex client, has held this conversation since about ",
+  "c855d0e59c93085b": "Another Codex process is holding this conversation.",
+  "6136cd1a4367ef85": [
+    "Another Codex process has held this conversation since about ",
     ["time"],
     "."
   ],

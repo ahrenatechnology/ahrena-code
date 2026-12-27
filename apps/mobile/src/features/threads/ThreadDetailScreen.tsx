@@ -2066,6 +2066,7 @@ function ThreadDetailBody(
                       key={`in-use:${props.selectedThread.latestRun?.runId}`}
                       thread={props.selectedThread}
                       environmentId={props.environmentId}
+                      canOperate={props.canOperateThread}
                     />
                     <UsageLimitRecoveryCard
                       key={props.selectedThread.latestRun?.runId}

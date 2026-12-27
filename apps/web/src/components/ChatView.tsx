@@ -1278,7 +1278,7 @@ export default function ChatView(props: ChatViewProps) {
     localServerError === null && visibleThreadError === serverRuntime?.lastError;
   const threadInUse =
     serverProjection !== null && threadErrorIsServerRuntimeError
-      ? deriveThreadInUse(serverProjection, serverRuntime)
+      ? deriveThreadInUse(serverProjection, serverRuntime, canOperateThread)
       : null;
   const retryThreadInUse = useThreadInUseRetry(
     serverThread ?? undefined,

@@ -3794,9 +3794,11 @@
   "b194c0c461e28712": ["Feedback enviado para a OpenAI.\n\nID da thread: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Não foi possível enviar o feedback para a OpenAI.\n\n", ["errorMessage"]],
   "4f6f8b15315d1da7": "Ocorreu um erro.",
-  "d0376a33895af0f2": "Uma sessão anterior do próprio Ahrena Code está com esta conversa.",
-  "89044ba334999ae8": [
-    "Uma sessão anterior do próprio Ahrena Code está com esta conversa desde aproximadamente ",
+  "93dc9cb609f6b3c3": "Uma sessão anterior do Ahrena Code ainda está com esta conversa.",
+  "dcf66252d3296e5f": "Use Retomar aqui para continuar nesta sessão quando a outra terminar.",
+  "d5ab468494d4c9a9": "Será possível continuar aqui quando essa sessão terminar.",
+  "83512cec194074c3": [
+    "Uma sessão anterior do Ahrena Code ainda está com esta conversa desde aproximadamente ",
     ["time"],
     "."
   ],
@@ -3824,9 +3826,9 @@
     ["time"],
     "."
   ],
-  "3e5a01d3b71f9aed": "Um cliente externo, outro cliente do Codex, está com esta conversa.",
-  "a7f3522d4717412d": [
-    "Um cliente externo, outro cliente do Codex, está com esta conversa desde aproximadamente ",
+  "c855d0e59c93085b": "Outro processo do Codex está com esta conversa.",
+  "6136cd1a4367ef85": [
+    "Outro processo do Codex está com esta conversa desde aproximadamente ",
     ["time"],
     "."
   ],

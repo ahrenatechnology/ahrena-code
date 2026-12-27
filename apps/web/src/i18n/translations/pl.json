@@ -4502,9 +4502,11 @@
   "b194c0c461e28712": ["Opinia wysłana do OpenAI.\n\nIdentyfikator wątku: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Nie udało się wysłać opinii do OpenAI.\n\n", ["errorMessage"]],
   "4f6f8b15315d1da7": "Wystąpił błąd.",
-  "d0376a33895af0f2": "Wcześniejsza sesja Ahrena Code zajmuje tę rozmowę.",
-  "89044ba334999ae8": [
-    "Wcześniejsza sesja Ahrena Code zajmuje tę rozmowę mniej więcej od: ",
+  "93dc9cb609f6b3c3": "Wcześniejsza sesja Ahrena Code nadal zajmuje tę rozmowę.",
+  "dcf66252d3296e5f": "Użyj opcji Wznów tutaj, aby kontynuować w tej sesji, gdy tamta się zakończy.",
+  "d5ab468494d4c9a9": "Możesz kontynuować tutaj, gdy tamta sesja się zakończy.",
+  "83512cec194074c3": [
+    "Wcześniejsza sesja Ahrena Code nadal zajmuje tę rozmowę, mniej więcej od ",
     ["time"],
     "."
   ],
@@ -4532,12 +4534,8 @@
     ["time"],
     "."
   ],
-  "3e5a01d3b71f9aed": "Zewnętrzny klient, inny klient Codex, zajmuje tę rozmowę.",
-  "a7f3522d4717412d": [
-    "Zewnętrzny klient, inny klient Codex, zajmuje tę rozmowę mniej więcej od: ",
-    ["time"],
-    "."
-  ],
+  "c855d0e59c93085b": "Inny proces Codex zajmuje tę rozmowę.",
+  "6136cd1a4367ef85": ["Inny proces Codex zajmuje tę rozmowę mniej więcej od ", ["time"], "."],
   "c9fa874acaf14d89": "Ahrena Code nadal ma otwartą tę rozmowę",
   "c61217fe891cce63": "Zamknij aplikację ChatGPT",
   "cdab65ebc34e6fd0": "Zamknij aplikację Codex",

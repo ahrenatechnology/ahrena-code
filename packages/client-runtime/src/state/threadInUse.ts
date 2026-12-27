@@ -28,7 +28,6 @@ export interface ThreadInUseRetry {
 
 export interface ThreadInUse {
   readonly holder: OrchestrationV2ProviderThreadHolder | null;
-  /** What sends the failed turn again, or null when its message is not loaded. */
   readonly retry: ThreadInUseRetry | null;
 }
 
@@ -45,6 +44,7 @@ export function deriveThreadInUse(
     "runs" | "turnItems" | "attempts" | "providerTurns" | "messages"
   >,
   runtime: Pick<ThreadStructureRuntime, "lastErrorCode"> | null | undefined,
+  canOperate: boolean,
 ): ThreadInUse | null {
   if (!isThreadInUse(runtime)) return null;
   const run = latestExecutedRun(projection.runs);
@@ -58,18 +58,12 @@ export function deriveThreadInUse(
   const message = projection.messages.find(
     (candidate) => candidate.id === (source ?? run).userMessageId,
   );
-  if (message === undefined) return { holder, retry: null };
-  const { modelSelection } = run;
-  // A system wake's text is written for the agent, so it is not sent again as the user's.
   if (
-    message.notification !== undefined ||
+    !canOperate ||
+    message === undefined ||
     (message.text.trim().length === 0 && message.attachments.length === 0)
   ) {
-    return {
-      holder,
-      // oxlint-disable-next-line t3code/no-untranslated-copy -- a prompt sent to the agent
-      retry: { text: "Continue where you left off.", attachments: [], modelSelection },
-    };
+    return { holder, retry: null };
   }
   return {
     holder,
@@ -77,7 +71,7 @@ export function deriveThreadInUse(
       text: message.text,
       attachments: message.attachments,
       ...(message.context === undefined ? {} : { context: message.context }),
-      modelSelection,
+      modelSelection: run.modelSelection,
     },
   };
 }
@@ -115,8 +109,8 @@ function sentenceFor(
   switch (clientKind) {
     case "ahrena_code":
       return time === null
-        ? msg("An earlier Ahrena Code session is holding this conversation.")
-        : msg`An earlier Ahrena Code session has held this conversation since about ${{ time }}.`;
+        ? msg("An earlier Ahrena Code session is still holding this conversation.")
+        : msg`An earlier Ahrena Code session still holds this conversation, since about ${{ time }}.`;
     case "chatgpt_app":
       return time === null
         ? msg("An external client, the ChatGPT desktop app, is holding this conversation.")
@@ -135,8 +129,8 @@ function sentenceFor(
         : msg`An external client, an editor extension, has held this conversation since about ${{ time }}.`;
     case "unknown":
       return time === null
-        ? msg("An external client, another Codex client, is holding this conversation.")
-        : msg`An external client, another Codex client, has held this conversation since about ${{ time }}.`;
+        ? msg("Another Codex process is holding this conversation.")
+        : msg`Another Codex process has held this conversation since about ${{ time }}.`;
   }
 }
 
@@ -162,6 +156,7 @@ export function describeThreadInUse(
   holder: OrchestrationV2ProviderThreadHolder | null,
   since: string | null,
   resolve: M,
+  canResume: boolean,
 ): {
   readonly title: string;
   readonly details: ReadonlyArray<string>;
@@ -173,7 +168,15 @@ export function describeThreadInUse(
     details.push(
       resolve(msg("Ending only its engine does not help, because the app starts it again.")),
     );
-  } else if (clientKind !== "ahrena_code" && holder !== null) {
+  } else if (clientKind === "ahrena_code") {
+    details.push(
+      resolve(
+        canResume
+          ? msg("Use Resume here to continue in this session once that session has finished.")
+          : msg("You can continue here once that session has finished."),
+      ),
+    );
+  } else if (holder !== null) {
     const line = processLine(holder);
     if (line !== null) details.push(resolve(line));
   }

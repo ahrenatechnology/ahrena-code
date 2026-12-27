@@ -95,10 +95,8 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   error: string | null;
   errorClass?: OrchestrationV2ProviderFailureClass | null;
   errorCode?: string | null;
-  /** Set when the failure says another process holds the conversation. */
   threadInUse?: {
     holder: ThreadInUse["holder"];
-    /** Already formatted; an estimate. */
     since: string | null;
     onRetry: (() => Promise<void>) | null;
   } | null;
@@ -108,8 +106,10 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   const m = useMessages();
   const [retrying, setRetrying] = useState(false);
   if (!error) return null;
-  const inUse = threadInUse ? describeThreadInUse(threadInUse.holder, threadInUse.since, m) : null;
   const onRetry = threadInUse?.onRetry ?? null;
+  const inUse = threadInUse
+    ? describeThreadInUse(threadInUse.holder, threadInUse.since, m, onRetry !== null)
+    : null;
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
   const variant = errorClass === "usage_limit" || chatGptLimit || inUse ? "warning" : "error";

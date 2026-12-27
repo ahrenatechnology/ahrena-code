@@ -1245,6 +1245,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             key={`in-use:${shell.latestRun?.runId}`}
             thread={shell}
             environmentId={environmentId}
+            canOperate={canOperate}
           />
         ) : null}
         {shell ? (

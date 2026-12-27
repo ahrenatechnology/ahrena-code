@@ -32,6 +32,7 @@ function failedProjection(input: {
   readonly threadHolder?: OrchestrationV2ProviderThreadHolder;
   readonly notification?: boolean;
   readonly withoutMessage?: boolean;
+  readonly text?: string;
 }) {
   const run = {
     id: RunId.make("run-1"),
@@ -82,7 +83,7 @@ function failedProjection(input: {
     runId: run.id,
     nodeId: run.rootNodeId,
     role: "user" as const,
-    text: "Fix the bug",
+    text: input.text ?? "Fix the bug",
     attachments: [],
     streaming: false,
     createdAt: now,
@@ -105,9 +106,9 @@ function failedProjection(input: {
   };
 }
 
-const derive = (input: Parameters<typeof failedProjection>[0]) => {
+const derive = (input: Parameters<typeof failedProjection>[0], canOperate = true) => {
   const projection = failedProjection(input);
-  return deriveThreadInUse(projection, deriveThreadRuntime(projection));
+  return deriveThreadInUse(projection, deriveThreadRuntime(projection), canOperate);
 };
 
 describe("deriveThreadInUse", () => {
@@ -118,14 +119,25 @@ describe("deriveThreadInUse", () => {
     expect(derive({ code: "other_failure", threadHolder })).toBeNull();
   });
 
-  it("#814/AC-3 retries the failed turn's own message, or continues after a system wake", () => {
+  it("#814/AC-3 retries the failed turn's own message", () => {
     expect(derive({})?.retry).toEqual({
       text: "Fix the bug",
       attachments: [],
       modelSelection: v2Projection.thread.modelSelection,
     });
-    expect(derive({ notification: true })?.retry?.text).toBe("Continue where you left off.");
     expect(derive({ withoutMessage: true })?.retry).toBeNull();
+  });
+
+  it("#814/AC-3 resends a system wake's own text, and offers nothing for a run without one", () => {
+    const wake = "Delegated task 7 asked a question and is still working.";
+    expect(derive({ notification: true, text: wake })?.retry?.text).toBe(wake);
+    expect(derive({ notification: true, text: "" })?.retry).toBeNull();
+    expect(derive({ text: " " })?.retry).toBeNull();
+  });
+
+  it("#814/AC-3 offers no retry without the permission to operate the thread", () => {
+    const threadHolder = holder("chatgpt_app");
+    expect(derive({ threadHolder }, false)).toEqual({ holder: threadHolder, retry: null });
   });
 
   it("#814/AC-3 resumes by starting a new turn now, with the thread's saved modes", () => {
@@ -144,27 +156,31 @@ describe("deriveThreadInUse", () => {
 
 describe("describeThreadInUse", () => {
   it.each([
-    ["ahrena_code", "Ahrena Code", "Resume here"],
-    ["chatgpt_app", "ChatGPT desktop app", "Try again"],
-    ["codex_app", "Codex app", "Try again"],
-    ["codex_cli", "Codex CLI", "Try again"],
-    ["ide", "editor extension", "Try again"],
-    ["unknown", "another Codex client", "Try again"],
+    ["ahrena_code", "An earlier Ahrena Code session", "Resume here"],
+    ["chatgpt_app", "An external client, the ChatGPT desktop app", "Try again"],
+    ["unknown", "Another Codex process", "Try again"],
   ] as const)("#814/AC-1 #814/AC-3 names %s and since when", (clientKind, name, action) => {
-    const timed = describeThreadInUse(holder(clientKind), "10:15", mSource);
+    const timed = describeThreadInUse(holder(clientKind), "10:15", mSource, true);
     expect(timed.details[0]).toContain(name);
     expect(timed.details[0]).toContain("since about 10:15");
-    expect(timed.details[0]).toContain(
-      clientKind === "ahrena_code" ? "earlier Ahrena Code session" : "external client",
-    );
     expect(timed.actionLabel).toBe(action);
-    expect(describeThreadInUse(holder(clientKind), null, mSource).details[0]).not.toContain(
+    expect(describeThreadInUse(holder(clientKind), null, mSource, true).details[0]).not.toContain(
       "since",
     );
   });
 
+  it("#814/AC-3 says when Resume here takes an earlier session back, only if it is offered", () => {
+    const threadHolder = holder("ahrena_code");
+    expect(describeThreadInUse(threadHolder, null, mSource, true).details[1]).toBe(
+      "Use Resume here to continue in this session once that session has finished.",
+    );
+    expect(describeThreadInUse(threadHolder, null, mSource, false).details[1]).toBe(
+      "You can continue here once that session has finished.",
+    );
+  });
+
   it("#814/AC-3 tells the person to quit the app, since its engine comes back", () => {
-    const copy = describeThreadInUse(holder("chatgpt_app"), null, mSource);
+    const copy = describeThreadInUse(holder("chatgpt_app"), null, mSource, true);
     expect(copy.title).toBe("Quit the ChatGPT app");
     expect(copy.details[1]).toContain("starts it again");
   });
@@ -174,10 +190,11 @@ describe("describeThreadInUse", () => {
       holder("codex_cli", { processName: "codex", pid: 42 }),
       null,
       mSource,
+      true,
     );
     expect(copy.details[1]).toBe("Process codex (pid 42).");
-    expect(describeThreadInUse(null, null, mSource).details).toEqual([
-      "An external client, another Codex client, is holding this conversation.",
+    expect(describeThreadInUse(null, null, mSource, true).details).toEqual([
+      "Another Codex process is holding this conversation.",
     ]);
   });
 });
