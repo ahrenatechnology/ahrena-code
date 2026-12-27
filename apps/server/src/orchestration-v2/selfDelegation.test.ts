@@ -66,17 +66,31 @@ describe("checkSelfDelegation", () => {
     "Start a new athena for this.",
     "Dispare outra Athena para o layer de API",
     "abra uma athena para a issue 12",
-    "please delegate to athena",
     "start another athena",
-    "abra uma nova athena",
-    "Athena, start a second ahrena-engineering-development:athena here",
+    "start a new athena for #12",
+    "abra uma nova athena para a #12",
+    "crie outra athena",
+    "delegate this to another athena",
+    "delegue isso para uma nova athena",
     "Por favor, delegue para uma nova athena",
+    "start one more athena on #12",
+    "Abre mais uma athena com o mesmo briefing",
+    "Athena, start a second ahrena-engineering-development:athena",
     "The layer is ready, now open another athena",
+    "Read the issue then spawn a fresh athena.",
+    "Leia a issue e crie uma nova athena",
   ])("#818/AC-3 allows the operator order %j and names the message", (text) => {
     expect(check({ turnMessage: operator(text) })).toEqual({
       allowed: true,
       authorizedByMessageId: MessageId.make("message:operator"),
     });
+  });
+
+  it("#818/AC-3 reads an apollo order with the same grammar", () => {
+    const self = { agentSelection: apollo };
+    expect(
+      check({ caller: self, target: apollo, turnMessage: operator("spawn a second apollo") }),
+    ).toMatchObject({ allowed: true });
   });
 
   it.each([
@@ -85,6 +99,7 @@ describe("checkSelfDelegation", () => {
     "Não abra outra athena",
     "Start a new apollo",
     "> start a new athena\nWhat does this quote mean?",
+    "```\nstart another athena\n```\nWhat printed this?",
     "A outra Athena já cuida da #12, não precisa de mais ninguém",
     "Why did you start another athena?",
     "Athena opened another athena with the same brief; find out why",
@@ -95,7 +110,51 @@ describe("checkSelfDelegation", () => {
     "A outra athena está rodando",
     "I want a second ahrena-engineering-development:athena here",
     "The bug makes it loop and open another athena",
+    "Open the athena thread for #12 and read its summary",
+    "Open the Athena session and check the PR",
+    "Abra a athena da #12 e veja o status",
+    "Chame a Athena da outra sessão e pergunte",
+    "Start the athena review again from the top",
+    "open athena thread 818 and summarize",
+    "Look at the PR, then open the Athena logs",
+    "Dispare a athena que travou de novo",
+    "Abre a Athena 12 e me fala onde parou",
   ])("#818/AC-3 does not read an order into %j", (text) => {
+    expect(check({ turnMessage: operator(text) })).toEqual(refused);
+  });
+
+  it.each([
+    // a. a clause opens with an imperative launch verb
+    "You should start another athena",
+    "We could open a new athena",
+    "I will start another athena",
+    "A sessão trava e abre outra athena",
+    // b. a new-agent marker follows the verb
+    "start athena",
+    "please delegate to athena",
+    "start the new athena",
+    "open a athena",
+    "abra a nova athena",
+    "abre a outra athena",
+    "abra o outro athena",
+    "start a separate athena",
+    // c. nothing qualifies the role
+    "open another athena thread",
+    "open another athena session",
+    "start a new athena review",
+    "open a new athena log",
+    "abra outra athena da #12",
+    "chame outra athena que travou",
+    "start another athena 12",
+    "start another athena #12",
+    "Athena, start a second athena here",
+    // d. no question, no negation
+    "Can you start another athena?",
+    "start another athena? I wonder",
+    "Start another athena, don’t wait",
+    "start another athena, it can't wait",
+    "abra outra athena, sem pressa",
+  ])("#818/AC-3 the closed grammar refuses %j", (text) => {
     expect(check({ turnMessage: operator(text) })).toEqual(refused);
   });
 

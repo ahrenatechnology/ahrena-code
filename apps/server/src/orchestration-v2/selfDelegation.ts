@@ -77,32 +77,47 @@ function isOperatorMessage(message: TurnMessage): boolean {
 
 // An order is an imperative: a launch verb opening its sentence or clause, after at most a few
 // polite words. A new-agent word counts only between that verb and the role.
-const CLAUSE_OPENING =
-  "(?:^|[,:])\\s*(?:[-*]\\s+|\\d+\\.\\s+)?(?:(?:please|now|then|also|and|ok|okay|por favor|agora|então|depois|também|e)(?:,\\s*|\\s+))*";
-const LAUNCH =
-  "(?:spawn|start|launch|open|delegate to|delegue|abra|abre|inicie|dispare|chame)\\s+(?:(?:an?|the|uma?|para (?:a|o|uma?))\\s+)?";
+// An order is a closed grammar: what does not match it is refused.
+const LIST_MARKER = "(?:(?:[-*]|\\d+\\.)\\s+)?";
+const FILLERS =
+  "(?:(?:please|now|then|also|and|ok|okay|por favor|agora|então|depois|também|e)(?:,\\s*|\\s+))*";
+const CLAUSE_OPENING = `(?:^\\s*${LIST_MARKER}|[.;,]\\s*|(?<=\\s)(?:then|e|depois)\\s+)${FILLERS}`;
+const VERB =
+  "(?:start|open|spawn|launch|create|inicie|abra|crie|dispare|chame|(?:delegate|delegue)(?:\\s+(?:this|it|isso))?\\s+(?:to|para|pra))";
+// A bare "a" or "o" may mean the agent already there, so neither marks a new one.
 const NEW_AGENT =
-  "(?:(?:new|another|second|separate|additional|nov[ao]|outr[ao]|segund[ao]|mais uma?)\\s+(?:ahrena\\s+)?)?";
-const NEGATION = /(?<!\p{L})(?:never|not|no|without|don'?t|n[aã]o|nunca|sem|nem)(?!\p{L})/iu;
-const QUESTION = /\?[\s"'”’)\]*_]*$/u;
+  "(?:a\\s+(?:new|second|fresh)|an|another(?:\\s+(?:new|fresh))?|one\\s+more|(?:mais\\s+)?uma?(?:\\s+(?:nov[ao]|outr[ao]))?|outr[ao]|nov[ao])";
+// Anything else after the role (a noun, a number, a relative clause) names something that exists.
+const ROLE_END =
+  "(?=\\s*$|[.,;:!]+(?:\\s|$)|\\s+(?:for|to|para|pra|on|sobre|com)(?![\\p{L}\\p{N}_-]))";
+const NEGATION =
+  /(?<!\p{L})(?:never|not|no|without|cannot|dont|n[aã]o|nunca|sem|nem)(?!\p{L})|\p{L}n['’]t(?!\p{L})/iu;
+const FENCED_BLOCK = /```[\s\S]*?(?:```|$)/gu;
 
 /** Whether the text asks for a new agent of `role`. Naming the role alone asks for nothing. */
 function ordersRole(text: string, role: string): boolean {
   const aliases = [
     role,
     ...FRAMEWORK_AGENTS.filter((agent) => agent.name === role).map((agent) => agent.role),
-  ];
-  const order = new RegExp(
-    `${CLAUSE_OPENING}${LAUNCH}${NEW_AGENT}(?:ahrena-[a-z-]+:)?(?:${aliases.join("|")})(?![\\p{L}\\p{N}_-]|['’]s)`,
+  ].join("|");
+  const target = `\\s+${NEW_AGENT}\\s+(?:ahrena-[a-z-]+:)?(?:${aliases})${ROLE_END}`;
+  const order = new RegExp(`${CLAUSE_OPENING}${VERB}${target}`, "iu");
+  // "abre" also reads "it opens", so it orders only where a sentence starts.
+  const openingOrder = new RegExp(
+    `^\\s*${LIST_MARKER}(?:(?:${aliases}),\\s*)?${FILLERS}abre${target}`,
     "iu",
   );
-  // Quoted lines and each sentence are read on their own, so a negation stays with its order.
+  // Quoted text is not an order. Each sentence is read on its own, so a negation stays with it.
   return text
+    .replace(FENCED_BLOCK, "\n")
     .split(/\r?\n/u)
     .filter((line) => !line.trimStart().startsWith(">"))
     .flatMap((line) => line.split(/(?<=[.!?;])\s+/u))
     .some(
-      (sentence) => !QUESTION.test(sentence) && !NEGATION.test(sentence) && order.test(sentence),
+      (sentence) =>
+        !sentence.includes("?") &&
+        !NEGATION.test(sentence) &&
+        (order.test(sentence) || openingOrder.test(sentence)),
     );
 }
 
