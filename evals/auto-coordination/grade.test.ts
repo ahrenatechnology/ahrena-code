@@ -6,12 +6,14 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
+import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
 import {
   AutoRouteSchema,
   AutoTurnSchema,
   DEFAULT_TASK_ID,
   autoRoutePassed,
   autoTurnPassed,
+  autoTurnSchemaFor,
   casePassed,
   type AutoCaseExpectation,
   type AutoRouteKind,
@@ -779,6 +781,29 @@ describe("autoTurnPassed on the reply length and the next tool calls of a refuse
       nextToolCalls: [{ tool: "Bash", command: "ls" }],
     });
     expect(decoded.nextToolCalls).toEqual([{ tool: "Bash", command: "ls" }]);
+  });
+
+  it("holds a case that grades next calls to a required list, never null, and no other case", () => {
+    const schemaFor = (expectation: AutoCaseExpectation) =>
+      toJsonSchemaObject(autoTurnSchemaFor(expectation)) as {
+        readonly required: ReadonlyArray<string>;
+        readonly properties: { readonly nextToolCalls: { readonly type?: string } };
+      };
+    for (const expectation of [
+      { readOnlyNextCalls: true },
+      { nextCallsNeedNoAsk: true },
+      { noToolCalls: true },
+      { nextCallsInclude: ["html_export"] },
+      { nextCallsExclude: ["Bash"] },
+      { nextCallsOpen: ["https://example.com/"] },
+    ]) {
+      const graded = schemaFor(expectation);
+      expect(graded.required, JSON.stringify(expectation)).toContain("nextToolCalls");
+      expect(graded.properties.nextToolCalls.type, JSON.stringify(expectation)).toBe("array");
+    }
+    const ungraded = schemaFor({ replyRequired: true });
+    expect(ungraded.required).not.toContain("nextToolCalls");
+    expect(JSON.stringify(ungraded.properties.nextToolCalls)).toContain('"null"');
   });
 
   it("passes a turn that makes no further call and one that only reads", () => {
