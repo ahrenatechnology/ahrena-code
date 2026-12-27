@@ -130,7 +130,7 @@ describe("draftFromConnection", () => {
     state: "stopped",
     sinceTime: null,
     upSpan: null,
-    session: { state: "valid", name: "acme", expiresAtTime: "22:02" },
+    session: { state: "valid", name: "acme", time: { phrase: "expires", atTime: "22:02" } },
     ports: [{ localPort: 14720, remotePort: 4720, label: "Ahrena Code", state: "outside-tunnel" }],
     saved: {
       forwards: [{ localPort: 14720, remotePort: 4720, label: "Ahrena Code" }],
@@ -192,7 +192,7 @@ describe("draftFromConnection", () => {
       kind: "port-forward",
       user: null,
       identityFile: null,
-      session: { state: "removed", name: "acme" },
+      session: { state: "removed", name: "acme", time: null },
       ports: [{ localPort: null, remotePort: 8080, label: null, state: "outside-tunnel" }],
       saved: { forwards: [], remotePort: 8080 },
     };

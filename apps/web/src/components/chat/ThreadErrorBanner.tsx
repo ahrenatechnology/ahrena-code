@@ -1,11 +1,12 @@
+import { describeThreadInUse, type ThreadInUse } from "@t3tools/client-runtime/state/thread-in-use";
 import type { OrchestrationV2ProviderFailureClass } from "@t3tools/contracts";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_ADMIN_REQUEST,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@t3tools/shared/usageLimits";
-import { getMessages, msg, T, useGT } from "gt-react";
-import { memo } from "react";
+import { getMessages, msg, T, useGT, useMessages } from "gt-react";
+import { memo, useState } from "react";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -89,17 +90,29 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   onDismiss,
   errorClass,
   errorCode,
+  threadInUse,
 }: {
   error: string | null;
   errorClass?: OrchestrationV2ProviderFailureClass | null;
   errorCode?: string | null;
+  threadInUse?: {
+    holder: ThreadInUse["holder"];
+    since: string | null;
+    onRetry: (() => Promise<void>) | null;
+  } | null;
   onDismiss?: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const [retrying, setRetrying] = useState(false);
   if (!error) return null;
+  const onRetry = threadInUse?.onRetry ?? null;
+  const inUse = threadInUse
+    ? describeThreadInUse(threadInUse.holder, threadInUse.since, m, onRetry !== null)
+    : null;
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
-  const variant = errorClass === "usage_limit" || chatGptLimit ? "warning" : "error";
+  const variant = errorClass === "usage_limit" || chatGptLimit || inUse ? "warning" : "error";
   return (
     <div className="pointer-events-auto mx-auto w-fit max-w-[min(48rem,calc(100%-2rem))] pt-3">
       <Alert variant={variant} surface="glass" controlAlignment="first-line" data-variant={variant}>
@@ -109,7 +122,14 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
           <CircleAlertIcon />
         )}
         <AlertDescription>
-          {chatGptLimit ? (
+          {inUse ? (
+            <div className="space-y-1">
+              <p className="font-medium">{inUse.title}</p>
+              {inUse.details.map((detail) => (
+                <p key={detail}>{detail}</p>
+              ))}
+            </div>
+          ) : chatGptLimit ? (
             <div className="space-y-1">
               <p className="font-medium">
                 <T>ChatGPT usage limit reached</T>
@@ -124,9 +144,21 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
             <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
           )}
         </AlertDescription>
-        {(chatGptLimit || onDismiss) && (
+        {(chatGptLimit || onRetry || onDismiss) && (
           <AlertAction>
-            {workspaceLimit ? (
+            {inUse && onRetry ? (
+              <Button
+                variant="default"
+                size="sm"
+                disabled={retrying}
+                onClick={() => {
+                  setRetrying(true);
+                  void onRetry().finally(() => setRetrying(false));
+                }}
+              >
+                {inUse.actionLabel}
+              </Button>
+            ) : workspaceLimit ? (
               <Button variant="default" size="sm" onClick={copyAdminRequest}>
                 <T>Copy request for admin</T>
               </Button>

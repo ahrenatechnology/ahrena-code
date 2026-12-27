@@ -8,6 +8,7 @@ import {
   RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,6 +20,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import * as AgentPushGate from "./AgentPushGate.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
 export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyResolveError>()(
@@ -138,12 +140,15 @@ export const layerFromProjectStore: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | WorkspaceFolders.WorkspaceFolders
   | AgentSourceControlEnvironment.AgentSourceControlEnvironment
+  | AgentPushGate.AgentPushGate
 > = Layer.effect(
   RuntimePolicyV2,
   Effect.gen(function* () {
     const projects = yield* ProjectStore.ProjectStoreV2;
     const agentEnvironment = yield* AgentSourceControlEnvironment.AgentSourceControlEnvironment;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+    const pushGate = yield* AgentPushGate.AgentPushGate;
+    const hostEnvironment = yield* HostProcess.Environment;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -203,16 +208,29 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
+        const instanceVariables = yield* serverSettings.getSettings.pipe(
+          Effect.map(
+            (settings) =>
+              settings.providerInstances[input.modelSelection.instanceId]?.environment ?? [],
+          ),
+          Effect.orElseSucceed(() => []),
+        );
         // A GitHub token set on the provider instance itself names who that agent is.
-        const instanceSetsToken = yield* serverSettings.getSettings.pipe(
-          Effect.map((settings) =>
-            (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).some(
-              (variable) => variable.name === "GH_TOKEN" || variable.name === "GITHUB_TOKEN",
+        const instanceSetsToken = instanceVariables.some(
+          (variable) => variable.name === "GH_TOKEN" || variable.name === "GITHUB_TOKEN",
+        );
+        const forgeEnvironment = instanceSetsToken ? {} : yield* agentEnvironment.forCheckout(cwd);
+        const gateEnvironment = yield* pushGate.forCheckout(cwd, {
+          ...hostEnvironment,
+          // A secret reference is never a `GIT_CONFIG_*` entry.
+          ...Object.fromEntries(
+            instanceVariables.flatMap(({ name, value }) =>
+              typeof value === "string" ? [[name, value] as const] : [],
             ),
           ),
-          Effect.orElseSucceed(() => false),
-        );
-        const environment = instanceSetsToken ? {} : yield* agentEnvironment.forCheckout(cwd);
+          ...ProviderAdapter.runtimePolicyEnvironment({ environment: forgeEnvironment }),
+        });
+        const environment = { ...forgeEnvironment, ...gateEnvironment };
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policy,
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),

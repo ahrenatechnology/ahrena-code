@@ -2595,6 +2595,7 @@
   "06d3ece653f15dc6": "Docs",
   "df46d80683a60ebe": ["Enter code ", ["code"], " on the sign-in page."],
   "667cfc8bcb7590ba": "Open sign-in page",
+  "21ed11c81a6d836a": "Copy sign-in link",
   "f40361cc4c7c3dbf": "Allow and show the sign-in link",
   "19c9f7874920b6af": "Terminal response",
   "589f0207741dde84": "Send response",
@@ -3754,6 +3755,7 @@
     ["usage"],
     " while this machine is overloaded. Stopping it helps the rest."
   ],
+  "3dfea5720723bed0": "Could not resume thread.",
   "3d6039f3e56f6448": "Waiting for host state",
   "3b9a568cd929340c": [
     [
@@ -4729,6 +4731,33 @@
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Usage",
   "b43641ed4dc3539a": "Workflows",
+  "a875ca0320fde4a2": "ChatGPT account",
+  "b611b8e928857dcf": "Sign in with your ChatGPT account",
+  "36f4d3cf53a44a83": "Change account with ChatGPT",
+  "a7998ebf931da699": "Different ChatGPT account",
+  "d3fe158e3b38d793": "Sign in with a different ChatGPT account",
+  "433cdea565c4e015": "Switch to a different ChatGPT account",
+  "ae8369471150d117": "Sign in with an API key",
+  "8bb82d931601eb12": "Change account with an API key",
+  "9cb69f98e629df16": "Claude subscription",
+  "1efd32586b91bf5d": "Sign in with your Claude subscription",
+  "1299e5e66598fd5f": "Change account with a Claude subscription",
+  "40cc96cd32ae8d1d": "Anthropic Console",
+  "1254fd345da59374": "Sign in with Anthropic Console",
+  "4e9769ce916bc695": "Change account with Anthropic Console",
+  "4b5c5d3580308d43": "Single sign-on",
+  "e4b414a0dd49341a": "Sign in with single sign-on",
+  "406214821657d816": "Change account with single sign-on",
+  "cb86ccac662a6e74": "ChatGPT refused device-code sign-in for this account. Turn on device-code sign-in in your ChatGPT security settings, then try again.",
+  "d10bba0932d837cb": [
+    "ChatGPT refused device-code sign-in for this account. Sign in with ",
+    ["method"],
+    " instead, or turn on device-code sign-in in your ChatGPT security settings."
+  ],
+  "2a5148717b8d6446": ["Use ", ["method"]],
+  "293ec61af661ef32": "ChatGPT refused device-code sign-in for this account. Sign in with an API key instead, or turn on device-code sign-in in your ChatGPT security settings.",
+  "bf39449557e29fba": "Use API key",
+  "f729e786a960284c": "ChatGPT refused device-code sign-in for this account. Use the other sign-in option offered here, or turn on device-code sign-in in your ChatGPT security settings.",
   "a4656c0da1840e7b": [
     "Using ",
     ["names"],
@@ -8139,6 +8168,55 @@
   "dd07bcf545851ad4": "Could not send feedback to OpenAI",
   "b194c0c461e28712": ["Feedback sent to OpenAI.\n\nThread ID: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Could not send feedback to OpenAI.\n\n", ["errorMessage"]],
+  "93dc9cb609f6b3c3": "An earlier Ahrena Code session is still holding this conversation.",
+  "dcf66252d3296e5f": "Use Resume here to continue in this session once that session has finished.",
+  "d5ab468494d4c9a9": "You can continue here once that session has finished.",
+  "83512cec194074c3": [
+    "An earlier Ahrena Code session still holds this conversation, since about ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "An external client, the ChatGPT desktop app, is holding this conversation.",
+  "f035561e7631cb42": [
+    "An external client, the ChatGPT desktop app, has held this conversation since about ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "An external client, the Codex app, is holding this conversation.",
+  "11b9f2f7e2f022ae": [
+    "An external client, the Codex app, has held this conversation since about ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "An external client, the Codex CLI, is holding this conversation.",
+  "ddd5212b19d5a50f": [
+    "An external client, the Codex CLI, has held this conversation since about ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "An external client, an editor extension, is holding this conversation.",
+  "a29f6a0115797a69": [
+    "An external client, an editor extension, has held this conversation since about ",
+    ["time"],
+    "."
+  ],
+  "c855d0e59c93085b": "Another Codex process is holding this conversation.",
+  "6136cd1a4367ef85": [
+    "Another Codex process has held this conversation since about ",
+    ["time"],
+    "."
+  ],
+  "c9fa874acaf14d89": "Ahrena Code still has this conversation open",
+  "c61217fe891cce63": "Quit the ChatGPT app",
+  "cdab65ebc34e6fd0": "Quit the Codex app",
+  "a9580b14aef0a353": "Close the Codex CLI",
+  "695403d6ea9fc54e": "Close the editor extension",
+  "ed8c26ac332149fc": "Close the other Codex client",
+  "c8a2dfd04711551a": ["Process ", ["name"], "."],
+  "d99510b078ef97a6": ["Process ", ["name"], " (pid ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Process pid ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Ending only its engine does not help, because the app starts it again.",
+  "11f259fdf40f66ce": "Resume here",
   "7c3356f5c9b20257": "<1m",
   "99176868269d7231": "More",
   "9d8419ae066f8832": "Reorder",
@@ -12178,6 +12256,7 @@
   "0f76020eb2fe072e": ["Sign in to ", ["provider"]],
   "6807a49afa0a3a1a": "Sign in with",
   "ee2a86b9e8fc959c": ["Connect to ", ["provider"]],
+  "d1ed830af3585884": "Could not copy the sign-in link.",
   "f40cc9d7837350f8": "Hides the account email",
   "0adc7b8dee7ac46e": "Reveals the account email",
   "16bc6f6dc21e6167": "Select a connected environment.",

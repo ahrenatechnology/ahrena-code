@@ -3,13 +3,16 @@ name: Provider parity
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize, ready_for_review]
+  # A required check must report on the merge queue's commit too (#836).
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
 
 concurrency:
-  group: provider-parity-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: provider-parity-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -17,7 +20,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # The check judges the pull request's own diff against its title and body.
+      # A merge group only puts main and the pull requests queued ahead
+      # underneath that diff, and its payload carries no PR body, so the
+      # verdict from the pull request (required before it entered the queue)
+      # stands.
+      - name: Carry the pull request's result
+        if: github.event_name == 'merge_group'
+        run: echo "Provider parity was checked on the pull request; nothing to re-judge on the merge group."
+
       - name: Checkout
+        if: github.event_name == 'pull_request'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
@@ -26,6 +39,7 @@ jobs:
 
       # Title and body reach the script only through the environment, never the shell.
       - name: Check provider coverage is declared
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}

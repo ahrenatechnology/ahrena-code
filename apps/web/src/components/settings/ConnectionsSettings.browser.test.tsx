@@ -20,6 +20,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { formatShortTimestamp } from "../../timestampFormat";
 import { auditAccessibility } from "../../../test/axe";
 import { act, render } from "../../../test/render";
 import { ConnectionsSettings } from "./ConnectionsSettings";
@@ -276,7 +277,7 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
       awsState({
         session: {
           status: "valid",
-          expiresAt: "2026-12-19T22:02:00.000Z",
+          expiresAt: "2099-12-19T22:02:00.000Z",
           profiles: [],
           activeProfile: { accountId: "123456789012", roleName: "AdministratorAccess" },
         },
@@ -326,7 +327,7 @@ const ssmState = (row: Partial<DesktopSsmConnectionView>): DesktopSsmState => ({
   storeUnreadable: false,
 });
 
-it("shows SSO expirado and the main action for a down SSM connection, then Conectada with its forwarded ports after sign-in and start", async () => {
+it("#810/AC-4 states the expired login found by the probe with one action, then Conectada with its forwarded ports after sign-in and start", async () => {
   using desktop = installDesktop({
     aws: awsState({ session: { status: "expired", expiresAt: "2026-12-19T06:10:00.000Z" } }),
     ssm: ssmState({
@@ -347,16 +348,22 @@ it("shows SSO expirado and the main action for a down SSM connection, then Conec
   // State 24: the connection is down for the expired session, with the reason and the one main action.
   await expect.element(screen.getByText("Workstation", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Sem conexão", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText(/SSO expirado/)).toBeVisible();
+  const expiredAt = formatShortTimestamp("2026-12-19T06:10:00.000Z", "locale");
   await expect
-    .element(screen.getByRole("button", { name: "Entrar na AWS e subir o túnel", exact: true }))
+    .element(screen.getByText(`Login da AWS expirou às ${expiredAt}`, { exact: true }))
     .toBeVisible();
+  await expect
+    .element(
+      screen.getByRole("alert").getByRole("button", { name: "Entrar e reconectar", exact: true }),
+    )
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Só entrar", exact: true }))
+    .not.toBeInTheDocument();
   expect(await auditAccessibility(screen.container)).toEqual([]);
 
   // State 26b: the main action asks the desktop for the sign-in followed by the start, and nothing else.
-  await userEvent.click(
-    screen.getByRole("button", { name: "Entrar na AWS e subir o túnel", exact: true }),
-  );
+  await userEvent.click(screen.getByRole("button", { name: "Entrar e reconectar", exact: true }));
   expect(desktop.controlSsm).toHaveBeenCalledExactlyOnceWith({
     action: "login-and-start",
     id: "workstation",
@@ -387,7 +394,7 @@ it("shows SSO expirado and the main action for a down SSM connection, then Conec
       awsState({
         session: {
           status: "valid",
-          expiresAt: "2026-12-19T22:02:00.000Z",
+          expiresAt: "2099-12-19T22:02:00.000Z",
           profiles: [],
           activeProfile: { accountId: "123456789012", roleName: "AdministratorAccess" },
         },
@@ -405,7 +412,7 @@ it("shows SSO expirado and the main action for a down SSM connection, then Conec
           stopFailed: false,
         },
         ports: ssmPorts("responding"),
-        cloud: { sessionId: "acme", state: "valid", expiresAt: "2026-12-19T22:02:00.000Z" },
+        cloud: { sessionId: "acme", state: "valid", expiresAt: "2099-12-19T22:02:00.000Z" },
         actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
       }),
     ),
@@ -420,6 +427,195 @@ it("shows SSO expirado and the main action for a down SSM connection, then Conec
 
   expect(await auditAccessibility(screen.container)).toEqual([]);
 });
+
+const today = (hours: number, minutes: number) => new Date(2026, 11, 26, hours, minutes);
+const readAt = (instant: Date) => formatShortTimestamp(instant.toISOString(), "locale");
+const setNow = (instant: Date): Disposable => {
+  vi.setSystemTime(instant);
+  return { [Symbol.dispose]: () => void vi.useRealTimers() };
+};
+const SESSION_END = today(8, 9);
+const startingJob: DesktopSsmConnectionView["job"] = {
+  kind: "start",
+  steps: ["start", "read"],
+  step: "start",
+  state: "running",
+  startedAt: today(7, 0).toISOString(),
+  endedAt: null,
+  stepStartedAt: today(7, 0).toISOString(),
+  stepTimeoutSeconds: 180,
+};
+
+it.each([
+  {
+    title: "#810/AC-1 #810/AC-2 an expired session",
+    now: today(9, 0),
+    entry: { status: "expired", problem: null },
+    cloud: "expired",
+    word: "Expirada",
+    phrase: "expirou às",
+  },
+  {
+    title: "#810/AC-1 #810/AC-3 an expiring session",
+    now: today(7, 58),
+    entry: { status: "valid", problem: null },
+    cloud: "expiring",
+    word: "Expirando",
+    phrase: "expira às",
+  },
+  {
+    title: "#810/AC-2 #810/AC-3 a failed check",
+    now: today(7, 30),
+    entry: { status: "signed-out", problem: "unreachable" },
+    cloud: "unknown",
+    word: "Falha na verificação",
+    phrase: "última expiração conhecida",
+  },
+] as const)(
+  "$title reads the same word and time on the card, the starting band and the IAM row",
+  async ({ now, entry, cloud, word, phrase }) => {
+    using _clock = setNow(now);
+    const expiresAt = SESSION_END.toISOString();
+    const view: Partial<DesktopSsmConnectionView> = {
+      cloud: { sessionId: "acme", state: cloud, expiresAt },
+    };
+    using desktop = installDesktop({
+      aws: awsState({ session: { ...entry, expiresAt } }),
+      ssm: ssmState({ ...view, state: "stopped" }),
+    });
+    await using screen = await render(<ConnectionsSettings view="environments" />, {
+      locale: "pt-BR",
+    });
+    const time = `${phrase} ${readAt(SESSION_END)}`;
+
+    const row = screen.getByRole("row", { name: /Este Mac.*acme/ });
+    await expect.element(row).toMatchTextContent(word);
+    await expect.element(row).toMatchTextContent(time);
+    await expect.element(screen.getByText(`acme · ${time}`, { exact: true })).toBeVisible();
+    expect(screen.getByText(word, { exact: true }).elements()).toHaveLength(2);
+    expect(screen.getByText("Válida", { exact: true }).elements()).toHaveLength(0);
+    expect(screen.getByText("Sem sessão", { exact: true }).elements()).toHaveLength(0);
+
+    await act(async () =>
+      desktop.push.ssm?.(ssmState({ ...view, state: "starting", job: startingJob })),
+    );
+    await expect
+      .element(screen.getByText(`Sessão AWS: ${word} · ${time}`, { exact: true }))
+      .toBeVisible();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+  },
+);
+
+it("#810/AC-4 states the expired login the tunnel output reported, although the probe still says valid", async () => {
+  using _clock = setNow(today(9, 0));
+  const cachedEnd = today(12, 0);
+  using desktop = installDesktop({
+    aws: awsState({ session: { status: "valid", expiresAt: cachedEnd.toISOString() } }),
+    ssm: ssmState({
+      state: "failing",
+      cloud: { sessionId: "acme", state: "valid", expiresAt: cachedEnd.toISOString() },
+      lastError: {
+        reason: "sso-expired",
+        at: today(8, 59).toISOString(),
+        exitCode: 255,
+        holder: null,
+        session: null,
+      },
+      actions: { start: true, stop: false, reconnect: true, loginAndStart: true },
+    }),
+  });
+  await using screen = await render(<ConnectionsSettings view="environments" />, {
+    locale: "pt-BR",
+  });
+
+  await expect.element(screen.getByText("Login da AWS expirou", { exact: true })).toBeVisible();
+  const time = `última expiração conhecida ${readAt(cachedEnd)}`;
+  await expect.element(screen.getByText(`acme · ${time}`, { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("row", { name: /Este Mac.*acme/ }))
+    .toMatchTextContent("Expirada");
+  expect(screen.getByText("Válida", { exact: true }).elements()).toHaveLength(0);
+  expect(
+    screen.getByRole("button", { name: "Entrar na AWS e subir o túnel", exact: true }).elements(),
+  ).toHaveLength(0);
+
+  await userEvent.click(
+    screen.getByRole("alert").getByRole("button", { name: "Entrar e reconectar", exact: true }),
+  );
+  expect(desktop.controlSsm).toHaveBeenCalledExactlyOnceWith({
+    action: "login-and-start",
+    id: "workstation",
+  });
+});
+
+it.each([
+  {
+    title: "a ProxyCommand failure with its own cause and next step",
+    reason: "proxy-command-failed",
+    exitCode: 255,
+    cause: "Túnel fora · o ProxyCommand do SSH falhou.",
+    nextStep:
+      "O comando que abre o caminho pela AWS (ProxyCommand) terminou com erro antes de a conexão SSH começar. Veja as linhas abaixo e tente de novo; se repetir, rode o comando de subir no Terminal.",
+    exitCodeTexts: 0,
+    outputTail: [
+      "<host> is not reachable through the session",
+      "kex_exchange_identification: Connection closed by remote host",
+    ],
+  },
+  {
+    title: "an unmatched exit code with no known reason",
+    reason: "exit-code",
+    exitCode: 1,
+    cause: "O comando saiu com o código 1.",
+    nextStep: "Nenhum motivo conhecido apareceu. Os detalhes ficam no Diagnóstico.",
+    exitCodeTexts: 1,
+    outputTail: ["<user>@<host>: opening the tunnel", "the start script stopped early"],
+  },
+] as const)(
+  "#771/AC-2 states $title above the last lines of the output",
+  async ({ reason, exitCode, cause, nextStep, exitCodeTexts, outputTail }) => {
+    const cloud = {
+      sessionId: "acme",
+      state: "valid",
+      expiresAt: "2099-12-19T22:02:00.000Z",
+    } as const;
+    using _desktop = installDesktop({
+      aws: awsState({ session: { status: "valid", expiresAt: cloud.expiresAt } }),
+      ssm: ssmState({
+        state: "failing",
+        cloud,
+        lastError: {
+          reason,
+          at: "2026-12-19T06:11:00.000Z",
+          exitCode,
+          holder: null,
+          session: null,
+          outputTail: [...outputTail],
+        },
+        actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
+      }),
+    });
+    await using screen = await render(<ConnectionsSettings view="environments" />, {
+      locale: "pt-BR",
+    });
+
+    await expect.element(screen.getByText(cause, { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(nextStep, { exact: true })).toBeVisible();
+    expect(screen.getByText(/O comando saiu com o código/).elements()).toHaveLength(exitCodeTexts);
+    await expect
+      .element(screen.getByText("Últimas linhas da saída", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("alert"))
+      .toMatchTextContent(new RegExp(outputTail.join("\\s*")));
+    await expect
+      .element(
+        screen.getByRole("alert").getByRole("button", { name: "Tentar novamente", exact: true }),
+      )
+      .toBeVisible();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+  },
+);
 
 it("searches the online machines of a signed-in session in the add form, fills Máquina from the pick, and saves with typing still possible", async () => {
   using desktop = installDesktop({

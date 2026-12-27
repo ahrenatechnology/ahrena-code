@@ -1,6 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the fake plugin is a real executable and its processes are real
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -25,6 +24,8 @@ import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
+
+import { makeExecutableTempDir } from "@t3tools/shared/testing/executableTempDir";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
@@ -65,6 +66,11 @@ if ((process.env.AWS_SSM_START_SESSION_RESPONSE ?? "").includes("exit-3")) {
   grandchild.kill();
   process.exit(3);
 }
+if ((process.env.AWS_SSM_START_SESSION_RESPONSE ?? "").includes("exit-9")) {
+  console.error("no credentials for static-keys");
+  grandchild.kill();
+  process.exit(9);
+}
 console.log("READY");
 setInterval(() => {}, 1000);
 `;
@@ -82,6 +88,13 @@ const RecordSchema = Schema.Struct({
 });
 type Record = typeof RecordSchema.Type;
 const decodeRecord = Schema.decodeUnknownSync(RecordSchema);
+
+/**
+ * One real millisecond between two moves of the test clock. A real process needs real time: a
+ * pause paced by real time keeps the test clock from running ahead of a process that is slow to
+ * start, and makes a driven wait's budget real time rather than the speed of the file system.
+ */
+const realPause = TestClock.withLive(Effect.sleep("1 millis"));
 
 const alive = (pid: number): boolean => {
   try {
@@ -148,7 +161,7 @@ const awsState = (status: SessionStatus, signingIn = false): DesktopAwsState => 
       problem: null,
     },
   ],
-  outOfScope: [],
+  outOfScope: ["static-keys"],
   flow: signingIn ? { sessionId: "acme", step: "device-code", deviceCode: null } : null,
   problem: null,
 });
@@ -172,7 +185,7 @@ interface Options {
 }
 
 function setup(options: Options = {}) {
-  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ssm-service-"));
+  const directory = makeExecutableTempDir("ssm-service-");
   NodeFS.mkdirSync(NodePath.join(directory, "ssm"));
   const plugin = NodePath.join(directory, "ssm", "session-manager-plugin");
   NodeFS.writeFileSync(plugin, FAKE_PLUGIN, { mode: 0o755 });
@@ -204,6 +217,7 @@ function setup(options: Options = {}) {
       refresh: Effect.sync(() => aws),
       configure: Effect.void,
       subscribe: (listener) => Effect.sync(() => void listeners.push(listener)),
+      preferProbeProfiles: () => Effect.void,
       profileOf: () => Effect.succeed({ name: "acme-admin", region: "us-east-1" }),
       control: (action) =>
         Effect.sync(() => {
@@ -330,13 +344,7 @@ function setup(options: Options = {}) {
     const DRIVE_TICKS = 4000;
     const drive = Effect.forEach(
       Array.from({ length: DRIVE_TICKS }),
-      () =>
-        TestClock.adjust("5 millis").pipe(
-          // A file-system round trip paces the clock to the real process, with no timer of its own.
-          Effect.andThen(
-            Effect.promise(() => NodeFS.promises.stat(directory).catch(() => undefined)),
-          ),
-        ),
+      () => TestClock.adjust("5 millis").pipe(Effect.andThen(realPause)),
       { discard: true },
     ).pipe(
       Effect.andThen(
@@ -569,6 +577,48 @@ describe("#444/AC-4 a tunnel that ends on its own", () => {
           assert.equal(yield* ssm.heldOutputBytes, 0);
         }),
       ),
+  );
+});
+
+describe("#771/AC-4 #771/AC-5 a tunnel's expired login and a sign-in made outside the card", () => {
+  it.live("#771/AC-5 stands until a later probe finds the sign-in working", () =>
+    run({ initial: [portForward], startSessionId: "exit-3", probeAs: "outside" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(jobIs("api", "failed"));
+        const probedAt = (verifiedAt: string) => {
+          const next = awsState("valid");
+          return h
+            .emit({ ...next, sessions: next.sessions.map((e) => ({ ...e, verifiedAt })) })
+            .pipe(
+              Effect.andThen(ssm.getState),
+              Effect.map((state) => view(state, "api")),
+            );
+        };
+        const stale = yield* probedAt(at(0));
+        assert.equal(stale?.lastError?.reason, "sso-expired");
+        const fresh = yield* probedAt("2099-01-01T00:00:00.000Z");
+        assert.equal(fresh?.state, "down");
+        assert.isNull(fresh?.lastError);
+        assert.isFalse(fresh?.actions.loginAndStart);
+      }),
+    ),
+  );
+});
+
+describe("#771/AC-2 a tunnel's unmatched output", () => {
+  it.live("#771/AC-2 carries no name of a profile outside SSO", () =>
+    run({ initial: [portForward], startSessionId: "exit-9", probeAs: "outside" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(jobIs("api", "failed"));
+        assert.deepEqual(view(yield* ssm.getState, "api")?.lastError?.outputTail, [
+          "no credentials for <profile>",
+        ]);
+      }),
+    ),
   );
 });
 
@@ -1465,10 +1515,7 @@ const closeWithin = (scope: Scope.Closeable, seconds: number, tickMillis: number
     );
     const drive = Effect.forEach(
       Array.from({ length: Math.ceil((seconds * 1000) / tickMillis) }),
-      () =>
-        TestClock.adjust(tickMillis).pipe(
-          Effect.andThen(Effect.promise(() => NodeFS.promises.stat("/").catch(() => undefined))),
-        ),
+      () => TestClock.adjust(tickMillis).pipe(Effect.andThen(realPause)),
       { discard: true },
     ).pipe(Effect.andThen(Effect.die(new Error("the scope did not close within its limit"))));
     yield* Effect.raceFirst(Deferred.await(closed), drive);

@@ -10,7 +10,8 @@ import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { AwsSignInPanel } from "./AwsSignInPanel";
-import { DisabledReason } from "./ConnectionsParts";
+import { awsSessionPhrase, awsSessionWord, DisabledReason } from "./ConnectionsParts";
+import type { AwsSessionTime, AwsSessionWord } from "./connectionsView";
 import { SettingsSection } from "./settingsLayout";
 
 /** The account and role of a profile; a machine sends neither when the profile sets none. */
@@ -18,6 +19,9 @@ export interface MachineAwsAccount {
   readonly accountId?: string | undefined;
   readonly roleName?: string | undefined;
 }
+
+/** `not-checked` is what an environment that reports `unknown` can say; only this Mac knows why. */
+export type AwsSessionState = AwsSessionWord | "not-checked";
 
 /** How a sign-in ended without finishing; a canceled one is silent, so it has no value here. */
 export type MachineAwsSignInOutcome = "failed" | "refused" | "timed-out";
@@ -27,8 +31,9 @@ export type MachineAwsEntry =
       readonly kind: "session";
       readonly key: string;
       readonly row: MachineAwsRow;
-      /** The row's expiry already formatted by the state layer; `null` when the machine reports none. */
-      readonly expiresAtTime: string | null;
+      readonly state: AwsSessionState;
+      /** `null` when no time is known. */
+      readonly time: AwsSessionTime | null;
       /** The profiles of the session that carry an account and role to show. */
       readonly profiles?: ReadonlyArray<MachineAwsAccount> | undefined;
       /** Remaining time of the device code as `m:ss`, from the state layer's clock. */
@@ -69,12 +74,16 @@ type Translate = ReturnType<typeof useGT>;
 type SessionEntry = Extract<MachineAwsEntry, { readonly kind: "session" }>;
 type BadgeVariant = "warning" | "outline" | "info" | "error";
 
-const STATE_BADGE: Record<MachineAwsRow["state"], BadgeVariant> = {
+const STATE_BADGE: Record<AwsSessionState, BadgeVariant> = {
   valid: "outline",
   expiring: "warning",
   expired: "error",
-  never: "outline",
-  unknown: "outline",
+  "check-failed": "outline",
+  "signing-in": "info",
+  none: "outline",
+  unavailable: "outline",
+  removed: "outline",
+  "not-checked": "outline",
 };
 
 /** The Mac is worded by the screen; an environment carries its own name. */
@@ -93,25 +102,11 @@ function MachineCell({ machine }: { readonly machine: MachineAwsMachine }): Reac
   );
 }
 
-function StateBadge({ row }: { readonly row: MachineAwsRow }): ReactElement {
+function StateBadge({ state }: { readonly state: AwsSessionState }): ReactElement {
   const gt = useGT();
-  if (row.signingIn) {
-    return (
-      <Badge variant="info" size="sm">
-        {gt`Waiting for you`}
-      </Badge>
-    );
-  }
-  const labels: Record<MachineAwsRow["state"], string> = {
-    valid: gt`Valid`,
-    expiring: gt`Expiring`,
-    expired: gt({ context: "AWS session state, feminine" })`Expired`,
-    never: gt`No session`,
-    unknown: gt({ context: "AWS session state, feminine" })`Not checked`,
-  };
   return (
-    <Badge variant={STATE_BADGE[row.state]} size="sm">
-      {labels[row.state]}
+    <Badge variant={STATE_BADGE[state]} size="sm">
+      {awsSessionWord(state, gt)}
     </Badge>
   );
 }
@@ -139,11 +134,9 @@ function AccountCell({
   );
 }
 
-function ExpiryCell({ entry }: { readonly entry: SessionEntry }): ReactElement {
+function ExpiryCell({ time }: { readonly time: AwsSessionTime | null }): ReactElement {
   const gt = useGT();
-  const time = entry.expiresAtTime;
-  if (time === null) return <>-</>;
-  return <>{entry.row.state === "expired" ? gt`expired at ${{ time }}` : gt`until ${{ time }}`}</>;
+  return <>{time === null ? "-" : awsSessionPhrase(time, gt)}</>;
 }
 
 function SignInButton({
@@ -156,8 +149,8 @@ function SignInButton({
   const gt = useGT();
   const { row } = entry;
   if (row.signingIn) return null;
-  const again = row.state === "expired" || row.state === "expiring";
-  const primary = again || row.state === "never";
+  const again = entry.state === "expired" || entry.state === "expiring";
+  const primary = again || entry.state === "none";
   const reason = row.signInAvailable
     ? null
     : gt`This session cannot sign in from here. Sign in from the terminal of ${{ machine: machineName(row.machine, gt) }}.`;
@@ -289,10 +282,10 @@ function SessionRows({
           <AccountCell profiles={entry.profiles} />
         </TableCell>
         <TableCell className="whitespace-normal">
-          <StateBadge row={row} />
+          <StateBadge state={entry.state} />
         </TableCell>
         <TableCell className="whitespace-normal">
-          <ExpiryCell entry={entry} />
+          <ExpiryCell time={entry.time} />
         </TableCell>
         <TableCell className="whitespace-normal">
           <div className="flex items-center justify-end gap-2">

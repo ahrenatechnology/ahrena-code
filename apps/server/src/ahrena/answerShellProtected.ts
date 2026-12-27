@@ -3,6 +3,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous judgement inside a tool-call hook.
 import * as NodePath from "node:path";
 
+import { onlyPrints } from "./answerShellCode.ts";
 import { gitWritten } from "./answerShellGit.ts";
 import {
   ask,
@@ -64,6 +65,7 @@ const SEARCHES: Readonly<Record<string, { readonly runs: RegExp; readonly writes
 };
 
 function reads(program: string, args: Words): boolean {
+  if ((program === "sed" || program === "gsed") && onlyPrints(args)) return true;
   const search = Object.hasOwn(SEARCHES, program) ? SEARCHES[program] : undefined;
   if (search === undefined) return READS.has(program);
   return !args.some(

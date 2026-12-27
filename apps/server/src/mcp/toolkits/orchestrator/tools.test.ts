@@ -64,3 +64,16 @@ it("refuses a ahrena_thread_update whose fields do not fit its action", () => {
     Exit.isSuccess(decode({ action: "update_tags", tags: { add: ["a"], remove: ["b"] } })),
   ).toBe(true);
 });
+
+it("#805/AC-1 #800/AC-1 delegate_task takes a noCanonicalFit decision in place of an agentSelection", () => {
+  const tool = OrchestratorToolkit.tools.delegate_task;
+  const decode = Schema.decodeUnknownSync(tool.parametersSchema);
+  const noCanonicalFit = { competence: "tax law", reason: "No listed card covers tax law." };
+  expect(decode({ task: "Research", noCanonicalFit })).toMatchObject({ noCanonicalFit });
+  expect(decode({ task: "Research" })).not.toHaveProperty("noCanonicalFit");
+  expect(() => decode({ task: "Research", noCanonicalFit: { competence: "tax law" } })).toThrow();
+  const advertised = advertisedJsonSchema(tool) as {
+    readonly properties: Record<string, { readonly required?: ReadonlyArray<string> }>;
+  };
+  expect(advertised.properties.noCanonicalFit?.required).toEqual(["competence", "reason"]);
+});

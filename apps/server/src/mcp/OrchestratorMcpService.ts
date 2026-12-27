@@ -118,6 +118,7 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
@@ -1618,6 +1619,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
@@ -1630,6 +1632,28 @@ const make = Effect.gen(function* () {
   // A task in a linked environment is counted against Auto's handoff limit only after it has
   // launched there, so one thread's Auto delegations take turns from the check to the record.
   const autoHandoffLocks = yield* KeyedLock.make<ThreadId>();
+
+  // A competence names work done in one project, so only that project's own thread reads it:
+  // not a client with no thread, and not a thread a peer link started.
+  const repeatedAdHocCompetences = (
+    caller: OrchestrationV2ThreadProjection["thread"] | undefined,
+  ) =>
+    caller === undefined || caller.linkOrigin !== undefined
+      ? Effect.succeed([])
+      : projectionStore.listRepeatedAdHocCompetences(caller.projectId).pipe(
+          Effect.map((repeated) =>
+            repeated.map(({ competence, count, lastUsedAt }) => ({
+              competence,
+              uses: count,
+              lastUsedAt: DateTime.formatIso(lastUsedAt),
+            })),
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning("orchestrator_capabilities left out the ad hoc competences.", {
+              errorTag: error._tag,
+            }).pipe(Effect.as([])),
+          ),
+        );
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -3375,6 +3399,7 @@ const make = Effect.gen(function* () {
         cwd,
       );
       const inherited = parent?.thread.modelSelection;
+      const adHocCompetences = yield* repeatedAdHocCompetences(parent?.thread);
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       return {
@@ -3437,6 +3462,7 @@ const make = Effect.gen(function* () {
             constraints: [...constraints],
           };
         }),
+        ...(adHocCompetences.length === 0 ? {} : { adHocCompetences }),
         features: {
           appOwnedSubagents: true,
           asyncPolling: true,
@@ -4792,4 +4818,5 @@ export const layer: Layer.Layer<
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
+  | ProjectionStore.ProjectionStoreV2
 > = Layer.effect(OrchestratorMcpService, make);

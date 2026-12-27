@@ -1,4 +1,5 @@
 import { ChatGroupSyncState } from "./chatGroups.ts";
+import { ArgosRoundsRequestError, ArgosRoundsResetInput } from "./argosRounds.ts";
 import {
   MachineAwsConnector,
   MachineAwsSignInEnded,
@@ -761,6 +762,8 @@ export const WS_METHODS = {
   workflowsDraftDefinition: "workflows.draftDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
   workflowsGraph: "workflows.graph",
+
+  argosRoundsReset: "argosRounds.reset",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   agentActionsList: "agentActions.list",
@@ -2813,6 +2816,11 @@ const WsWorkflowsAnswerRpc = Rpc.make(WS_METHODS.workflowsAnswer, {
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsArgosRoundsResetRpc = Rpc.make(WS_METHODS.argosRoundsReset, {
+  payload: ArgosRoundsResetInput,
+  error: Schema.Union([ArgosRoundsRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsWorkflowsResumeRpc = Rpc.make(WS_METHODS.workflowsResume, {
   payload: WorkflowRunResumeInput,
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
@@ -3118,6 +3126,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsDraftDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsWorkflowsGraphRpc,
+  WsArgosRoundsResetRpc,
   WsScheduledTasksSubscribeRpc,
   WsAgentActionsListRpc,
   WsAgentActionsApplyRpc,

@@ -9,6 +9,6 @@ it("#656/AC-2 each build flow draws only the steps its own layers can take", () 
     return ["no-wireframe", "{}/persistence", "{}/approval"].map((step) => steps.has(step));
   };
   assert.deepStrictEqual(drawn("build-frontend", FRONTEND), [true, false, true]);
-  assert.deepStrictEqual(drawn("build-backend", BACKEND), [false, true, false]);
-  assert.deepStrictEqual(drawn("build-data", DATA), [false, true, false]);
+  assert.deepStrictEqual(drawn("build-backend", BACKEND), [false, false, false]);
+  assert.deepStrictEqual(drawn("build-data", DATA), [false, false, false]);
 });

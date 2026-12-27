@@ -235,7 +235,7 @@ const rowOf = (machine: string) => page.getByRole("row", { name: new RegExp(mach
 const time = (iso: string) => formatShortTimestamp(iso, DEFAULT_CLIENT_SETTINGS.timestampFormat);
 const stateCell = (machine: string, state: string) =>
   rowOf(machine).getByRole("cell", { name: state, exact: true });
-// A substring match: the cell words the time as `até {time}` or `expirou às {time}`.
+// A substring match: the cell words the time as `expira às {time}` or `expirou às {time}`.
 const expiryCell = (machine: string, iso: string) =>
   rowOf(machine).getByRole("cell", { name: time(iso), exact: false });
 

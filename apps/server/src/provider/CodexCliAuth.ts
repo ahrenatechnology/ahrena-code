@@ -77,7 +77,14 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
 
   const loginFailure = (message: string | null | undefined, cause: unknown) =>
     message && DEVICE_CODE_DISABLED.test(message)
-      ? failure("start", DEVICE_CODE_DISABLED_DETAIL, cause)
+      ? new ProviderSetupError({
+          instanceId: options.instanceId,
+          operation: "start",
+          detail: DEVICE_CODE_DISABLED_DETAIL,
+          cause,
+          reason: "deviceCodeDisabled",
+          alternativeMethodId: "apiKey",
+        })
       : failure("start", "Codex could not finish ChatGPT sign-in. Start again.", cause);
 
   const confirm = Effect.fnUntraced(function* (
@@ -106,7 +113,8 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     yield* client.handleServerNotification("account/login/completed", (notification) =>
       Queue.offer(completions, notification).pipe(Effect.asVoid),
     );
-    // Only a client on this machine (server mode) can reach the CLI's localhost callback.
+    // Only a client on this machine (server mode) can reach the CLI's localhost callback. No port
+    // forward replaces the device code: the CLI picks another port when 1455 is busy.
     const started = yield* client
       .request(
         "account/login/start",

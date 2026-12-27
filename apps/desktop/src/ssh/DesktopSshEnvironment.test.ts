@@ -117,6 +117,7 @@ function setup(options: {
         Effect.sync(() => {
           listeners.push(listener);
         }),
+      preferProbeProfiles: () => Effect.void,
       profileOf: () => Effect.succeed({ name: PROFILE, region: "us-east-1" }),
       control: (action) =>
         Effect.suspend(() => {

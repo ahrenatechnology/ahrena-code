@@ -2604,6 +2604,7 @@
   "06d3ece653f15dc6": "Doku",
   "df46d80683a60ebe": ["Gib auf der Anmeldeseite den Code ", ["code"], " ein."],
   "667cfc8bcb7590ba": "Anmeldeseite öffnen",
+  "21ed11c81a6d836a": "Anmeldelink kopieren",
   "f40361cc4c7c3dbf": "Erlauben und Anmeldelink anzeigen",
   "19c9f7874920b6af": "Terminal-Antwort",
   "589f0207741dde84": "Antwort senden",
@@ -3794,6 +3795,7 @@
     ["usage"],
     ", während dieser Rechner überlastet ist. Ihn zu stoppen hilft den übrigen."
   ],
+  "3dfea5720723bed0": "Der Thread konnte nicht fortgesetzt werden.",
   "3d6039f3e56f6448": "Warte auf Status des Hosts",
   "3b9a568cd929340c": [
     [
@@ -4804,6 +4806,33 @@
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Nutzung",
   "b43641ed4dc3539a": "Workflows",
+  "a875ca0320fde4a2": "ChatGPT-Konto",
+  "b611b8e928857dcf": "Mit deinem ChatGPT-Konto anmelden",
+  "36f4d3cf53a44a83": "Konto mit ChatGPT wechseln",
+  "a7998ebf931da699": "Anderes ChatGPT-Konto",
+  "d3fe158e3b38d793": "Mit einem anderen ChatGPT-Konto anmelden",
+  "433cdea565c4e015": "Zu einem anderen ChatGPT-Konto wechseln",
+  "ae8369471150d117": "Mit einem API-Schlüssel anmelden",
+  "8bb82d931601eb12": "Konto mit einem API-Schlüssel wechseln",
+  "9cb69f98e629df16": "Claude-Abonnement",
+  "1efd32586b91bf5d": "Mit deinem Claude-Abonnement anmelden",
+  "1299e5e66598fd5f": "Konto mit einem Claude-Abonnement wechseln",
+  "40cc96cd32ae8d1d": "Anthropic Console",
+  "1254fd345da59374": "Mit der Anthropic Console anmelden",
+  "4e9769ce916bc695": "Konto mit der Anthropic Console wechseln",
+  "4b5c5d3580308d43": "Single Sign-on",
+  "e4b414a0dd49341a": "Mit Single Sign-on anmelden",
+  "406214821657d816": "Konto mit Single Sign-on wechseln",
+  "cb86ccac662a6e74": "ChatGPT hat die Anmeldung per Gerätecode für dieses Konto abgelehnt. Aktiviere die Anmeldung per Gerätecode in den Sicherheitseinstellungen von ChatGPT und versuche es erneut.",
+  "d10bba0932d837cb": [
+    "ChatGPT hat die Anmeldung per Gerätecode für dieses Konto abgelehnt. Melde dich stattdessen mit ",
+    ["method"],
+    " an oder aktiviere die Anmeldung per Gerätecode in den Sicherheitseinstellungen von ChatGPT."
+  ],
+  "2a5148717b8d6446": [["method"], " verwenden"],
+  "293ec61af661ef32": "ChatGPT hat die Anmeldung per Gerätecode für dieses Konto abgelehnt. Melde dich stattdessen mit einem API-Schlüssel an oder aktiviere die Anmeldung per Gerätecode in den Sicherheitseinstellungen von ChatGPT.",
+  "bf39449557e29fba": "API-Schlüssel verwenden",
+  "f729e786a960284c": "ChatGPT hat die Anmeldung per Gerätecode für dieses Konto abgelehnt. Verwende die andere hier angebotene Anmeldeoption oder aktiviere die Anmeldung per Gerätecode in den Sicherheitseinstellungen von ChatGPT.",
   "a4656c0da1840e7b": [
     ["names"],
     " erfordert ",
@@ -8302,6 +8331,55 @@
   "dd07bcf545851ad4": "Feedback konnte nicht an OpenAI gesendet werden",
   "b194c0c461e28712": ["Feedback an OpenAI gesendet.\n\nThread-ID: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Feedback konnte nicht an OpenAI gesendet werden.\n\n", ["errorMessage"]],
+  "93dc9cb609f6b3c3": "Eine frühere Ahrena-Code-Sitzung hält diese Unterhaltung noch.",
+  "dcf66252d3296e5f": "Mit „Hier fortsetzen“ machen Sie in dieser Sitzung weiter, sobald jene Sitzung beendet ist.",
+  "d5ab468494d4c9a9": "Sie können hier fortfahren, sobald jene Sitzung beendet ist.",
+  "83512cec194074c3": [
+    "Eine frühere Ahrena-Code-Sitzung hält diese Unterhaltung noch, seit etwa ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "Ein externer Client, die ChatGPT-Desktop-App, hält diese Unterhaltung.",
+  "f035561e7631cb42": [
+    "Ein externer Client, die ChatGPT-Desktop-App, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "Ein externer Client, die Codex-App, hält diese Unterhaltung.",
+  "11b9f2f7e2f022ae": [
+    "Ein externer Client, die Codex-App, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "Ein externer Client, die Codex-CLI, hält diese Unterhaltung.",
+  "ddd5212b19d5a50f": [
+    "Ein externer Client, die Codex-CLI, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "Ein externer Client, eine Editor-Erweiterung, hält diese Unterhaltung.",
+  "a29f6a0115797a69": [
+    "Ein externer Client, eine Editor-Erweiterung, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "c855d0e59c93085b": "Ein anderer Codex-Prozess hält diese Unterhaltung.",
+  "6136cd1a4367ef85": [
+    "Ein anderer Codex-Prozess hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "c9fa874acaf14d89": "Ahrena Code hat diese Unterhaltung noch geöffnet",
+  "c61217fe891cce63": "Beenden Sie die ChatGPT-App",
+  "cdab65ebc34e6fd0": "Beenden Sie die Codex-App",
+  "a9580b14aef0a353": "Schließen Sie die Codex-CLI",
+  "695403d6ea9fc54e": "Schließen Sie die Editor-Erweiterung",
+  "ed8c26ac332149fc": "Schließen Sie den anderen Codex-Client",
+  "c8a2dfd04711551a": ["Prozess ", ["name"], "."],
+  "d99510b078ef97a6": ["Prozess ", ["name"], " (PID ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Prozess mit PID ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Nur die Engine zu beenden hilft nicht, weil die App sie neu startet.",
+  "11f259fdf40f66ce": "Hier fortsetzen",
   "7c3356f5c9b20257": "<1 Min.",
   "99176868269d7231": "Mehr",
   "9d8419ae066f8832": "Neu anordnen",
@@ -12397,6 +12475,7 @@
   "0f76020eb2fe072e": ["Bei ", ["provider"], " anmelden"],
   "6807a49afa0a3a1a": "Anmelden mit",
   "ee2a86b9e8fc959c": ["Mit ", ["provider"], " verbinden"],
+  "d1ed830af3585884": "Der Anmeldelink konnte nicht kopiert werden.",
   "f40cc9d7837350f8": "Blendet die Konto-E-Mail aus",
   "0adc7b8dee7ac46e": "Zeigt die Konto-E-Mail an",
   "16bc6f6dc21e6167": "Wähle eine verbundene Umgebung.",

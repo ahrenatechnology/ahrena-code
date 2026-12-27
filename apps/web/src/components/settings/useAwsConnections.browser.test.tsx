@@ -8,7 +8,7 @@ import {
 import { useEffect } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { act, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { toastManager } from "../ui/toast";
 import type { AwsSectionActions, AwsSectionView } from "./connectionsView";
@@ -173,6 +173,27 @@ describe("useAwsConnections device-code countdown", () => {
     await using second = await mount();
     await vi.waitFor(() => expect(second.hooked.view).not.toBeNull());
     expect(firstSession(second.hooked).state).toMatchObject({ codeRemaining: "1:30" });
+  });
+});
+
+describe("useAwsConnections session end", () => {
+  // The desktop looks at a stopped card only on its own slow tick, and after a sleep not until asked.
+  it("asks the desktop to look again once as the end nears, and once when it passes", async () => {
+    using _timers = fakeTimers();
+    vi.setSystemTime(Date.parse("2026-12-19T14:00:00.000Z"));
+    using desktop = installDesktop(
+      awsState({
+        sessions: [entry({ status: "valid", expiresAt: "2026-12-19T14:16:00.000Z" })],
+      }),
+    );
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(desktop.controlAws).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(180_000));
+    expect(desktop.controlAws).toHaveBeenCalledExactlyOnceWith({ action: "import" });
+    await act(() => vi.advanceTimersByTimeAsync(900_000));
+    expect(desktop.controlAws.mock.calls).toEqual([[{ action: "import" }], [{ action: "import" }]]);
   });
 });
 

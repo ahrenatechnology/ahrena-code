@@ -8,6 +8,12 @@ import {
   ProviderRequestKind,
 } from "@t3tools/contracts";
 import { HEAVY_TASK_ROLES, type HeavyRunRow } from "./HeavyRunGate.ts";
+import {
+  competenceKey,
+  repeatedCompetences,
+  type RepeatedCompetence,
+} from "../ahrena/adHocDelegation.ts";
+import { AD_HOC_TASK_CONDITION } from "./adHocTaskCondition.ts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -102,6 +108,7 @@ import {
   NodeId,
   ProjectId,
   ProviderInstanceId,
+  NoCanonicalFit,
 } from "@t3tools/contracts";
 import {
   createOrchestrationV2TurnItemVisibility,
@@ -788,6 +795,9 @@ export interface ProjectionStoreV2Shape {
   readonly listAppOwnedChildThreadIds: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
+  readonly listRepeatedAdHocCompetences: (
+    projectId: ProjectId,
+  ) => Effect.Effect<ReadonlyArray<RepeatedCompetence>, ProjectionStoreV2Error>;
   /** The thread that delegated this app-owned task. */
   readonly findAppOwnedTaskThreadId: (
     taskId: NodeId,
@@ -2931,6 +2941,27 @@ const isInlineWorkOutput = (payloadJson: string) => {
 };
 
 type ProjectionStoreServices = SqlClient.SqlClient | Digest.Digest;
+
+const AdHocUseRow = Schema.Struct({
+  childId: Schema.String,
+  noCanonicalFit: Schema.fromJsonString(NoCanonicalFit),
+  usedAt: Schema.DateTimeUtcFromString,
+});
+const decodeAdHocUseRows = Schema.decodeUnknownEffect(Schema.Array(AdHocUseRow));
+
+function latestUseAcrossSpellingsPerChild(uses: ReadonlyArray<typeof AdHocUseRow.Type>) {
+  const oldestFirst = uses.toSorted(
+    (left, right) => left.usedAt.epochMilliseconds - right.usedAt.epochMilliseconds,
+  );
+  return [
+    ...new Map(
+      oldestFirst.map((use) => [
+        JSON.stringify([use.childId, competenceKey(use.noCanonicalFit.competence)]),
+        use,
+      ]),
+    ).values(),
+  ];
+}
 
 export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreServices> = Layer.effect(
   ProjectionStoreV2,
@@ -13395,6 +13426,42 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError(shellSnapshotReadError),
     );
 
+    const listRepeatedAdHocCompetences = Effect.fn("ProjectionStore.listRepeatedAdHocCompetences")(
+      function* (projectId: ProjectId) {
+        const threadIsLiveAndWrittenByOwnUsers = sql`
+          thread.deleted_at IS NULL
+          AND json_extract(thread.payload_json, '$.linkOrigin') IS NULL
+        `;
+        const rowsWithFollowUpsCollapsed = yield* sql`
+          SELECT
+            COALESCE(child_thread_id, subagent_id) AS "childId",
+            json_extract(payload_json, '$.noCanonicalFit') AS "noCanonicalFit",
+            MAX(COALESCE(started_at, updated_at)) AS "usedAt"
+          FROM orchestration_v2_projection_subagents AS task
+            INDEXED BY orchestration_v2_projection_subagents_ad_hoc_idx
+          WHERE ${sql.unsafe(AD_HOC_TASK_CONDITION)}
+            AND EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_threads AS thread
+              WHERE thread.thread_id = task.thread_id
+                AND thread.project_id = ${projectId}
+                AND ${threadIsLiveAndWrittenByOwnUsers}
+            )
+          GROUP BY
+            COALESCE(child_thread_id, subagent_id),
+            json_extract(payload_json, '$.noCanonicalFit.competence')
+        `;
+        const uses = yield* decodeAdHocUseRows(rowsWithFollowUpsCollapsed);
+        return repeatedCompetences(
+          latestUseAcrossSpellingsPerChild(uses).map(({ noCanonicalFit, usedAt }) => ({
+            noCanonicalFit,
+            startedAt: usedAt,
+            updatedAt: usedAt,
+          })),
+        );
+      },
+      Effect.mapError(shellSnapshotReadError),
+    );
+
     const findAppOwnedTaskThreadId: ProjectionStoreV2Shape["findAppOwnedTaskThreadId"] = (taskId) =>
       sql<{ readonly thread_id: string }>`SELECT thread_id
         FROM orchestration_v2_projection_subagents
@@ -13781,6 +13848,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getRunCount: readOnReader(getRunCount),
       listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
       findAppOwnedTaskThreadId: readOnReader(findAppOwnedTaskThreadId),
+      listRepeatedAdHocCompetences: readOnReader(listRepeatedAdHocCompetences),
       listLiveNestedThreads: readOnReader(listLiveNestedThreads),
       hasPendingDelegatedCompletion: readOnReader(hasPendingDelegatedCompletion),
       getNextTurnItemOrdinal: readOnReader(getNextTurnItemOrdinal),

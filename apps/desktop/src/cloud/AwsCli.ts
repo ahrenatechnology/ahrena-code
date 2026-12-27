@@ -183,13 +183,18 @@ export const classifyProbe = (result: CliResult): AwsProbe => {
   return { result: expired ? "expired" : "unknown", accountId: null };
 };
 
-/** What the row shows: the probe says whether it works, the cache file whether it ever did. */
+/**
+ * What the row shows: the probe says whether it works, the cache file whether it ever did and, when
+ * the probe could not tell, whether its token's end has passed.
+ */
 export const sessionStateOf = (
   probe: AwsProbeResult | null,
   hasCache: boolean,
+  cacheEnded = false,
 ): "valid" | "expired" | "never" | "unknown" => {
   if (probe === "ok") return "valid";
   if (probe === "expired") return hasCache ? "expired" : "never";
+  if (hasCache && cacheEnded) return "expired";
   if (probe === "unknown") return "unknown";
   return hasCache ? "unknown" : "never";
 };

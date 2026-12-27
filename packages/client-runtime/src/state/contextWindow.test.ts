@@ -1,9 +1,13 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  MessageId,
+  NodeId,
+  PROVIDER_THREAD_IN_USE_FAILURE_CODE,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
+  TurnItemId,
   type ServerProvider,
   type ServerSettings,
   type ThreadTokenUsageSnapshot,
@@ -253,5 +257,64 @@ describe("deriveLatestContextWindowSnapshot breakdown", () => {
     );
     expect(live?.contextBreakdown ?? null).toBeNull();
     expect(stored?.contextBreakdown ?? null).toBeNull();
+  });
+});
+
+describe("compactBeforeSendTokens on a thread in use", () => {
+  it("#814/AC-2 compacts nothing ahead of a message while another client holds the thread", () => {
+    const input = sendInput();
+    const runId = RunId.make("run-in-use");
+    const rootNodeId = NodeId.make("node-in-use");
+    const at = DateTime.makeUnsafe(lastTurnAt);
+    const run = {
+      id: runId,
+      threadId: input.projection.thread.id,
+      ordinal: 99,
+      providerInstanceId: claude,
+      modelSelection: input.selection,
+      providerThreadId: null,
+      userMessageId: MessageId.make("message-in-use"),
+      rootNodeId,
+      activeAttemptId: null,
+      status: "failed" as const,
+      requestedAt: at,
+      startedAt: at,
+      completedAt: at,
+      checkpointId: null,
+      contextHandoffId: null,
+    };
+    const failure = {
+      id: TurnItemId.make("error-in-use"),
+      threadId: input.projection.thread.id,
+      runId,
+      nodeId: rootNodeId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      type: "error" as const,
+      status: "failed" as const,
+      title: "Provider turn failed to start",
+      startedAt: at,
+      completedAt: at,
+      updatedAt: at,
+      failure: {
+        class: "provider_error" as const,
+        message: "In use",
+        code: PROVIDER_THREAD_IN_USE_FAILURE_CODE,
+        retryable: null,
+      },
+    };
+    expect(
+      compactBeforeSendTokens({
+        ...input,
+        projection: {
+          ...input.projection,
+          runs: [run],
+          turnItems: [failure],
+        },
+      }),
+    ).toBeNull();
   });
 });

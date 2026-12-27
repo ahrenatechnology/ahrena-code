@@ -8,6 +8,7 @@ import type {
   OrchestrationV2HistoricalMessage,
 } from "@t3tools/contracts";
 import {
+  OrchestrationV2ProviderThreadHolder,
   type AgentFeedbackMode,
   ChatAttachment,
   CheckpointId,
@@ -375,6 +376,7 @@ export class ProviderAdapterThreadInUseError extends Schema.TaggedError<Provider
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
     detail: Schema.String,
+    holder: Schema.optional(OrchestrationV2ProviderThreadHolder),
     cause: Schema.Defect(),
   },
 ) {

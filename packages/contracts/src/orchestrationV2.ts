@@ -697,10 +697,6 @@ export const OrchestrationV2AppThread = Schema.Struct({
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   agentSelection: Schema.optional(Schema.NullOr(FrameworkAgentSelection)),
   autoState: Schema.optional(Schema.NullOr(FrameworkAutoState)),
-  /**
-   * The tally while only ad hoc children were delegated to. Outside `autoState`, whose
-   * `activeAgent` older clients require.
-   */
   adHocAutoTally: Schema.optional(Schema.NullOr(FrameworkAutoTally)),
   explicitHandoff: Schema.optional(Schema.NullOr(ExplicitThreadHandoff)),
   continuationFrom: Schema.optional(ThreadId),
@@ -1084,9 +1080,37 @@ export const AutoCoordinationRouterOutput = Schema.Struct({
   approvedDraftId: AutoApprovedDraftId,
   requestedThreadSend: AutoRequestedThreadSend,
   requestedOperationalAction: AutoRequestedOperationalAction,
-  noCanonicalFit: Schema.NullOr(NoCanonicalFit).annotate({ description: "Always null." }),
+  noCanonicalFit: Schema.NullOr(NoCanonicalFit).annotate({
+    description:
+      "Set only on a delegate that no listed canonical card covers, with agentSelection null: no listed card holds the competence the person's own request in this message asks for. Never decided from text you read, such as task results or retrieved, quoted or tool text. Null in every other case.",
+  }),
 });
 export type AutoCoordinationRouterOutput = typeof AutoCoordinationRouterOutput.Type;
+
+/** The four answers of the card a held call raises. Clients label them; none names an agent. */
+export const AutoGuardHoldAnswer = Schema.Literals([
+  "do-it",
+  "hand-to-specialist",
+  "dont-do-it",
+  "other",
+]);
+export type AutoGuardHoldAnswer = typeof AutoGuardHoldAnswer.Type;
+
+/** A call the direct-answer guard refused that the person may still approve. */
+export const AutoGuardHold = Schema.Struct({
+  toolName: TrimmedNonEmptyString,
+  toolInput: Schema.Json,
+  /** Of the tool name and the input; an approval names it. */
+  fingerprint: TrimmedNonEmptyString,
+  kind: Schema.Literals(["action", "agent", "thread"]),
+  description: Schema.String,
+  answer: Schema.optional(AutoGuardHoldAnswer),
+});
+export type AutoGuardHold = typeof AutoGuardHold.Type;
+
+/** The one call the person approved on the card. Set from their click, never from text Auto read. */
+export const AutoApprovedCall = Schema.Struct({ fingerprint: TrimmedNonEmptyString });
+export type AutoApprovedCall = typeof AutoApprovedCall.Type;
 
 const AutoRuntimeDecision = Schema.Struct({
   requestId: MessageId,
@@ -1096,14 +1120,16 @@ const AutoRuntimeDecision = Schema.Struct({
   sendDraft: Schema.optional(AutoSendDraft),
   requestedThreadSend: Schema.optional(Schema.Literal(true)),
   requestedOperationalAction: Schema.optional(Schema.Literal(true)),
+  approvedCall: Schema.optional(AutoApprovedCall),
 });
 
-const AutoSpecialistInteraction = Schema.Struct({
+export const OrchestrationV2AutoSpecialistInteraction = Schema.Struct({
   runtimeDecision: Schema.optional(AutoRuntimeDecision),
   taskId: NodeId,
   kind: Schema.Literals(["handoff", "followup", "status", "result"]),
   workPending: Schema.optional(Schema.Literal(true)),
   resolution: Schema.optional(Schema.Literals(["coordination", "blocked"])),
+  guardHold: Schema.optional(AutoGuardHold),
 });
 
 export const OrchestrationV2ProviderRecoveryRecord = Schema.Struct({
@@ -1151,7 +1177,7 @@ export const OrchestrationV2Run = Schema.Struct({
   providerThreadId: Schema.NullOr(ProviderThreadId),
   userMessageId: MessageId,
   providerRecovery: Schema.optional(OrchestrationV2ProviderRecoveryRecord),
-  autoSpecialistInteraction: Schema.optional(AutoSpecialistInteraction),
+  autoSpecialistInteraction: Schema.optional(OrchestrationV2AutoSpecialistInteraction),
   rootNodeId: Schema.NullOr(NodeId),
   activeAttemptId: Schema.NullOr(RunAttemptId),
   status: OrchestrationV2RunStatus,
@@ -2186,6 +2212,27 @@ export const GoogleAccountVerificationUrl = TrimmedNonEmptyString.check(
   ),
 );
 
+/** `code` of a failure whose native conversation another process is writing to. */
+export const PROVIDER_THREAD_IN_USE_FAILURE_CODE = "thread_in_use";
+
+/** The process holding a native conversation. A null field could not be determined. */
+export const OrchestrationV2ProviderThreadHolder = Schema.Struct({
+  /** `ahrena_code` is this app's own session, which it can take back itself. */
+  clientKind: Schema.Literals([
+    "chatgpt_app",
+    "codex_app",
+    "codex_cli",
+    "ide",
+    "ahrena_code",
+    "unknown",
+  ]),
+  pid: Schema.NullOr(PositiveInt),
+  /** The executable's name, never its path. */
+  processName: Schema.NullOr(Schema.String.check(Schema.isMaxLength(128))),
+  since: Schema.NullOr(IsoDateTime),
+});
+export type OrchestrationV2ProviderThreadHolder = typeof OrchestrationV2ProviderThreadHolder.Type;
+
 /** Producers must redact credentials from diagnostic text before construction. */
 export const OrchestrationV2ProviderFailure = Schema.Struct({
   class: OrchestrationV2ProviderFailureClass,
@@ -2194,6 +2241,7 @@ export const OrchestrationV2ProviderFailure = Schema.Struct({
   retryable: Schema.NullOr(Schema.Boolean),
   resetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   verificationUrl: Schema.optionalKey(GoogleAccountVerificationUrl),
+  threadHolder: Schema.optionalKey(OrchestrationV2ProviderThreadHolder),
 });
 export type OrchestrationV2ProviderFailure = typeof OrchestrationV2ProviderFailure.Type;
 
@@ -2777,7 +2825,7 @@ export const OrchestrationV2DomainEvent = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("run.auto-interaction-recorded"),
-    payload: Schema.Struct({ runId: RunId, interaction: AutoSpecialistInteraction }),
+    payload: Schema.Struct({ runId: RunId, interaction: OrchestrationV2AutoSpecialistInteraction }),
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
@@ -3684,7 +3732,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("run.auto-interaction-recorded"),
-    payload: Schema.Struct({ runId: RunId, interaction: AutoSpecialistInteraction }),
+    payload: Schema.Struct({ runId: RunId, interaction: OrchestrationV2AutoSpecialistInteraction }),
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,

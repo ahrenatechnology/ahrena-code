@@ -50,6 +50,7 @@ import {
   ThreadId,
   DEFAULT_FRAMEWORK_AGENT,
   ATHENA_FRAMEWORK_AGENT,
+  FRAMEWORK_REVISION,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -98,6 +99,7 @@ import { TerminalToolkit } from "../../mcp/toolkits/terminal/tools.ts";
 import { HomeWidgetToolkit } from "../../mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
+import { ArgosRoundsToolkit } from "../../mcp/toolkits/argosRounds/tools.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../mcp/toolkits/feedback/tools.ts";
@@ -1286,6 +1288,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
   // Every toolkit the server registers, by folder. A new toolkit folder fails here until it joins the list.
   const ahrenaToolkits = () => {
     const toolkits = {
+      argosRounds: ArgosRoundsToolkit,
       attachment: AttachmentToolkit,
       device: DeviceToolkit,
       environment: EnvironmentToolkit,
@@ -12159,3 +12162,24 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
     );
   });
 });
+
+/** A sentence only Apollo's pinned source carries, so the role is its own instructions. */
+const APOLLO_BODY = "You are the backend executor. You take one backend plan and write it yourself";
+
+it.effect("#704/AC-9 Claude Code is given the selected agent's canonical instructions", () =>
+  Effect.gen(function* () {
+    const h = yield* makeClaudeHarness();
+    yield* h.startTurn("Build the plan.", {
+      appThread: {
+        agentSelection: {
+          id: "ahrena-engineering-backend:apollo",
+          revision: FRAMEWORK_REVISION,
+        },
+      },
+    });
+    const { append } = h.claude.latestOptions()!.systemPrompt as { readonly append: string };
+    assert.include(append, `## Active Ahrena role: apollo`);
+    assert.include(append, FRAMEWORK_REVISION);
+    assert.include(append, APOLLO_BODY);
+  }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+);

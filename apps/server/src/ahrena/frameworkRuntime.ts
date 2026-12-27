@@ -14,7 +14,7 @@ import {
 import { FRAMEWORK_BUNDLE, FRAMEWORK_BUNDLE_SHA256 } from "./frameworkBundle.ts";
 
 const installations = new Map<string, Promise<string>>();
-function unpack(): Record<string, string> {
+export function unpack(): Record<string, string> {
   const raw = NodeZlib.gunzipSync(Buffer.from(FRAMEWORK_BUNDLE, "base64"));
   if (NodeCrypto.createHash("sha256").update(raw).digest("hex") !== FRAMEWORK_BUNDLE_SHA256)
     throw new Error("Framework bundle integrity check failed");

@@ -25,6 +25,7 @@ import {
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
 import type { useMissingWorkspace } from "./useThreadWorkspace";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
+import { ThreadInUseCard } from "./ThreadInUseCard";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
 import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
@@ -2060,6 +2061,13 @@ function ThreadDetailBody(
                     >
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
+                    <ThreadInUseCard
+                      // A retry still pending on one failed run must not disable the next one's.
+                      key={`in-use:${props.selectedThread.latestRun?.runId}`}
+                      thread={props.selectedThread}
+                      environmentId={props.environmentId}
+                      canOperate={props.canOperateThread}
+                    />
                     <UsageLimitRecoveryCard
                       key={props.selectedThread.latestRun?.runId}
                       thread={props.selectedThread}
