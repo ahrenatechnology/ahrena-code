@@ -1015,6 +1015,79 @@ it.effect.each(["save", "restore"] as const)(
     }),
 );
 
+it.effect.each([
+  ["#864/AC-1", "applied"],
+  ["#864/AC-2", "rolled_back"],
+] as const)("%s reconciles a late save with the running process (%s)", ([, expected]) =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    const daily = {
+      localEmbeddings: false,
+      semanticDedup: false,
+      coldCompression: true,
+      observationRetentionDays: null,
+      maintenance: "daily",
+    } as const;
+    const weekly = { ...daily, maintenance: "weekly" } as const;
+    type Preferences = import("./OwnedMemoryPreferences.ts").OwnedMemoryPreferences;
+    let saved: Preferences = daily;
+    let finish: (() => void) | undefined;
+    const save = Effect.effectify(
+      (value: Preferences, callback: (error: Error | null, previous?: Preferences) => void) => {
+        const commit = () => {
+          const previous = saved;
+          saved = value;
+          callback(null, previous);
+        };
+        if (finish) commit();
+        else finish = commit;
+      },
+    );
+    const store = Memory.Storage.of({
+      ...f.storage,
+      preferences: {
+        load: Effect.sync(() => saved),
+        save: (value) => save(value).pipe(Effect.mapError(() => "storage_unavailable" as const)),
+      },
+    });
+    let failWeekly = expected === "rolled_back";
+    const runtime = Memory.Runtime.of({
+      start: (input) => {
+        if (failWeekly && input.preferences?.maintenance === "weekly") {
+          failWeekly = false;
+          return f.failure("start_failed").start(input);
+        }
+        return f.runtime.start(input);
+      },
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* Memory.OwnedMemory;
+      yield* drain;
+      const changing = yield* Effect.forkChild(service.configure(weekly));
+      yield* drain;
+      yield* TestClock.adjust("6 seconds");
+      assert.strictEqual((yield* Fiber.join(changing)).status, "unavailable");
+      finish?.();
+      yield* drain;
+      assert.deepStrictEqual(saved, weekly);
+      assert.deepStrictEqual(f.launches.at(-1)?.preferences, daily);
+
+      assert.strictEqual((yield* service.configure(weekly)).status, expected);
+      if (expected === "rolled_back") {
+        assert.deepStrictEqual(f.launches.at(-2)?.preferences, weekly);
+        assert.deepStrictEqual(saved, daily);
+        assert.deepStrictEqual(f.launches.at(-1)?.preferences, daily);
+        assert.strictEqual((yield* service.configure(weekly)).status, "applied");
+      }
+      assert.deepStrictEqual(saved, weekly);
+      assert.deepStrictEqual(f.launches.at(-1)?.preferences, weekly);
+      const count = f.launches.length;
+      assert.strictEqual((yield* service.configure(weekly)).status, "applied");
+      assert.strictEqual(f.launches.length, count);
+    }).pipe(Effect.provide(f.build(runtime, store)));
+  }),
+);
+
 it.effect("#795/AC-2 waits for a legacy mode migration before disabling", () =>
   Effect.gen(function* () {
     const f = yield* fixture();

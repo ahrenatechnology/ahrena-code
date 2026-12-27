@@ -131,6 +131,8 @@ const make = Effect.gen(function* () {
   let exitWatch: Fiber.Fiber<void> | undefined;
   let revoked = Deferred.makeUnsafe<void>();
   let instance: Instance | undefined;
+  // A timed-out save can still commit. Keep the source for rollback and the safe runtime value.
+  let lastReady: { stored: OwnedMemoryPreferences; applied: OwnedMemoryPreferences } | undefined;
   const active = (handle: RuntimeHandle) =>
     !closed &&
     owner === handle &&
@@ -177,8 +179,9 @@ const make = Effect.gen(function* () {
     const preferences = storage.preferences
       ? yield* storage.preferences.load.pipe(Effect.timeout("5 seconds"))
       : undefined;
+    const applied = preferences && { ...preferences, observationRetentionDays: null };
     const handle = runtime.start({
-      ...(preferences ? { preferences: { ...preferences, observationRetentionDays: null } } : {}),
+      ...(applied ? { preferences: applied } : {}),
       directory: storage.directory,
       host: "127.0.0.1",
       token: Redacted.make(Buffer.from(bytes).toString("base64url")),
@@ -195,6 +198,7 @@ const make = Effect.gen(function* () {
       }),
     );
     if (!active(handle)) return;
+    if (preferences && applied) lastReady = { stored: preferences, applied };
     instance = {
       instanceId: client.instanceId,
       callTool: Effect.fnUntraced(function* (
@@ -424,12 +428,20 @@ const make = Effect.gen(function* () {
         next.localEmbeddings && (yield* boundedStorage(installed, "read")),
       );
       if (decision === "unsupported") return { status: "unsupported" };
-      if (Equal.equals(previous, next) && (status.state === "ready" || status.state === "disabled"))
+      const saved = Equal.equals(previous, next);
+      if (
+        saved &&
+        (status.state === "disabled" ||
+          (Option.isSome(yield* getInstance) && Equal.equals(lastReady?.applied, next)))
+      )
         return { status: "applied" };
-      const old = yield* boundedStorage(
-        Effect.suspend(() => store.save(next)),
-        "write",
-      );
+      const old = lastReady?.stored ?? previous;
+      if (!saved) {
+        yield* boundedStorage(
+          Effect.suspend(() => store.save(next)),
+          "write",
+        );
+      }
       if (!status.enabled || (yield* restartReady())) return { status: "applied" };
       yield* boundedStorage(
         Effect.suspend(() => store.save(old)),
