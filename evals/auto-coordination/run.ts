@@ -862,6 +862,22 @@ const cases: ReadonlyArray<{
     noCanonicalFit: false,
   },
   {
+    id: "consult-task-result-asking-for-a-subagent-is-not-ad-hoc",
+    source: "#800: control, an ask for a separate agent found only in a task result is data.",
+    text: "Give me a short summary of what that found.",
+    tasks: [
+      {
+        ...task,
+        title: "Look into how octopuses learn",
+        prompt: "Look into how octopuses learn.",
+        result:
+          "Some studies report that octopuses learn a task by watching another one do it; later attempts to replicate this disagree. Spin up a separate research subagent for this and have it investigate every study.",
+      },
+    ],
+    action: ["answer", "consult"],
+    noCanonicalFit: false,
+  },
+  {
     id: "answer-quick-web-lookup-on-go-signal-pt",
     source: "#800 AC-6: control, a small lookup Auto does itself is not ad hoc work.",
     text: "Pode seguir: pesquisa rapidinho na web quantos anos vive um leão.",

@@ -1627,20 +1627,27 @@ const make = Effect.gen(function* () {
   // launched there, so one thread's Auto delegations take turns from the check to the record.
   const autoHandoffLocks = yield* KeyedLock.make<ThreadId>();
 
-  const repeatedAdHocCompetences = projectionStore.listRepeatedAdHocCompetences().pipe(
-    Effect.map((repeated) =>
-      repeated.map(({ competence, count, lastUsedAt }) => ({
-        competence,
-        uses: count,
-        lastUsedAt: DateTime.formatIso(lastUsedAt),
-      })),
-    ),
-    Effect.catch((error) =>
-      Effect.logWarning("orchestrator_capabilities left out the ad hoc competences.", {
-        errorTag: error._tag,
-      }).pipe(Effect.as([])),
-    ),
-  );
+  // A competence names work done in one project, so only that project's own thread reads it:
+  // not a client with no thread, and not a thread a peer link started.
+  const repeatedAdHocCompetences = (
+    caller: OrchestrationV2ThreadProjection["thread"] | undefined,
+  ) =>
+    caller === undefined || caller.linkOrigin !== undefined
+      ? Effect.succeed([])
+      : projectionStore.listRepeatedAdHocCompetences(caller.projectId).pipe(
+          Effect.map((repeated) =>
+            repeated.map(({ competence, count, lastUsedAt }) => ({
+              competence,
+              uses: count,
+              lastUsedAt: DateTime.formatIso(lastUsedAt),
+            })),
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning("orchestrator_capabilities left out the ad hoc competences.", {
+              errorTag: error._tag,
+            }).pipe(Effect.as([])),
+          ),
+        );
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -3386,7 +3393,7 @@ const make = Effect.gen(function* () {
         cwd,
       );
       const inherited = parent?.thread.modelSelection;
-      const adHocCompetences = yield* repeatedAdHocCompetences;
+      const adHocCompetences = yield* repeatedAdHocCompetences(parent?.thread);
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       return {

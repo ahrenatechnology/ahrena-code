@@ -2689,10 +2689,17 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
 
     const capabilitiesWithCompetences = (
       listRepeatedAdHocCompetences: ProjectionStore.ProjectionStoreV2["Service"]["listRepeatedAdHocCompetences"],
+      {
+        caller = scope,
+        records = parentProjection([]),
+      }: {
+        readonly caller?: McpInvocationScope;
+        readonly records?: OrchestrationV2ThreadProjection;
+      } = {},
     ) =>
       Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        return yield* service.capabilities(scope);
+        return yield* service.capabilities(caller);
       }).pipe(
         Effect.provide(
           layerOrchestratorMcp({
@@ -2703,11 +2710,59 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             wrapThreads: (real) =>
               ThreadManagementService.ThreadManagementService.of({
                 ...real,
-                getThreadRecords: () => Effect.succeed(parentProjection([])),
+                getThreadRecords: () => Effect.succeed(records),
               }),
           }),
         ),
       );
+
+    const competencesByProject: ProjectionStore.ProjectionStoreV2["Service"]["listRepeatedAdHocCompetences"] =
+      (requested) =>
+        Effect.succeed(
+          [requested === projectId ? "Tax law" : "Another project's skill"].map((competence) => ({
+            key: competence.toLowerCase(),
+            competence,
+            count: 2,
+            lastUsedAt: DateTime.makeUnsafe("2026-12-20T10:00:00Z"),
+          })),
+        );
+
+    it.effect("#805/AC-5 #800/AC-5 lists only the calling thread's project competences", () =>
+      Effect.gen(function* () {
+        const capabilities = yield* capabilitiesWithCompetences(competencesByProject);
+        assert.deepEqual(
+          capabilities.adHocCompetences?.map((entry) => entry.competence),
+          ["Tax law"],
+        );
+      }),
+    );
+
+    it.effect("#805/AC-5 #800/AC-5 gives a peer link's thread no competence list", () =>
+      Effect.gen(function* () {
+        const records = parentProjection([]);
+        const capabilities = yield* capabilitiesWithCompetences(competencesByProject, {
+          records: {
+            ...records,
+            thread: { ...records.thread, linkOrigin: { sessionId: "peer", label: "peer" } },
+          },
+        });
+        assert.notProperty(capabilities, "adHocCompetences");
+      }),
+    );
+
+    it.effect("#805/AC-5 #800/AC-5 gives a client with no calling thread no competence list", () =>
+      Effect.gen(function* () {
+        for (const client of [
+          { sessionId: "reader", label: "Claude Code", access: "read-only" },
+          { sessionId: "peer", label: "peer", access: "auto", linked: true },
+        ] as const) {
+          const capabilities = yield* capabilitiesWithCompetences(competencesByProject, {
+            caller: { ...scope, thread: undefined, client },
+          });
+          assert.notProperty(capabilities, "adHocCompetences");
+        }
+      }),
+    );
 
     it.effect("#805/AC-4 #800/AC-5 lists the competences repeated ad hoc children needed", () =>
       Effect.gen(function* () {
