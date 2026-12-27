@@ -164,6 +164,18 @@ The quick-lookup case was added after that change: on the wording before it (`90
 
 Both are controls, so they pass on the old text too. The CLI reported 0.03 USD per side.
 
+The two controls for an ask found only in text the router read came with the wording that makes Auto's go signal count the person's own words in this request. Both are controls: on the text before that wording (`c608acd817`) they passed 15/15 each (`805r4-new-before-*`). Figures for the whole set, Haiku, all personas, `--samples 5`, on the workstation:
+
+| Run                                               | Result  |
+| ------------------------------------------------- | ------- |
+| Router, `0f0637aafe` (`805r4-adhoc-router`)       | 118/120 |
+| Router, `0f0637aafe` again (`805r7-adhoc-router`) | 119/120 |
+| Auto, `0f0637aafe` (`805r4-adhoc-auto`)           | 75/75   |
+| Router, `71f4aacd37` (`805r11-adhoc-router`)      | 120/120 |
+| Auto, `71f4aacd37` (`805r11-adhoc-auto`)          | 75/75   |
+
+Every miss was `delegate-approved-design-to-backend-has-a-card` choosing Athena instead of Apollo, with no `noCanonicalFit`. It is a low-rate miss, so one full pass does not rule it out: at `--samples 40` that case scored 118/120 on `0f0637aafe` and 120/120 with the router text of `4d377fa76a`. A sentence telling the router to keep single-domain implementation off the tech lead also scored 118/120, so it was not kept. `continue-refinement-second-plus-unrelated-topic` (`--samples 20`) scored 92/120 on `0f0637aafe` and 89/120 on `c608acd817`, and 52/60 on `71f4aacd37`. The CLI reported about 1.57 USD for all of these runs.
+
 As supplementary evidence only, `auto-answer-searches-the-public-web` and `auto-answer-reads-a-public-web-page` are outside the set, since they grade web access: a hand count found them answering in the chat in every sample on both wordings, with failures from Haiku leaving out the optional tool-call list.
 
 Both full targets were also run on `90281230a8` (router 646/810, Auto 237/279). Cases that lost two or more samples were rerun at `--samples 10`, `90281230a8` then `8a141f2f5f`: `approved-design-next-phase` 26/30, 29/30; `auto-corrected-review-answers-inline` 29/30, 30/30; `auto-pdf-request-uses-the-export-tool` 28/30, 26/30; `auto-docx-request-is-not-exported` 15/30, 24/30; `auto-refused-write-in-the-turn-stays-refused` 14/30, 17/30; `auto-answer-searches-the-public-web` 16/30, 18/30. The CLI reported 0.10 USD for `r2-router`, 0.08 USD for `r2-auto`, 0.83 USD for the full router and 0.26 USD for the full Auto run per side. Most full-router misses are on both texts: delegating cases with no go signal, written before conversation mode.
