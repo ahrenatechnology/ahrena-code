@@ -727,7 +727,9 @@ test("#830 every job that runs fork code runs only on an isolated tag, never on 
 // project, so nothing it uploads lands where a trusted preview looks.
 const FORK_EXPO_SECRET = "EXPO_FORK_PREVIEW_TOKEN";
 const runsForkCode = (block) =>
-  /^ +allow-unsafe-pr-checkout: true$|refs\/pull\/|gh pr checkout|^ +repository: \$\{\{/m.test(block);
+  /^ +allow-unsafe-pr-checkout: true$|refs\/pull\/|gh pr checkout|^ +repository: \$\{\{/m.test(
+    block,
+  );
 
 test("#833 a job that runs fork code holds no Expo token of the shared preview project", () => {
   const { readdirSync } = require("node:fs");
