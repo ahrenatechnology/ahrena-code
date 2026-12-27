@@ -3940,6 +3940,7 @@
     ["usage"],
     ", gdy ta maszyna jest przeciążona. Zatrzymanie go pomoże pozostałym."
   ],
+  "3dfea5720723bed0": "Nie udało się wznowić wątku.",
   "3d6039f3e56f6448": "Oczekiwanie na stan hosta",
   "3b9a568cd929340c": [
     [
@@ -9096,6 +9097,51 @@
     "`"
   ],
   "a1dbcb6bfbe48af8": ["Nie udało się wysłać informacji zwrotnej do OpenAI.\n\n", ["errorMessage"]],
+  "93dc9cb609f6b3c3": "Wcześniejsza sesja Ahrena Code nadal zajmuje tę rozmowę.",
+  "dcf66252d3296e5f": "Użyj opcji Wznów tutaj, aby kontynuować w tej sesji, gdy tamta się zakończy.",
+  "d5ab468494d4c9a9": "Możesz kontynuować tutaj, gdy tamta sesja się zakończy.",
+  "83512cec194074c3": [
+    "Wcześniejsza sesja Ahrena Code nadal zajmuje tę rozmowę, mniej więcej od ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "Zewnętrzny klient, aplikacja ChatGPT na komputer, zajmuje tę rozmowę.",
+  "f035561e7631cb42": [
+    "Zewnętrzny klient, aplikacja ChatGPT na komputer, zajmuje tę rozmowę mniej więcej od: ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "Zewnętrzny klient, aplikacja Codex, zajmuje tę rozmowę.",
+  "11b9f2f7e2f022ae": [
+    "Zewnętrzny klient, aplikacja Codex, zajmuje tę rozmowę mniej więcej od: ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "Zewnętrzny klient, Codex CLI, zajmuje tę rozmowę.",
+  "ddd5212b19d5a50f": [
+    "Zewnętrzny klient, Codex CLI, zajmuje tę rozmowę mniej więcej od: ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "Zewnętrzny klient, rozszerzenie edytora, zajmuje tę rozmowę.",
+  "a29f6a0115797a69": [
+    "Zewnętrzny klient, rozszerzenie edytora, zajmuje tę rozmowę mniej więcej od: ",
+    ["time"],
+    "."
+  ],
+  "c855d0e59c93085b": "Inny proces Codex zajmuje tę rozmowę.",
+  "6136cd1a4367ef85": ["Inny proces Codex zajmuje tę rozmowę mniej więcej od ", ["time"], "."],
+  "c9fa874acaf14d89": "Ahrena Code nadal ma otwartą tę rozmowę",
+  "c61217fe891cce63": "Zamknij aplikację ChatGPT",
+  "cdab65ebc34e6fd0": "Zamknij aplikację Codex",
+  "a9580b14aef0a353": "Zamknij Codex CLI",
+  "695403d6ea9fc54e": "Zamknij rozszerzenie edytora",
+  "ed8c26ac332149fc": "Zamknij drugiego klienta Codex",
+  "c8a2dfd04711551a": ["Proces ", ["name"], "."],
+  "d99510b078ef97a6": ["Proces ", ["name"], " (pid ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Proces o pid ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Zakończenie samego silnika nie pomoże, bo aplikacja uruchomi go ponownie.",
+  "11f259fdf40f66ce": "Wznów tutaj",
   "7c3356f5c9b20257": "<1 min",
   "99176868269d7231": "Więcej",
   "9d8419ae066f8832": "Zmień kolejność",

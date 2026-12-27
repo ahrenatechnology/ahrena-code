@@ -1,3 +1,4 @@
+import type { CommandOutput } from "../../provider/CodexThreadHolder.ts";
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
@@ -144,6 +145,8 @@ export interface CodexAppServerClientFactoryShape {
   readonly open: (input: CodexAppServerClientOpenInput) => Effect.Effect<
     CodexClient.CodexAppServerClient["Service"] & {
       readonly windowsShellThreads?: Effect.Effect<ReadonlyArray<string>>;
+      /** The spawned app-server, and a way to ask the host about processes. */
+      readonly appServerProcess?: { readonly pid: number; readonly runCommand: CommandOutput };
     },
     ProviderAdapter.ProviderAdapterOpenSessionError,
     Scope.Scope

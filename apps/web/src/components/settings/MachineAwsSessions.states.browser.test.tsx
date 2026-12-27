@@ -48,7 +48,8 @@ const session = (
   kind: "session",
   key: `${machine.label ?? "mac"}/${overrides.name ?? "acme"}`,
   row: row(machine, overrides),
-  expiresAtTime: "22:02",
+  state: "valid",
+  time: { phrase: "expires", atTime: "22:02" },
   codeRemaining: "9:41",
   outcome: null,
   ...extra,
@@ -59,7 +60,8 @@ const renderExpired = session(
   RENDER,
   { state: "expired", expiresAt: "2026-12-19T09:15:00.000Z" },
   {
-    expiresAtTime: "09:15",
+    state: "expired",
+    time: { phrase: "expired", atTime: "09:15" },
     profiles: [{ accountId: "123456789012", roleName: "AdministratorAccess" }],
   },
 );
@@ -67,7 +69,7 @@ const renderSigningIn = (deviceCode: MachineAwsRow["deviceCode"], outcome = null
   session(
     RENDER,
     { state: "expired", signingIn: true, deviceCode },
-    { expiresAtTime: "09:15", outcome },
+    { state: "signing-in", time: { phrase: "last-known", atTime: "09:15" }, outcome },
   );
 
 const view = (
@@ -119,7 +121,7 @@ const stateCases: ReadonlyArray<StateCase> = [
       "123456789012 · AdministratorAccess",
       "Válida",
       "Expirada",
-      "até 22:02",
+      "expira às 22:02",
       "expirou às 09:15",
       "O login roda a AWS CLI na máquina da sessão, e a sessão fica no cache da própria CLI.",
     ],
@@ -140,7 +142,9 @@ const stateCases: ReadonlyArray<StateCase> = [
   },
   {
     label: "2 signing in on the Mac draws no machine line",
-    view: view([session(MAC, { signingIn: true, deviceCode: DEVICE_CODE })]),
+    view: view([
+      session(MAC, { signingIn: true, deviceCode: DEVICE_CODE }, { state: "signing-in" }),
+    ]),
     texts: ["ABCD-EFGH", VERIFICATION_URI],
     buttons: ["Copiar código", "Abrir navegador", "Cancelar"],
     absent: ["Entrar"],
@@ -174,7 +178,7 @@ const stateCases: ReadonlyArray<StateCase> = [
   },
   {
     label: "7 sign-in failed",
-    view: view([session(RENDER, { state: "expired" }, { outcome: "failed" })]),
+    view: view([session(RENDER, { state: "expired" }, { state: "expired", outcome: "failed" })]),
     texts: [
       "Expirada",
       "O login não foi concluído",
@@ -202,15 +206,46 @@ const stateCases: ReadonlyArray<StateCase> = [
   },
   {
     label: "10 expiring, with the primary sign-in",
-    view: view([session(RENDER, { state: "expiring" }, { expiresAtTime: "22:02" })]),
-    texts: ["Expirando", "até 22:02"],
+    view: view([session(RENDER, { state: "expiring" }, { state: "expiring" })]),
+    texts: ["Expirando", "expira às 22:02"],
     buttons: ["Entrar de novo"],
+  },
+  {
+    label: "the Mac expired by the rule although its row still says valid",
+    view: view([
+      session(MAC, {}, { state: "expired", time: { phrase: "last-known", atTime: "08:09" } }),
+    ]),
+    texts: ["Expirada", "última expiração conhecida 08:09"],
+    buttons: ["Entrar de novo"],
+    absent: ["Entrar"],
+  },
+  {
+    label: "the Mac's check failed, and the AWS CLI cannot be used",
+    view: view([
+      session(
+        MAC,
+        { state: "unknown" },
+        { state: "check-failed", time: { phrase: "last-known", atTime: "08:09" } },
+      ),
+      session(MAC, { name: "beta", state: "unknown" }, { state: "unavailable", time: null }),
+    ]),
+    texts: [
+      "Falha na verificação",
+      "última expiração conhecida 08:09",
+      "AWS CLI indisponível",
+      "-",
+    ],
+    buttons: ["Entrar"],
   },
   {
     label: "10 never signed in, and not checked",
     view: view([
-      session(RENDER, { state: "never", expiresAt: null }, { expiresAtTime: null }),
-      session(RENDER, { name: "beta", state: "unknown", expiresAt: null }, { expiresAtTime: null }),
+      session(RENDER, { state: "never", expiresAt: null }, { state: "none", time: null }),
+      session(
+        RENDER,
+        { name: "beta", state: "unknown", expiresAt: null },
+        { state: "not-checked", time: null },
+      ),
     ]),
     texts: ["Sem sessão", "Não verificada", "-"],
     buttons: ["Entrar"],

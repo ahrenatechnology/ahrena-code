@@ -11,6 +11,8 @@ const base: MachineDeriveInput = {
     label: "Workstation",
     source: "machines-json",
     port: 14720,
+    remotePort: null,
+    forwards: [],
     hasStop: true,
     sourceUnreadable: false,
   },
@@ -19,6 +21,7 @@ const base: MachineDeriveInput = {
   stoppedAt: null,
   failure: null,
   probe: null,
+  forwardProbes: new Map(),
   assumedUp: false,
   cloud: null,
   now: NOW,
@@ -158,5 +161,60 @@ describe("#520/AC-2 the state of a machine", () => {
       memo: first.memo,
     });
     assert.equal(later.view.since, first.view.since);
+  });
+});
+
+describe("#771/AC-1 the machine's ports and login", () => {
+  it("shows the port the ssh config forwards to on the far side", () => {
+    const view = derive({ machine: { ...base.machine, remotePort: 4720 } });
+    assert.deepEqual(
+      view.ports.map((port) => [port.localPort, port.remotePort]),
+      [[14720, 4720]],
+    );
+    assert.equal(view.port, 14720);
+  });
+
+  it("lists every forwarded port, its own first, and takes state and reason from its own only", () => {
+    const forwards = [
+      { localPort: 18080, remotePort: 8080 },
+      { localPort: 14720, remotePort: 4720 },
+      { localPort: 15432, remotePort: 5432 },
+    ];
+    const view = derive({
+      machine: { ...base.machine, remotePort: 4720, forwards },
+      probe: { probe: "responding", holder: null },
+      forwardProbes: new Map([[18080, { probe: "busy", holder: "node" }]]),
+    });
+    assert.deepEqual(
+      view.ports.map((port) => [port.localPort, port.remotePort, port.probe, port.holder]),
+      [
+        [14720, 4720, "responding", null],
+        [18080, 8080, "busy", "node"],
+        [15432, 5432, "outside", null],
+      ],
+    );
+    assert.equal(view.state, "up");
+    assert.isNull(view.lastError);
+  });
+
+  it("lists no more than the contract's 64 ports", () => {
+    const forwards = Array.from({ length: 70 }, (_, i) => ({
+      localPort: 20000 + i,
+      remotePort: 80,
+    }));
+    const view = derive({ machine: { ...base.machine, forwards } });
+    assert.equal(view.ports.length, 64);
+    assert.equal(view.ports[0]?.localPort, 14720);
+  });
+
+  it("#771/AC-4 offers login and start when the run's output says the login expired", () => {
+    const view = derive({
+      failure: { reason: "sso-expired", at: ISO, exitCode: 255, session: null },
+      cloud: {
+        cloud: { sessionId: "aws-1", state: "valid", expiresAt: null },
+        loginPossible: true,
+      },
+    });
+    assert.isTrue(view.actions.loginAndStart);
   });
 });

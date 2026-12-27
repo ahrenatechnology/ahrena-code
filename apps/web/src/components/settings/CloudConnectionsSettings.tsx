@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 
 import { useAwsCloudAvailable } from "../../hooks/useAwsCloudAvailable";
+import { loginFailuresOf } from "./awsSession.logic";
 import type { MachineAwsEnvironmentsSource } from "./machineAwsEnvironments";
 import { MachineAwsSessions } from "./MachineAwsSessions";
 import { SsmSettingsSection } from "./SsmSettingsSection";
@@ -42,7 +43,11 @@ function CloudConnectionsContent({
 }): ReactElement | null {
   const aws = useAwsConnections();
   const ssm = useSsmConnections(aws);
-  const sessions = useMachineAwsSessions({ aws, machines: machineAws });
+  const sessions = useMachineAwsSessions({
+    aws,
+    machines: machineAws,
+    loginFailures: loginFailuresOf(ssm.state),
+  });
   if (aws.view === null) return null;
   return (
     <>

@@ -256,6 +256,10 @@
       "types": "./src/rpc/index.ts",
       "default": "./src/rpc/index.ts"
     },
+    "./state/thread-in-use": {
+      "types": "./src/state/threadInUse.ts",
+      "default": "./src/state/threadInUse.ts"
+    },
     "./state/resume-thread": {
       "types": "./src/state/resumeThread.ts",
       "default": "./src/state/resumeThread.ts"

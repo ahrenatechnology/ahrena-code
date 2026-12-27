@@ -68,6 +68,7 @@ import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts"
 import type { ProjectionStoreV2Error } from "./ProjectionStore.ts";
 import {
   knownProviderFailureMessage,
+  isProviderThreadInUse,
   makeProviderFailure,
   makeProviderFailureTurnItem,
 } from "@t3tools/provider-core/server/failure";
@@ -709,6 +710,8 @@ export interface RunExecutionServiceV2StartRootRunInput {
   readonly providerSessionId: ProviderSessionId;
   readonly session: ProviderAdapter.ProviderAdapterSessionRuntime;
   readonly run: OrchestrationV2Run;
+  /** An automatic compaction refused as in use is skipped; the message behind it reports that. */
+  readonly cancelsRefusedCompaction?: boolean;
   readonly recoveryNotice?: Extract<OrchestrationV2TurnItem, { type: "system_notice" }> | undefined;
   readonly rootNode: OrchestrationV2ExecutionNode;
   readonly checkpointScope: OrchestrationV2CheckpointScope;
@@ -1382,6 +1385,68 @@ export const layer: Layer.Layer<
           status: "failed",
           failure,
           threadDisposition: "reusable",
+        });
+        const makeSkippedTerminalEvent = (): ProviderTerminalEvent => ({
+          type: "turn.terminal",
+          driver: input.providerThread.driver,
+          providerThreadId: input.providerThread.id,
+          providerTurnId: failedProviderTurnId,
+          runOrdinal: input.run.ordinal,
+          status: "completed",
+          failure: null,
+          threadDisposition: "reusable",
+        });
+        /** Records an automatic compaction refused as in use as not run, rather than failed. */
+        const skipRefusedCompaction = Effect.fnUntraced(function* (
+          error: unknown,
+          providerThread: OrchestrationV2ProviderThread,
+          ordinal: number,
+        ) {
+          if (input.cancelsRefusedCompaction !== true || !isProviderThreadInUse(error)) {
+            return false;
+          }
+          const now = yield* DateTime.now;
+          const scope = {
+            threadId: input.run.threadId,
+            runId: input.run.id,
+            nodeId: input.rootNode.id,
+          };
+          yield* eventSink.writeIfRunCurrent({
+            threadId: input.run.threadId,
+            runId: input.run.id,
+            activeAttemptId: input.attempt.id,
+            expectedStatus: "running",
+            events: [
+              {
+                ...scope,
+                id: yield* idAllocator.allocate.event({ threadId: input.run.threadId }),
+                type: "turn-item.updated",
+                providerInstanceId: input.run.providerInstanceId,
+                occurredAt: now,
+                payload: {
+                  ...scope,
+                  id: idAllocator.derive.runSignalTurnItem({
+                    runId: input.run.id,
+                    signal: "thread-in-use-compaction",
+                  }),
+                  providerThreadId: providerThread.id,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal,
+                  status: "cancelled",
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                  type: "compaction",
+                  title: "Context not compacted",
+                  driver: providerThread.driver,
+                  summary: makeProviderFailure({ cause: error, class: "provider_error" }).message,
+                },
+              },
+            ],
+          });
+          return true;
         });
         const responseStreamingMode = yield* Effect.gen(function* () {
           const responseStreamingMode = yield* serverSettings.getSettings.pipe(
@@ -2871,29 +2936,43 @@ export const layer: Layer.Layer<
                   Effect.flatMap((latestItemOrdinal) =>
                     Ref.get(openRunOwnedSubagents).pipe(
                       Effect.flatMap((openSubagents) =>
-                        writeFinalRunEvents({
-                          recoveryNotice: input.recoveryNotice,
-                          run: input.run,
-                          rootNode: input.rootNode,
-                          checkpointScope: input.checkpointScope,
-                          providerThread,
-                          attempt: input.attempt,
-                          writeIfRunCurrent: {
-                            activeAttemptId: input.attempt.id,
-                            expectedStatus: "running",
-                          },
-                          openRunOwnedSubagents: openSubagents,
-                          recovery: recoveryAfterStartFailure(Cause.squash(cause)),
-                          terminal: makeFailedTerminalEvent(
-                            makeProviderFailure({
-                              cause: Cause.squash(cause),
-                              class: Exit.isFailure(shouldStart) ? "unknown" : "provider_error",
-                            }),
+                        Effect.flatMap(
+                          skipRefusedCompaction(
+                            Cause.squash(cause),
+                            providerThread,
                             latestItemOrdinal + 1,
                           ),
-                          failureItemPersisted: false,
-                          refreshAfterTurn,
-                        }),
+                          (skipped) =>
+                            writeFinalRunEvents({
+                              recoveryNotice: input.recoveryNotice,
+                              run: input.run,
+                              rootNode: input.rootNode,
+                              checkpointScope: input.checkpointScope,
+                              providerThread,
+                              attempt: input.attempt,
+                              writeIfRunCurrent: {
+                                activeAttemptId: input.attempt.id,
+                                expectedStatus: "running",
+                              },
+                              openRunOwnedSubagents: openSubagents,
+                              recovery: skipped
+                                ? undefined
+                                : recoveryAfterStartFailure(Cause.squash(cause)),
+                              terminal: skipped
+                                ? makeSkippedTerminalEvent()
+                                : makeFailedTerminalEvent(
+                                    makeProviderFailure({
+                                      cause: Cause.squash(cause),
+                                      class: Exit.isFailure(shouldStart)
+                                        ? "unknown"
+                                        : "provider_error",
+                                    }),
+                                    latestItemOrdinal + 1,
+                                  ),
+                              failureItemPersisted: false,
+                              refreshAfterTurn,
+                            }),
+                        ),
                       ),
                     ),
                   ),

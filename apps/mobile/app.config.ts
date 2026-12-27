@@ -238,6 +238,12 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 
 // Match iOS PostScript names on Android so RN and the native composer share fonts before runtime loading.
 
+// Fork previews build in a separate Expo account, because Expo limits a token by
+// account, not by project; the workflow names that account's project here.
+const SHARED_EAS_PROJECT_ID = "d763fcb8-d37c-41ea-a773-b54a0ab4a454";
+const easProjectId =
+  brandEnvironmentValue(repoEnv, "AHRENA_CODE_EAS_PROJECT_ID") || SHARED_EAS_PROJECT_ID;
+
 const microphonePermission =
   "Allow Ahrena Code to use your microphone for voice input and video recording.";
 
@@ -256,7 +262,7 @@ const config: ExpoConfig = {
   userInterfaceStyle: "automatic",
   updates: {
     enabled: brandEnvironmentValue(repoEnv, "AHRENA_CODE_MOBILE_UPDATES_ENABLED") !== "0",
-    url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
+    url: `https://u.expo.dev/${easProjectId}`,
     checkAutomatically: "ON_LOAD",
     fallbackToCacheTimeout: 0,
   },
@@ -522,11 +528,11 @@ const config: ExpoConfig = {
       tracesToken: repoEnv.EXPO_PUBLIC_OTLP_TRACES_TOKEN ?? null,
     },
     eas: {
-      projectId: "d763fcb8-d37c-41ea-a773-b54a0ab4a454",
+      projectId: easProjectId,
       observe: { endpointUrl: observeEndpointUrl },
     },
   },
-  owner: "pingdotgg",
+  owner: brandEnvironmentValue(repoEnv, "AHRENA_CODE_EAS_OWNER") || "pingdotgg",
   experiments: {
     // Metro only runs babel-plugin-react-compiler when this is set; see src/reactCompilerCoverage.test.ts.
     reactCompiler: true,

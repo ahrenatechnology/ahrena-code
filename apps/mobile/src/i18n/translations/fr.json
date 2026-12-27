@@ -3834,6 +3834,7 @@
     ["usage"],
     " alors que cette machine est surchargée. L’arrêter aide les autres."
   ],
+  "3dfea5720723bed0": "Impossible de reprendre le fil.",
   "3d6039f3e56f6448": "En attente de l’état de l’hôte",
   "3b9a568cd929340c": [
     [
@@ -8359,6 +8360,55 @@
   "dd07bcf545851ad4": "Impossible d’envoyer les commentaires à OpenAI",
   "b194c0c461e28712": ["Commentaires envoyés à OpenAI.\n\nID du fil : `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Impossible d’envoyer les commentaires à OpenAI.\n\n", ["errorMessage"]],
+  "93dc9cb609f6b3c3": "Une précédente session d’Ahrena Code détient encore cette conversation.",
+  "dcf66252d3296e5f": "Utilisez Reprendre ici pour continuer dans cette session une fois l’autre terminée.",
+  "d5ab468494d4c9a9": "Vous pourrez continuer ici une fois cette session terminée.",
+  "83512cec194074c3": [
+    "Une précédente session d’Ahrena Code détient encore cette conversation, depuis environ ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "Un client externe, l’application de bureau ChatGPT, détient cette conversation.",
+  "f035561e7631cb42": [
+    "Un client externe, l’application de bureau ChatGPT, détient cette conversation depuis environ ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "Un client externe, l’application Codex, détient cette conversation.",
+  "11b9f2f7e2f022ae": [
+    "Un client externe, l’application Codex, détient cette conversation depuis environ ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "Un client externe, la CLI Codex, détient cette conversation.",
+  "ddd5212b19d5a50f": [
+    "Un client externe, la CLI Codex, détient cette conversation depuis environ ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "Un client externe, une extension d’éditeur, détient cette conversation.",
+  "a29f6a0115797a69": [
+    "Un client externe, une extension d’éditeur, détient cette conversation depuis environ ",
+    ["time"],
+    "."
+  ],
+  "c855d0e59c93085b": "Un autre processus Codex détient cette conversation.",
+  "6136cd1a4367ef85": [
+    "Un autre processus Codex détient cette conversation depuis environ ",
+    ["time"],
+    "."
+  ],
+  "c9fa874acaf14d89": "Ahrena Code a encore cette conversation ouverte",
+  "c61217fe891cce63": "Quittez l’application ChatGPT",
+  "cdab65ebc34e6fd0": "Quittez l’application Codex",
+  "a9580b14aef0a353": "Fermez la CLI Codex",
+  "695403d6ea9fc54e": "Fermez l’extension de l’éditeur",
+  "ed8c26ac332149fc": "Fermez l’autre client Codex",
+  "c8a2dfd04711551a": ["Processus ", ["name"], "."],
+  "d99510b078ef97a6": ["Processus ", ["name"], " (pid ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Processus de pid ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Arrêter seulement son moteur ne sert à rien, car l’application le relance.",
+  "11f259fdf40f66ce": "Reprendre ici",
   "7c3356f5c9b20257": "<1 min",
   "99176868269d7231": "Plus",
   "9d8419ae066f8832": "Réordonner",

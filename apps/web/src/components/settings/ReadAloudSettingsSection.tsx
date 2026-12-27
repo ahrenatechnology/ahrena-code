@@ -945,6 +945,17 @@ export function ReadAloudSettingsSection() {
             />
           )}
           <SettingsRow
+            title={gt`Read new replies aloud`}
+            description={gt`Reads each reply as it finishes in the open thread.`}
+            control={
+              <Switch
+                aria-label={gt`Read new replies aloud`}
+                checked={settings.readNewReplies}
+                onCheckedChange={(readNewReplies) => change({ readNewReplies })}
+              />
+            }
+          />
+          <SettingsRow
             title={gt`Skip code blocks`}
             description={gt`Read the prose and inline identifiers without narrating fenced code blocks.`}
             control={

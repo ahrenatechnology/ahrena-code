@@ -1,4 +1,5 @@
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
+import { newlyFinishedReply, type AssistantReply } from "@t3tools/client-runtime/read-aloud";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
@@ -832,6 +833,40 @@ const ConversationTimeline = memo(function ConversationTimeline({
       }),
     [rows, routeThreadKey, listRef],
   );
+  const readNewReply = useEffectEvent((reply: AssistantReply) => {
+    const { status } = readAloudController.getSnapshot();
+    if (status !== "idle" && status !== "error") return;
+    const id = `${routeThreadKey}:${reply.id}`;
+    void readAloudController
+      .start(id, reply.text, readAloudSettings)
+      .then(() => toastReadAloudError(id, gt`Could not read aloud`));
+  });
+  const seenReplies = useRef<{ thread: string; replies: ReadonlyArray<AssistantReply> } | null>(
+    null,
+  );
+  // A thread still loading or syncing has not shown which replies it already had.
+  const followsNewReplies =
+    readAloudSettings.readNewReplies &&
+    readAloudSettings.provider !== "off" &&
+    !syncing &&
+    timelineEntries.length > 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Starts the speech player when a reply arrives finished from the environment.
+  useEffect(() => {
+    if (!followsNewReplies) {
+      seenReplies.current = null;
+      return;
+    }
+    const replies = timelineEntries.flatMap((entry) =>
+      entry.kind === "message" && entry.message.role === "assistant" ? [entry.message] : [],
+    );
+    const seen = seenReplies.current;
+    seenReplies.current = { thread: listIdentityKey, replies };
+    const reply = newlyFinishedReply(
+      seen?.thread === listIdentityKey ? seen.replies : null,
+      replies,
+    );
+    if (reply) readNewReply(reply);
+  }, [followsNewReplies, listIdentityKey, timelineEntries]);
   // Read aloud reads only finished replies, as the reply's own button does.
   const readableText = (messageId: string) => {
     const row = rows.find(
