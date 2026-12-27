@@ -102,13 +102,24 @@ const versionsOf = Effect.fnUntraced(function* (
   const git = gitIn(worktreePath);
   // A head a force-push replaced may be missing from a fresh checkout.
   yield* git("cat-file", "-e", "--end-of-options", `${previous}^{commit}`).pipe(
-    Effect.catchTags({ GitFailed: () => git("fetch", "--quiet", "--no-tags", "--end-of-options", "origin", previous) }),
+    Effect.catchTags({
+      GitFailed: () => git("fetch", "--quiet", "--no-tags", "--end-of-options", "origin", previous),
+    }),
   );
   const before = yield* git("merge-base", "--end-of-options", previous, base);
   const after = yield* git("merge-base", "--end-of-options", head, base);
   // Each version squashed onto its own base, so a merge's resolution is in its patch too.
   const squash = (tip: string, onto: string) =>
-    git("commit-tree", "--no-gpg-sign", "-p", onto, "-m", "change", "--end-of-options", `${tip}^{tree}`);
+    git(
+      "commit-tree",
+      "--no-gpg-sign",
+      "-p",
+      onto,
+      "-m",
+      "change",
+      "--end-of-options",
+      `${tip}^{tree}`,
+    );
   const [one, two] = [yield* squash(previous, before), yield* squash(head, after)];
   // Blob ids and modes decide `same`: range-diff prints no hunk for a binary or `-diff` path.
   const raw = (from: string, to: string) =>
@@ -125,7 +136,8 @@ const versionsOf = Effect.fnUntraced(function* (
   const shown = pathsWithHunks(interdiff);
   if ([...changed].some((path) => !shown.has(path))) return { kind: "other" } satisfies Versions;
   const marks = marksOf(interdiff);
-  const count = (range: string) => git("rev-list", "--count", "--no-merges", "--end-of-options", range);
+  const count = (range: string) =>
+    git("rev-list", "--count", "--no-merges", "--end-of-options", range);
   const sameCommits =
     (yield* count(`${before}..${previous}`)) === (yield* count(`${after}..${head}`));
   const resolvedOnly =
@@ -153,11 +165,14 @@ export const compareVersions = (
   !REF.test(base) || !COMMIT.test(previous) || !COMMIT.test(head)
     ? Effect.succeed({ kind: "other" } satisfies Versions)
     : versionsOf(worktreePath, base, previous, head).pipe(
-    Effect.catchTags({
-      GitFailed: ({ command, exitCode }) =>
-        Effect.as(
-          Effect.logWarning("Could not compare two versions of a change", { command, exitCode }),
-          { kind: "other" } satisfies Versions,
-        ),
-    }),
-  );
+        Effect.catchTags({
+          GitFailed: ({ command, exitCode }) =>
+            Effect.as(
+              Effect.logWarning("Could not compare two versions of a change", {
+                command,
+                exitCode,
+              }),
+              { kind: "other" } satisfies Versions,
+            ),
+        }),
+      );
