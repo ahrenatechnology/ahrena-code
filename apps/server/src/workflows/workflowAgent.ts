@@ -1,4 +1,5 @@
 // The steps that involve someone else: an agent that returns data, and a person who answers.
+import { FRAMEWORK_AGENTS, FRAMEWORK_REVISION } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -39,7 +40,9 @@ export interface AgentThread {
 
 const CORRECTIONS = 2;
 
-export interface AgentOptions<A, I> extends AgentLaunch {
+export interface AgentOptions<A, I> extends Omit<AgentLaunch, "agent"> {
+  /** The framework agent that does this job, by its catalog id. */
+  readonly agent?: (typeof FRAMEWORK_AGENTS)[number]["id"];
   readonly brief: string;
   /** The new thread's title. `<workflow>: <step>` by default. */
   readonly title?: string;
@@ -82,6 +85,7 @@ const AGENT_OPTIONS = [
   "workspace",
   "runtimeMode",
   "interactionMode",
+  "agent",
 ];
 
 // What only shapes a new thread: a continued one keeps its project, machine, model and modes.
@@ -93,6 +97,7 @@ const NEW_THREAD_OPTIONS = [
   "workspace",
   "runtimeMode",
   "interactionMode",
+  "agent",
 ] as const;
 
 /** What the engine needs to see one turn of an agent step through to its end. */
@@ -232,12 +237,17 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
   const launch: AgentLaunch | undefined =
     options.workspace === undefined &&
     options.runtimeMode === undefined &&
-    options.interactionMode === undefined
+    options.interactionMode === undefined &&
+    options.agent === undefined
       ? undefined
       : {
           workspace: options.workspace,
           runtimeMode: options.runtimeMode,
           interactionMode: options.interactionMode,
+          agent:
+            options.agent === undefined
+              ? undefined
+              : { id: options.agent, revision: FRAMEWORK_REVISION },
         };
   // What the agent's thread touches, its issue and the pull requests it links, is this step's.
   const touches = stepReferences(run.store, run.runId, name);

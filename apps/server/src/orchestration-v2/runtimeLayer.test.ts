@@ -27,6 +27,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
+  FRAMEWORK_REVISION,
   type ApplicationStoredEvent,
   CheckpointId,
   CheckpointRef,
@@ -4649,6 +4650,41 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent replies", (it) => 
           ),
         ),
       );
+    }),
+  );
+
+  it.effect("#704/AC-5 starts a step's thread with the framework agent of its role", () =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectId = ProjectId.make("workflow-role");
+      yield* projects.create({
+        commandId: CommandId.make(`${projectId}:project`),
+        projectId,
+        title: "Workflow role",
+        workspaceRoot: "/tmp/workflow-role",
+      });
+      const agent = {
+        id: "ahrena-engineering-backend:apollo",
+        revision: FRAMEWORK_REVISION,
+      } as const;
+      const turn = yield* Effect.gen(function* () {
+        const agents = yield* WorkflowAgents;
+        return yield* agents.start({
+          key: "run/build/0",
+          origin: { runId: "run", workflow: "develop-issue", step: "build" },
+          title: "develop-issue: build",
+          prompt: "Build the plan.",
+          outputSchema: undefined,
+          model: modelSelection,
+          project: projectId,
+          environment: undefined,
+          thread: undefined,
+          launch: { agent },
+        });
+      }).pipe(Effect.provide(layerWorkflowAgentThreads));
+      const { thread } = yield* orchestrator.getThreadProjection(ThreadId.make(turn.threadId));
+      assert.deepEqual(thread.agentSelection, agent);
     }),
   );
 });

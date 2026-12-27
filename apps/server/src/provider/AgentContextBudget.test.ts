@@ -32,6 +32,7 @@ import * as EnvironmentThemeService from "../environmentTheme.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import * as ArgosRounds from "../argosRounds/ArgosRounds.ts";
 import * as AgentActionLog from "../agentActions/AgentActionLog.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
@@ -316,6 +317,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(PullRequestSyncReactor.layer),
   Layer.provide(Layer.succeed(PullRequestReview.PullRequestReview, {} as never)),
   Layer.provide(layerPeersAndHandoff),
+  Layer.provide(Layer.succeed(ArgosRounds.ArgosRounds, ArgosRounds.unavailable)),
 );
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");
