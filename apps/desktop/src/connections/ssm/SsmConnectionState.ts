@@ -194,6 +194,8 @@ export interface CloudLookup {
   readonly cloud: DesktopSsmCloudLink;
   /** The linked session can be signed in from here (it is known and can sign in). */
   readonly loginPossible: boolean;
+  /** When the probe that found the sign-in working was run; absent when none did. */
+  readonly verifiedAt?: string;
 }
 
 export interface Memo {

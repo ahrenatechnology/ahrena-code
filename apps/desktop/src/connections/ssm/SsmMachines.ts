@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { cloudLookup } from "./SsmCloudLink.ts";
+import { cloudLookup, signedInSince } from "./SsmCloudLink.ts";
 import type { Failure, Memo } from "./SsmConnectionState.ts";
 import { deriveMachine } from "./SsmMachineConnection.ts";
 import {
@@ -278,6 +278,9 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
     specs.map((spec) => {
       const runtime = runtimeOf(spec.id);
       const sessionId = sessionFor(aws, spec.profile);
+      const cloud = sessionId === null ? null : cloudLookup(aws, sessionId, now);
+      // Dropped, not only hidden: a later check that cannot run must not bring the evidence back.
+      if (signedInSince(runtime.failure, cloud)) runtime.failure = null;
       const { view, memo } = deriveMachine({
         machine: {
           id: spec.id,
@@ -296,7 +299,7 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
         probe: runtime.probe,
         forwardProbes: runtime.forwardProbes,
         assumedUp: runtime.assumedUp,
-        cloud: sessionId === null ? null : cloudLookup(aws, sessionId, now),
+        cloud,
         now,
         memo: runtime.memo,
       });

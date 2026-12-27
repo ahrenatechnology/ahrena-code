@@ -13,6 +13,8 @@ import {
   type DesktopSsmState,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -250,6 +252,18 @@ function setup(
   });
   return {
     open,
+    /** What the next session probe says: the status, when it ran, and the cached token's end. */
+    probeSession: (status: "valid" | "expired", verifiedAt?: string, expiresAt?: string): void => {
+      const next = awsState(status);
+      aws = {
+        ...next,
+        sessions: next.sessions.map((entry) => ({
+          ...entry,
+          ...(verifiedAt === undefined ? {} : { verifiedAt }),
+          ...(expiresAt === undefined ? {} : { expiresAt }),
+        })),
+      };
+    },
     preferred,
     events,
     spawned,
@@ -741,5 +755,72 @@ describe("#520/AC-2 a machine is not a saved connection", () => {
           assert.equal(h.saves(), 0);
         }),
       ),
+  );
+});
+
+const BEFORE_ANY_FAILURE = "1970-01-01T00:00:00.000Z";
+const AFTER_ANY_FAILURE = "2099-01-01T00:00:00.000Z";
+
+/** Starts the workstation with a run that fails writing `stderr`, and gives the failed view. */
+const failedStart = (h: ReturnType<typeof setup>, stderr: string) =>
+  Effect.gen(function* () {
+    const { ssm, until } = yield* h.open;
+    h.scripts.set(START.join(" "), { exitCode: 255, stderr });
+    yield* ssm.refresh;
+    yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
+    yield* until(jobIs("mj-workstation", "failed"));
+    const read = ssm.getState.pipe(Effect.map((state) => machine(state, "mj-workstation")));
+    return { read, failed: yield* read };
+  });
+
+describe("#771/AC-4 #771/AC-5 a sign-in made outside the card", () => {
+  it.live.each([
+    { name: "valid", endsInMinutes: 60 },
+    { name: "expiring", endsInMinutes: 5 },
+  ] as const)(
+    "#771/AC-5 a later probe reading the session $name drops the output's expired login",
+    ({ name, endsInMinutes }) =>
+      run({ session: "valid" }, (h) =>
+        Effect.gen(function* () {
+          const { read, failed } = yield* failedStart(h, "Token has expired and refresh failed");
+          assert.equal(failed?.lastError?.reason, "sso-expired");
+          assert.isTrue(failed?.actions.loginAndStart);
+          const end = (yield* Clock.currentTimeMillis) + endsInMinutes * 60_000;
+          h.probeSession("valid", AFTER_ANY_FAILURE, DateTime.formatIso(DateTime.makeUnsafe(end)));
+          const after = yield* read;
+          assert.equal(after?.cloud?.state, name);
+          assert.equal(after?.state, "down");
+          assert.isNull(after?.lastError);
+          // The evidence is gone for good: a later check that could not run does not bring it back.
+          h.probeSession("valid");
+          assert.isNull((yield* read)?.lastError);
+        }),
+      ),
+  );
+
+  it.live("#771/AC-4 a probe that is not after the failure leaves the expired login", () =>
+    run({ session: "valid" }, (h) =>
+      Effect.gen(function* () {
+        const { read, failed } = yield* failedStart(h, "Token has expired and refresh failed");
+        for (const verifiedAt of [BEFORE_ANY_FAILURE, failed?.lastError?.at]) {
+          h.probeSession("valid", verifiedAt);
+          const after = yield* read;
+          assert.equal(after?.state, "failing");
+          assert.equal(after?.lastError?.reason, "sso-expired");
+        }
+      }),
+    ),
+  );
+
+  it.live("#771/AC-4 a later probe leaves any other reason until the next start or stop", () =>
+    run({ session: "valid" }, (h) =>
+      Effect.gen(function* () {
+        const { read } = yield* failedStart(h, "An error occurred (TargetNotConnected)");
+        h.probeSession("valid", AFTER_ANY_FAILURE);
+        const after = yield* read;
+        assert.equal(after?.state, "failing");
+        assert.equal(after?.lastError?.reason, "ssm-agent-offline");
+      }),
+    ),
   );
 });

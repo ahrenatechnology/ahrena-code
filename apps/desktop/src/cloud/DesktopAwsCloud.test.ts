@@ -329,6 +329,18 @@ it.effect("#518/AC-2 tells expired from never from unreachable", () => {
   );
 });
 
+it.effect("#771/AC-5 dates the probe that found a sign-in working, and no other reading", () => {
+  const fixture = setup({ probes: { "barte-admin": "ok", "corp-ops": "unknown" } });
+  return withCloud(fixture, (cloud) =>
+    Effect.gen(function* () {
+      yield* TestClock.adjust("1 minute");
+      const state = yield* cloud.getState;
+      assert.strictEqual(entry(state, "barte")?.verifiedAt, "1970-01-01T00:01:00.000Z");
+      assert.strictEqual(entry(state, "corp")?.verifiedAt, undefined);
+    }),
+  );
+});
+
 it.effect("#518/AC-2 probes a session at most every five minutes", () => {
   const fixture = setup({ probes: { "barte-admin": "ok", "corp-ops": "ok" } });
   return withCloud(fixture, (cloud) =>

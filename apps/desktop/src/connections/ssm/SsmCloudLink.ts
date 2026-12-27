@@ -9,7 +9,7 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
 import type { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
-import type { CloudLookup } from "./SsmConnectionState.ts";
+import type { CloudLookup, Failure } from "./SsmConnectionState.ts";
 
 const LOGIN_TIMEOUT = "300 seconds";
 
@@ -42,7 +42,11 @@ export function cloudLookup(aws: DesktopAwsState, sessionId: string, now: number
     // A passed time is never shown beside a session that works: the CLI holds newer credentials.
     const ahead = entry.expiresAt !== null && Date.parse(entry.expiresAt) > now;
     const state = isAwsSessionExpiring(entry.expiresAt, now) ? "expiring" : "valid";
-    return { cloud: link(state, ahead ? entry.expiresAt : null), loginPossible: true };
+    return {
+      cloud: link(state, ahead ? entry.expiresAt : null),
+      loginPossible: true,
+      ...(entry.verifiedAt === undefined ? {} : { verifiedAt: entry.verifiedAt }),
+    };
   }
   if (entry.status === "expired")
     return { cloud: link("expired", entry.expiresAt), loginPossible: true };
@@ -51,6 +55,17 @@ export function cloudLookup(aws: DesktopAwsState, sessionId: string, now: number
   // The CLI could not be asked, which is not the same as never having signed in.
   const cloud = entry.problem === "unreachable" ? link("unknown", entry.expiresAt) : link("never");
   return { cloud, loginPossible: true };
+}
+
+/**
+ * A probe run after a command's or a tunnel's output reported an expired login found the sign-in
+ * working: the person signed in elsewhere, so that output is no evidence any more. A failure that
+ * names its session is a drop, which `credentialsLive` answers for.
+ */
+export function signedInSince(failure: Failure | null, lookup: CloudLookup | null): boolean {
+  if (failure?.reason !== "sso-expired" || failure.session !== null) return false;
+  const verifiedAt = lookup?.verifiedAt;
+  return verifiedAt !== undefined && Date.parse(verifiedAt) > Date.parse(failure.at);
 }
 
 /**

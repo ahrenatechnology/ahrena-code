@@ -58,6 +58,8 @@ export const DesktopAwsSessionEntry = Schema.Struct({
     }),
   ),
   problem: Schema.NullOr(DesktopAwsProblem),
+  /** When the CLI probe that found this sign-in working was run; present only beside `valid`. */
+  verifiedAt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
 });
 export type DesktopAwsSessionEntry = typeof DesktopAwsSessionEntry.Type;
 

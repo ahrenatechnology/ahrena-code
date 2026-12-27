@@ -578,6 +578,33 @@ describe("#444/AC-4 a tunnel that ends on its own", () => {
   );
 });
 
+describe("#771/AC-4 #771/AC-5 a tunnel's expired login and a sign-in made outside the card", () => {
+  it.live("#771/AC-5 stands until a later probe finds the sign-in working", () =>
+    run({ initial: [portForward], startSessionId: "exit-3", probeAs: "outside" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(jobIs("api", "failed"));
+        const probedAt = (verifiedAt: string) => {
+          const next = awsState("valid");
+          return h
+            .emit({ ...next, sessions: next.sessions.map((e) => ({ ...e, verifiedAt })) })
+            .pipe(
+              Effect.andThen(ssm.getState),
+              Effect.map((state) => view(state, "api")),
+            );
+        };
+        const stale = yield* probedAt(at(0));
+        assert.equal(stale?.lastError?.reason, "sso-expired");
+        const fresh = yield* probedAt("2099-01-01T00:00:00.000Z");
+        assert.equal(fresh?.state, "down");
+        assert.isNull(fresh?.lastError);
+        assert.isFalse(fresh?.actions.loginAndStart);
+      }),
+    ),
+  );
+});
+
 describe("#771/AC-2 a tunnel's unmatched output", () => {
   it.live("#771/AC-2 carries no name of a profile outside SSO", () =>
     run({ initial: [portForward], startSessionId: "exit-9", probeAs: "outside" }, (h) =>

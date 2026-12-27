@@ -156,6 +156,9 @@ const entryOf = (
         ? { accountId: checked.accountId, roleName: checked.roleName }
         : null,
     problem: problem ?? (unchecked ? "unreachable" : null),
+    ...(status === "valid" && probe !== undefined
+      ? { verifiedAt: DateTime.formatIso(DateTime.makeUnsafe(probe.atMs)) }
+      : {}),
   };
 };
 
