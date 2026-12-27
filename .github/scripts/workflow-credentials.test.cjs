@@ -405,6 +405,33 @@ test("#830 the request on main tags main's commit under the isolated prefix and 
       },
     ],
   ]);
+  const deleted = [];
+  await assert.rejects(
+    run(
+      {
+        rest: {
+          git: {
+            createRef: async () => {},
+            deleteRef: async ({ ref: gone }) => deleted.push(gone),
+          },
+        },
+        request: async () => {
+          throw new Error("dispatch refused");
+        },
+      },
+      { repo: { owner: "example", repo: "app" }, runId: 98, runAttempt: 2, sha: "d".repeat(40) },
+      {
+        summary: {
+          addRaw() {
+            return this;
+          },
+          async write() {},
+        },
+      },
+    ),
+    /dispatch refused/,
+  );
+  assert.deepEqual(deleted, ["tags/mobile-preview-fork/98-2"]);
   assert.match(
     forkPreview["release-ref"],
     /^ {4}if: always\(\) && startsWith\(github\.ref, 'refs\/tags\/mobile-preview-fork\/'\)$/m,
@@ -660,21 +687,34 @@ test("#830 every job that runs fork code runs only on an isolated tag, never on 
   let checked = 0;
   for (const file of readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
     const text = readFileSync(join(dir, file), "utf8");
-    // A pull_request run writes caches under refs/pull/N/merge only.
+    // A pull_request run writes caches under refs/pull/N/merge only (#830).
     if (triggers(text).every((name) => name === "pull_request")) continue;
     for (const [name, block] of Object.entries(jobs(`workflows/${file}`))) {
-      if (!/^ +allow-unsafe-pr-checkout: true$/m.test(block)) continue;
+      const forkCode =
+        /^ +allow-unsafe-pr-checkout: true$|refs\/pull\/|gh pr checkout|^ +repository: \$\{\{/m;
+      if (!forkCode.test(block)) continue;
       checked += 1;
       const condition = /^ {4}if: (.+)$/m.exec(block)?.[1] ?? "";
-      assert.ok(
-        condition.includes(`startsWith(github.ref, '${ISOLATED_REF_PREFIX}')`),
-        `${file} ${name} runs fork code on a run whose ref can be main, so it can write main's caches`,
-      );
+      // One of the terms ANDed together must be the guard itself, so no `!`,
+      // `||` or wrapping can turn it around.
       assert.doesNotMatch(
         condition,
-        /\|\|/,
-        `${file} ${name}: an alternative condition could let main through`,
+        /\|\||\$\{\{/,
+        `${file} ${name}: write the condition as plain && terms`,
       );
+      assert.ok(
+        condition.split(" && ").includes(`startsWith(github.ref, '${ISOLATED_REF_PREFIX}')`),
+        `${file} ${name} runs fork code on a run whose ref can be main, so it can write main's caches`,
+      );
+      // Sticky disks are shared across refs, so the tag does not isolate them.
+      assert.doesNotMatch(
+        block,
+        /useblacksmith\/stickydisk/,
+        `${file} ${name} mounts a sticky disk`,
+      );
+      for (const step of steps(block).filter((step) => step.includes("eas-local-build"))) {
+        assert.match(step, /^ +cache: "false"$/m, `${file} ${name} builds with a cache`);
+      }
     }
   }
   assert.ok(checked >= 3, "the fork preview's build jobs are checked");

@@ -33,7 +33,12 @@ run-name: "${{ format('Mobile preview of #{0} at {1}', inputs.pr_number, inputs.
 # dispatched from main only checks the request, tags main's commit as
 # mobile-preview-fork/<run> and dispatches this workflow on that tag. The run
 # on the tag uses this same file, as main had it, and does the build; its caches
-# live under the tag, which only that run reads. Its last job deletes the tag.
+# live under the tag, which only that run reads. Its last job deletes the tag;
+# a tag whose run never started stays, harmless, as nothing restores from it.
+# On the tag, GitHub sees github-actions[bot] as the deployer, so the
+# environment's "Prevent self-review" cannot stop a requester approving their
+# own build; main's run names the requester. Blacksmith sticky disks are not
+# scoped by ref, so the builds below mount none (cache: "false").
 #
 # Same-repo PRs deploy on every push while labeled, via mobile-eas-preview.yml.
 
@@ -139,7 +144,9 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         with:
           script: |
-            // The tag must hold a commit of main, so this file is main's.
+            // A sanity check, not a control: a tag at another commit runs that
+            // commit's copy of this file, which need not hold this check. Who
+            // may create these tags is the control (#830).
             const { data: onMain } = await github.rest.repos.compareCommitsWithBasehead({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -216,16 +223,25 @@ jobs:
               ref,
               sha: context.sha,
             });
-            const { data } = await github.request("POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches", {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              workflow_id: "mobile-eas-preview-fork.yml",
-              ref,
-              inputs: { pr_number: process.env.PR_NUMBER, head_sha: process.env.HEAD_SHA },
-            });
-            const where = data?.html_url ? `: ${data.html_url}` : ".";
+            try {
+              await github.request("POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches", {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id: "mobile-eas-preview-fork.yml",
+                ref,
+                inputs: { pr_number: process.env.PR_NUMBER, head_sha: process.env.HEAD_SHA },
+              });
+            } catch (error) {
+              // No run on the tag will delete it, so this job does.
+              await github.rest.git.deleteRef({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: ref.replace(/^refs\//, ""),
+              });
+              throw error;
+            }
             await core.summary
-              .addRaw(`The build runs on \`${ref}\`, off main's cache scope, and waits there for approval${where}`, true)
+              .addRaw(`Requested by ${context.actor}. The build runs on \`${ref}\`, off main's cache scope, and waits there for approval.`, true)
               .write();
 
   preview:
