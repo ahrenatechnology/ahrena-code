@@ -7128,7 +7128,7 @@ describe("CodexAdapter subagents, rollback, fork & unconfirmed Stop", () => {
           source === "spawn" ? "high" : undefined,
         );
         // The spawn names no agent type, so neither the child nor its task records a role.
-        assert.isNull(created[0]?.appThread.agentSelection);
+        assert.isUndefined(created[0]?.appThread.agentSelection);
         for (const task of harness.subagents()) assert.isUndefined(task.agentSelection);
         if (source !== "activity") {
           const completed = harness.subagents().find((s) => s.status === "completed");

@@ -48,6 +48,6 @@ describe("Claude ACP native spawns", () => {
       createdBy: "agent",
       creationSource: "provider",
     });
-    expect(child.agentSelection).toBeNull();
+    expect(child.agentSelection).toBeUndefined();
   });
 });
