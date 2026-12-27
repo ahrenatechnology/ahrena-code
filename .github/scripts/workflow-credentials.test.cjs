@@ -129,8 +129,11 @@ test("no workflow uses pull_request_target, which GitHub blocks on this public r
   const { readdirSync } = require("node:fs");
   const dir = join(__dirname, "..", "workflows");
   for (const file of readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
-    const triggers = readFileSync(join(dir, file), "utf8").split(/^jobs:\n/m)[0];
-    assert.doesNotMatch(triggers, /^ {2}pull_request_target:/m, file);
+    // Any form: a block key, `on: pull_request_target` or a list entry. Comments may name it.
+    const triggers = readFileSync(join(dir, file), "utf8")
+      .split(/^jobs:\n/m)[0]
+      .replace(/#.*$/gm, "");
+    assert.doesNotMatch(triggers, /\bpull_request_target\b/, file);
   }
 });
 

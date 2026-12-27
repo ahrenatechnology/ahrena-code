@@ -556,7 +556,10 @@ jobs:
             echo "$pr" >> "$RUNNER_TEMP/removed"
           done
 
+      # Also after a failed sweep: the downloads it already deleted are gone
+      # for good, and the next sweep would not find them to mark.
       - name: Mark the preview comments as removed
+        if: always() && steps.delete.outputs.removed_file != ''
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           REMOVED_FILE: ${{ steps.delete.outputs.removed_file }}
