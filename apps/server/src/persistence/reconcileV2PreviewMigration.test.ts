@@ -146,6 +146,7 @@ describe("V2 preview upgrade", () => {
         [165, "WorkflowRunStartedBy"],
         [166, "AgentActions"],
         [167, "ArgosRounds"],
+        [168, "AdHocTaskIndex"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
