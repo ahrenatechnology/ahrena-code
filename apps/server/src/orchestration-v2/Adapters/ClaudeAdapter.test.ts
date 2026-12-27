@@ -6588,21 +6588,53 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
   );
 
   it.effect.each([
-    ["a role thread", ATHENA_FRAMEWORK_AGENT, ["Workflow"]],
-    ["an Auto thread", DEFAULT_FRAMEWORK_AGENT, []],
-    ["a thread with no role", undefined, []],
+    ["a role thread", ATHENA_FRAMEWORK_AGENT, undefined, ["Workflow"]],
+    ["an Auto thread", DEFAULT_FRAMEWORK_AGENT, undefined, []],
+    ["a thread with no role", undefined, undefined, []],
+    ["a role-less thread a role thread opened", undefined, true, ["Workflow"]],
   ] as const)(
     "#818/AC-8 refuses Workflow, whose agents no hook guards, to %s only",
-    ([, agentSelection, refused]) =>
+    ([, agentSelection, inheritsAhrenaRole, refused]) =>
       Effect.gen(function* () {
         const h = yield* makeClaudeHarness();
         const input = yield* h.buildTurnInput(
           "Deliver it.",
           agentSelection === undefined ? {} : { appThread: { agentSelection } },
         );
-        yield* h.harness.session.startTurn(input);
+        yield* h.harness.session.startTurn({
+          ...input,
+          ...(inheritsAhrenaRole === undefined ? {} : { inheritsAhrenaRole }),
+        });
         assert.deepEqual(h.claude.latestOptions()!.disallowedTools ?? [], [...refused]);
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#818/AC-8 reopens a live query to refuse Workflow once a role thread sends", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.harness.session.startTurn(yield* h.buildTurnInput("Hello."));
+      yield* h.claude.emitAll([F.result({ result: "Hi" })]);
+      yield* h.awaitTerminal(1);
+      const sent = yield* h.buildTurnInput("Deliver it.");
+      yield* h.harness.session.startTurn({ ...sent, inheritsAhrenaRole: true });
+      assert.deepEqual(h.claude.latestOptions()!.disallowedTools ?? [], ["Workflow"]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#818/AC-8 keeps the guarded process while its background work outlasts the send", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const sent = yield* h.buildTurnInput("Run the slow build.");
+      yield* h.harness.session.startTurn({ ...sent, inheritsAhrenaRole: true });
+      const guarded = h.claude.latestOptions();
+      yield* h.claude.emitAndWait(wakeTaskStarted);
+      yield* h.finishTurn();
+
+      yield* h.startTurn("Thanks.");
+
+      assert.strictEqual(h.claude.latestOptions(), guarded);
+      assert.lengthOf(h.claude.offers(), 2);
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect(

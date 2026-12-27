@@ -777,6 +777,11 @@ export interface ProviderAdapterTurnInput {
    * the requested agent type call it; the others report a spawn only after it started.
    */
   readonly nativeSpawnGuard?: NativeSubagentSpawnGuard;
+  /**
+   * Internal. Set when a thread with no role of its own is held to one of the thread that opened
+   * it or sent to it: tools whose agents run past the spawn guard are withheld as from a role.
+   */
+  readonly inheritsAhrenaRole?: true;
   /** Internal. Set beside the guard: adapters with a post-execution hook report each result to it. */
   readonly autoToolObserver?: AutoToolObserver;
   readonly agentFeedback?: AgentFeedbackMode;

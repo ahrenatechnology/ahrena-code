@@ -16031,7 +16031,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const environmentKey = ProviderAdapter.runtimePolicyEnvironmentKey(
             turnInput.runtimePolicy,
           );
-          const agentKeySuffix = ":" + (turnInput.appThread.agentSelection?.id ?? "t3");
+          // A Workflow's agents run past the spawn guard, so a thread held to a role is not given
+          // the tool. In the key, so a live process that has it is reopened.
+          const withholdsWorkflow =
+            turnInput.inheritsAhrenaRole === true || holdsAhrenaRole(turnInput.appThread);
+          const agentKeySuffix =
+            ":" +
+            (turnInput.appThread.agentSelection?.id ?? "t3") +
+            (turnInput.inheritsAhrenaRole === true ? ":inherited" : "");
           const openedQueryPolicyKey =
             claudeEffectiveQueryPolicyKey(
               queryPolicy,
@@ -16081,7 +16088,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             existing.nativeThreadId === nativeThreadId &&
             !existing.stopping &&
             existing.queryPolicyKey !== openedQueryPolicyKey &&
-            existing.queryPolicyKeyWithoutWorkspace === queryPolicyKeyWithoutWorkspace &&
+            // A process opened without Workflow is the stricter one, so it may outlive the send.
+            (existing.queryPolicyKeyWithoutWorkspace === queryPolicyKeyWithoutWorkspace ||
+              existing.queryPolicyKeyWithoutWorkspace ===
+                `${queryPolicyKeyWithoutWorkspace}:inherited`) &&
             ((yield* liveProcessRunsBackgroundWork(existing)) ||
               (yield* owedWakeTasksForNativeThread(nativeThreadId)).length > 0)
               ? existing.queryPolicyKey
@@ -16299,8 +16309,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             frameworkInstructions: roleInstructions,
             frameworkRole: turnInput.appThread.agentSelection != null,
             frameworkAuto: turnInput.appThread.agentSelection?.id === AHRENA_AUTO_ID,
-            // A Workflow's agents run past the spawn guard, so a role thread is not given the tool.
-            ...(holdsAhrenaRole(turnInput.appThread) ? { disallowedTools: ["Workflow"] } : {}),
+            ...(withholdsWorkflow ? { disallowedTools: ["Workflow"] } : {}),
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
