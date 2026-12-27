@@ -29,6 +29,10 @@
       "import": "./src/pullRequestAnchor.ts"
     },
     "./pullRequestArtifact": "./src/pullRequestArtifact.ts",
+    "./connectionFailure": {
+      "types": "./src/connectionFailure.ts",
+      "import": "./src/connectionFailure.ts"
+    },
     "./changedFileKind": {
       "types": "./src/changedFileKind.ts",
       "import": "./src/changedFileKind.ts"

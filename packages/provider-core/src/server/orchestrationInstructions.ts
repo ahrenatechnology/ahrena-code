@@ -66,7 +66,8 @@ ${automaticDelegation ? "Ahrena Auto is a coordinator, never the working special
 - Another machine: \`ahrena_environment_links\` lists linked ones. Pass its \`environmentId\` and that machine's \`threadId\` to Ahrena tools. Continuing this thread there: \`ahrena_thread_handoff\`, not a delegate.
 - Unlinked ("delegate this to my vps"): \`ahrena_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat.
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
-- A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
+- A token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
+- An expired AWS/SSO login or dropped SSM/SSH tunnel is not a secret: the thread shows a reconnect card. No \`request_secret\`; wait for the reconnect message, then continue.
 - Adding or changing an MCP server for Ahrena Code's agents: \`ahrena_mcp_server_update\`, never settings.json.
 ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
     // Leading with the tool makes a harness that reads its description peek at Ahrena's theme before a project edit.
