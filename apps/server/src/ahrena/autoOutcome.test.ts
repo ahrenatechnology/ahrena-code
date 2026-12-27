@@ -1418,6 +1418,99 @@ describe("#662 Auto answer turn guard", () => {
     },
   );
 
+  const LINKED = "environment-workstation";
+  const linkedGuard = (localEnvironmentId: string | undefined = LOCAL_ENVIRONMENT) =>
+    makeAutoAnswerGuard(CHECKOUT, noChildren, {
+      ...WRITE_ROOTS,
+      requestedOperationalAction: true,
+      localEnvironmentId,
+      linkedEnvironmentIds: [LINKED],
+    });
+  const countsAsWorkWithLink = (call: Call) =>
+    isAutoSpecialistAction(answerItem(call), {
+      ...WRITE_ROOTS,
+      cwd: CHECKOUT,
+      answer: { requestedOperationalAction: true },
+      localEnvironmentId: LOCAL_ENVIRONMENT,
+      linkedEnvironmentIds: [LINKED],
+    });
+  const delegateTo = (environmentId: string) => ({ task: "t", target: { environmentId } });
+
+  it.each<Call>([
+    ["mcp__ahrena-code__delegate_task", delegateTo(LINKED)],
+    relay("delegate_task", delegateTo(LINKED)),
+    ["mcp__ahrena-code__ahrena_environment_read", { environmentId: LINKED }],
+    relay("ahrena_environment_read", { environmentId: LINKED }),
+    ["mcp__ahrena-code__ahrena_thread_read", { threadId: "t", environmentId: LINKED }],
+    relay("ahrena_thread_read", { threadId: "t", environmentId: LINKED }),
+  ])("#860/AC-1 runs %s %j on a linked environment, not as specialist work", async (...call) => {
+    expect(await linkedGuard()(call[0], call[1])).toBeNull();
+    expect(countsAsWorkWithLink(call)).toBe(false);
+  });
+
+  it.each<Call>([
+    ["mcp__ahrena-code__ahrena_environment_preferences_update", { environmentId: LINKED }],
+    ["mcp__ahrena-code__preview_open", { environmentId: LINKED }],
+    ["mcp__ahrena-code__ahrena_thread_send", { threadId: "t", environmentId: LINKED }],
+    relay("ahrena_thread_send", { threadId: "t", environmentId: LINKED }),
+    ["mcp__ahrena-code__delegate_task", { environmentId: LINKED }],
+    [
+      "mcp__ahrena-code__delegate_task",
+      { ...delegateTo(LINKED), handoff: { environmentId: LINKED } },
+    ],
+    relay("delegate_task", { environmentId: LINKED }),
+    [
+      "mcp__ahrena-code__tool_call",
+      { name: "delegate_task", environmentId: LINKED, arguments: delegateTo(LINKED) },
+    ],
+    ["mcp__ahrena-code__delegate_task", delegateTo("environment-unlinked")],
+    relay("delegate_task", delegateTo("environment-unlinked")),
+    ["mcp__ahrena-code__ahrena_environment_read", { environmentId: "environment-unlinked" }],
+    relay("ahrena_environment_read", { environmentId: "environment-unlinked" }),
+    [
+      "mcp__ahrena-code__ahrena_thread_read",
+      { threadId: "t", environmentId: "environment-unlinked" },
+    ],
+    relay("ahrena_thread_read", { threadId: "t", environmentId: "environment-unlinked" }),
+  ])("#860/AC-2 refuses %s %j, before and after the turn", async (...call) => {
+    expect(await linkedGuard()(call[0], call[1])).toBe(AUTO_ANSWER_ENVIRONMENT_REFUSAL);
+    expect(countsAsWorkWithLink(call)).toBe(true);
+  });
+
+  it("#860/AC-2 with the local environment id unknown, passes only what is explicitly linked", async () => {
+    const guard = makeAutoAnswerGuard(CHECKOUT, noChildren, {
+      ...WRITE_ROOTS,
+      linkedEnvironmentIds: [LINKED],
+    });
+    const delegate = (environmentId: string) =>
+      guard("mcp__ahrena-code__delegate_task", delegateTo(environmentId));
+    expect(await delegate(LINKED)).toBeNull();
+    expect(await delegate(LOCAL_ENVIRONMENT)).toBe(AUTO_ANSWER_ENVIRONMENT_REFUSAL);
+  });
+
+  it("#860/AC-1 builds the request's guard with the linked environments", async () => {
+    const guard = autoAnswerGuardFor(
+      {
+        taskId: NodeId.make("root"),
+        kind: "status",
+        runtimeDecision: { requestId: MessageId.make("m"), action: "answer", context: "" },
+      },
+      "m",
+      CHECKOUT,
+      noChildren,
+      undefined,
+      undefined,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      LOCAL_ENVIRONMENT,
+      undefined,
+      [LINKED],
+    )!;
+    expect(await guard("mcp__ahrena-code__delegate_task", delegateTo(LINKED))).toBeNull();
+  });
+
   it("#662/AC-3 builds the guard from what the decision for this request records", async () => {
     const guardFor = (requestedOperationalAction: boolean, localEnvironmentId?: string) =>
       autoAnswerGuardFor(

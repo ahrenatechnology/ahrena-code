@@ -73,6 +73,7 @@ import {
 } from "../mcp/McpGateway.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -777,6 +778,8 @@ function layerTest(input: {
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
   readonly environmentIdentityLayer?: Layer.Layer<ServerEnvironment.ServerEnvironmentIdentity>;
+  /** Gives the manager and the test the store's database, where links are kept. */
+  readonly exposeDatabase?: boolean;
   readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
   readonly toolCallSweepGate?: ToolCallSweepGate;
   /** Every provider event the manager ingests fails to publish. */
@@ -952,6 +955,7 @@ function layerTest(input: {
     layerConfiguredMcpRegistry,
     McpProviderSessions.layer,
     ThreadCommandExecutor.layer,
+    ...(input.exposeDatabase === true ? [layerTestDatabase] : []),
     ProviderSessionManager.layerWithOptions({
       ...(input.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: input.idleTimeoutMs }),
       ...(input.maxIdlePinMs === undefined ? {} : { maxIdlePinMs: input.maxIdlePinMs }),
@@ -974,6 +978,7 @@ function layerTest(input: {
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
           ...(input.environmentIdentityLayer === undefined ? [] : [input.environmentIdentityLayer]),
+          ...(input.exposeDatabase === true ? [layerTestDatabase] : []),
           ...(input.toolCallSweepGate === undefined
             ? []
             : [layerGatedToolCallSweepProjectionStore(input.toolCallSweepGate)]),
@@ -997,6 +1002,21 @@ const fakeEnvironment = ServerEnvironment.ServerEnvironment.of({
 });
 
 const LOCAL_TARGET = { target: { environmentId: "environment-provider-session-manager" } };
+
+const LINKED_TARGET = { target: { environmentId: "environment-linked" } };
+
+const linkEnvironment = (environmentId: string, expiresAt: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO peer_environment_links (
+        environment_id, secret_name, label, urls_json, access, linked_at, expires_at, fenced
+      ) VALUES (
+        ${environmentId}, ${environmentId}, ${environmentId}, ${"[]"}, ${"full-access"},
+        ${"1960-01-01T00:00:00.000Z"}, ${expiresAt}, 1
+      )
+    `;
+  });
 
 const layerTestMcpRegistry = Layer.effect(
   McpSessionRegistry.McpSessionRegistry,
@@ -4314,6 +4334,16 @@ it.effect.each([
     toolName: "mcp__ahrena-code__delegate_task",
     localTarget: true,
   },
+  {
+    name: "#860/AC-1 resumed answer turn may delegate to a linked environment",
+    accepted: true,
+    interaction: "status",
+    decision: "answer",
+    guarded: true,
+    activity: true,
+    toolName: "mcp__ahrena-code__delegate_task",
+    linkedTarget: true,
+  },
   { name: "observed result", accepted: true, interaction: "result" },
   {
     name: "restart of completion wake",
@@ -4341,6 +4371,10 @@ it.effect.each([
       const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const now = yield* DateTime.now;
+      if ("linkedTarget" in scenario) {
+        yield* linkEnvironment("environment-linked", "2999-01-01T00:00:00.000Z");
+        yield* linkEnvironment("environment-expired", "1961-01-01T00:00:00.000Z");
+      }
       const threadId = ThreadId.make(`auto-policy-${accepted}`);
       const messageId = MessageId.make(`auto-policy-message-${accepted}`);
       const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
@@ -4523,9 +4557,11 @@ it.effect.each([
                         input:
                           "localTarget" in scenario
                             ? LOCAL_TARGET
-                            : "toolInput" in scenario
-                              ? scenario.toolInput
-                              : {},
+                            : "linkedTarget" in scenario
+                              ? LINKED_TARGET
+                              : "toolInput" in scenario
+                                ? scenario.toolInput
+                                : {},
                         ...("connector" in scenario
                           ? {
                               toolSource: {
@@ -4732,6 +4768,13 @@ it.effect.each([
             yield* Effect.promise(() => guard!("mcp__ahrena-code__delegate_task", LOCAL_TARGET)),
           );
         }
+        if ("linkedTarget" in scenario) {
+          const delegate = (input: unknown) =>
+            Effect.promise(() => guard!("mcp__ahrena-code__delegate_task", input));
+          assert.isNull(yield* delegate(LINKED_TARGET));
+          assert.isString(yield* delegate({ target: { environmentId: "environment-unlinked" } }));
+          assert.isString(yield* delegate({ target: { environmentId: "environment-expired" } }));
+        }
         if ("memory" in scenario) {
           assert.isString(
             yield* Effect.promise(() => guard!("Write", { file_path: AUTO_MEMORY_FIXTURE.index })),
@@ -4792,7 +4835,8 @@ it.effect.each([
           state,
           autoEvidenceReadFailure,
           resumed,
-          ...("localTarget" in scenario
+          ...("linkedTarget" in scenario ? { exposeDatabase: true } : {}),
+          ...("localTarget" in scenario || "linkedTarget" in scenario
             ? {
                 environmentIdentityLayer: Layer.succeed(
                   ServerEnvironment.ServerEnvironmentIdentity,
