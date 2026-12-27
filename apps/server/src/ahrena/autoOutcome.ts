@@ -1292,9 +1292,11 @@ export function makeAutoAnswerGuard(
     toolInput: unknown,
   ): string | null => {
     const held = { toolName, toolInput };
-    if (takeAutoApproval(approvedCall, held, spent, requestId)) return null;
     const described = makeAutoGuardHold(held, kind, shownCall(toolName, toolInput));
-    if (described !== undefined) onHold?.(described);
+    // No card, no approval: a fingerprint alone never lifts a call that could not have been held.
+    if (described === undefined) return refusal;
+    if (takeAutoApproval(approvedCall, held, spent, requestId)) return null;
+    onHold?.(described);
     return refusal;
   };
   return async (toolName, toolInput) => {

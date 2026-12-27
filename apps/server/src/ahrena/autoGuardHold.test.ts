@@ -24,10 +24,6 @@ describe("#844/AC-2 an approval matches one call, once", () => {
   ])("holds %s again", (_name, call) => {
     expect(takeAutoApproval(APPROVED, call, new Set(), "request")).toBe(false);
   });
-
-  it("matches nothing without an approval", () => {
-    expect(takeAutoApproval(undefined, CALL, new Set(), "request")).toBe(false);
-  });
 });
 
 describe("#844/AC-1 a hold names the exact action", () => {

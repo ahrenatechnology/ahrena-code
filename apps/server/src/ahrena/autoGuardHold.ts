@@ -119,7 +119,7 @@ const REFUSALS: Readonly<Record<Exclude<AutoGuardHoldAnswer, "do-it">, (reply: s
     "hand-to-specialist": () =>
       `${NOT_RUN} The person chose to hand it to a specialist: route this work with delegate_task, following your normal routing, and do not run it yourself.`,
     "dont-do-it": () =>
-      `${NOT_RUN} The person answered that you must not do it: do not run it, or try the same effect another way.`,
+      `${NOT_RUN} The person answered that you must not do it: do not run it, and do not try the same effect another way.`,
     other: (reply) => `${NOT_RUN} The person replied instead:\n${reply}`,
   };
 
