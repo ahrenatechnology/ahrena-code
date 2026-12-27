@@ -1,24 +1,43 @@
 name: Mobile EAS Preview (Fork)
-run-name: "${{ github.event.label.name == '🚀 Mobile Continuous Deployment' && github.event.pull_request.head.repo.full_name != github.repository && format('Mobile preview of #{0} at {1}', github.event.pull_request.number, github.event.pull_request.head.sha) || '' }}"
+run-name: "${{ format('Mobile preview of #{0} at {1}', inputs.pr_number, inputs.head_sha) }}"
 
 # EAS previews for fork PRs. This runs the PR's code with an Expo token: the
 # app config and plugins run on a runner; both clients build on Blacksmith
 # with preview signing credentials. So every job that does waits for an
 # approval in the `mobile-preview-fork` environment on every run.
 #
-# The label only requests a build, and counts only from someone with write
-# access. The `request` job consumes it, pins the PR's head commit from the
-# label event, and names that commit in the run title, the job summary and a
-# PR comment. It reads no secrets and checks out nothing. The approval is the
-# sign-off that the named commit was reviewed: the jobs after it build that
-# commit and no other. A later push deploys nothing until the label is applied
-# again and that run is approved.
+# A maintainer requests a build by dispatching this workflow from main with the
+# PR number and the head commit they reviewed:
+#
+#   gh workflow run mobile-eas-preview-fork.yml -f pr_number=<N> -f head_sha=<sha>
+#
+# Dispatching needs write access, and the `request` job checks it again. It
+# also checks that the PR is an open fork PR whose head is still that commit,
+# and names the commit in the run title, the job summary and a PR comment. It
+# reads no secrets and checks out nothing. The approval is the sign-off that
+# the named commit was reviewed: the jobs after it build that commit and no
+# other. A later push deploys nothing until someone dispatches again and that
+# run is approved.
+#
+# No pull_request_target (#725): this repository is public, and GitHub blocks
+# that trigger on public repositories unless an Actions policy allows it, so
+# the label trigger this workflow used failed every run at startup. We keep
+# GitHub's protection instead, so the preview label no longer starts a fork
+# build; the dispatch above replaces it.
 #
 # Same-repo PRs deploy on every push while labeled, via mobile-eas-preview.yml.
 
 on:
-  pull_request_target:
-    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Number of the fork PR to preview.
+        required: true
+        type: number
+      head_sha:
+        description: Full 40-character SHA of the PR head you reviewed. Only this commit is built.
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -26,60 +45,78 @@ permissions:
 jobs:
   request:
     name: Preview request
-    if: >-
-      github.event.pull_request.head.repo.full_name != github.repository &&
-      github.event.label.name == '🚀 Mobile Continuous Deployment'
+    # Only from main: dispatched from another branch, this file itself would be
+    # that branch's unreviewed copy.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: write
     outputs:
       sha: ${{ steps.pin.outputs.sha }}
+      pr_number: ${{ steps.authorize.outputs.pr_number }}
     steps:
-      # The label counts only from someone with write access, who could push a
-      # same-repo branch and get this build anyway. If a maintainer removed the
-      # label first, that removal wins.
-      - id: consume
-        name: Consume the deployment label
+      # Dispatch already needs write access, the same access that could push a
+      # same-repo branch and get this build anyway; this checks it once more
+      # and reads the PR from the API, never from the dispatcher's word alone.
+      - id: authorize
+        name: Check the request
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
         with:
           script: |
-            try {
-              await github.rest.issues.removeLabel({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.payload.pull_request.number,
-                name: context.payload.label.name,
-              });
-            } catch (error) {
-              if (error.status !== 404) throw error;
-              core.info("The label was removed before this run could consume it. Skipping.");
-              core.setOutput("consumed", "false");
-              return;
-            }
-            const sender = context.payload.sender.login;
+            core.setOutput("authorized", "false");
+            const actor = context.actor;
             const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              username: sender,
+              username: actor,
             });
-            const authorized = ["admin", "maintain", "write"].includes(access.permission);
-            if (!authorized) {
-              core.warning(`${sender} has ${access.permission} access; a fork preview needs write access. Label removed, nothing built.`);
+            if (!["admin", "maintain", "write"].includes(access.permission)) {
+              core.warning(`${actor} has ${access.permission} access; a fork preview needs write access. Nothing built.`);
+              return;
             }
-            core.setOutput("consumed", String(authorized));
+            const number = Number(process.env.PR_NUMBER);
+            const sha = process.env.HEAD_SHA ?? "";
+            if (!Number.isSafeInteger(number) || number <= 0 || !/^[0-9a-f]{40}$/.test(sha)) {
+              core.setFailed("Give the PR number and the full 40-character head commit. Nothing built.");
+              return;
+            }
+            const { data: pull } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: number,
+            });
+            if (pull.state !== "open") {
+              core.warning(`PR #${number} is not open. Nothing built.`);
+              return;
+            }
+            if (pull.head.repo?.full_name === `${context.repo.owner}/${context.repo.repo}`) {
+              core.info(`PR #${number} is not from a fork; mobile-eas-preview.yml previews it. Nothing built.`);
+              return;
+            }
+            if (pull.head.sha !== sha) {
+              core.setFailed(`PR #${number} is at ${pull.head.sha}, not ${sha}. Review the current head and dispatch again. Nothing built.`);
+              return;
+            }
+            core.setOutput("pr_number", String(number));
+            core.setOutput("authorized", "true");
 
-      # The review screen of a pull_request_target run shows the base branch,
-      # so the commit is named here, where the reviewer reads it before
-      # approving. The jobs below take it from this job's output. Nothing is
-      # requested unless the environment exists with required reviewers: a
-      # workflow that names a missing environment creates it without any.
+      # The commit is named here, where the reviewer reads it before approving.
+      # The jobs below take it from this job's output. Nothing is requested
+      # unless the environment exists with required reviewers: a workflow that
+      # names a missing environment creates it without any.
       - id: pin
         name: Name the commit to build
-        if: steps.consume.outputs.consumed == 'true'
+        if: steps.authorize.outputs.authorized == 'true'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           ENVIRONMENT: mobile-preview-fork
+          PR_NUMBER: ${{ steps.authorize.outputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
         with:
           script: |
             const name = process.env.ENVIRONMENT;
@@ -98,23 +135,23 @@ jobs:
               core.setFailed(`The ${name} environment has no required reviewers. Nothing built.`);
               return;
             }
-            const pull = context.payload.pull_request;
-            const sha = pull.head.sha;
+            const number = Number(process.env.PR_NUMBER);
+            const sha = process.env.HEAD_SHA ?? "";
             if (!/^[0-9a-f]{40}$/.test(sha)) {
-              core.setFailed("The label event carries no head commit. Nothing built.");
+              core.setFailed("The request carries no head commit. Nothing built.");
               return;
             }
             const repository = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}`;
             const body = [
-              `Mobile preview requested by ${context.payload.sender.login} for commit [\`${sha}\`](${repository}/pull/${pull.number}/commits/${sha}).`,
+              `Mobile preview requested by ${context.actor} for commit [\`${sha}\`](${repository}/pull/${number}/commits/${sha}).`,
               "",
-              `It builds after an approval in the \`${name}\` environment: [review this run](${repository}/actions/runs/${context.runId}). Approving builds exactly this commit; a later push needs the label again.`,
+              `It builds after an approval in the \`${name}\` environment: [review this run](${repository}/actions/runs/${context.runId}). Approving builds exactly this commit; a later push needs a new request.`,
             ].join("\n");
             await core.summary.addRaw(body, true).write();
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: pull.number,
+              issue_number: number,
               body,
             });
             core.setOutput("sha", sha);
@@ -127,7 +164,7 @@ jobs:
     environment:
       name: mobile-preview-fork
     concurrency:
-      group: mobile-eas-preview-fork-${{ github.event.pull_request.number }}
+      group: mobile-eas-preview-fork-${{ needs.request.outputs.pr_number }}
       cancel-in-progress: true
     permissions:
       contents: read
@@ -148,12 +185,14 @@ jobs:
     steps:
       - name: Confirm the PR is still open
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          PR_NUMBER: ${{ needs.request.outputs.pr_number }}
         with:
           script: |
             const { data: pull } = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              pull_number: context.payload.pull_request.number,
+              pull_number: Number(process.env.PR_NUMBER),
             });
             if (pull.state !== "open") core.setFailed(`PR #${pull.number} is no longer open; not building.`);
 
@@ -197,8 +236,9 @@ jobs:
         if: steps.expo-token.outputs.present == 'true'
         uses: ./.trusted/.github/actions/drop-checkout-credentials
 
-      # No caches: pull_request_target saves them under main's scope, where
-      # trusted workflows with other secrets would restore what PR code wrote.
+      # No caches: a run dispatched from main saves them under main's scope,
+      # where trusted workflows with other secrets would restore what PR code
+      # wrote.
       - name: Setup Vite+
         if: steps.expo-token.outputs.present == 'true'
         uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
@@ -274,7 +314,7 @@ jobs:
         shell: bash
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_PREVIEW_TOKEN }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ needs.request.outputs.pr_number }}
         run: |
           group="$(eas update --auto --branch "pr-$PR" --platform ios --environment preview --non-interactive --json | sed -n '/^\[/,$p' | jq -er '.[0].group')"
           echo "group=$group" >> "$GITHUB_OUTPUT"
@@ -310,7 +350,7 @@ jobs:
         shell: bash
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_PREVIEW_TOKEN }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ needs.request.outputs.pr_number }}
         run: |
           group="$(eas update --auto --branch "pr-$PR" --platform android --environment preview --non-interactive --json | sed -n '/^\[/,$p' | jq -er '.[0].group')"
           echo "group=$group" >> "$GITHUB_OUTPUT"
@@ -342,12 +382,14 @@ jobs:
     steps:
       - name: Confirm the PR is still open
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          PR_NUMBER: ${{ needs.request.outputs.pr_number }}
         with:
           script: |
             const { data: pull } = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              pull_number: context.payload.pull_request.number,
+              pull_number: Number(process.env.PR_NUMBER),
             });
             if (pull.state !== "open") core.setFailed(`PR #${pull.number} is no longer open; not building.`);
 
@@ -419,12 +461,14 @@ jobs:
     steps:
       - name: Confirm the PR is still open
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          PR_NUMBER: ${{ needs.request.outputs.pr_number }}
         with:
           script: |
             const { data: pull } = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              pull_number: context.payload.pull_request.number,
+              pull_number: Number(process.env.PR_NUMBER),
             });
             if (pull.state !== "open") core.setFailed(`PR #${pull.number} is no longer open; not building.`);
 
@@ -481,7 +525,7 @@ jobs:
     if: always() && !cancelled() && needs.preview.result == 'success'
     runs-on: blacksmith-2vcpu-ubuntu-2404
     concurrency:
-      group: mobile-preview-comment-${{ github.event.pull_request.number }}
+      group: mobile-preview-comment-${{ needs.request.outputs.pr_number }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -495,7 +539,7 @@ jobs:
       - name: Comment
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ needs.request.outputs.pr_number }}
           PR_HEAD_SHA: ${{ needs.request.outputs.sha }}
           ANDROID_FINGERPRINT: ${{ needs.preview.outputs.fingerprint }}
           ANDROID_GROUP: ${{ needs.preview.outputs.group }}

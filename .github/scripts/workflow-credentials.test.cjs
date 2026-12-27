@@ -108,7 +108,7 @@ const forkPreviewScript = (id) =>
       .split(/^ {0,11}\S/m)[0]
       .replace(/^ {12}/gm, ""),
   );
-const consume = forkPreviewScript("consume");
+const authorize = forkPreviewScript("authorize");
 const pin = forkPreviewScript("pin");
 const forkPreviewEnvironment = /^ {10}ENVIRONMENT: (\S+)$/m.exec(forkPreview.request)[1];
 
@@ -118,7 +118,23 @@ test("a fork preview is requested by a job that reads no secrets and checks out 
   assert.ok(!runsProjectCode(request), "request runs project code");
   assert.match(request, /^ {6}sha: \$\{\{ steps\.pin\.outputs\.sha \}\}$/m);
   const pinStep = steps(request).find((step) => step.startsWith("id: pin\n"));
-  assert.match(pinStep, /^ {8}if: steps\.consume\.outputs\.consumed == 'true'$/m);
+  assert.match(pinStep, /^ {8}if: steps\.authorize\.outputs\.authorized == 'true'$/m);
+  assert.match(
+    request,
+    /^ {4}if: github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)$/m,
+  );
+});
+
+test("no workflow uses pull_request_target, which GitHub blocks on this public repository (#725)", () => {
+  const { readdirSync } = require("node:fs");
+  const dir = join(__dirname, "..", "workflows");
+  for (const file of readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
+    // Any form: a block key, `on: pull_request_target` or a list entry. Comments may name it.
+    const triggers = readFileSync(join(dir, file), "utf8")
+      .split(/^jobs:\n/m)[0]
+      .replace(/#.*$/gm, "");
+    assert.doesNotMatch(triggers, /\bpull_request_target\b/, file);
+  }
 });
 
 test("every fork preview job that reads a secret or runs the PR's code waits in the environment and builds the requested commit", () => {
@@ -142,6 +158,8 @@ test("every fork preview job that reads a secret or runs the PR's code waits in 
 });
 
 async function runPin(environment, sha = "a".repeat(40)) {
+  process.env.PR_NUMBER = "7";
+  process.env.HEAD_SHA = sha;
   const outputs = {};
   const written = { comments: [], summary: "", failed: "" };
   await pin(
@@ -158,7 +176,7 @@ async function runPin(environment, sha = "a".repeat(40)) {
       repo: { owner: "example", repo: "app" },
       serverUrl: "https://github.example",
       runId: 99,
-      payload: { sender: { login: "labeler" }, pull_request: { number: 7, head: { sha } } },
+      actor: "labeler",
     },
     {
       setFailed: (message) => (written.failed = message),
@@ -188,7 +206,7 @@ test("a fork preview request names the commit where the reviewer reads it", asyn
   // Quoted, or YAML would end the title at the " #".
   assert.match(
     read("workflows/mobile-eas-preview-fork.yml"),
-    /^run-name: "\$\{\{ .*format\('Mobile preview of #\{0\} at \{1\}', github\.event\.pull_request\.number, github\.event\.pull_request\.head\.sha\) \|\| '' \}\}"$/m,
+    /^run-name: "\$\{\{ format\('Mobile preview of #\{0\} at \{1\}', inputs\.pr_number, inputs\.head_sha\) \}\}"$/m,
   );
 });
 
@@ -213,40 +231,53 @@ test("a fork preview request builds nothing unless the environment has required 
   assert.match(noCommit.failed, /no head commit/);
 });
 
-async function runConsume(permission, removeStatus, removed = []) {
+const FORK_SHA = "b".repeat(40);
+const forkPull = (overrides = {}) => ({
+  number: 7,
+  state: "open",
+  head: { sha: FORK_SHA, repo: { full_name: "someone/app" } },
+  ...overrides,
+});
+
+async function runAuthorize({
+  permission = "write",
+  pull = forkPull(),
+  number = "7",
+  sha = FORK_SHA,
+} = {}) {
+  process.env.PR_NUMBER = number;
+  process.env.HEAD_SHA = sha;
   const outputs = {};
-  await consume(
+  let failed = "";
+  await authorize(
     {
       rest: {
         repos: {
           async getCollaboratorPermissionLevel({ username }) {
             assert.equal(username, "labeler");
-            if (permission === undefined) throw Object.assign(new Error("denied"), { status: 403 });
             return { data: { permission } };
           },
         },
-        issues: {
-          async removeLabel(params) {
-            if (removeStatus) throw Object.assign(new Error("gone"), { status: removeStatus });
-            removed.push(params.name);
+        pulls: {
+          async get({ pull_number }) {
+            assert.equal(pull_number, 7);
+            return { data: pull };
           },
         },
       },
     },
+    { repo: { owner: "example", repo: "app" }, actor: "labeler" },
     {
-      repo: { owner: "example", repo: "app" },
-      payload: {
-        sender: { login: "labeler" },
-        label: { name: "deploy" },
-        pull_request: { number: 7 },
-      },
+      info() {},
+      warning() {},
+      setFailed: (message) => (failed = message),
+      setOutput: (name, value) => (outputs[name] = value),
     },
-    { info() {}, warning() {}, setOutput: (name, value) => (outputs[name] = value) },
   );
-  return { outputs, removed };
+  return { outputs, failed };
 }
 
-for (const [permission, consumed] of [
+for (const [permission, authorized] of [
   ["admin", "true"],
   ["maintain", "true"],
   ["write", "true"],
@@ -254,13 +285,33 @@ for (const [permission, consumed] of [
   ["read", "false"],
   ["none", "false"],
 ]) {
-  test(`a fork preview label from ${permission} access is removed and ${consumed === "true" ? "builds" : "builds nothing"}`, async () => {
-    assert.deepEqual(await runConsume(permission), {
-      outputs: { consumed },
-      removed: ["deploy"],
-    });
+  test(`a fork preview requested with ${permission} access ${authorized === "true" ? "builds" : "builds nothing"}`, async () => {
+    const { outputs } = await runAuthorize({ permission });
+    assert.equal(outputs.authorized, authorized);
+    assert.equal(outputs.pr_number, authorized === "true" ? "7" : undefined);
   });
 }
+
+test("a fork preview request builds nothing for a closed, same-repo or moved PR, or a malformed commit", async () => {
+  for (const pull of [
+    forkPull({ state: "closed" }),
+    forkPull({ head: { sha: FORK_SHA, repo: { full_name: "example/app" } } }),
+    forkPull({ head: { sha: "c".repeat(40), repo: { full_name: "someone/app" } } }),
+  ]) {
+    const { outputs } = await runAuthorize({ pull });
+    assert.deepEqual(outputs, { authorized: "false" });
+  }
+  for (const [number, sha] of [
+    ["7", "main"],
+    ["7", FORK_SHA.slice(0, 7)],
+    ["0", FORK_SHA],
+    ["x", FORK_SHA],
+  ]) {
+    const { outputs, failed } = await runAuthorize({ number, sha });
+    assert.deepEqual(outputs, { authorized: "false" });
+    assert.match(failed, /40-character head commit/);
+  }
+});
 
 test("a version override rewrites only the app version", () => {
   const config = read("../apps/mobile/app.config.ts");
