@@ -12,7 +12,7 @@ import { WorkflowBuiltInView } from "./WorkflowBuiltInView";
 
 const environmentId = EnvironmentId.make("laptop");
 const graph: WorkflowGraph = {
-  workflow: "deliver-issue",
+  workflow: "develop-issue",
   version: 1,
   entries: ["t"],
   nodes: [
@@ -32,12 +32,12 @@ const answered = () =>
     initialValues: [
       [
         serverEnvironment.workflowDefinition({ environmentId, input: {} }),
-        AsyncResult.success({ builtIn: [{ name: "deliver-issue", version: 1, payload: {} }] }),
+        AsyncResult.success({ builtIn: [{ name: "develop-issue", version: 1, payload: {} }] }),
       ],
       [
         serverEnvironment.workflowGraph({
           environmentId,
-          input: { workflow: "deliver-issue", version: 1 },
+          input: { workflow: "develop-issue", version: 1 },
         }),
         AsyncResult.success(graph),
       ],
@@ -67,7 +67,7 @@ describe("a built-in workflow", () => {
           {(actions) => (
             <WorkflowBuiltInView
               environmentId={environmentId}
-              name="deliver-issue"
+              name="develop-issue"
               away={null}
               actions={actions}
               onStarted={() => {}}
