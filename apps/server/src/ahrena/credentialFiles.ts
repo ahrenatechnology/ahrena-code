@@ -30,9 +30,11 @@ const GLOB_CANDIDATES = (
   ".env .env.local .envrc credentials id_rsa id_ed25519 id_ecdsa id_dsa hosts.yml " +
   ".netrc .npmrc .pypirc .pgpass .dev.vars"
 ).split(" ");
+const LONGEST_CANDIDATE = Math.max(...GLOB_CANDIDATES.map((candidate) => candidate.length));
 
+// A class is bounded so that a run of `[` costs no more than it is long.
 function globShape(glob: string): RegExp | null {
-  const body = glob.replace(/\[!?[^\]]*\]|\*|\?|[.+^${}()|[\]\\]/g, (token) => {
+  const body = glob.replace(/\[!?[^\]]{0,64}\]|\*|\?|[.+^${}()|[\]\\]/g, (token) => {
     if (token === "*") return "[^/]*";
     if (token === "?") return "[^/]";
     return token.length > 1 ? token.replace(/^\[!/, "[^") : `\\${token}`;
@@ -45,31 +47,56 @@ function globShape(glob: string): RegExp | null {
   }
 }
 
-const braces = (word: string): ReadonlyArray<string> => {
-  const found = /\{([^{}]*,[^{}]*)\}/.exec(word);
-  if (found === null) return [word];
-  const after = word.slice(found.index + found[0].length);
-  return found[1]!.split(",").flatMap((one) => braces(word.slice(0, found.index) + one + after));
-};
+// The text a guard judges is the model's, so what a word may expand to and match has a ceiling.
+const MAX_ALTERNATIVES = 64;
+const MAX_STARS = 8;
 
-// A path, or a glob that could expand to a credential file. A negated glob excludes.
+/** The words the braces of `word` expand to, or null when they pass the ceiling. */
+function braces(word: string): ReadonlyArray<string> | null {
+  const expanded: Array<string> = [];
+  const pending = [word];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const found = /\{([^{},]*,[^{}]*)\}/.exec(next);
+    if (found === null) {
+      expanded.push(next);
+      continue;
+    }
+    const alternatives = found[1]!.split(",");
+    if (expanded.length + pending.length + alternatives.length > MAX_ALTERNATIVES) return null;
+    const before = next.slice(0, found.index);
+    const after = next.slice(found.index + found[0].length);
+    for (const one of alternatives) pending.push(before + one + after);
+  }
+  return expanded;
+}
+
+// Whether one expansion of a word is, or as a glob could match, a credential file.
+function namesExpanded(path: string): boolean {
+  if (isCredentialFile(path)) return true;
+  const at = path.lastIndexOf("/") + 1;
+  const name = path.slice(at).replace(/\*+/g, "*");
+  if (!/[*?[]/.test(name)) return false;
+  // A bare `*` names whatever is there, which matters only in a secret folder.
+  if (/^[*?]+$/.test(name)) return at > 0 && isCredentialFile(path.slice(0, at));
+  // No credential file name holds a space, so prose with a `*` in it is no glob of one.
+  if (/\s/.test(name.replace(/\[[^\]]{0,64}\]/g, ""))) return false;
+  // One that needs more characters than the longest of them matches none.
+  if ((name.match(/\[!?[^\]]{0,64}\]|[^*]/g)?.length ?? 0) > LONGEST_CANDIDATE) return false;
+  // More stars than are matched: assumed to name one.
+  if (name.split("*").length - 1 > MAX_STARS) return true;
+  const shape = globShape(name);
+  return (
+    shape !== null &&
+    GLOB_CANDIDATES.some(
+      (candidate) => shape.test(candidate) && isCredentialFile(path.slice(0, at) + candidate),
+    )
+  );
+}
+
+// A path, or a glob that could expand to a credential file. A negated glob excludes. Braces past
+// the ceiling are assumed to name one.
 const namesCredential = (word: string): boolean =>
-  !word.startsWith("!") &&
-  braces(word).some((path) => {
-    if (isCredentialFile(path)) return true;
-    const at = path.lastIndexOf("/") + 1;
-    const name = path.slice(at);
-    if (!/[*?[]/.test(name)) return false;
-    // A bare `*` names whatever is there, which matters only in a secret folder.
-    if (/^[*?]+$/.test(name)) return at > 0 && isCredentialFile(path.slice(0, at));
-    const shape = globShape(name);
-    return (
-      shape !== null &&
-      GLOB_CANDIDATES.some(
-        (candidate) => shape.test(candidate) && isCredentialFile(path.slice(0, at) + candidate),
-      )
-    );
-  });
+  !word.startsWith("!") && (braces(word)?.some(namesExpanded) ?? true);
 
 // The word itself, or the file after `@`, `=` or `:` (`-d @.env`, `--file=.env`, `HEAD:.env`).
 const isCredentialWord = (word: string): boolean =>
@@ -77,9 +104,9 @@ const isCredentialWord = (word: string): boolean =>
     namesCredential,
   );
 
-// Programs that show nothing of what a file holds.
+// Programs that show and copy nothing of what a file or a folder holds.
 const SHOWS_NO_CONTENT = new Set(
-  "echo printf ls stat test [ [[ touch mkdir rm chmod which".split(" "),
+  "echo printf ls stat test [ [[ touch mkdir rm chmod which cd mv".split(" "),
 );
 // Their first operand is what to look for, unless an option already gave it: `jq .key` is a filter.
 const SEARCHERS = new Set("grep egrep fgrep rg jq".split(" "));
@@ -199,7 +226,8 @@ function parseSearch(rest: ReadonlyArray<string>): Search {
 // True when the globs a search is given keep it off the credential files.
 function narrows(globs: ReadonlyArray<string>): boolean {
   const excluded = globs.some((glob) => /^!(\*\*\/)?\.env\*$/.test(glob));
-  const included = globs.filter((glob) => !glob.startsWith("!"));
+  // A glob of everything keeps a search off nothing.
+  const included = globs.filter((glob) => !/^(!|(\*\*?\/)*\*\*?$)/.test(glob));
   return excluded || (included.length > 0 && !included.some(namesCredential));
 }
 
@@ -224,6 +252,24 @@ function rgSearchesAll({ options }: Search): boolean {
   );
 }
 
+// Claude Code's Grep tool searches hidden files, `.env` among them, and skips only ignored ones,
+// which a glob brings back: probed on Claude Code 2.1.358 with a marker in each kind of file. From
+// above the home it is refused whatever it prints; in a checkout, as in Bash, names may be listed.
+function grepToolSearchesAll(
+  { path, glob, type, output_mode: mode }: Record<string, unknown>,
+  options: CredentialReadOptions,
+): boolean {
+  // Spaces, and commas outside braces, separate the patterns of its `glob`.
+  const globs = typeof glob === "string" ? glob.match(/(?:\{[^{}]*\}|[^\s,])+/g) : null;
+  if (narrows(globs ?? [])) return false;
+  const operand = typeof path === "string" && path !== "" ? path : ".";
+  const home = options.home ?? NodeOS.homedir();
+  if (contains(NodePath.resolve(options.cwd ?? "/", expandHome(operand, home)), home)) return true;
+  const namesOnly = mode === undefined || mode === "files_with_matches";
+  const typed = typeof type === "string" && type !== "";
+  return !namesOnly && !typed && holdsCredentials(operand, options);
+}
+
 // A recursive search that prints what it finds, over a folder that could hold a credential file.
 function searchesCredentials(command: ShellCommand, options: CredentialReadOptions): boolean {
   const { program, rest } = programOf(command.words.map(({ text }) => text));
@@ -236,55 +282,35 @@ function searchesCredentials(command: ShellCommand, options: CredentialReadOptio
   return all && operands.some((operand) => holdsCredentials(operand, options));
 }
 
-type Carries = (words: ShellCommand["words"], index: number) => boolean;
-
-// A shell's `-c` script and what `eval` is given, which run here; and any argument of several words,
-// which some program may.
-const runsHere: Carries = (words, index) =>
+// A shell's `-c` script and what `eval` is given run here.
+const runsHere = (words: ShellCommand["words"], index: number): boolean =>
   /^-[a-z]*c$/.test(words[index - 1]?.text ?? "") || (index > 0 && words[0]?.text === "eval");
-const mayRun: Carries = (words, index) => /\s/.test(words[index]!.text);
 
-// Every command of the line, those `carries` finds in an argument included.
-function commandsOf(line: string, carries: Carries, depth = 0): ReadonlyArray<ShellCommand> | null {
+// Every command of the line, those it runs from an argument included.
+function commandsOf(line: string, depth = 0): ReadonlyArray<ShellCommand> | null {
   const commands = parseShellCommands(line);
   if (commands === null || depth > 4) return null;
   const carried = commands.flatMap(({ words }) =>
     words.flatMap(({ text }, index) =>
-      carries(words, index) ? (commandsOf(text, carries, depth + 1) ?? []) : [],
+      runsHere(words, index) ? (commandsOf(text, depth + 1) ?? []) : [],
     ),
   );
   return [...commands, ...carried];
 }
 
-function lineNames(
-  command: unknown,
-  carries: Carries,
-  named: (command: ShellCommand, line: ReadonlyArray<ShellCommand>) => ReadonlyArray<string>,
-): boolean {
-  if (typeof command !== "string") return false;
-  const commands = commandsOf(command, carries);
-  const words =
-    commands === null
-      ? command.split(/[\s;&|<>()"']+/)
-      : commands.flatMap((one) => named(one, commands));
-  return words.some(isCredentialWord);
-}
-
-/** True when a word of the line names a credential file, whatever the program does with it. */
-export const namesCredentialFile = (command: unknown): boolean =>
-  lineNames(command, mayRun, ({ words, redirects }) => [
-    ...words.map(({ text }) => text),
-    ...redirects,
-  ]);
-
 /** True when the line reads a credential file, with whatever program. */
-export const readsCredentialFile = (
+export function readsCredentialFile(
   command: unknown,
   options: CredentialReadOptions = {},
-): boolean =>
-  lineNames(command, runsHere, readFiles) ||
-  (typeof command === "string" &&
-    (commandsOf(command, runsHere) ?? []).some((one) => searchesCredentials(one, options)));
+): boolean {
+  if (typeof command !== "string") return false;
+  const commands = commandsOf(command);
+  // A line that cannot be read is judged by its words.
+  if (commands === null) return command.split(/[\s;&|<>()"']+/).some(isCredentialWord);
+  return commands.some(
+    (one) => readFiles(one, commands).some(isCredentialWord) || searchesCredentials(one, options),
+  );
+}
 
 // Plain English as much as a file name, when it carries no folder and no extension.
 const ENGLISH_WORDS = /^(credentials|secrets?|tokens?)$/i;
@@ -312,16 +338,7 @@ export function toolReadsCredentialFile(
   const fields: Record<string, unknown> =
     typeof toolInput === "object" && toolInput !== null ? { ...toolInput } : {};
   const named = Object.hasOwn(READER_FIELDS, toolName) ? READER_FIELDS[toolName]! : [];
-  // A search from above the home meets its credential files; one of a checkout stays ordinary.
-  const { path: from, glob } = fields;
-  if (
-    toolName === "Grep" &&
-    typeof from === "string" &&
-    !(typeof glob === "string" && narrows(braces(glob)))
-  ) {
-    const home = options.home ?? NodeOS.homedir();
-    if (contains(NodePath.resolve(options.cwd ?? "/", expandHome(from, home)), home)) return true;
-  }
+  if (toolName === "Grep" && grepToolSearchesAll(fields, options)) return true;
   return named.some((field) => {
     const value = fields[field];
     if (typeof value !== "string" || value.startsWith("!")) return false;

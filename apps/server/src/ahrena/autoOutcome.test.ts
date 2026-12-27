@@ -3859,6 +3859,19 @@ describe("#844 the guard holds what a question card may lift", () => {
     expect(held).toEqual([]);
   });
 
+  it.each([
+    "git rm --cached .env && git push",
+    "git add .env && git push",
+    "docker compose --env-file .env up -d && git push",
+    "git push && echo .env",
+    "chmod 600 ~/.ssh/id_rsa && git push",
+  ])("#844/AC-1 holds %s, which reads no credential", async (command) => {
+    const { held, guard } = holds();
+    expect(await guard("Bash", { command })).toBeTypeOf("string");
+    expect(held).toHaveLength(1);
+    expect(held[0]?.description).toContain(command);
+  });
+
   it("#844/AC-2 lets the approved call through", async () => {
     const input = { command: "git push --force" };
     const guard = makeAutoAnswerGuard(CHECKOUT, noChildren, {
@@ -3908,6 +3921,11 @@ describe("#844 the guard holds what a question card may lift", () => {
     ["Grep", { pattern: "x", glob: "*.pem" }],
     ["Grep", { pattern: "x", glob: ".env*" }],
     ["Grep", { pattern: "x", path: FIXTURE_HOME }],
+    ["Grep", { pattern: "x", output_mode: "content" }],
+    ["Grep", { pattern: "x", path: CHECKOUT, output_mode: "content" }],
+    ["Grep", { pattern: "x", glob: "*", output_mode: "content" }],
+    ["Grep", { pattern: "x", glob: "*.ts .env*", output_mode: "content" }],
+    ["Grep", { pattern: "x", glob: "*.ts,.env", output_mode: "count" }],
   ])("#844/AC-3 refuses %s %j with no card, though the person asked", async (name, input) => {
     const held: Array<unknown> = [];
     const guard = makeAutoAnswerGuard(CHECKOUT, noChildren, {
@@ -3919,19 +3937,25 @@ describe("#844 the guard holds what a question card may lift", () => {
     expect(held).toEqual([]);
   });
 
-  it.each(["find . -name .env", "git rm --cached .env", "docker compose --env-file .env up"])(
-    "#844/AC-3 runs %s, which reads no credential, when the person asked",
-    async (command) => {
-      const guard = makeAutoAnswerGuard(CHECKOUT, noChildren, {
-        home: FIXTURE_HOME,
-        requestedOperationalAction: true,
-      });
-      expect(await guard("Bash", { command })).toBeNull();
-    },
-  );
+  it.each([
+    "find . -name .env",
+    "git rm --cached .env",
+    "docker compose --env-file .env up",
+    "cd ~/.aws && ls",
+    "mv .env .env.bak",
+  ])("#844/AC-3 runs %s, which reads no credential, when the person asked", async (command) => {
+    const guard = makeAutoAnswerGuard(CHECKOUT, noChildren, {
+      home: FIXTURE_HOME,
+      requestedOperationalAction: true,
+    });
+    expect(await guard("Bash", { command })).toBeNull();
+  });
 
   it.each([
     ["Grep", { pattern: "x" }],
+    ["Grep", { pattern: "x", path: "src", output_mode: "content" }],
+    ["Grep", { pattern: "x", type: "ts", output_mode: "content" }],
+    ["Grep", { pattern: "x", glob: "*.{ts,tsx}", output_mode: "content" }],
     ["Grep", { pattern: "x", path: "src", glob: "*.{ts,tsx}" }],
     ["Read", { file_path: `${CHECKOUT}/.env.example` }],
     ["Read", { file_path: `${CHECKOUT}/src/auth/token.ts` }],

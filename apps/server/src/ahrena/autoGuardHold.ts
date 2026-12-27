@@ -14,7 +14,7 @@ import { CREDENTIAL_URL, JWT, TOKEN_PREFIX } from "../sensitiveText.ts";
 import {
   isCredentialFile,
   mentionsCredentialFile,
-  namesCredentialFile,
+  readsCredentialFile,
 } from "./credentialFiles.ts";
 
 export interface HeldCall {
@@ -79,7 +79,7 @@ function carriesCredential({ toolName, toolInput }: HeldCall): boolean {
   if ([TOKEN_PREFIX, JWT, CREDENTIAL_URL].some((shape) => written.search(shape) !== -1))
     return true;
   const { command, file_path, prompt, message } = fieldsOf(toolInput);
-  if (SHELL_TOOLS.has(toolName)) return namesCredentialFile(command);
+  if (SHELL_TOOLS.has(toolName)) return readsCredentialFile(command);
   // What another agent is told to do is done there, so its words count too.
   if (toolName === "Agent" || toolName === "Task") return mentionsCredentialFile(prompt);
   if (toolName.endsWith("ahrena_thread_send")) return mentionsCredentialFile(message);

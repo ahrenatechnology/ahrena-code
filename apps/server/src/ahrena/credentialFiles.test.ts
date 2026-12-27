@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { namesCredentialFile, readsCredentialFile } from "./credentialFiles.ts";
+import { readsCredentialFile } from "./credentialFiles.ts";
 
 describe("#844/AC-3 credential files", () => {
   it.each([
@@ -36,6 +36,12 @@ describe("#844/AC-3 credential files", () => {
     "cat $(find . -name .env)",
     "git add -p .env",
     "docker compose --env-file .env config",
+    "tar cz ~/.ssh",
+    "cp -r ~/.ssh /tmp/x",
+    "rsync -a ~/.aws host:",
+    "zip -r a.zip ~/.gnupg",
+    "grep -r KEY . --include='*'",
+    "rg --hidden -g '**/*' KEY",
   ])("are read by %s", (command) => {
     expect(readsCredentialFile(command)).toBe(true);
   });
@@ -67,11 +73,20 @@ describe("#844/AC-3 credential files", () => {
     "git check-ignore -v .env",
     "docker compose --env-file .env up",
     "docker compose --env-file=.env up -d",
+    "cd ~/.aws && ls",
+    "mv .env .env.bak",
+    'git commit -m "**a** **b** **c** **d** **e** **f**"',
   ])("are not read by %s", (command) => {
     expect(readsCredentialFile(command)).toBe(false);
   });
 
-  it("are named inside the command another machine would run", () => {
-    expect(namesCredentialFile("ssh host 'cat .env'")).toBe(true);
+  // Each case would run for minutes, or out of memory, with no ceiling on what a glob expands to.
+  it.each([
+    ["more brace groups than are expanded", "cat " + "{a,b}".repeat(30), true],
+    ["more stars than are matched", `cat ${"*?".repeat(10)}z`, true],
+    ["a run of stars, which is one", `cat ${"*".repeat(60)}z`, false],
+    ["a glob longer than any name it could match", `cat ${"[".repeat(100_000)}`, false],
+  ])("are judged quickly behind %s", (_name, command, read) => {
+    expect(readsCredentialFile(command)).toBe(read);
   });
 });
