@@ -3,6 +3,7 @@ import { claudeRecoveryEligibility } from "../../provider/ClaudeRecoveryEligibil
 import { isRecoveryEligibilityCurrent } from "@t3tools/provider-core/server/driver";
 import { AHRENA_AUTO_ID } from "@t3tools/contracts";
 import { autoGuardHoldQuestion } from "../../ahrena/autoGuardHold.ts";
+import { makeGuardDeadline } from "../../ahrena/guardDeadline.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   compactDynamicToolOutput,
@@ -2844,20 +2845,36 @@ type AskClaudeAutoHold = (
 
 // A held call waits for the person, far past the SDK's minute for a hook; a timeout refuses it.
 const AUTO_HOLD_HOOK_TIMEOUT_SECONDS = 24 * 60 * 60;
+// The guard's own reads keep that minute.
+const AUTO_GUARD_DEADLINE_MS = 60_000;
+const AUTO_GUARD_STALLED_REFUSAL =
+  "The call could not be checked in time, so it did not run. Say so.";
 
-const denyToolCallUnderAnswer =
-  (
-    guard: NonNullable<ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"]>,
-    onDenial?: (toolUseId: string) => void,
-    askPerson?: AskClaudeAutoHold,
-  ): HookCallback =>
-  async (hookInput, _toolUseId, { signal }) => {
+type ClaudeAutoGuardStall = { readonly toolUseId: string; readonly toolName: string };
+
+const denyToolCallUnderAnswer = (
+  guard: NonNullable<ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"]>,
+  {
+    onDenial,
+    onStall,
+    askPerson,
+  }: {
+    readonly onDenial: ((toolUseId: string) => void) | undefined;
+    readonly onStall: ((stall: ClaudeAutoGuardStall) => void) | undefined;
+    readonly askPerson: AskClaudeAutoHold | undefined;
+  },
+): HookCallback => {
+  const withDeadline = makeGuardDeadline(AUTO_GUARD_DEADLINE_MS);
+  return async (hookInput, _toolUseId, { signal }) => {
     const verdict =
       hookInput.hook_event_name === "PreToolUse"
-        ? await guard(
-            hookInput.tool_name,
-            hookInput.tool_input,
-            askPerson && ((hold) => askPerson(hold, hookInput.tool_use_id, signal)),
+        ? await withDeadline(
+            (ask) => guard(hookInput.tool_name, hookInput.tool_input, ask),
+            askPerson && ((hold: AutoGuardHold) => askPerson(hold, hookInput.tool_use_id, signal)),
+            () => {
+              onStall?.({ toolUseId: hookInput.tool_use_id, toolName: hookInput.tool_name });
+              return AUTO_GUARD_STALLED_REFUSAL;
+            },
           )
         : null;
     if (verdict === null) return {};
@@ -2882,6 +2899,7 @@ const denyToolCallUnderAnswer =
       },
     };
   };
+};
 
 /**
  * Whether a directory below the thread's may answer to another repository or branch: it, or a
@@ -2977,6 +2995,8 @@ export function makeClaudeQueryOptions(input: {
   readonly githubToolGuard?: ProviderAdapter.ProviderAdapterGitHubToolGuard;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly onAutoGuardDenial?: (toolUseId: string) => void;
+  /** A call refused because the guard did not decide in time. */
+  readonly onAutoGuardStall?: (stall: ClaudeAutoGuardStall) => void;
   /** Opens the question card of a call the guard holds. */
   readonly askAutoHold?: AskClaudeAutoHold;
   readonly allowDangerouslySkipPermissions?: boolean;
@@ -3205,11 +3225,11 @@ export function makeClaudeQueryOptions(input: {
                 onFailure: "block" as const,
                 timeout: AUTO_HOLD_HOOK_TIMEOUT_SECONDS,
                 hooks: [
-                  denyToolCallUnderAnswer(
-                    input.autoAnswerGuard,
-                    input.onAutoGuardDenial,
-                    input.askAutoHold,
-                  ),
+                  denyToolCallUnderAnswer(input.autoAnswerGuard, {
+                    onDenial: input.onAutoGuardDenial,
+                    onStall: input.onAutoGuardStall,
+                    askPerson: input.askAutoHold,
+                  }),
                 ],
               },
             ]),
@@ -16348,6 +16368,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 }),
             canUseTool,
             onAutoGuardDenial: (toolUseId: string) => guardDeniedToolUseIds.add(toolUseId),
+            onAutoGuardStall: (stall) =>
+              void runPromise(
+                Effect.logWarning("orchestration-v2.auto-guard-timeout", {
+                  operation: "autoAnswerGuard",
+                  threadId: turnInput.threadId,
+                  toolName: stall.toolName,
+                  providerRequestId: stall.toolUseId,
+                }),
+              ),
             ...(pullRequestGate === undefined ? {} : { pullRequestGate }),
             ...(githubToolGuard === undefined ? {} : { githubToolGuard }),
             onUserDialog,

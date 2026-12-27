@@ -408,6 +408,154 @@ describe("ClaudeAdapter Auto answer turn guard", () => {
   });
 });
 
+describe("ClaudeAdapter Auto guard deadline", () => {
+  const HOLD = {
+    toolName: "Bash",
+    toolInput: { command: "make" },
+    fingerprint: "fingerprint",
+    kind: "action",
+    description: "Run the command:\nmake",
+  } as const;
+
+  type Guard = NonNullable<
+    Parameters<typeof ClaudeAdapter.makeClaudeQueryOptions>[0]["autoAnswerGuard"]
+  >;
+  type Ask = NonNullable<Parameters<typeof ClaudeAdapter.makeClaudeQueryOptions>[0]["askAutoHold"]>;
+
+  const stalled = <A>() => new Promise<A>(() => undefined);
+
+  // Runs the guard's hook as Claude would, on fake time.
+  const openGuard = (guard: Guard, askAutoHold?: Ask) => {
+    const stalls: Array<string> = [];
+    const opened = ClaudeAdapter.makeClaudeQueryOptions({
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-opus-5-5",
+      },
+      nativeThreadId: "native-thread-guard-deadline",
+      resume: false,
+      cwd: "/workspace",
+      agentFeedback: "off",
+      environment: {},
+      permissionMode: "bypassPermissions",
+      autoAnswerGuard: guard,
+      onAutoGuardStall: ({ toolUseId }) => stalls.push(toolUseId),
+      ...(askAutoHold === undefined ? {} : { askAutoHold }),
+    });
+    const [matcher] = (opened.hooks?.PreToolUse ?? []).filter((m) => m.matcher === undefined);
+    const call = (toolUseId: string) => {
+      const settled: { output?: unknown } = {};
+      void matcher!.hooks[0]!(
+        {
+          hook_event_name: "PreToolUse",
+          tool_name: HOLD.toolName,
+          tool_input: HOLD.toolInput,
+          tool_use_id: toolUseId,
+          session_id: "native-thread-guard-deadline",
+          transcript_path: "/transcript.jsonl",
+          cwd: "/workspace",
+        },
+        toolUseId,
+        { signal: new AbortController().signal },
+      ).then((output) => {
+        settled.output = output;
+      });
+      return settled;
+    };
+    return { call, stalls };
+  };
+
+  const decisionOf = (settled: { output?: unknown }) =>
+    (settled.output as { hookSpecificOutput?: { permissionDecision?: string } } | undefined)
+      ?.hookSpecificOutput?.permissionDecision;
+
+  const withFakeTimers = async (run: () => Promise<void>) => {
+    vi.useFakeTimers();
+    try {
+      await run();
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  it("#845/AC-1 refuses a call whose guard read stalls, within a minute", () =>
+    withFakeTimers(async () => {
+      const { call, stalls } = openGuard(() => stalled());
+      const settled = call("toolu-1");
+      await vi.advanceTimersByTimeAsync(60_000);
+      assert.equal(decisionOf(settled), "deny");
+      assert.deepEqual(stalls, ["toolu-1"]);
+    }));
+
+  it("#845/AC-1 does not cut short a pending card, nor a call queued behind it", () =>
+    withFakeTimers(async () => {
+      let answer = () => {};
+      const card = new Promise<undefined>((resolve) => {
+        answer = () => resolve(undefined);
+      });
+      let asking: Promise<unknown> = Promise.resolve();
+      const { call, stalls } = openGuard(
+        (_toolName, _toolInput, askPerson) => {
+          const answered = asking.then(async () => {
+            await askPerson?.(HOLD);
+            return null;
+          });
+          asking = answered;
+          return answered;
+        },
+        () => card,
+      );
+      const first = call("toolu-1");
+      const queued = call("toolu-2");
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      assert.deepEqual([first.output, queued.output], [undefined, undefined]);
+      answer();
+      await vi.advanceTimersByTimeAsync(0);
+      assert.deepEqual([first.output, queued.output], [{}, {}]);
+      assert.deepEqual(stalls, []);
+    }));
+
+  it("#845/AC-1 refuses a call whose read stalls after the card was answered", () =>
+    withFakeTimers(async () => {
+      const { call } = openGuard(
+        async (_toolName, _toolInput, askPerson) => {
+          await askPerson?.(HOLD);
+          return stalled();
+        },
+        async () => undefined,
+      );
+      const settled = call("toolu-1");
+      await vi.advanceTimersByTimeAsync(60_000);
+      assert.equal(decisionOf(settled), "deny");
+    }));
+
+  it("#845/AC-1 raises no card for a call it already refused", () =>
+    withFakeTimers(async () => {
+      let asked = 0;
+      let resume = () => {};
+      const read = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      const { call } = openGuard(
+        async (_toolName, _toolInput, askPerson) => {
+          await read;
+          await askPerson?.(HOLD);
+          return null;
+        },
+        async () => {
+          asked += 1;
+          return undefined;
+        },
+      );
+      const settled = call("toolu-1");
+      await vi.advanceTimersByTimeAsync(60_000);
+      resume();
+      await vi.advanceTimersByTimeAsync(0);
+      assert.equal(decisionOf(settled), "deny");
+      assert.equal(asked, 0);
+    }));
+});
+
 describe("ClaudeAdapter native subagent approvals", () => {
   it.effect(
     "#333/AC-2 records a native subagent's command approval on the thread whose run it belongs to, under full-access",
