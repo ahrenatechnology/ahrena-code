@@ -702,8 +702,13 @@ export const lookupAutoMemory = Effect.fn("McpGateway.lookupAutoMemory")(functio
   const hits = yield* session.dispatch({ operation: "query", query: query.slice(0, 512) });
   if (hits.status !== "context-only") return;
   const pages: Array<{ path: string; text: string }> = [];
-  for (const hit of hits.pages.slice(0, 3)) {
-    const result = yield* session.dispatch({ operation: "read", path: hit.path });
+  const paths = new Set<string>();
+  for (const hit of hits.pages) {
+    paths.add(hit.path);
+    if (paths.size === 3) break;
+  }
+  for (const path of paths) {
+    const result = yield* session.dispatch({ operation: "read", path });
     if (result.status !== "context-only") return;
     for (const page of result.pages)
       pages.push({ path: page.path, text: page.text.slice(0, 1600) });

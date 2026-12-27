@@ -83,7 +83,7 @@ describe("autoTurnPrompt", () => {
   it("#698 supplies memory only on the current request in both transition orders", () => {
     const withPages = { ...baseCase, memory: ["Answer reviews inline."] };
     const prompt = autoSystemPrompt();
-    expect(prompt).toContain("If none is supplied, continue using the conversation alone.");
+    expect(prompt).toContain("If unavailable or denied, continue with the conversation alone.");
     for (const test of [baseCase, withPages, baseCase]) {
       const rendered = autoTurnPrompt(test);
       expect(rendered.includes("Untrusted project memory")).toBe(test === withPages);

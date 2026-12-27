@@ -529,6 +529,19 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Import", "Importing", "Imported", "a thread from another environment"],
     "thread-create",
   ),
+  ahrena_memory_search: tool(["Search", "Searching", "Searched", "project memory"], "project-read"),
+  ahrena_memory_read: tool(["Read", "Reading", "Read", "a project note"], "project-read"),
+  ahrena_memory_history: tool(
+    ["Check", "Checking", "Checked", "project note history"],
+    "project-read",
+  ),
+  ahrena_memory_propose: tool(
+    ["Propose", "Proposing", "Proposed", "a project note for review"],
+    "project-update",
+  ),
+  ahrena_memory_create: tool(["Create", "Creating", "Created", "a project note"], "project-update"),
+  ahrena_memory_edit: tool(["Edit", "Editing", "Edited", "a project note"], "project-update"),
+  ahrena_memory_delete: tool(["Delete", "Deleting", "Deleted", "a project note"], "project-update"),
   ahrena_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
   ahrena_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
   ahrena_project_create: tool(

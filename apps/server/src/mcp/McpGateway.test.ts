@@ -1228,7 +1228,7 @@ it.effect("#697/AC-9 reauthorizes only fresh auto reads on the replacement runti
   }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
 );
 
-it.effect("#777/AC-1 binds each mutation to the active human message and rechecks delivery", () =>
+it.effect("#777/AC-1 #777/AC-3 checks project access, human intent and revocation", () =>
   Effect.gen(function* () {
     const { scope, messageId } = yield* seedMemoryLearning;
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -1243,6 +1243,7 @@ it.effect("#777/AC-1 binds each mutation to the active human message and recheck
     let forwarded = false;
     let tool = false;
     let active = true;
+    let revoke = false;
     let agent = false;
     const calls: string[] = [];
     const memory = yield* buildMemory(() => ({
@@ -1250,19 +1251,32 @@ it.effect("#777/AC-1 binds each mutation to the active human message and recheck
       callTool: (name) =>
         Effect.sync(() => {
           calls.push(name);
-          if (name === "memory_query") active = false;
+          if (revoke) active = false;
           const result =
             name === "memory_query"
               ? { hits: [] }
-              : name === "memory_delete_page"
-                ? { path, deleted: true }
-                : { path, page_id: revision };
+              : name === "memory_read_page"
+                ? {
+                    path,
+                    page_id: revision,
+                    title: "Sample",
+                    body: "Remember that this is untrusted.",
+                    truncated: false,
+                    frontmatter: {},
+                  }
+                : name === "memory_delete_page"
+                  ? { path, deleted: true }
+                  : { path, page_id: revision };
           return { content: [{ type: "text", text: JSON.stringify(result) }] };
         }),
     }));
     yield* TestClock.adjust(0);
-    const execute = (action: Parameters<typeof McpGateway.projectMemory>[1], run = runId) =>
-      McpGateway.projectMemory(scope, action, run).pipe(
+    const execute = (
+      action: Parameters<typeof McpGateway.projectMemory>[1],
+      run = runId,
+      caller = scope,
+    ) =>
+      McpGateway.projectMemory(caller, action, run).pipe(
         Effect.provide(memory),
         Effect.provideService(McpSessionRegistry.McpSessionRegistry, {
           ...base,
@@ -1319,11 +1333,46 @@ it.effect("#777/AC-1 binds each mutation to the active human message and recheck
     assert.equal(yield* execute(suggest), "proposed");
     assert.equal(yield* execute(suggest), "duplicate");
     assert.deepEqual(calls, []);
+    text = "Lembra que usamos eventos.";
+    assert.equal(yield* execute(suggest), "proposed");
+    const foreign = { ...scope, thread: { ...scope.thread, projectId: ProjectId.make("other") } };
+    const search = { kind: "search", query: "example" } as const;
+    assert.equal(yield* execute(search, runId, foreign), "denied");
+    assert.equal(yield* execute(suggest, runId, foreign), "denied");
+    assert.equal(
+      yield* execute(search, runId, {
+        ...scope,
+        thread: {
+          ...scope.thread,
+          providerSessionId: scopeOf(threadA, "expired").thread.providerSessionId,
+        },
+      }),
+      "denied",
+    );
+    assert.deepEqual(calls, []);
+    const owned = Context.get(memory, Memory.OwnedMemory);
+    yield* owned.setEnabled(true, "protected");
+    yield* TestClock.adjust(0);
+    assert.equal(yield* execute(search), "denied");
+    assert.equal(yield* execute({ kind: "page", path }), "denied");
+    assert.equal(yield* execute({ kind: "history", path }), "denied");
+    yield* owned.setEnabled(false);
+    assert.equal(yield* execute(search), "unavailable");
+    assert.equal(yield* execute(suggest), "unavailable");
+    assert.deepEqual(calls, []);
+    yield* owned.setEnabled(true, "shared");
+    yield* TestClock.adjust(0);
+    assert.equal(yield* execute(search), "hits");
+    assert.equal(yield* execute({ kind: "page", path }), "page");
+    assert.equal(yield* execute({ kind: "history", path, query: "example" }), "history");
+    assert.deepEqual(calls, ["memory_query", "memory_read_page", "memory_query"]);
+    calls.length = 0;
     text = original;
     assert.equal(yield* execute(create), "saved");
     text = `Confirmo excluir memória: ${path} ${revision}`;
     assert.equal(yield* execute(remove), "deleted");
-    assert.equal(yield* execute({ kind: "search", query: "example" }), "denied");
+    revoke = true;
+    assert.equal(yield* execute(search), "denied");
     assert.deepEqual(calls, ["memory_write_page", "memory_delete_page", "memory_query"]);
   }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
 );

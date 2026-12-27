@@ -4821,6 +4821,7 @@ it.effect.each([
 
 it.effect.each([
   { enforced: false, answer: false, lookup: "specialist" },
+  { enforced: false, answer: false, lookup: "delegated-specialist" },
   { enforced: true, answer: false, lookup: "protected-specialist" },
   { enforced: false, answer: false, lookup: "shared" },
   { enforced: true, answer: false, lookup: "shared" },
@@ -4846,6 +4847,7 @@ it.effect.each([
     const shared = [
       "shared",
       "specialist",
+      "delegated-specialist",
       "aba",
       "starting",
       "status-change",
@@ -4921,7 +4923,15 @@ it.effect.each([
             if (lookup === "aba" && name === "memory_read_page") replaced = true;
             const data =
               name === "memory_query"
-                ? { hits: lookup === "empty" ? [] : [{ path: page.path, snippet: "orchard" }] }
+                ? {
+                    hits:
+                      lookup === "empty"
+                        ? []
+                        : Array.from({ length: 4 }, () => ({
+                            path: page.path,
+                            snippet: "orchard",
+                          })),
+                  }
                 : page;
             return { content: [{ type: "text", text: JSON.stringify(data) }] };
           }),
@@ -4940,6 +4950,7 @@ it.effect.each([
           threadId,
           now,
           projectId: ProjectId.make("auto-memory"),
+          ...(lookup === "delegated-specialist" ? { delegatedBy: ThreadId.make("parent") } : {}),
         });
         yield* eventSink.write({
           events: [
@@ -5072,7 +5083,8 @@ it.effect.each([
           (enforced && lookup === "pages") ||
           lookup === "shared" ||
           lookup === "other-driver" ||
-          lookup === "specialist";
+          lookup === "specialist" ||
+          lookup === "delegated-specialist";
         assert.deepEqual(
           calls.filter((name) => name !== "memory_write_page"),
           hasPages || lookup === "aba" || lookup === "delivery-timeout"
@@ -5112,7 +5124,7 @@ it.effect.each([
         }
         const startedTurn = (yield* Ref.get(started))[0]!;
         const excerpt = "private orchard instructions";
-        assert.equal(startedTurn.message.text.includes(excerpt), hasPages);
+        assert.equal(startedTurn.message.text.split(excerpt).length - 1, hasPages ? 1 : 0);
         assert.equal(
           startedTurn.message.text.includes(
             "Briefly tell the user in their language that you cannot read project memory this turn.",
@@ -5195,6 +5207,11 @@ it.effect.each([
                     ? Effect.succeedNone
                     : Effect.sync(() => Option.some(replaced ? replacement : instance)),
                 getStatus: ready,
+                getPreferences: Effect.succeed({
+                  status: "unavailable" as const,
+                  correlationId: "fixture",
+                }),
+                configure: () => Effect.succeed({ status: "denied" as const }),
                 setEnabled: () => ready,
                 restart: ready,
               }),

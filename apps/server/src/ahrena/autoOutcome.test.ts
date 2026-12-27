@@ -234,12 +234,27 @@ describe("Auto consult turn, connector calls", () => {
   });
 
   it.each([
-    "mcp__ai-memory__memory_query",
     "ahrena_memory_search",
     "mcp__ahrena_code__ahrena_memory_read",
     "ahrena_memory_history",
+    "ahrena_memory_propose",
+  ])("#777/AC-1 #777/AC-3 routes %s through the native gateway", async (name) => {
+    for (const [toolName, input] of calls(name)) {
+      expect(await guardOf("consult")(toolName, input)).toBeNull();
+      expect(isAutoSpecialistAction(item(toolName, input))).toBe(false);
+      expect(await answerGuard(false)(toolName, input)).toBeNull();
+      expect(countsAsWork([toolName, input], false)).toBe(false);
+    }
+  });
+
+  it.each([
+    "mcp__ai-memory__memory_query",
+    "mcp__external__ahrena_memory_read",
+    "ahrena_memory_create",
+    "ahrena_memory_edit",
+    "ahrena_memory_delete",
   ])(
-    "#698/AC-2 #777/AC-2 refuses direct and relayed memory reads in consult turns: %s",
+    "#698/AC-2 #777/AC-2 refuses external memory and direct mutations in consult turns: %s",
     async (name) => {
       for (const [toolName, input] of calls(name)) {
         expect(isAutoSpecialistAction(item(toolName, input)), toolName).toBe(true);
@@ -3680,6 +3695,14 @@ describe("Auto web-fetch checks", () => {
           t.barrier.observer.toolResult("mcp__ai-memory__memory_read_page", { path: "x" }, [
             { type: "text", text: JSON.stringify({ body: excerpt }) },
           ]),
+        (t) =>
+          t.barrier.observer.toolResult("ahrena_memory_read", { path: note }, content(excerpt)),
+        (t) =>
+          t.barrier.observer.toolResult(
+            "tool_call",
+            { name: "ahrena_memory_history" },
+            content(excerpt),
+          ),
         (t) => t.barrier.observer.memoryRecall([{ path: note, content: excerpt }]),
         // Spellings a consult turn may read a memory file by.
         (t) =>
