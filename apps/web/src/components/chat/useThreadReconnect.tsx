@@ -1,4 +1,5 @@
 import type { EnvironmentId, RuntimeMode, ThreadId } from "@t3tools/contracts";
+import { acceptVerificationUri } from "@t3tools/shared/machineAws";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -66,7 +67,11 @@ export function useThreadReconnect(input: {
   const ssm = useSsmConnections(aws);
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   const [dismissedFailureId, setDismissedFailureId] = useState<string | null>(null);
-  const pendingReconnect = useRef<{ threadId: ThreadId; connectionId: string } | null>(null);
+  const pendingReconnect = useRef<{
+    threadId: ThreadId;
+    connectionId: string;
+    failureId: string | null;
+  } | null>(null);
   const supported = typeof window.desktopBridge?.controlSsm === "function";
 
   const failure = latestToolConnectionFailure(lastToolItems(input.rows));
@@ -87,7 +92,8 @@ export function useThreadReconnect(input: {
     if (!healthy || pending === null) return;
     pendingReconnect.current = null;
     if (pending.threadId !== threadId || pending.connectionId !== link?.id) return;
-    if (environmentId === null || !canOperate) return;
+    // A proactive card stopped no agent, so there is nobody to tell.
+    if (pending.failureId === null || environmentId === null || !canOperate) return;
     void startTurn({
       environmentId,
       input: {
@@ -107,20 +113,21 @@ export function useThreadReconnect(input: {
   }, [healthy]);
 
   const connectionId = need?.connectionId ?? null;
+  const failureId = need?.failureId ?? null;
   const reconnect = useStableCallback((act: (id: string) => void) => {
     if (connectionId === null) return;
-    pendingReconnect.current = threadId === null ? null : { threadId, connectionId };
+    pendingReconnect.current = threadId === null ? null : { threadId, connectionId, failureId };
     act(connectionId);
   });
 
   if (need === null) return [];
+  const code = aws.state?.flow?.sessionId === need.sessionId ? aws.state?.flow?.deviceCode : null;
+  // The URL becomes an href: only an AWS sign-in page the shared check accepts is shown.
   const deviceCode =
-    aws.state?.flow?.deviceCode !== undefined &&
-    aws.state.flow.deviceCode !== null &&
-    aws.state.flow.sessionId === need.sessionId
+    code !== undefined && code !== null && acceptVerificationUri(code.verificationUri) !== null
       ? {
-          userCode: aws.state.flow.deviceCode.userCode,
-          verificationUri: aws.state.flow.deviceCode.verificationUri,
+          userCode: code.userCode,
+          verificationUri: code.verificationUri,
         }
       : null;
   return [

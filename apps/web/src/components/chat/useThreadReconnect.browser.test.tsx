@@ -113,11 +113,29 @@ function installDesktop() {
   };
 }
 
-function Thread({ id }: { readonly id: string }) {
+/** The agent's last tool call failed on the dropped tunnel. */
+const FAILED_CALL = [
+  {
+    item: {
+      id: "tool-1",
+      type: "command_execution",
+      output: "kex_exchange_identification: Connection closed by remote host",
+      exitCode: 255,
+    },
+  },
+];
+
+function Thread({
+  id,
+  rows = FAILED_CALL,
+}: {
+  readonly id: string;
+  readonly rows?: typeof FAILED_CALL;
+}) {
   const items = useThreadReconnect({
     environmentId: EnvironmentId.make("environment-1"),
     threadId: ThreadId.make(id),
-    rows: [],
+    rows,
     httpBaseUrl: "http://127.0.0.1:14720",
     runtimeMode: "full-access",
     canOperate: true,
@@ -126,7 +144,7 @@ function Thread({ id }: { readonly id: string }) {
 }
 
 describe("useThreadReconnect", () => {
-  it("tells the thread's agent once after a clicked reconnect turns healthy", async () => {
+  it("#880/AC-4 tells the agent once after a reconnect from a tool-result card turns healthy", async () => {
     using desktop = installDesktop();
     await using screen = await render(<Thread id="thread-a" />);
 
@@ -150,6 +168,18 @@ describe("useThreadReconnect", () => {
 
     await screen.getByRole("button", { name: "Reconnect tunnel" }).click();
     await screen.rerender(<Thread id="thread-b" />);
+    await desktop.connect();
+
+    await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
+    expect(desktop.startTurn).not.toHaveBeenCalled();
+  });
+
+  it("#880/AC-4 sends nothing after a reconnect from a proactive card no agent hit", async () => {
+    using desktop = installDesktop();
+    await using screen = await render(<Thread id="thread-a" rows={[]} />);
+
+    await screen.getByRole("button", { name: "Reconnect tunnel" }).click();
+    expect(desktop.controlSsm).toHaveBeenCalled();
     await desktop.connect();
 
     await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
