@@ -1,4 +1,4 @@
-import { canonicalJsonDigest, MessageId, NodeId } from "@t3tools/contracts";
+import { type AutoGuardHold, canonicalJsonDigest, MessageId, NodeId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -6,9 +6,11 @@ import {
   autoGuardHoldOutcome,
   AUTO_GUARD_HOLD_QUESTION_ID,
   makeAutoGuardHold,
+  recordAutoGuardHold,
   settleAutoGuardHold,
   takeAutoApproval,
 } from "./autoGuardHold.ts";
+import { makeAutoAnswerGuard } from "./autoOutcome.ts";
 
 const CALL = { toolName: "Bash", toolInput: { command: "git push --force", timeout: 5 } };
 const APPROVED = { fingerprint: autoCallFingerprint(CALL) };
@@ -266,4 +268,46 @@ describe("#845/AC-6 the answers other than Do it settle alike on every driver", 
       expect(spent.size).toBe(0);
     },
   );
+});
+
+// The hook aborts and its card is withdrawn; the person's Do it lands before the card closes.
+describe("#845/AC-4 one approval runs once", () => {
+  it("#845/AC-4 a Do it that lands after its hook aborted lets no rebuilt guard run the call", async () => {
+    const spent = new Set<string>();
+    const decision = {
+      taskId: NodeId.make("node:task"),
+      kind: "status" as const,
+      runtimeDecision: {
+        requestId: MessageId.make("request"),
+        action: "answer" as const,
+        context: "Answer.",
+      },
+    };
+    const options = { requestId: "request", spent };
+    let card: AutoGuardHold | undefined;
+    const aborted = makeAutoAnswerGuard(null, async () => false, {
+      ...options,
+      readInteraction: async () => decision,
+    });
+    const withdrawn = await aborted(CALL.toolName, CALL.toolInput, async (hold) => {
+      card = hold;
+      return { nativeItemId: "toolu_1", withdrawn: true };
+    });
+    expect(withdrawn).toBeTypeOf("string");
+    const late = recordAutoGuardHold(decision, {
+      ...card!,
+      nativeItemId: "toolu_1",
+      answer: "do-it",
+    });
+    expect(late.runtimeDecision?.approvedCall?.nativeItemId).toBe("toolu_1");
+
+    const held: Array<AutoGuardHold> = [];
+    const rebuilt = makeAutoAnswerGuard(null, async () => false, {
+      ...options,
+      approvedCall: late.runtimeDecision?.approvedCall,
+      onHold: (hold) => held.push(hold),
+    });
+    expect(await rebuilt(CALL.toolName, CALL.toolInput)).toBeTypeOf("string");
+    expect(held).toHaveLength(1);
+  });
 });

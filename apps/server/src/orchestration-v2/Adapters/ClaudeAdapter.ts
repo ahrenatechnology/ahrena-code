@@ -15416,7 +15416,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             autoGuardHold: held,
           });
           const answers = yield* awaitUserInput(artifacts, signal);
-          return signal.aborted ? undefined : { nativeItemId: toolUseId, answers };
+          return signal.aborted
+            ? { nativeItemId: toolUseId, withdrawn: true as const }
+            : { nativeItemId: toolUseId, answers };
         });
         const askAutoHold: AskClaudeAutoHold = (hold, toolUseId, signal) =>
           runPromise(askAutoHoldEffect(hold, toolUseId, signal));

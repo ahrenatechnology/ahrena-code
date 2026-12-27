@@ -163,6 +163,9 @@ export function makeAutoGuardHold(
 /** The approvals already used. A seam, so they can be kept beyond this process. */
 export type AutoSpentApprovals = Pick<Set<string>, "has" | "add">;
 
+const approvalUse = (requestId: string, { fingerprint, nativeItemId }: AutoApprovedCall) =>
+  `${requestId}:${fingerprint}:${nativeItemId ?? ""}`;
+
 /** True once for each approval of a request: `spent` remembers it across that request's guards. */
 export function takeAutoApproval(
   approved: AutoApprovedCall | undefined,
@@ -171,10 +174,19 @@ export function takeAutoApproval(
   requestId: string,
 ): boolean {
   if (approved === undefined || autoCallFingerprint(call) !== approved.fingerprint) return false;
-  const use = `${requestId}:${approved.fingerprint}:${approved.nativeItemId ?? ""}`;
+  const use = approvalUse(requestId, approved);
   if (spent.has(use)) return false;
   spent.add(use);
   return true;
+}
+
+/** Spends the approval a withdrawn card may still record: an approval dies with its hook. */
+export function spendWithdrawnAutoApproval(
+  card: AutoApprovedCall,
+  spent: AutoSpentApprovals,
+  requestId: string,
+): void {
+  spent.add(approvalUse(requestId, card));
 }
 
 export type AutoGuardHoldOutcome =

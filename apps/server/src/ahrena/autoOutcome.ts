@@ -55,6 +55,7 @@ import {
   type AutoSpentApprovals,
   makeAutoGuardHold,
   settleAutoGuardHold,
+  spendWithdrawnAutoApproval,
   takeAutoApproval,
 } from "./autoGuardHold.ts";
 
@@ -183,7 +184,6 @@ export function autoInteractionApprovedDraft(
   return decision.sendDraft?.text.trim() ? decision.sendDraft : undefined;
 }
 
-/** What the decision for this request records when it is a direct answer; else undefined. */
 /** What a direct answer's decision tells the post-turn check. */
 export interface AutoAnswerFacts {
   readonly requestedOperationalAction: boolean;
@@ -191,6 +191,7 @@ export interface AutoAnswerFacts {
   readonly approvedItemIds?: ReadonlyArray<string>;
 }
 
+/** What the decision for this request records when it is a direct answer; else undefined. */
 export function autoInteractionAnswer(
   interaction: OrchestrationV2Run["autoSpecialistInteraction"],
   requestId: string,
@@ -1330,6 +1331,11 @@ export function makeAutoAnswerGuard(
     const answered = asking.then(async () => {
       const asked = await askPerson(described);
       if (asked === undefined) return refusal;
+      if ("withdrawn" in asked) {
+        const card = { fingerprint: described.fingerprint, nativeItemId: asked.nativeItemId };
+        spendWithdrawnAutoApproval(card, spent, requestId);
+        return refusal;
+      }
       const interaction = await readInteraction();
       return settleAutoGuardHold({
         hold: described,

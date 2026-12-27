@@ -730,13 +730,16 @@ export type AutoAnswerVerdict =
     };
 
 /**
- * Opens the question card of a held call and waits for its answer, or undefined when the call was
- * withdrawn. Passed by an adapter whose pre-execution hook can wait for a person.
+ * Opens the question card of a held call and waits for its answer. A card withdrawn with its hook
+ * comes back `withdrawn`; undefined when no card was opened. Passed by an adapter whose
+ * pre-execution hook can wait for a person.
  */
 export type AutoHoldAsk = (
   hold: AutoGuardHold,
 ) => Promise<
-  { readonly nativeItemId: string; readonly answers: ProviderUserInputAnswers } | undefined
+  | { readonly nativeItemId: string; readonly answers: ProviderUserInputAnswers }
+  | { readonly nativeItemId: string; readonly withdrawn: true }
+  | undefined
 >;
 
 /** What Auto's web-fetch checks are told of a turn's tool results. No call throws. */
