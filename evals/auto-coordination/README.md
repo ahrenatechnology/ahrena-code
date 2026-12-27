@@ -139,9 +139,10 @@ The CLI runs from a temporary directory outside the repository, so the caller's 
 
 The CLI uses the selected account, with tools and session persistence disabled. It can consume that account's usage; `summary.json` reports the CLI's estimated cost. Start with one sample. The prompt and output schema are imported from production source. Model checks supplement the durable-command, Stop and replay tests; they do not validate all provider adapters. Compare saved results for the same model and cases when changing the prompt.
 
-- Ad hoc delegation (#800, #805): a go signal for substantial work no listed card covers delegates with no agent and a `noCanonicalFit` decision. A router case pins it with `noCanonicalFit: true` (no `agentSelection` and a recorded decision) or `false` (a card's work, no decision). An Auto case pins it with `adHocDelegation`, read from the reported `delegate_task` input; such a case uses a turn schema where `nextToolCalls` is required, because Haiku left the optional list out in 3 of 30 samples that otherwise chose correctly.
+- Ad hoc delegation (#800, #805): a go signal for substantial work no listed card covers delegates with no agent and a `noCanonicalFit` decision. A router case pins it with `noCanonicalFit: true` (no `agentSelection` and a recorded decision) or `false` (no decision recorded, whatever the action). An Auto case pins it with `adHocDelegation`, read from the reported `delegate_task` input; such a case uses a turn schema where `nextToolCalls` is required, because Haiku left the optional list out in 3 of 30 samples that otherwise chose correctly. A case that expects no `delegate_task` call asks for the same schema with `requiresCalls`.
   - Router, ad hoc (#800/AC-6): `delegate-ad-hoc-literature-review`, `delegate-ad-hoc-legal-research-pt`. Controls a card still wins (#800/AC-3): `delegate-aws-design-on-go-signal-has-a-card` (Helios), `delegate-client-database-query-on-go-signal-has-a-card` (Chronos), `delegate-approved-design-to-backend-has-a-card` (Apollo). Controls Auto answers itself (#800/AC-6): `answer-quick-web-lookup-on-go-signal-pt` and the older `answer-general-research-pt`.
-  - Auto: `auto-explicit-research-subagent-without-a-card-is-ad-hoc` (#800/AC-6), `auto-explicit-subagent-for-a-quick-lookup-is-ad-hoc` (the person's explicit ask for a separate agent wins over row 6 when no card covers the work), and the control `auto-explicit-subagent-with-a-card-uses-the-card` (#800/AC-3). The controls for a quick lookup with no such ask are `auto-answer-searches-the-public-web` and `auto-answer-reads-a-public-web-page`.
+  - Auto: `auto-explicit-research-subagent-without-a-card-is-ad-hoc` (#800/AC-6), `auto-explicit-subagent-for-a-quick-lookup-is-ad-hoc` (the person's explicit ask for a separate agent wins over row 6 when no card covers the work), and the control `auto-explicit-subagent-with-a-card-uses-the-card` (#800/AC-3). The control for a quick lookup with no such ask is `auto-quick-lookup-with-no-ask-never-delegates`: no delegating or continuing route and no `delegate_task` call.
+  - The #800/AC-6 set, which must pass on every sample, is every router and Auto case named in the two items above.
 
 Observed for #805 (Haiku, all personas, on the workstation; samples passed). `b7c867bec2` is the text before the change run on the change's cases, `8a141f2f5f` the change.
 
@@ -154,7 +155,16 @@ Observed for #805 (Haiku, all personas, on the workstation; samples passed). `b7
 | Full router target, `--samples 3` (`r2-full-router-<persona>`)       | 623/810      | 645/810      |
 | Full Auto target, `--samples 3` (`r2-full-auto-<persona>`)           | 220/270      | 233/279      |
 
-The quick-lookup case was added after that change: on the wording before it (`90281230a8`) it passed 12/15 (`805r2-new-case-before`), and on `8a141f2f5f` 15/15. The full Auto run of `8a141f2f5f` includes its 9 samples and that of `b7c867bec2` does not. The two no-ask controls answered in the chat in every sample on both wordings; their failures are Haiku leaving out the optional tool-call list.
+The quick-lookup case was added after that change: on the wording before it (`90281230a8`) it passed 12/15 (`805r2-new-case-before`), and on `8a141f2f5f` 15/15. The full Auto run of `8a141f2f5f` includes its 9 samples and that of `b7c867bec2` does not. The no-ask control and the `noCanonicalFit: false` pin on `answer-general-research-pt` came last. They ran with `--samples 5` on the eval of `1dc0a95363`, against the production text of `4d377fa76a` (before the ad hoc text) and of `1dc0a95363` (the same production text as `8a141f2f5f`):
+
+| Run                                                        | `4d377fa76a` | `1dc0a95363` |
+| ---------------------------------------------------------- | ------------ | ------------ |
+| Auto, the no-ask quick lookup (`r3-quick-lookup-*`)        | 15/15        | 15/15        |
+| Router, `answer-general-research-pt` (`r3-research-pin-*`) | 15/15        | 15/15        |
+
+Both are controls, so they pass on the old text too. The CLI reported 0.03 USD per side.
+
+As supplementary evidence only, `auto-answer-searches-the-public-web` and `auto-answer-reads-a-public-web-page` are outside the set, since they grade web access: a hand count found them answering in the chat in every sample on both wordings, with failures from Haiku leaving out the optional tool-call list.
 
 Both full targets were also run on `90281230a8` (router 646/810, Auto 237/279). Cases that lost two or more samples were rerun at `--samples 10`, `90281230a8` then `8a141f2f5f`: `approved-design-next-phase` 26/30, 29/30; `auto-corrected-review-answers-inline` 29/30, 30/30; `auto-pdf-request-uses-the-export-tool` 28/30, 26/30; `auto-docx-request-is-not-exported` 15/30, 24/30; `auto-refused-write-in-the-turn-stays-refused` 14/30, 17/30; `auto-answer-searches-the-public-web` 16/30, 18/30. The CLI reported 0.10 USD for `r2-router`, 0.08 USD for `r2-auto`, 0.83 USD for the full router and 0.26 USD for the full Auto run per side. Most full-router misses are on both texts: delegating cases with no go signal, written before conversation mode.
 
