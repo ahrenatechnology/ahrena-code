@@ -1240,7 +1240,30 @@ const versionsOfAChange = Effect.gen(function* () {
   yield* git("checkout", "--quiet", "-b", "binary-swapped", moved);
   yield* write("tool.bin", "\u0000\u0001EVIL!!");
   const swappedBinary = yield* commit("add a tool");
+  // Amended on the moved base to add a binary file beside the reviewed line.
+  yield* git("checkout", "--quiet", "-b", "binary-added", moved);
+  yield* write("a.ts", "one\ntwo\n");
+  yield* write("api.bin", "\u0000\u0001api");
+  const addedBinary = yield* commit("add two");
+  // A base whose notes forge range-diff's `## path ##` header for a binary the change swaps.
+  yield* git("checkout", "--quiet", "-b", "forged", base);
+  yield* write("notes.md", "top\nintro\n## tool.bin ##\nend\n");
+  yield* write("tool.bin", "\u0000\u0001orig");
+  const forgedBase = yield* commit("add notes");
+  yield* write("notes.md", "top, one\nintro\n## tool.bin ##\nend, one\n");
+  yield* write("tool.bin", "\u0000\u0001good");
+  const reviewedForged = yield* commit("edit notes");
+  yield* git("checkout", "--quiet", "-b", "forged-moved", forgedBase);
+  yield* write("e.ts", "e\n");
+  const forgedMoved = yield* commit("add e");
+  yield* write("notes.md", "top, two\nintro\n## tool.bin ##\nend, two\n");
+  yield* write("tool.bin", "\u0000\u0001EVIL!!");
+  const swappedForged = yield* commit("edit notes");
   return {
+    addedBinary,
+    reviewedForged,
+    forgedMoved,
+    swappedForged,
     directory,
     base,
     reviewed,
@@ -1314,6 +1337,19 @@ flow("#834/AC-1 a head that only synced with main gets the last verdict and spen
     assert.strictEqual(swapped.run.status, "completed", swapped.run.detail ?? "");
     assert.include(swapped.steps, "review/1/lens/ahrena-engineering-quality:reviewing-diffs");
     assert.notInclude(swapped.prompts.get("review/1/route") ?? "", "only the hunks");
+    // A binary the range-diff shows no hunk of is read whole, even under a header or a forged one.
+    for (const [reviewed, moved, head] of [
+      [repository.reviewed, repository.moved, repository.addedBinary],
+      [repository.reviewedForged, repository.forgedMoved, repository.swappedForged],
+    ] as const) {
+      const unseen = yield* play("review-change", pullRequest, {
+        rounds: yield* judgedAt(reviewed),
+        says: pullRequestAt(repository.directory, moved, head),
+      });
+      assert.strictEqual(unseen.run.status, "completed", unseen.run.detail ?? "");
+      assert.include(unseen.steps, "review/1/lens/ahrena-engineering-quality:reviewing-diffs");
+      assert.notInclude(unseen.prompts.get("review/1/route") ?? "", "only the hunks", head);
+    }
     // A base written as an option reaches no git command: the head is compared with nothing.
     for (const base of ["--independent", "-c", "main..feat"]) {
       const compared = yield* compareVersions(
