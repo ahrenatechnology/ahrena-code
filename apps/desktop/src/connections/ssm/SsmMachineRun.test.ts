@@ -1,6 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the commands under test are real executables and their processes are real
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -8,6 +7,8 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+
+import { makeExecutableTempDir } from "@t3tools/shared/testing/executableTempDir";
 
 import { machineEnvironment, runMachineCommand, type MachineRunInput } from "./SsmMachineRun.ts";
 
@@ -19,10 +20,8 @@ const decodeRecord = Schema.decodeUnknownSync(
   }),
 );
 
-const tmpRoot = () => process.env.TMPDIR ?? NodeOS.tmpdir();
-
 const directory = Effect.acquireRelease(
-  Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(tmpRoot(), "machine-run-"))),
+  Effect.sync(() => makeExecutableTempDir("machine-run-")),
   (path) => Effect.sync(() => NodeFS.rmSync(path, { recursive: true, force: true })),
 );
 

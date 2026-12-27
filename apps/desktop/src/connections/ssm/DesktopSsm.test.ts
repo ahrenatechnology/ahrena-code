@@ -1,6 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the fake plugin is a real executable and its processes are real
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -25,6 +24,8 @@ import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
+
+import { makeExecutableTempDir } from "@t3tools/shared/testing/executableTempDir";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
@@ -87,6 +88,13 @@ const RecordSchema = Schema.Struct({
 });
 type Record = typeof RecordSchema.Type;
 const decodeRecord = Schema.decodeUnknownSync(RecordSchema);
+
+/**
+ * One real millisecond between two moves of the test clock. A real process needs real time: a
+ * pause paced by real time keeps the test clock from running ahead of a process that is slow to
+ * start, and makes a driven wait's budget real time rather than the speed of the file system.
+ */
+const realPause = TestClock.withLive(Effect.sleep("1 millis"));
 
 const alive = (pid: number): boolean => {
   try {
@@ -177,7 +185,7 @@ interface Options {
 }
 
 function setup(options: Options = {}) {
-  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ssm-service-"));
+  const directory = makeExecutableTempDir("ssm-service-");
   NodeFS.mkdirSync(NodePath.join(directory, "ssm"));
   const plugin = NodePath.join(directory, "ssm", "session-manager-plugin");
   NodeFS.writeFileSync(plugin, FAKE_PLUGIN, { mode: 0o755 });
@@ -336,13 +344,7 @@ function setup(options: Options = {}) {
     const DRIVE_TICKS = 4000;
     const drive = Effect.forEach(
       Array.from({ length: DRIVE_TICKS }),
-      () =>
-        TestClock.adjust("5 millis").pipe(
-          // A file-system round trip paces the clock to the real process, with no timer of its own.
-          Effect.andThen(
-            Effect.promise(() => NodeFS.promises.stat(directory).catch(() => undefined)),
-          ),
-        ),
+      () => TestClock.adjust("5 millis").pipe(Effect.andThen(realPause)),
       { discard: true },
     ).pipe(
       Effect.andThen(
@@ -1513,10 +1515,7 @@ const closeWithin = (scope: Scope.Closeable, seconds: number, tickMillis: number
     );
     const drive = Effect.forEach(
       Array.from({ length: Math.ceil((seconds * 1000) / tickMillis) }),
-      () =>
-        TestClock.adjust(tickMillis).pipe(
-          Effect.andThen(Effect.promise(() => NodeFS.promises.stat("/").catch(() => undefined))),
-        ),
+      () => TestClock.adjust(tickMillis).pipe(Effect.andThen(realPause)),
       { discard: true },
     ).pipe(Effect.andThen(Effect.die(new Error("the scope did not close within its limit"))));
     yield* Effect.raceFirst(Deferred.await(closed), drive);

@@ -1,11 +1,12 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the proxy talks to a fake app over a real Unix socket and runs a real fake plugin
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
+
+import { makeExecutableTempDir } from "@t3tools/shared/testing/executableTempDir";
 
 import { encodeResponseLine, type SsmProxyResponse } from "./SsmProxyProtocol.ts";
 import { askAgent, makePluginRunner, runSsmProxy } from "./SsmProxyClient.ts";
@@ -66,7 +67,7 @@ const listen = (): Promise<void> =>
   });
 
 beforeEach(() => {
-  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ssm-px-"));
+  const root = makeExecutableTempDir("ssm-px-");
   const agentDir = NodePath.join(root, "run");
   NodeFS.mkdirSync(agentDir, { mode: 0o700 });
   const plugin = NodePath.join(root, "session-manager-plugin");
