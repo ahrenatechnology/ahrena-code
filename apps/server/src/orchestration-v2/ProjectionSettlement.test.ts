@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -625,6 +626,30 @@ it.effect("sql: a native subagent that went idle after reporting back can settle
     }
     assert.deepEqual(new Set(yield* ids()), new Set([parent, child]));
   }).pipe(Effect.provide(layerSql)),
+);
+
+it.effect(
+  "#869/AC-1 #869/AC-3 sql: a task from a linked environment settles only once nothing is queued",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      // Its parent lives on the other machine, so no parent row here holds it back.
+      const delegatedFrom = {
+        environmentId: EnvironmentId.make("environment:other-machine"),
+        threadId: ThreadId.make("thread:other-machine:parent"),
+        title: "Parent",
+      };
+      const waiting = yield* createThread("linked-waiting-for-slot", { delegatedFrom });
+      yield* createRun(waiting, "queued");
+      const done = yield* createThread("linked-done", { delegatedFrom });
+      yield* createRun(done, "completed");
+
+      const eligible = (yield* store.getSettlementCandidates())
+        .filter((thread) => isAutoSettlementCandidate(thread, DateTime.toEpochMillis(now)))
+        .map((thread) => thread.id);
+      assert.notInclude(eligible, waiting);
+      assert.include(eligible, done);
+    }).pipe(Effect.provide(layerSql)),
 );
 
 it.effect("sql: settlement candidate sweep walks active shell index without temp sort", () =>

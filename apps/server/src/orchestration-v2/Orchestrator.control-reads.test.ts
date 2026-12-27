@@ -51,7 +51,9 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
+import { makeLazyProviderTextGeneration } from "@t3tools/provider-core/server/lazyAdapter";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -61,6 +63,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
@@ -5141,6 +5144,9 @@ it.effect.each([
   "planner-short-reply",
   "planner-short-reply-ad-hoc",
   "planner-question-hint",
+  "planner-lazy",
+  "planner-unroutable",
+  "planner-disabled",
   "queued-intake",
   "steer-restart",
   "steer-compact",
@@ -5478,6 +5484,17 @@ it.effect.each([
           );
         }),
       );
+      // Lazily loaded providers (Antigravity, OpenCode, Cursor, ...) wrap their text generation.
+      const { generateAutoCoordination: _routing, ...withoutRouting } = textGeneration;
+      const lazyTextGeneration =
+        scenario === "planner-lazy" || scenario === "planner-unroutable"
+          ? yield* makeLazyProviderTextGeneration({
+              driver: ProviderDriverKind.make("antigravity"),
+              load: Effect.succeed<ProviderTextGeneration>(
+                scenario === "planner-lazy" ? textGeneration : withoutRouting,
+              ),
+            }).pipe(Scope.provide(yield* Scope.make()))
+          : textGeneration;
       const instance = {
         instanceId,
         driverKind: ProviderDriverKind.make(
@@ -5488,10 +5505,10 @@ it.effect.each([
           continuationKey: "test",
         },
         displayName: "Test",
-        enabled: true,
+        enabled: scenario !== "planner-disabled",
         snapshot: {} as ProviderInstance["snapshot"],
         orchestrationAdapter: adapter,
-        textGeneration,
+        textGeneration: lazyTextGeneration,
       } satisfies ProviderInstance;
       // Fresh: the runtime layer already memoized a real AutoCoordinationService on the real stores.
       const routeLayer = Layer.fresh(AutoCoordinationService.layer).pipe(
@@ -5631,6 +5648,16 @@ it.effect.each([
         );
         return;
       }
+      if (scenario === "planner-unroutable" || scenario === "planner-disabled") {
+        const error = yield* Effect.flip(prepare(first.id));
+        assert.equal(
+          error._tag === "ProviderTurnStartError" ? error.definitiveReason : error._tag,
+          "This provider cannot route in Auto; choose another model.",
+          "#857/AC-2 a provider that cannot route says so instead of asking for a retry",
+        );
+        assert.equal(proposals, 0);
+        return;
+      }
       yield* prepare(first.id);
       yield* prepare(first.id);
       if (scenario === "planner-manual" || scenario === "planner-compatible") {
@@ -5641,7 +5668,7 @@ it.effect.each([
         );
         return;
       }
-      assert.equal(proposals, 1);
+      assert.equal(proposals, 1, "#857/AC-1 a lazily loaded provider routes the Auto request");
       assert.equal(
         (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction?.runtimeDecision
           ?.action,
