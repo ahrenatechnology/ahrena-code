@@ -1107,7 +1107,7 @@ export const OrchestratorMcpRequestSecretInput = Schema.Struct({
       }),
     ),
   ).annotate({
-    description: "Setup page for the value. Shown as a button.",
+    description: "Page with the value or code; shown as a button.",
   }),
   placeholder: Schema.optional(TrimmedNonEmptyString),
   delivery: Schema.optional(Schema.Literals(["secretRef", "file"])).annotate({
