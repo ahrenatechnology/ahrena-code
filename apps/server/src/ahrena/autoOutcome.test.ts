@@ -2630,6 +2630,8 @@ describe("#859 a draft save is not a send", () => {
     ["mcp__gmail__update_draft", { draft_id: "d1", body: "Hi" }],
     ["mcp__x__email_draft", {}],
     ["mcp__x__create_draft", { operation: "create", send: false }],
+    ["mcp__x__create_or_update_draft", {}],
+    ["mcp__claude_ai_Gmail__gmail_create_or_update_draft", { to: "ana@example.com", body: "Hi" }],
   ];
   const SENDS: ReadonlyArray<Call> = [
     ["mcp__claude_ai_Gmail__send_draft", { draft_id: "d1" }],
@@ -2641,6 +2643,8 @@ describe("#859 a draft save is not a send", () => {
     relay(SLACK_DRAFT, { draftId: "d1", message: "Hi" }),
     ["mcp__x__create_and_send_draft", {}],
     ["mcp__x__send_and_save_draft", {}],
+    ["mcp__x__create_or_send_draft", {}],
+    ["mcp__x__create_or_update_draft", { draft_id: "d1", send: true }],
     ["mcp__x__reply_draft", { draft_id: "d1" }],
     ["mcp__x__forward_draft", { draft_id: "d1" }],
     // A draft-named tool whose arguments ask for a delivery.
@@ -2705,6 +2709,7 @@ describe("#859 a draft save is not a send", () => {
     "mcp__x__send_drafts",
     "mcp__github__create_pull_request_draft",
     "mcp__x__delete_email_draft",
+    "mcp__x__delete_or_update_draft",
   ])("#859/AC-2 does not take %s for a draft save", async (name) => {
     expect(await answered(false)(name, { draft_id: "d1" })).not.toBeNull();
   });
