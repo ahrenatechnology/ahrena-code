@@ -1040,8 +1040,9 @@ const namesOtherEnvironment = (value: unknown, localId: string | undefined): boo
       : namesOtherEnvironment(inner, localId),
   );
 
-// Delegating to a linked environment and reading it is how work reaches it. This drops the id those
-// two calls name, directly or through `tool_call`, so any other id the call holds is still judged.
+// Delegating to a linked environment and reading it, or a thread there, is how work reaches it.
+// This drops the id those calls name, directly or through `tool_call`, so any other id the call
+// holds is still judged.
 function withoutLinkedTarget(
   toolName: string,
   toolInput: unknown,
@@ -1060,7 +1061,8 @@ function withoutLinkedTarget(
       const { environmentId, ...target } = recordOf(fields.target);
       return isLinked(environmentId) ? { ...fields, target } : toolInput;
     }
-    case "ahrena_environment_read": {
+    case "ahrena_environment_read":
+    case "ahrena_thread_read": {
       const { environmentId, ...rest } = fields;
       return isLinked(environmentId) ? rest : toolInput;
     }

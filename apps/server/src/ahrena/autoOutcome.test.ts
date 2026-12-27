@@ -1441,6 +1441,8 @@ describe("#662 Auto answer turn guard", () => {
     relay("delegate_task", delegateTo(LINKED)),
     ["mcp__ahrena-code__ahrena_environment_read", { environmentId: LINKED }],
     relay("ahrena_environment_read", { environmentId: LINKED }),
+    ["mcp__ahrena-code__ahrena_thread_read", { threadId: "t", environmentId: LINKED }],
+    relay("ahrena_thread_read", { threadId: "t", environmentId: LINKED }),
   ])("#860/AC-1 runs %s %j on a linked environment, not as specialist work", async (...call) => {
     expect(await linkedGuard()(call[0], call[1])).toBeNull();
     expect(countsAsWorkWithLink(call)).toBe(false);
@@ -1465,6 +1467,11 @@ describe("#662 Auto answer turn guard", () => {
     relay("delegate_task", delegateTo("environment-unlinked")),
     ["mcp__ahrena-code__ahrena_environment_read", { environmentId: "environment-unlinked" }],
     relay("ahrena_environment_read", { environmentId: "environment-unlinked" }),
+    [
+      "mcp__ahrena-code__ahrena_thread_read",
+      { threadId: "t", environmentId: "environment-unlinked" },
+    ],
+    relay("ahrena_thread_read", { threadId: "t", environmentId: "environment-unlinked" }),
   ])("#860/AC-2 refuses %s %j, before and after the turn", async (...call) => {
     expect(await linkedGuard()(call[0], call[1])).toBe(AUTO_ANSWER_ENVIRONMENT_REFUSAL);
     expect(countsAsWorkWithLink(call)).toBe(true);
