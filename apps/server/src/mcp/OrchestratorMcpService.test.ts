@@ -1739,7 +1739,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           runs: [{ ...parent.runs[0]!, id: RunId.make("busy-child"), threadId: childThreadId }],
           nodes: [],
         };
-        // A parent whose only delegations were ad hoc has no `autoState`, only their tally.
         let adHocOnly = false;
         const adHocParent = {
           ...parent,
@@ -1851,7 +1850,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 command.type === "auto.specialist.observe" && command.workBlocked === true,
             ),
           );
-          // An ad hoc delegation reaches the orchestrator with its decision
           const noCanonicalFit = {
             competence: "tax law",
             reason: "No installed specialist card covers tax law.",
@@ -1890,7 +1888,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           assert.isTrue(Exit.isFailure(widened));
           assert.lengthOf(yield* Ref.get(dispatched), accepted);
 
-          // and a heavy one is placed on the default machine, as a specialist's is
           yield* Effect.exit(
             service.delegateTask(scope, {
               ...adHoc,
