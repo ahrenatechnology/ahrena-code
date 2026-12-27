@@ -98,9 +98,19 @@ const versionsOf = Effect.fnUntraced(function* (
       `${tip}^{tree}`,
     );
   const [one, two] = [yield* squash(previous, before), yield* squash(head, after)];
-  // Blob ids and modes decide `same`: a text diff prints nothing for a binary or `-diff` path.
+  // Blob ids and modes decide `same`: a text diff prints nothing for a binary or `-diff` path,
+  // and a submodule `.gitmodules` ignores still counts.
   const raw = (from: string, to: string) =>
-    git("diff", "--raw", "--no-renames", "--no-abbrev", "--end-of-options", from, to);
+    git(
+      "diff",
+      "--raw",
+      "--no-renames",
+      "--no-abbrev",
+      "--ignore-submodules=none",
+      "--end-of-options",
+      from,
+      to,
+    );
   const changed = pathsChanged(yield* raw(before, one), yield* raw(after, two));
   return changed.size === 0
     ? ({ kind: "same" } satisfies Versions)
