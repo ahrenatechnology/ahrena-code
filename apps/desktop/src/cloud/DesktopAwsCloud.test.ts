@@ -329,6 +329,18 @@ it.effect("#518/AC-2 tells expired from never from unreachable", () => {
   );
 });
 
+it.effect("#771/AC-5 dates the probe that found a sign-in working, and no other reading", () => {
+  const fixture = setup({ probes: { "barte-admin": "ok", "corp-ops": "unknown" } });
+  return withCloud(fixture, (cloud) =>
+    Effect.gen(function* () {
+      yield* TestClock.adjust("1 minute");
+      const state = yield* cloud.getState;
+      assert.strictEqual(entry(state, "barte")?.verifiedAt, "1970-01-01T00:01:00.000Z");
+      assert.strictEqual(entry(state, "corp")?.verifiedAt, undefined);
+    }),
+  );
+});
+
 it.effect("#518/AC-2 probes a session at most every five minutes", () => {
   const fixture = setup({ probes: { "barte-admin": "ok", "corp-ops": "ok" } });
   return withCloud(fixture, (cloud) =>
@@ -596,6 +608,83 @@ it.effect("#518/AC-6 carries no token in the state it publishes or the logs it w
       const state = yield* cloud.getState;
       assert.notInclude(JSON.stringify(state), ACCESS_TOKEN);
       for (const line of fixture.logs) assert.notInclude(line, ACCESS_TOKEN);
+    }),
+  );
+});
+
+it.effect("#771/AC-4 probes the profile a machine names, not the session's first one", () => {
+  const fixture = setup({
+    probes: { "barte-admin": "expired", "barte-dev": "ok", "corp-ops": "ok" },
+  });
+  return withCloud(fixture, (cloud) =>
+    Effect.gen(function* () {
+      yield* cloud.getState;
+      yield* cloud.preferProbeProfiles(["barte-dev"]);
+      const barte = entry(yield* cloud.getState, "barte");
+      assert.strictEqual(barte?.status, "valid");
+      assert.deepStrictEqual(barte?.activeProfile, {
+        accountId: "222222222222",
+        roleName: "ReadOnly",
+      });
+      assert.deepStrictEqual(fixture.probed, ["barte-admin", "corp-ops", "barte-dev"]);
+      yield* cloud.preferProbeProfiles(["barte-dev"]);
+      assert.strictEqual(fixture.probed.length, 3);
+    }),
+  );
+});
+
+it.effect(
+  "#771/AC-5 a passed expiry with a failed check is expired, and says it was not checked",
+  () => {
+    const fixture = setup({
+      probes: { "barte-admin": "unknown", "corp-ops": "unknown" },
+      cache: {
+        barte: '{"expiresAt":"1969-12-31T23:00:00Z"}',
+        corp: '{"expiresAt":"1970-01-01T08:00:00Z"}',
+      },
+    });
+    return withCloud(fixture, (cloud) =>
+      Effect.gen(function* () {
+        const state = yield* cloud.getState;
+        assert.strictEqual(entry(state, "barte")?.status, "expired");
+        assert.strictEqual(entry(state, "barte")?.expiresAt, "1969-12-31T23:00:00.000Z");
+        assert.strictEqual(entry(state, "barte")?.problem, "unreachable");
+        assert.strictEqual(entry(state, "corp")?.status, "signed-out");
+        assert.strictEqual(entry(state, "corp")?.expiresAt, "1970-01-01T08:00:00.000Z");
+      }),
+    );
+  },
+);
+
+it.effect("#771/AC-5 never shows a passed time beside a valid session", () => {
+  const fixture = setup({
+    probes: { "barte-admin": "ok", "corp-ops": "ok" },
+    cache: { barte: '{"expiresAt":"1969-12-31T23:00:00Z"}' },
+  });
+  return withCloud(fixture, (cloud) =>
+    Effect.gen(function* () {
+      const barte = entry(yield* cloud.getState, "barte");
+      assert.strictEqual(barte?.status, "valid");
+      assert.isNull(barte?.expiresAt);
+    }),
+  );
+});
+
+it.effect("#771/AC-5 reads the expiry after the probe, which may have renewed the token", () => {
+  const fixture = setup({
+    cache: { barte: '{"expiresAt":"1970-01-01T00:10:00Z"}' },
+    probeWith: (profile) =>
+      profile === "barte-admin"
+        ? Effect.sync(() => {
+            fixture.cache.barte = '{"expiresAt":"1970-01-01T01:10:00Z"}';
+            return "ok" as const;
+          })
+        : undefined,
+  });
+  return withCloud(fixture, (cloud) =>
+    Effect.gen(function* () {
+      const barte = entry(yield* cloud.getState, "barte");
+      assert.strictEqual(barte?.expiresAt, "1970-01-01T01:10:00.000Z");
     }),
   );
 });

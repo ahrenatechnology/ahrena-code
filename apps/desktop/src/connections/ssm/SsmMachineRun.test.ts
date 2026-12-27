@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
-import { machineEnvironment, runMachineCommand } from "./SsmMachineRun.ts";
+import { machineEnvironment, runMachineCommand, type MachineRunInput } from "./SsmMachineRun.ts";
 
 const decodeRecord = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -41,10 +41,14 @@ const alive = (pid: number) => {
   }
 };
 
-const run = (argv: ReadonlyArray<string>, cwd: string, timeout = "20 seconds" as const) =>
-  runMachineCommand({ argv, cwd, env: { PATH: process.env.PATH ?? "" }, timeout }).pipe(
-    Effect.provide(NodeServices.layer),
-  );
+const run = (argv: ReadonlyArray<string>, cwd: string, over: Partial<MachineRunInput> = {}) =>
+  runMachineCommand({
+    argv,
+    cwd,
+    env: { PATH: process.env.PATH ?? "" },
+    timeout: "20 seconds",
+    ...over,
+  }).pipe(Effect.provide(NodeServices.layer));
 
 describe("#520/AC-4 running a machine command", () => {
   it("#520/AC-4 drops the app's own variables and keeps the rest", () => {
@@ -140,7 +144,49 @@ setTimeout(() => process.exit(0), 100);`,
           status: "exited",
           exitCode: 7,
           reason: "exit-code",
+          outputTail: [],
         });
+      }),
+    ),
+  );
+
+  it.live("#771/AC-2 a failed run with unknown text returns its last lines, redacted", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dir = yield* directory;
+        const file = script(
+          dir,
+          "odd.js",
+          `console.error("something odd in account 111111111111"); process.exit(7);`,
+        );
+        assert.deepEqual(yield* run([file], dir), {
+          status: "exited",
+          exitCode: 7,
+          reason: "exit-code",
+          outputTail: ["something odd in account <account>"],
+        });
+      }),
+    ),
+  );
+
+  it.live("#771/AC-2 a failed ProxyCommand returns its last lines, without the known names", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dir = yield* directory;
+        const file = script(
+          dir,
+          "proxy.js",
+          `process.stderr.write("kex_exchange_identification: acme-box\\n"); process.exit(255);`,
+        );
+        assert.deepEqual(
+          yield* run([file], dir, { known: { hosts: ["acme-box"], profiles: [] } }),
+          {
+            status: "exited",
+            exitCode: 255,
+            reason: "proxy-command-failed",
+            outputTail: ["kex_exchange_identification: <host>"],
+          },
+        );
       }),
     ),
   );
@@ -158,7 +204,7 @@ const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { s
 require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
 setInterval(() => {}, 1000);`,
         );
-        const outcome = yield* run([file], dir, "500 millis" as never);
+        const outcome = yield* run([file], dir, { timeout: "500 millis" });
         assert.deepEqual(outcome, { status: "timed-out" });
         const child = Number(NodeFS.readFileSync(pidFile, "utf8"));
         yield* Effect.suspend(() =>

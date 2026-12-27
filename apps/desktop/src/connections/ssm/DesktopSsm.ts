@@ -34,10 +34,18 @@ import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import { profileEnvironment } from "./SsmSdk.ts";
-import { cloudLookup, credentialsLive, endOf, signInAndWait } from "./SsmCloudLink.ts";
+import {
+  cloudLookup,
+  credentialsLive,
+  endOf,
+  signedInSince,
+  signInAndWait,
+} from "./SsmCloudLink.ts";
 import { SsmConnectionStore } from "./SsmConnectionStore.ts";
 import {
   deriveConnection,
+  keepsTail,
+  outputTail,
   reasonFromBytes,
   type Failure,
   type Memo,
@@ -46,7 +54,7 @@ import { type SsmProxyRequest, type SsmProxyResponse } from "./proxy/SsmProxyPro
 import { ssmPluginPath } from "./SsmPluginPath.ts";
 import { installProxyLauncher } from "./proxy/SsmProxyLauncher.ts";
 import { SsmPortProbe, type SsmPortOutcome } from "./SsmPortProbe.ts";
-import { makeMachines } from "./SsmMachines.ts";
+import { knownNames, makeMachines } from "./SsmMachines.ts";
 import { SsmStartSession, type SsmStartSessionError } from "./SsmStartSession.ts";
 import { runTunnelProcess } from "./SsmTunnelProcess.ts";
 import { buildTunnel, sessionRequest } from "./SsmTunnelSpec.ts";
@@ -246,6 +254,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     home: environment.homeDirectory,
     sshPath: options.sshPath,
     aws: cloud.getState,
+    preferProbeProfiles: cloud.preferProbeProfiles,
     login: (sessionId) => loginForCloudProfile(sessionId),
     cancelLogin: (sessionId) => cloud.control({ action: "cancel", sessionId }).pipe(Effect.asVoid),
     saved: () => connections.values(),
@@ -269,6 +278,9 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
 
   const viewOf = (config: DesktopSsmConnectionConfig, aws: DesktopAwsState, now: number) => {
     const runtime = runtimeOf(config.id);
+    const lookup = cloudLookup(aws, config.sessionId, now);
+    // Dropped, not only hidden: a later check that cannot run must not bring the evidence back.
+    if (signedInSince(runtime.failure, lookup)) runtime.failure = null;
     const { view, memo } = deriveConnection({
       config,
       job: runtime.job,
@@ -287,7 +299,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
             : null,
       },
       ports: portViews(runtime.started ?? config, runtime),
-      cloud: cloudLookup(aws, config.sessionId),
+      cloud: lookup,
       now,
       memo: runtime.memo,
     });
@@ -360,11 +372,23 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       runtime.stopCause = null;
       runtime.probes = new Map();
       if (cause === null) {
+        const output = outputBytes(runtime);
+        const exitCode = Exit.isSuccess(exit) ? exit.value : null;
+        const reason = reasonFromBytes(output, 0, exitCode);
+        const aws = yield* cloud.getState;
         recordFailure(runtime, {
-          reason: reasonFromBytes(outputBytes(runtime), 0),
+          reason,
           at,
-          exitCode: Exit.isSuccess(exit) ? exit.value : null,
+          exitCode,
           session: null,
+          ...(keepsTail(reason)
+            ? {
+                outputTail: outputTail(output, 0, {
+                  hosts: [],
+                  profiles: [...knownNames(aws), ...aws.outOfScope],
+                }),
+              }
+            : {}),
         });
       } else if (cause === "person") {
         // A stop that ran out of time is the person's still: it lands here when the process ends.

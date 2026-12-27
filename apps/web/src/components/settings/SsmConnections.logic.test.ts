@@ -822,6 +822,22 @@ describe("#520/AC-1 the machines the desktop reports", () => {
     });
   });
 
+  it("#771/AC-1 reads a running tunnel from the machine's own port, not the other forwards", () => {
+    const port = { label: null, holder: null, remotePort: 80 };
+    const view = firstMachine(
+      withMachines([
+        machine({
+          state: "down",
+          ports: [
+            { ...port, localPort: 15432, probe: "outside" },
+            { ...port, localPort: 18080, probe: "responding" },
+          ],
+        }),
+      ]),
+    );
+    expect(view.tunnelRunning).toBe(false);
+  });
+
   it("names the source that blocks a stop when the desktop cannot read it", () => {
     expect(firstMachine(withMachines([machine({ sourceUnreadable: true })])).stopBlockedBy).toBe(
       "machines-json",

@@ -9,7 +9,7 @@ import type {
 
 import {
   deriveConnection,
-  LOG_PATTERNS,
+  outputTail,
   reasonFromBytes,
   type CloudLookup,
   type DeriveInput,
@@ -348,7 +348,6 @@ describe("#444/AC-4 the patterns, only in the bytes the run wrote", () => {
   ];
 
   it("#444/AC-4 each pattern of the list maps to its reason; nothing matched is exit-code", () => {
-    assert.equal(LOG_PATTERNS.length, 5);
     const earlier = "earlier run: nothing here\n";
     for (const [line, want] of samples) {
       assert.equal(reasonFromBytes(bytes(`${earlier}${line}\n`), earlier.length), want, line);
@@ -375,7 +374,7 @@ describe("#444/AC-4 the patterns, only in the bytes the run wrote", () => {
   it("#444/AC-4 only the last part of a long run is searched", () => {
     const head = "Permission denied (publickey).\n";
     const filler = "x".repeat(64);
-    assert.equal(reasonFromBytes(bytes(head + filler), 0, filler.length), "exit-code");
+    assert.equal(reasonFromBytes(bytes(head + filler), 0, null, filler.length), "exit-code");
     assert.equal(reasonFromBytes(bytes(head + filler), 0), "key-refused");
   });
 });
@@ -531,5 +530,214 @@ describe("#445/AC-2 one state when the session a live tunnel started with has ex
     ).map((line) => line.label);
     assert.isTrue(tray.some((line) => line.includes("SSO expired")));
     assert.isFalse(tray.some((line) => line.includes("did not stop")));
+  });
+});
+
+describe("#771/AC-2 the ProxyCommand's output", () => {
+  const bytes = (lines: ReadonlyArray<string>) => new TextEncoder().encode(`${lines.join("\n")}\n`);
+  const KEX = "kex_exchange_identification: Connection closed by remote host";
+
+  it.each([
+    "SSO expirado \u2014 abrindo o login no navegador...",
+    "login SSO nao concluido",
+    "SSO continua invalido",
+  ])("#771/AC-4 %s is the AWS login, also when ssh then reports the closed proxy", (line) => {
+    assert.equal(reasonFromBytes(bytes([line]), 0, 1), "sso-expired");
+    assert.equal(
+      reasonFromBytes(bytes([line, KEX, "Connection closed by UNKNOWN port 65535"]), 0, 255),
+      "sso-expired",
+    );
+  });
+
+  it.each([
+    [KEX, 255],
+    ["Connection closed by UNKNOWN port 65535", 255],
+    ["/bin/sh: /home/dev/.ssh/acme-ssm-proxy.sh: No such file or directory", 255],
+  ] as const)("#771/AC-2 %s is a failed ProxyCommand", (line, exitCode) => {
+    assert.equal(reasonFromBytes(bytes([line]), 0, exitCode), "proxy-command-failed");
+  });
+
+  it("#771/AC-2 a line that only names a proxy is no cause without ssh's exit 255", () => {
+    assert.equal(reasonFromBytes(bytes(["using the proxy"]), 0, 1), "exit-code");
+  });
+
+  it("#771/AC-2 waiting for another connection's login is not by itself a failure of the login", () => {
+    const waiting = "login SSO ja em andamento em outra conexao \u2014 aguardando...";
+    assert.equal(
+      reasonFromBytes(bytes([waiting, "dev@host: Permission denied (publickey)."]), 0, 255),
+      "key-refused",
+    );
+  });
+
+  it("#771/AC-2 the tail keeps the last eight lines, each at most 200 characters", () => {
+    const lines = Array.from({ length: 12 }, (_, index) => `line ${index}`);
+    assert.deepEqual(outputTail(bytes(lines), 0), lines.slice(4));
+    assert.deepEqual(outputTail(bytes(["word ".repeat(100)]), 0)[0]?.length, 200);
+    assert.deepEqual(outputTail(bytes(["", "   "]), 0), []);
+  });
+
+  it("#771/AC-2 the tail holds no control sequence, identifier or token", () => {
+    const secret = "IQoJb3JpZ2luX2VjEXAMPLEexampleEXAMPLE0123456789";
+    const [line] = outputTail(
+      bytes([
+        "\u001b[31mfail\u001b[0m\u0007 111111111111 arn:aws:iam::111111111111:role/Admin " +
+          `AKIAABCDEFGHIJKLMNOP ${secret} mi-0123456789abcdef0 dev@10.0.0.7 ` +
+          "https://acme.awsapps.com/start/#/device?user_code=ABCD-EFGH ABCD-EFGH /Users/ada/.ssh/config",
+      ]),
+      0,
+    );
+    assert.equal(
+      line,
+      "fail <account> <arn> <access-key> <token> <target> <address> <url> <code> ~/.ssh/config",
+    );
+  });
+
+  it("#771/AC-2 the tail hides an SSM session id, and redacts only the start of a very long line", () => {
+    assert.deepEqual(
+      outputTail(bytes(["Starting session with SessionId: ada-0123456789abcdef0"]), 0),
+      ["Starting session with SessionId: <session>"],
+    );
+    const long = `${"a/".repeat(500_000)} 111111111111`;
+    assert.equal(outputTail(bytes([long]), 0)[0]?.length, 200);
+  });
+
+  const known = { hosts: ["acme-box", "db01.acme.internal"], profiles: ["acme-prod"] };
+  it.each([
+    [
+      "a host the desktop knows",
+      "ssh: connect to db01.acme.internal from acme-box",
+      "ssh: connect to <host> from <host>",
+    ],
+    [
+      "a host only ssh's own message names",
+      'Authenticated to bastion.local ([10.0.0.7]:22) using "publickey".',
+      'Authenticated to <host> ([<ip>]:22) using "publickey".',
+    ],
+    [
+      "an IPv6 address",
+      "from fe80::1%en0 to 2001:db8:0:0:0:8a2e:370:7334: ::ffff:10.0.0.7 at 12:34:56",
+      "from <ip> to <ip>: <ip> at 12:34:56",
+    ],
+    [
+      "a profile in AWS's message",
+      "The config profile (beta-admin) could not be found",
+      "The config profile (<profile>) could not be found",
+    ],
+    [
+      "a profile flag",
+      "aws ssm start-session --profile beta-admin --region us-east-1",
+      "aws ssm start-session --profile <profile> --region us-east-1",
+    ],
+    [
+      "a profile the desktop knows",
+      "no credentials for acme-prod, not for acme-production",
+      "no credentials for <profile>, not for acme-production",
+    ],
+    [
+      "an AWS private DNS name",
+      "connecting to ip-10-0-1-23.ec2.internal on 22",
+      "connecting to <host> on 22",
+    ],
+    ["a bare AWS private host name", "no route from ip-10-0-1-23", "no route from <host>"],
+    [
+      "the host ssh -v is connecting to",
+      "debug1: Connecting to db01.corp.example [10.0.0.7] port 22.",
+      "debug1: Connecting to <host> [<ip>] port 22.",
+    ],
+    [
+      "a single-label host ssh -v is connecting to",
+      "debug1: Connecting to jumpbox [10.0.0.7] port 22.",
+      "debug1: Connecting to <host> [<ip>] port 22.",
+    ],
+    [
+      "a single-label host ssh -v is authenticating to",
+      "debug1: Authenticating to jumpbox:22",
+      "debug1: Authenticating to <host>:22",
+    ],
+    [
+      "the login ssh -v authenticates as",
+      "debug1: Authenticating to db01.acme.internal:22 as 'jane.doe'",
+      "debug1: Authenticating to <host>:22 as '<user>'",
+    ],
+    [
+      "a dotted host name in any message",
+      "tunnel via bastion.local, then 10.0.0.7.nip.io and my_db.corp.example.",
+      "tunnel via <host>, then <host> and <host>.",
+    ],
+    [
+      "the AWS profile variable",
+      "+ export AWS_PROFILE=beta-admin",
+      "+ export AWS_PROFILE=<profile>",
+    ],
+    [
+      "a quoted AWS profile variable",
+      '+ AWS_PROFILE="beta admin" aws sso login',
+      "+ AWS_PROFILE=<profile> aws sso login",
+    ],
+    [
+      "any environment value",
+      "+ AWS_SESSION_TOKEN=abc123 AWS_REGION='us east' _HOST=db01 run",
+      "+ AWS_SESSION_TOKEN=<value> AWS_REGION=<value> _HOST=<value> run",
+    ],
+    [
+      "an IPv6 address ssh names as the host",
+      "debug1: Connecting to 2001:db8::5 [2001:db8::5] port 22.",
+      "debug1: Connecting to <ip> [<ip>] port 22.",
+    ],
+    [
+      "the forward target ssh -v declares",
+      "debug1: Local connections to LOCALHOST:15432 forwarded to remote address pgbox:5432",
+      "debug1: Local connections to LOCALHOST:15432 forwarded to remote address <host>:5432",
+    ],
+    [
+      "the forward target of a requested connection",
+      "debug1: Connection to port 15432 forwarding to pgbox port 5432 requested.",
+      "debug1: Connection to port 15432 forwarding to <host> port 5432 requested.",
+    ],
+    [
+      "the forward target of a freed channel",
+      "debug1: channel 3: free: direct-tcpip: listening port 15432 for pgbox port 5432, x",
+      "debug1: channel 3: free: direct-tcpip: listening port 15432 for <host> port 5432, x",
+    ],
+    [
+      "the target of a local forward ssh names",
+      "debug1: Requesting forwarding of local forward 127.0.0.1:15432 -> pgbox:5432",
+      "debug1: Requesting forwarding of local forward <ip>:15432 -> <host>:5432",
+    ],
+    [
+      "nothing in a line without an identifier",
+      "kex_exchange_identification: Connection closed by remote host",
+      "kex_exchange_identification: Connection closed by remote host",
+    ],
+    [
+      "nothing in the script's own line",
+      "SSO expirado. Login SSO nao concluido (e.g. timeout).",
+      "SSO expirado. Login SSO nao concluido (e.g. timeout).",
+    ],
+  ])("#771/AC-2 the tail hides %s", (_, line, expected) => {
+    assert.deepEqual(outputTail(bytes([line]), 0, known), [expected]);
+  });
+
+  it("#771/AC-2 a failed ProxyCommand carries its tail too, the one cause a heuristic decides", () => {
+    const failure = { at: "x", exitCode: 255, session: null, outputTail: ["last words"] };
+    const { view } = deriveConnection(
+      base({ failure: { ...failure, reason: "proxy-command-failed" } }),
+    );
+    assert.deepEqual(view.lastError?.outputTail, ["last words"]);
+  });
+
+  it("#771/AC-2 an unmatched failure carries its tail to the view; a named one carries none", () => {
+    const failure = { at: "x", exitCode: 1, session: null, outputTail: ["last words"] };
+    const unmatched = deriveConnection(base({ failure: { ...failure, reason: "exit-code" } }));
+    assert.deepEqual(unmatched.view.lastError?.outputTail, ["last words"]);
+    const named = deriveConnection(base({ failure: { ...failure, reason: "key-refused" } }));
+    assert.notInclude(JSON.stringify(named.view), "last words");
+  });
+
+  it("#771/AC-4 a login the run's own output found expired offers login and start", () => {
+    const { view } = deriveConnection(
+      base({ failure: { reason: "sso-expired", at: "x", exitCode: 255, session: null } }),
+    );
+    assert.isTrue(view.actions.loginAndStart);
   });
 });
