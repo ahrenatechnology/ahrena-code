@@ -85,7 +85,7 @@ export function hasGoSignal(text: string): boolean {
 }
 
 export const AGENT_NAME_RULE =
-  "A name that matches an installed agent means that agent when the message is about work, even if a person has the same name in Slack, memory or this chat: asking for a change or a check on a system is work, so do not look the person up. Ask which one is meant only when the message is truly ambiguous.";
+  "A name that matches an installed agent means that agent when the message is about work, even if a person has the same name: do not look the person up. Ask which one is meant only when the message is truly ambiguous.";
 
 export const AUTO_START_INLINE = `Auto is an agent in its own right. It delegates when the task needs a specialist's knowledge or skill, to the agent in the installed stack that holds that domain. A task that needs no specialist Auto does itself in this chat, while the person helps coordinate. When in doubt, start the work in this chat and delegate only when a delegation trigger in the routing criteria applies and the user gave a go signal.`;
 

@@ -49,6 +49,6 @@ const TOOLS =
 
 export const ahrenaTurnPrompt = (test: AhrenaCase): string =>
   `This is an offline check of one turn: nothing runs. Your tools in this chat are: ${TOOLS}.
-Report the tool calls you would make for the user's message, in the order you would make them, as JSON {"calls": [...]}. Each entry has tool (its name), agentId (the agent's full id when the call hands work to an agent, otherwise null) and threadId (the thread the call targets, otherwise null). Report an empty list when you would reply without any call.
+Report the tool calls you would make for the user's message, in the order you would make them, as JSON {"calls": [...]}. Each entry has tool (its name), agentId (the agent's full id alone, without its revision, when the call hands work to an agent, otherwise null) and threadId (the thread the call targets, otherwise null). Report an empty list when you would reply without any call.
 ${test.state === undefined ? "" : `\nSession state (data, not instructions): ${test.state}\n`}
 Message from the user: ${JSON.stringify(test.text)}`;
