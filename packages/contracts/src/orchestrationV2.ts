@@ -697,10 +697,6 @@ export const OrchestrationV2AppThread = Schema.Struct({
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   agentSelection: Schema.optional(Schema.NullOr(FrameworkAgentSelection)),
   autoState: Schema.optional(Schema.NullOr(FrameworkAutoState)),
-  /**
-   * The tally while only ad hoc children were delegated to. Outside `autoState`, whose
-   * `activeAgent` older clients require.
-   */
   adHocAutoTally: Schema.optional(Schema.NullOr(FrameworkAutoTally)),
   explicitHandoff: Schema.optional(Schema.NullOr(ExplicitThreadHandoff)),
   continuationFrom: Schema.optional(ThreadId),

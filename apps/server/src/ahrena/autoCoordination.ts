@@ -318,14 +318,11 @@ export type AutoWorkerDelegation =
 /** Who runs an Auto task, a specialist or an ad hoc agent, and what the runtime writes about it. */
 export interface AutoWorker {
   readonly delegation: AutoWorkerDelegation;
-  /** How a notice to the user names the worker. */
   readonly label: string;
   readonly referenceName: "Specialist" | "Ad hoc agent";
-  /** The coordination context field that identifies the worker. */
   readonly subject: { readonly specialist: string } | { readonly adHocCompetence: string };
   readonly delegatedContext: (topics: SplitTopics | null) => string;
   readonly followupContext: (childThreadId: string, topics: SplitTopics | null) => string;
-  /** Runtime text about a specialist, worded for this worker. */
   readonly worded: (text: string) => string;
 }
 
