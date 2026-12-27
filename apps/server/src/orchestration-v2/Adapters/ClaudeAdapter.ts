@@ -275,6 +275,7 @@ import {
   AHRENA_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   t3CodeOrchestrationInstructions,
   t3CodeOrchestrationSections,
+  holdsAhrenaRole,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
@@ -16298,6 +16299,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             frameworkInstructions: roleInstructions,
             frameworkRole: turnInput.appThread.agentSelection != null,
             frameworkAuto: turnInput.appThread.agentSelection?.id === AHRENA_AUTO_ID,
+            // A Workflow's agents run past the spawn guard, so a role thread is not given the tool.
+            ...(holdsAhrenaRole(turnInput.appThread) ? { disallowedTools: ["Workflow"] } : {}),
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,

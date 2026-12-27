@@ -6587,6 +6587,24 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each([
+    ["a role thread", ATHENA_FRAMEWORK_AGENT, ["Workflow"]],
+    ["an Auto thread", DEFAULT_FRAMEWORK_AGENT, []],
+    ["a thread with no role", undefined, []],
+  ] as const)(
+    "#818/AC-8 refuses Workflow, whose agents no hook guards, to %s only",
+    ([, agentSelection, refused]) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const input = yield* h.buildTurnInput(
+          "Deliver it.",
+          agentSelection === undefined ? {} : { appThread: { agentSelection } },
+        );
+        yield* h.harness.session.startTurn(input);
+        assert.deepEqual(h.claude.latestOptions()!.disallowedTools ?? [], [...refused]);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect(
     "#818/AC-8 #818/AC-3 stores the order's id and the named agent on the native child",
     () =>
