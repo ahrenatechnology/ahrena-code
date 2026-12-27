@@ -10,6 +10,8 @@ import type { VpnStoredDocument } from "./VpnProfileStore.ts";
 /** The running session: at most one, because the helper runs one engine at a time. */
 export interface VpnSessionRecord {
   readonly profileId: string;
+  /** Found already running, not started by `connect` in this run: it is never given a secret. */
+  readonly reattached: boolean;
   /** Tunnel addresses before the engine started, so the new one can be told apart. */
   readonly before: ReadonlySet<string>;
   /** A prompt that was answered; reset when the helper stops asking. */

@@ -37,14 +37,10 @@ const LIVE_STATES: ReadonlySet<HelperStatusReport["state"]> = new Set([
   "stopping",
 ]);
 
-// The profile a live engine found after a restart belongs to: the one recorded at its start, or
-// the only profile there is. Otherwise there is no profile it can be shown on.
-const ownerOf = (document: VpnStoredDocument | null): string | null => {
-  const all = document?.profiles ?? [];
-  const recorded = all.find((profile) => profile.id === document?.activeProfileId);
-  if (recorded !== undefined) return recorded.id;
-  return all.length === 1 ? (all[0]?.id ?? null) : null;
-};
+// The profile a live engine found after a restart belongs to: the one recorded at its start.
+// Otherwise there is no profile it can be shown on.
+const ownerOf = (document: VpnStoredDocument | null): string | null =>
+  document?.profiles.find((profile) => profile.id === document.activeProfileId)?.id ?? null;
 
 const SIGN_IN_REASONS: Record<VpnFederatedSignInFailure, DesktopVpnReason> = {
   unavailable: "federated_unavailable",
@@ -244,10 +240,20 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     yield* failWith(session.profileId, "sign_in_refused");
   });
 
+  // Nothing shows this app started a re-attached engine with that profile: it is given no
+  // credential and no sign-in. It is stopped, so the next Connect starts one that is known.
+  const refuseReattached = Effect.fn("VpnSession.refuseReattached")(function* (
+    session: VpnSessionRecord,
+  ) {
+    yield* stopEngine(session.profileId);
+    yield* failWith(session.profileId, "unknown");
+  });
+
   const startBrowser = Effect.fn("VpnSession.startBrowser")(function* (
     session: VpnSessionRecord,
     challenge: string | null,
   ) {
+    if (session.reattached) return yield* refuseReattached(session);
     if (session.browser !== null) return;
     if (session.signedIn) return yield* refuseSignIn(session);
     session.signedIn = true;
@@ -258,6 +264,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     session: VpnSessionRecord,
     prompt: DesktopVpnPrompt,
   ) {
+    if (session.reattached) return yield* refuseReattached(session);
     const profile = yield* profiles.find(session.profileId);
     const secrets = profile?.credentials === "stored" ? profile.secrets : null;
     if (session.promptAnswered || secrets === null || prompt.kind !== "auth") return;
@@ -313,7 +320,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
   });
 
   // A session this app did not start in this run, such as one left by the app before a restart:
-  // the helper still runs it, so it is followed and stopped like one started here.
+  // the helper still runs it, so it is followed and stopped like one started here, but never answered.
   // Typed by hand: it starts the polling loop, which calls back into it through the poll.
   const reattach: () => Effect.Effect<void> = Effect.fn("VpnSession.reattach")(function* () {
     const outcome = yield* send({ type: "status" });
@@ -331,6 +338,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     const addresses = yield* probe.addresses;
     const session: VpnSessionRecord = {
       profileId: owner,
+      reattached: true,
       before: addresses.size === 1 ? new Set() : addresses,
       promptAnswered: false,
       signedIn: false,
@@ -430,6 +438,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     yield* profiles.markActive(id);
     memory.session = {
       profileId: id,
+      reattached: false,
       before,
       promptAnswered: false,
       signedIn: false,

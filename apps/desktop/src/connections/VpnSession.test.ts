@@ -915,7 +915,7 @@ describe("VpnSession after the app restarts", () => {
     }),
   );
 
-  it.effect("attaches a live session nobody recorded to the only profile there is", () =>
+  it.effect("treats a live session nobody recorded as stray, even with a single profile", () =>
     Effect.gen(function* () {
       const fixture = yield* makeSessionFixture({
         storedDocument: confirmed,
@@ -923,19 +923,68 @@ describe("VpnSession after the app restarts", () => {
       });
       fixture.helper.report = up;
       yield* fixture.session.refresh;
-      assert.equal(phaseOf(fixture), "connected");
+      assert.equal(phaseOf(fixture), "disconnected");
+      assert.isNull(fixture.memory.session);
+      assert.isTrue(fixture.memory.strayEngine);
+      yield* fixture.session.disconnect("atlas");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.problem);
+    }),
+  );
+
+  const reattachable = { profiles: [STORED], activeProfileId: "atlas" };
+
+  it.effect("stops a re-attached session that asks for an account, and never answers it", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: reattachable });
+      fixture.helper.report = asking("auth", null);
+      yield* fixture.session.refresh;
+      assert.deepStrictEqual(
+        fixture.requests.map((request) => request.type),
+        ["status", "stop"],
+      );
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "unknown",
+      });
+      assert.isNull(fixture.memory.session);
+    }),
+  );
+
+  it.effect("stops a re-attached session that awaits the browser, and starts no sign-in", () =>
+    Effect.gen(function* () {
+      let signIns = 0;
+      const fixture = yield* makeSessionFixture({
+        storedDocument: reattachable,
+        federated: {
+          run: () =>
+            Effect.suspend(() => {
+              signIns += 1;
+              return Effect.fail(new VpnFederatedSignInError({ reason: "unavailable" }));
+            }),
+        },
+      });
+      fixture.helper.report = federatedAsk();
+      yield* fixture.session.refresh;
+      yield* settle;
+      assert.equal(signIns, 0);
+      assert.deepStrictEqual(
+        fixture.requests.map((request) => request.type),
+        ["status", "stop"],
+      );
+      assert.equal(phaseOf(fixture), "error");
     }),
   );
 
   it.effect("shows no address when more than one tunnel could be the session's", () =>
     Effect.gen(function* () {
       const fixture = yield* makeSessionFixture({
-        storedDocument: confirmed,
+        storedDocument: two("bravo"),
         addresses: new Set([TUNNEL, "10.8.0.2"]),
       });
       fixture.helper.report = up;
       yield* fixture.session.refresh;
-      const connection = fixture.session.connectionOf("atlas");
+      const connection = fixture.session.connectionOf("bravo");
       assert.equal(connection.phase === "connected" ? connection.ip : "", null);
     }),
   );
