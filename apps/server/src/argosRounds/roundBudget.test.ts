@@ -1,6 +1,12 @@
 import { assert, it } from "@effect/vitest";
 
-import { type ArgosRound, type BudgetRecord, roundFor, roundToSave } from "./roundBudget.ts";
+import {
+  type ArgosRound,
+  type BudgetRecord,
+  roundFor,
+  roundToSave,
+  verdictOn,
+} from "./roundBudget.ts";
 
 const at = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
 const finding = (severity: ArgosRound["findings"][number]["severity"]) => ({
@@ -68,4 +74,16 @@ it("#704/AC-8 publishing a head again does not move its round, except after a re
   const again = round("h1", 9, { verdict: "approve", source: "claude-code" });
   assert.deepStrictEqual(roundToSave(record(three), again), { ...again, reviewedAt: at(1) });
   assert.deepStrictEqual(roundToSave(record(three, [4]), again), again);
+});
+
+it("#834/AC-3 a head already judged in the current budget is found with its verdict", () => {
+  const judged = [round("h1", 1, { verdict: "approve" }), round("h2", 2, { findings: [finding("blocking")] })];
+  assert.deepStrictEqual(verdictOn(record(judged), "h2"), {
+    verdict: "request-changes",
+    findings: [finding("blocking")],
+  });
+  assert.deepStrictEqual(verdictOn(record(judged), "h1"), { verdict: "approve", findings: [] });
+  assert.isUndefined(verdictOn(record(judged), "h3"));
+  // A verdict from before the latest reset judges nothing any more.
+  assert.isUndefined(verdictOn(record(judged, [4]), "h1"));
 });

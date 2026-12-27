@@ -117,6 +117,21 @@ it.effect("#704/AC-8 Claude Code, Codex and the workflow spend one budget of thr
   }).pipe(Effect.provide(layerRounds())),
 );
 
+it.effect("#834/AC-3 an agent claiming a head the workflow already judged gets its verdict", () =>
+  Effect.gen(function* () {
+    const rounds = yield* ArgosRounds.ArgosRounds;
+    const workflowHead = { ...branch, headSha: sha(1), source: "workflow" };
+    yield* rounds.claim(workflowHead);
+    yield* rounds.publish({ ...workflowHead, verdict: "approve", findings: [] });
+    assert.deepStrictEqual(yield* call({ action: "claim", ...branch, headSha: sha(1) }), {
+      granted: true,
+      round: 1,
+      reviewed: { verdict: "approve", findings: [] },
+    });
+    assert.deepInclude(yield* call({ action: "status", ...branch }), { used: 1 });
+  }).pipe(Effect.provide(layerRounds())),
+);
+
 it.effect("#704/AC-8 the round is recorded under the caller's provider, not one it names", () =>
   Effect.gen(function* () {
     const rounds = yield* ArgosRounds.ArgosRounds;
