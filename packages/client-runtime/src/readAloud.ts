@@ -70,6 +70,10 @@ function finishedSince(
   current: ReadonlyArray<AssistantReply>,
 ): AssistantReply | null {
   if (!previous) return null;
+  const newest = current.at(-1);
+  // A turn can be reported over before its final reply arrives; no earlier reply stands in for it.
+  if (newest && unfinishedReply(newest) && !previous.some((reply) => reply.id === newest.id))
+    return null;
   // An unseen reply ahead of a seen one is earlier history loading, not a new reply.
   let followedBySeen = false;
   for (let index = current.length - 1; index >= 0; index--) {

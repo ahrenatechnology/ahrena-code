@@ -731,6 +731,18 @@ it("#851/AC-2 reads only the reply that ends a turn", () => {
   expect(late([old, reply("final", "run-1", true)])).toBeNull();
   expect(late([old, reply("final")])).toBe("final");
 
+  // Nor may an earlier reply stand in for a final one that is still arriving or blank.
+  for (const unfinished of [reply("final", "run-1", true), reply("final", "run-1", false, " ")]) {
+    for (const runningRunId of [null, "run-2"]) {
+      const pending = follow();
+      pending([old], "run-1");
+      expect(pending([old, reply("intro"), unfinished], runningRunId)).toBeNull();
+      expect(pending([old, reply("intro"), unfinished], runningRunId)).toBeNull();
+      expect(pending([old, reply("intro"), reply("final")], runningRunId)).toBe("final");
+      expect(pending([old, reply("intro"), reply("final")], runningRunId)).toBeNull();
+    }
+  }
+
   // Opened mid-turn, with a reply already being written.
   const opened = follow();
   expect(opened([old, reply("intro", "run-1", true)], "run-1")).toBeNull();
