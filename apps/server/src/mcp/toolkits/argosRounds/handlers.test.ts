@@ -135,7 +135,7 @@ it.effect("#834/AC-3 an agent claiming a head the workflow already judged gets i
 it("#834/AC-3 the tool tells agents to judge again a `comment` verdict whose question was answered", () => {
   assert.include(
     ArgosRoundsToolkit.tools.ahrena_review_round.description,
-    "unless the verdict is `comment` and its question has since been answered: then review the head again.",
+    "`reviewed` is judged: publish it on the PR, nothing more, unless it is a `comment` whose question got answered: then review again.",
   );
 });
 
