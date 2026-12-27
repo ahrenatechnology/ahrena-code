@@ -471,9 +471,10 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             );
       // A replayed launch was allowed when it first ran, in a turn that may be over.
-      // A link's caller has no thread here; its own server asked, and names the order.
+      // A link's caller has no thread here; its own server asked, and names the order. A local
+      // thread a link started also has a `linkOrigin`, and is asked like any other.
       const authorizedByMessageId =
-        linkOrigin !== undefined
+        scope.client?.linked === true
           ? input.authorizedByMessageId
           : replaying
             ? undefined

@@ -1623,3 +1623,54 @@ it.effect("#818/AC-3 stores the order's id on a thread a linked environment laun
     }),
   ),
 );
+
+it.effect(
+  "#818/AC-2 #818/AC-3 a local thread a link started is guarded like any other thread",
+  () =>
+    Effect.gen(function* () {
+      const athena = {
+        id: "ahrena-engineering-development:athena",
+        revision: FRAMEWORK_REVISION,
+      } as const;
+      const callerId = ThreadId.make("thread:athena-from-link");
+      const launchFrom = Effect.fn("test.launchFromLinkStarted")(function* (text: string) {
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        return yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { projectId, call } = yield* clientLaunchHarness({
+              runtimeModeCeiling: "full-access",
+              launched,
+              callerThread: {
+                ...liveThreadShell(callerId),
+                agentSelection: athena,
+                linkOrigin: { sessionId: "session-mac", label: "Mac", access: "full-access" },
+              },
+              callerRecords: {
+                runs: [{ id: "run:caller", ordinal: 1, status: "running", userMessageId: "m:1" }],
+                messages: [
+                  { id: "m:1", role: "user", createdBy: "user", creationSource: "web", text },
+                ],
+              },
+            });
+            const result = yield* call("ahrena_thread_launch", {
+              projectId,
+              title: "Build the API layer",
+              agentSelection: athena,
+              authorizedByMessageId: "forged",
+            } as never);
+            return { result: result.at(-1)?.result, launched };
+          }),
+        );
+      });
+
+      const refused = yield* launchFrom("Athena, deliver it");
+      expect(refused.result).toMatchObject({
+        code: "invalid_request",
+        message: "self-delegation: athena never starts another athena; do the work in this thread",
+      });
+      expect(refused.launched).toHaveLength(0);
+
+      const ordered = yield* launchFrom("Launch a new athena for it");
+      expect(ordered.launched[0]?.authorizedByMessageId).toBe("m:1");
+    }),
+);
