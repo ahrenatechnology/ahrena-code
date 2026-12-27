@@ -256,6 +256,7 @@ describe("Approval of a send Auto drafted", () => {
     approvedDraftId: null,
     requestedThreadSend: false,
     requestedOperationalAction: false,
+    noCanonicalFit: null,
   };
   const field = AutoCoordinationRouterOutput.fields.approvedSend;
   const afterRow6 = AUTO_ROUTING_CRITERIA.split("\n6. ")[1] ?? "";
