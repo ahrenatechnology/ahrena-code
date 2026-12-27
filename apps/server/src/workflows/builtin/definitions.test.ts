@@ -1,5 +1,3 @@
-import * as NodeChildProcess from "node:child_process";
-
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -11,6 +9,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
@@ -1185,55 +1185,53 @@ flow("#834/AC-3 review-change reuses the verdict of a head already judged and ru
 const versionsOfAChange = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ahrena-versions-" });
+  const identity = ["-c", "user.name=test", "-c", "user.email=test@localhost"];
   const git = (...args: ReadonlyArray<string>) =>
-    NodeChildProcess.execFileSync(
-      "git",
-      [
-        "-c",
-        "user.name=test",
-        "-c",
-        "user.email=test@localhost",
-        "-c",
-        "commit.gpgsign=false",
-      ].concat(args),
-      { cwd: directory, encoding: "utf8" },
-    ).trim();
+    Effect.map(
+      spawner.string(
+        ChildProcess.make("git", [...identity, "-c", "commit.gpgsign=false", ...args], {
+          cwd: directory,
+        }),
+      ),
+      (out) => out.trim(),
+    );
   const write = (file: string, text: string) =>
     fileSystem.writeFileString(path.join(directory, file), text);
-  const commit = (message: string) => {
-    git("add", "-A");
-    git("commit", "--quiet", "-m", message);
-    return git("rev-parse", "HEAD");
-  };
-  git("init", "--quiet", "-b", "main");
+  const commit = Effect.fnUntraced(function* (message: string) {
+    yield* git("add", "-A");
+    yield* git("commit", "--quiet", "-m", message);
+    return yield* git("rev-parse", "HEAD");
+  });
+  yield* git("init", "--quiet", "-b", "main");
   yield* write("a.ts", "one\n");
-  const base = commit("base");
-  git("checkout", "--quiet", "-b", "feat/7");
+  const base = yield* commit("base");
+  yield* git("checkout", "--quiet", "-b", "feat/7");
   yield* write("a.ts", "one\ntwo\n");
-  const reviewed = commit("add two");
+  const reviewed = yield* commit("add two");
   // The base moves on a file the change does not touch.
-  git("checkout", "--quiet", "main");
+  yield* git("checkout", "--quiet", "main");
   yield* write("c.ts", "c\n");
-  const moved = commit("add c");
-  git("checkout", "--quiet", "-b", "rebased", reviewed);
-  git("rebase", "--quiet", "main");
-  const rebased = git("rev-parse", "HEAD");
-  git("checkout", "--quiet", "-b", "merged", reviewed);
-  git("merge", "--quiet", "--no-edit", "main");
-  const merged = git("rev-parse", "HEAD");
+  const moved = yield* commit("add c");
+  yield* git("checkout", "--quiet", "-b", "rebased", reviewed);
+  yield* git("rebase", "--quiet", "main");
+  const rebased = yield* git("rev-parse", "HEAD");
+  yield* git("checkout", "--quiet", "-b", "merged", reviewed);
+  yield* git("merge", "--quiet", "--no-edit", "main");
+  const merged = yield* git("rev-parse", "HEAD");
   // The base moves on the change's own line, and the conflict is resolved with other code.
-  git("checkout", "--quiet", "-b", "conflicting", base);
+  yield* git("checkout", "--quiet", "-b", "conflicting", base);
   yield* write("a.ts", "ONE\n");
-  const conflicting = commit("shout one");
+  const conflicting = yield* commit("shout one");
   yield* write("a.ts", "ONE\ntwo, resolved\n");
-  const resolved = commit("add two");
+  const resolved = yield* commit("add two");
   // The change gets a new commit of its own.
-  git("checkout", "--quiet", "-b", "fixed", reviewed);
+  yield* git("checkout", "--quiet", "-b", "fixed", reviewed);
   yield* write("d.ts", "d\n");
-  const fixed = commit("add d");
+  const fixed = yield* commit("add d");
   return { directory, base, reviewed, moved, rebased, merged, conflicting, resolved, fixed };
-});
+}).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
 
 /** A budget whose last verdict is the one on `reviewed`, after the `earlier` heads. */
 const judgedAt = Effect.fnUntraced(function* (reviewed: string, ...earlier: ReadonlyArray<number>) {
