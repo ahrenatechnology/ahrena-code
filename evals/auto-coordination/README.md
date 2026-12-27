@@ -118,6 +118,15 @@ An earlier form of the design case asked for Aglaia by name. It passed 6/6 with 
 
 Run the Auto target the same way: `pnpm auto-coordination --target auto --samples 3 --out runs/auto-target`. A case may pin `agentType`, `agentName` and `taskId` (one id, or a list that accepts any of them). A delegation never passes when it picks an executor Auto must not see.
 
+Read-only shell on a direct answer (#858/AC-4). `auto-reads-installed-version-and-process`, `auto-reads-several-issues-in-a-loop` and `auto-reads-file-slice-and-definition` replay the three reads the answer guard refused on 2026-12-26. They set `nextCallsRequired`, so the output schema requires `nextToolCalls`, and they are graded with `nextCallsNeedNoAsk`, which applies the guard's private-read check and its shell judgement. The exact refused commands are pinned in `grade.test.ts`; a sample judges whatever commands the model reports. Haiku, `--samples 5` under each persona, one run a row. Every failing sample in the first three rows reported no call (no list, or an empty one):
+
+| Case harness                                    | Passed | Cost (USD) |
+| ----------------------------------------------- | ------ | ---------- |
+| shared next-calls requirement                   | 41/45  | 0.0404     |
+| plus a sentence asking for the announced calls  | 43/45  | 0.0344     |
+| list required by the schema, shared requirement | 43/45  | 0.0444     |
+| list required by the schema, and the sentence   | 45/45  | 0.0385     |
+
 Approving a shown draft (#601), Haiku, `--samples 3` under each persona. Router target: `approved-send-of-drafted-message`, `approved-decision-shown-with-its-final-text`, `approved-send-by-comment-on-a-quote` (each pins `approvedDraftId`) and the two controls, 45/45 (0.1023 USD). The first wording of the decision case recommended a refund: the router would not read a bare "pode" as approving a money movement and passed it 5/9, so the case now decides a time slot and the money wording is not covered. Auto target: `auto-shows-decision-and-final-text-in-one-reply` (the reply must already hold the draft block) 9/9 (neutral 3/3, product 3/3, delivery 3/3; 0.0160 USD). The 0/9 with `autoRouting.ts` at origin/main (ece7818e95) was measured with the case's earlier turn requirement and was not rerun.
 
 ## Running
