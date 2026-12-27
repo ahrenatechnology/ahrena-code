@@ -411,6 +411,9 @@ interface McpServiceOverrides {
   readonly wrapRemoteDelegation?: (
     real: RemoteDelegation.RemoteDelegation["Service"],
   ) => RemoteDelegation.RemoteDelegation["Service"];
+  readonly wrapProjections?: (
+    real: ProjectionStore.ProjectionStoreV2["Service"],
+  ) => ProjectionStore.ProjectionStoreV2["Service"];
 }
 
 const layerOrchestratorMcp = (
@@ -439,6 +442,17 @@ const layerOrchestratorMcp = (
       Layer.provide(
         ProviderAdapterRegistry.layerFromAdapters(
           overrides.adapterInstanceIds.map((instanceId) => makeStubAdapter(instanceId)),
+        ),
+      ),
+    );
+  }
+  if (overrides.wrapProjections !== undefined) {
+    const wrap = overrides.wrapProjections;
+    layer = layer.pipe(
+      Layer.provide(
+        Layer.effect(
+          ProjectionStore.ProjectionStoreV2,
+          Effect.map(ProjectionStore.ProjectionStoreV2, wrap),
         ),
       ),
     );
@@ -1686,7 +1700,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
   });
 
   it.effect.each(["running", "waiting", "pending"] as const)(
-    "#282/AC-3 #803/AC-1 #803/AC-2 Auto dispatches independent work alongside a %s specialist, with no target environment",
+    "#282/AC-3 #803/AC-1 #803/AC-2 #805/AC-1 #800/AC-1 Auto dispatches independent work alongside a %s specialist, with no target environment",
     (status) =>
       Effect.gen(function* () {
         const dispatched = yield* Ref.make<ReadonlyArray<OrchestrationV2ServerCommand>>([]);
@@ -1850,6 +1864,17 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 command.type === "auto.specialist.observe" && command.workBlocked === true,
             ),
           );
+          const undecided = yield* Effect.flip(
+            service.delegateTask(scope, {
+              title: "Research the tax rules",
+              task: "Research the tax rules",
+              handoff: "Only the 2026 rules.",
+              mode: "async",
+              clientRequestId: "undecided-work",
+            }),
+          );
+          assert.include(undecided.message, "agentSelection or a noCanonicalFit decision");
+          // An ad hoc delegation reaches the orchestrator with its decision
           const noCanonicalFit = {
             competence: "tax law",
             reason: "No installed specialist card covers tax law.",
@@ -2660,6 +2685,118 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             },
           ]);
         }),
+    );
+
+    const capabilitiesWithCompetences = (
+      listRepeatedAdHocCompetences: ProjectionStore.ProjectionStoreV2["Service"]["listRepeatedAdHocCompetences"],
+      {
+        caller = scope,
+        records = parentProjection([]),
+      }: {
+        readonly caller?: McpInvocationScope;
+        readonly records?: OrchestrationV2ThreadProjection;
+      } = {},
+    ) =>
+      Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* service.capabilities(caller);
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            providers: catalog,
+            adapterInstanceIds: [codexInstanceId],
+            wrapProjections: (real) =>
+              ProjectionStore.ProjectionStoreV2.of({ ...real, listRepeatedAdHocCompetences }),
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                getThreadRecords: () => Effect.succeed(records),
+              }),
+          }),
+        ),
+      );
+
+    const competencesByProject: ProjectionStore.ProjectionStoreV2["Service"]["listRepeatedAdHocCompetences"] =
+      (requested) =>
+        Effect.succeed(
+          [requested === projectId ? "Tax law" : "Another project's skill"].map((competence) => ({
+            key: competence.toLowerCase(),
+            competence,
+            count: 2,
+            lastUsedAt: DateTime.makeUnsafe("2026-12-20T10:00:00Z"),
+          })),
+        );
+
+    it.effect("#805/AC-5 #800/AC-5 lists only the calling thread's project competences", () =>
+      Effect.gen(function* () {
+        const capabilities = yield* capabilitiesWithCompetences(competencesByProject);
+        assert.deepEqual(
+          capabilities.adHocCompetences?.map((entry) => entry.competence),
+          ["Tax law"],
+        );
+      }),
+    );
+
+    it.effect("#805/AC-5 #800/AC-5 gives a peer link's thread no competence list", () =>
+      Effect.gen(function* () {
+        const records = parentProjection([]);
+        const capabilities = yield* capabilitiesWithCompetences(competencesByProject, {
+          records: {
+            ...records,
+            thread: { ...records.thread, linkOrigin: { sessionId: "peer", label: "peer" } },
+          },
+        });
+        assert.notProperty(capabilities, "adHocCompetences");
+      }),
+    );
+
+    it.effect("#805/AC-5 #800/AC-5 gives a client with no calling thread no competence list", () =>
+      Effect.gen(function* () {
+        for (const client of [
+          { sessionId: "reader", label: "Claude Code", access: "read-only" },
+          { sessionId: "peer", label: "peer", access: "auto", linked: true },
+        ] as const) {
+          const capabilities = yield* capabilitiesWithCompetences(competencesByProject, {
+            caller: { ...scope, thread: undefined, client },
+          });
+          assert.notProperty(capabilities, "adHocCompetences");
+        }
+      }),
+    );
+
+    it.effect("#805/AC-4 #800/AC-5 lists the competences repeated ad hoc children needed", () =>
+      Effect.gen(function* () {
+        const capabilities = yield* capabilitiesWithCompetences(() =>
+          Effect.succeed([
+            {
+              key: "tax law",
+              competence: "Tax law",
+              count: 3,
+              lastUsedAt: DateTime.makeUnsafe("2026-12-20T10:00:00Z"),
+            },
+          ]),
+        );
+        assert.deepEqual(capabilities.adHocCompetences, [
+          { competence: "Tax law", uses: 3, lastUsedAt: "2026-12-20T10:00:00.000Z" },
+        ]);
+      }),
+    );
+
+    it.effect("#805/AC-4 #800/AC-5 leaves the competence list out when there is none", () =>
+      Effect.gen(function* () {
+        const capabilities = yield* capabilitiesWithCompetences(() => Effect.succeed([]));
+        assert.notProperty(capabilities, "adHocCompetences");
+      }),
+    );
+
+    it.effect("#805/AC-4 #800/AC-5 still answers when the competence read fails", () =>
+      Effect.gen(function* () {
+        const capabilities = yield* capabilitiesWithCompetences(() =>
+          Effect.fail(new ProjectionStore.ProjectionStoreSetupError({})),
+        );
+        assert.isAbove(capabilities.providers.length, 0);
+        assert.notProperty(capabilities, "adHocCompetences");
+      }),
     );
 
     it.effect("search matches every word and caps each provider's matches", () =>
