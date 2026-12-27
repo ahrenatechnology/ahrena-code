@@ -1234,7 +1234,27 @@ const versionsOfAChange = Effect.gen(function* () {
   yield* git("checkout", "--quiet", "-b", "binary-swapped", moved);
   yield* write("tool.bin", "\u0000\u0001EVIL!!");
   const swappedBinary = yield* commit("add a tool");
+  // A submodule `.gitmodules` tells git to ignore, whose pointer alone moves with the base.
+  const point = Effect.fnUntraced(function* (at: string, message: string) {
+    yield* git("update-index", "--add", "--cacheinfo", `160000,${at},sub`);
+    yield* git("commit", "--quiet", "-m", message);
+    return yield* git("rev-parse", "HEAD");
+  });
+  yield* git("checkout", "--quiet", "-b", "submodule", base);
+  yield* write(".gitmodules", '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n');
+  yield* git("add", ".gitmodules");
+  const submoduleBase = yield* point(base, "add sub");
+  const reviewedSubmodule = yield* point(reviewed, "move sub");
+  yield* git("checkout", "--quiet", "-b", "submodule-moved", submoduleBase);
+  yield* write("e.ts", "e\n");
+  yield* git("add", "e.ts");
+  yield* git("commit", "--quiet", "-m", "add e");
+  const submoduleMoved = yield* git("rev-parse", "HEAD");
+  const swappedSubmodule = yield* point(moved, "move sub");
   return {
+    reviewedSubmodule,
+    submoduleMoved,
+    swappedSubmodule,
     directory,
     base,
     reviewed,
@@ -1304,6 +1324,7 @@ flow("#834/AC-1 a head that only synced with main gets the last verdict and spen
     for (const [reviewed, moved, head] of [
       [repository.reviewed, repository.conflicting, repository.resolved],
       [repository.reviewedBinary, repository.moved, repository.swappedBinary],
+      [repository.reviewedSubmodule, repository.submoduleMoved, repository.swappedSubmodule],
     ] as const) {
       const whole = yield* play("review-change", pullRequest, {
         rounds: yield* judgedAt(reviewed),
