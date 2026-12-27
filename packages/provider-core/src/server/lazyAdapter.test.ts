@@ -435,3 +435,42 @@ it.effect("says a loaded provider that cannot draft workflows does not support i
     assert.strictEqual(error.unsupported, true);
   }).pipe(Effect.scoped),
 );
+
+it.effect("#857/AC-1 forwards Auto coordination, and says a provider without it does not support it", () =>
+  Effect.gen(function* () {
+    const unused = () => Effect.die(new Error("unused"));
+    const base = {
+      generateCommitMessage: unused,
+      generatePrContent: unused,
+      generateBranchName: unused,
+      generateThreadTitle: unused,
+      generateReviewGuide: unused,
+      generateTranscriptionPostProcessing: unused,
+    } satisfies ProviderTextGeneration;
+    const proposal = {
+      action: "answer",
+      taskId: null,
+      agentSelection: null,
+      topics: null,
+      handoff: "Answer directly.",
+    } as const;
+    const input = { cwd: "/tmp", prompt: "route", modelSelection: OPEN_INPUT.modelSelection };
+
+    const routing = yield* makeLazyProviderTextGeneration({
+      driver: DRIVER,
+      load: Effect.succeed({
+        ...base,
+        generateAutoCoordination: () => Effect.succeed(proposal),
+      } satisfies ProviderTextGeneration),
+    });
+    assert.deepStrictEqual(yield* routing.generateAutoCoordination(input), proposal);
+
+    const silent = yield* makeLazyProviderTextGeneration({
+      driver: DRIVER,
+      load: Effect.succeed(base),
+    });
+    const error = yield* Effect.flip(silent.generateAutoCoordination(input));
+    assert.strictEqual(error.operation, "generateAutoCoordination");
+    assert.strictEqual(error.unsupported, true);
+  }).pipe(Effect.scoped),
+);
