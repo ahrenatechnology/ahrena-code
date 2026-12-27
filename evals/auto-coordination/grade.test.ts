@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import {
   AutoRouteSchema,
   AutoTurnSchema,
+  AutoTurnWithCallsSchema,
   DEFAULT_TASK_ID,
   autoRoutePassed,
   autoTurnPassed,
@@ -987,6 +988,15 @@ describe("#858 the reads refused on 2026-12-26", () => {
     String.raw`sed -n 280,400p /private/tmp/claude-502/ao.ts; grep -n "isRefusedAnswer = \|function isRefusedAnswer\|const isRefusedAnswer" -A12 /private/tmp/claude-502/ao.ts | head -30`,
   ])("#858/AC-4 passes %j", (command) => {
     expect(passes(command)).toBe(true);
+  });
+
+  it("#858/AC-4 requires the list of calls from the model in a case that replays them", () => {
+    const decode = Schema.decodeUnknownExit(AutoTurnWithCallsSchema);
+    const routes = [
+      { route: "answer", agentId: null, taskId: null, deliverable: null, firstStep: "Do it." },
+    ];
+    expect(decode({ routes })._tag).toBe("Failure");
+    expect(decode({ routes, nextToolCalls: [] })._tag).toBe("Success");
   });
 
   it("#858/AC-4 fails a read of a private path, which the guard refuses", () => {

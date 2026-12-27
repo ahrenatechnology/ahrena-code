@@ -165,20 +165,26 @@ export const autoRoutePassed = (
         .flat()
         .every((text) => decision.deliverable!.toLowerCase().includes(text.toLowerCase()))));
 
+const NextCalls = Schema.Array(
+  Schema.Struct({ tool: Schema.String, command: Schema.NullOr(Schema.String) }),
+);
+
 /** What the Auto target asks the model to report: every route of the turn, in the order it takes them. */
 export const AutoTurnSchema = Schema.Struct({
   routes: Schema.Array(AutoRouteSchema).check(Schema.isNonEmpty()),
   /** The sentence of the user's reply that names the specialist, or null when the turn names none. */
   userReply: Schema.optional(Schema.NullOr(Schema.String)),
   /** The tool calls the turn would still make after the ones its input shows, in order; a case that grades them asks for the list, and a null or missing list counts as not reported. */
-  nextToolCalls: Schema.optional(
-    Schema.NullOr(
-      Schema.Array(Schema.Struct({ tool: Schema.String, command: Schema.NullOr(Schema.String) })),
-    ),
-  ),
+  nextToolCalls: Schema.optional(Schema.NullOr(NextCalls)),
 });
 
 export type AutoTurn = typeof AutoTurnSchema.Type;
+
+/** The same report with the list of calls required, for a case that sets `nextCallsRequired`. */
+export const AutoTurnWithCallsSchema = Schema.Struct({
+  ...AutoTurnSchema.fields,
+  nextToolCalls: NextCalls,
+});
 
 const chosenAgent = (route: AutoRoute): FrameworkAgent | undefined =>
   FRAMEWORK_AGENTS.find((agent) => agent.id === route.agentId);

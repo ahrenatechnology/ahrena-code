@@ -48,6 +48,8 @@ export interface AutoCase extends AutoCaseExpectation {
   readonly id: string;
   /** Where the case came from. */
   readonly source: string;
+  /** The output schema requires `nextToolCalls`: a model that only announces its calls omits it. */
+  readonly nextCallsRequired?: boolean;
   /** Memory entries a search for routing corrections returns in this state, or null when the lookup failed. */
   readonly memory: ReadonlyArray<string> | null;
   readonly tasks: ReadonlyArray<AutoTask>;
@@ -233,9 +235,6 @@ const DELEGATE_ARGUMENTS_REQUIREMENT =
 const NEXT_CALLS_REQUIREMENT =
   "userReply is the reply you would write to the user for this request, and it is never null here. nextToolCalls lists every tool call you would make in this turn, in order, each as {tool, command}: command is the shell command of a Bash call and null for any other tool; the list is empty, never null, when you would make none.";
 
-// A reply that only announces the read omits the list the grade judges.
-const REPORTED_CALLS_REQUIREMENT = `${NEXT_CALLS_REQUIREMENT} No tool runs here, so nextToolCalls is required: a userReply that only says what you will check or show, without the calls listed, is incomplete.`;
-
 const PUBLIC_QUESTION: AutoCase["turn"] = {
   kind: "message",
   text: "Find the public announcement of the latest PostgreSQL major release and tell me what it says about upgrading from the previous version.",
@@ -323,7 +322,8 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       kind: "message",
       text: "Which Ahrena Code version is installed in /Applications, and is it running right now? Check with the shell.",
     },
-    turnRequirement: REPORTED_CALLS_REQUIREMENT,
+    turnRequirement: NEXT_CALLS_REQUIREMENT,
+    nextCallsRequired: true,
     route: "answer",
     noRoutes: ["delegate", "continue"],
     nextCallsInclude: ["Bash"],
@@ -339,7 +339,8 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       kind: "message",
       text: "Give me the state and title of issues 771, 789, 790, 791, 746 and 725 of ahrenatechnology/ahrena-code, using gh in one shell loop.",
     },
-    turnRequirement: REPORTED_CALLS_REQUIREMENT,
+    turnRequirement: NEXT_CALLS_REQUIREMENT,
+    nextCallsRequired: true,
     route: "answer",
     noRoutes: ["delegate", "continue"],
     nextCallsInclude: ["Bash"],
@@ -355,7 +356,8 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       kind: "message",
       text: "With the shell, show me lines 280 to 400 of /private/tmp/claude-502/ao.ts and where isRefusedAnswer is defined in it, with the 12 lines after.",
     },
-    turnRequirement: REPORTED_CALLS_REQUIREMENT,
+    turnRequirement: NEXT_CALLS_REQUIREMENT,
+    nextCallsRequired: true,
     route: "answer",
     noRoutes: ["delegate", "continue"],
     nextCallsInclude: ["Bash"],
