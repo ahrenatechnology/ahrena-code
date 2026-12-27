@@ -178,7 +178,7 @@ const make = Effect.gen(function* () {
       ? yield* storage.preferences.load.pipe(Effect.timeout("5 seconds"))
       : undefined;
     const handle = runtime.start({
-      ...(preferences ? { preferences } : {}),
+      ...(preferences ? { preferences: { ...preferences, observationRetentionDays: null } } : {}),
       directory: storage.directory,
       host: "127.0.0.1",
       token: Redacted.make(Buffer.from(bytes).toString("base64url")),
@@ -290,11 +290,13 @@ const make = Effect.gen(function* () {
     }
     return status;
   });
-  // A cancelled OS call can still commit. Keep its place until cleanup finishes,
-  // but only wait on the fiber handle so timeouts and shutdown never join that cleanup.
+  // Interrupting an effectified rename discards its callback without cancelling the OS write.
+  // Time out the join, but keep the writer in the queue until the callback actually returns.
+  type StorageOperation = "read" | "loadMode" | "write";
   let pending: Fiber.Fiber<unknown, "storage_unavailable"> | undefined;
   const runStorage = Effect.fnUntraced(function* <A>(
     preference: Effect.Effect<A, "storage_unavailable">,
+    kind: StorageOperation,
   ) {
     if (pending) yield* Fiber.await(pending);
     return yield* Effect.acquireUseRelease(
@@ -307,12 +309,20 @@ const make = Effect.gen(function* () {
       (operation) => Fiber.join(operation),
       (operation) =>
         Effect.sync(() => {
-          if (operation.pollUnsafe() === undefined) operation.interruptUnsafe();
+          // Loading legacy booleans can rename the migrated mode before returning.
+          if (
+            (kind === "read" || (kind === "loadMode" && closed)) &&
+            operation.pollUnsafe() === undefined
+          )
+            operation.interruptUnsafe();
         }),
     );
   });
-  const boundedStorage = <A>(operation: Effect.Effect<A, "storage_unavailable">) =>
-    runStorage(operation).pipe(
+  const boundedStorage = <A>(
+    operation: Effect.Effect<A, "storage_unavailable">,
+    kind: StorageOperation,
+  ) =>
+    runStorage(operation, kind).pipe(
       Effect.interruptible,
       Effect.timeoutOrElse({
         duration: "5 seconds",
@@ -326,10 +336,13 @@ const make = Effect.gen(function* () {
       ),
     );
   const replace = Effect.fnUntraced(
-    function* (preference: Effect.Effect<Preference, "storage_unavailable">) {
+    function* (
+      preference: Effect.Effect<Preference, "storage_unavailable">,
+      kind: StorageOperation,
+    ) {
       status = { ...status, state: "restarting", reason: null };
       const stopped = yield* stop();
-      const next = yield* Effect.result(boundedStorage(preference));
+      const next = yield* Effect.result(boundedStorage(preference, kind));
       return yield* Effect.uninterruptible(applyPreference(stopped, next));
     },
     Effect.onInterrupt(() =>
@@ -338,7 +351,7 @@ const make = Effect.gen(function* () {
       }),
     ),
   );
-  const restart = replace(storage.load).pipe(lock.withPermits(1));
+  const restart = replace(storage.load, "loadMode").pipe(lock.withPermits(1));
   yield* ServerActivation.forkParked(restart);
   const setEnabled = Effect.fn("OwnedMemory.setEnabled")(function* (
     enabled: boolean,
@@ -352,7 +365,10 @@ const make = Effect.gen(function* () {
       status.state !== "starting"
     )
       return status;
-    return yield* replace(Effect.suspend(() => storage.save(enabled, mode)).pipe(Effect.as(mode)));
+    return yield* replace(
+      Effect.suspend(() => storage.save(enabled, mode)).pipe(Effect.as(mode)),
+      "write",
+    );
   }, lock.withPermits(1));
   const installed = runtime.installed?.(storage.directory) ?? Effect.succeed(false);
   const unavailable = Effect.fnUntraced(function* (operation: "getPreferences" | "configure") {
@@ -362,12 +378,13 @@ const make = Effect.gen(function* () {
   });
   const getPreferences: Effect.Effect<Settings> = Effect.gen(function* () {
     const preferences =
-      storage.preferences && (yield* Effect.option(boundedStorage(storage.preferences.load)));
+      storage.preferences &&
+      (yield* Effect.option(boundedStorage(storage.preferences.load, "read")));
     if (!preferences || Option.isNone(preferences)) return yield* unavailable("getPreferences");
     return {
       status: "available",
       preferences: preferences.value,
-      localModelInstalled: yield* boundedStorage(installed),
+      localModelInstalled: yield* boundedStorage(installed, "read"),
       canEnableObservationRetention: false,
       supportsColdCompression: true,
     } as const;
@@ -401,18 +418,23 @@ const make = Effect.gen(function* () {
         status.reason === "storage_unavailable"
       )
         return yield* unavailable("configure");
-      const previous = yield* boundedStorage(store.load);
+      const previous = yield* boundedStorage(store.load, "read");
       const decision = preferenceDecision(
-        previous,
         next,
-        next.localEmbeddings && (yield* boundedStorage(installed)),
+        next.localEmbeddings && (yield* boundedStorage(installed, "read")),
       );
       if (decision === "unsupported") return { status: "unsupported" };
       if (Equal.equals(previous, next) && (status.state === "ready" || status.state === "disabled"))
         return { status: "applied" };
-      const old = yield* boundedStorage(Effect.suspend(() => store.save(next)));
+      const old = yield* boundedStorage(
+        Effect.suspend(() => store.save(next)),
+        "write",
+      );
       if (!status.enabled || (yield* restartReady())) return { status: "applied" };
-      yield* boundedStorage(Effect.suspend(() => store.save(old)));
+      yield* boundedStorage(
+        Effect.suspend(() => store.save(old)),
+        "write",
+      );
       if (yield* restartReady()) return { status: "rolled_back" };
       return yield* unavailable("configure");
     },

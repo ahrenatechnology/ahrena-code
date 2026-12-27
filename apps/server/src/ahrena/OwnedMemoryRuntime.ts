@@ -182,7 +182,10 @@ function start(input: Input, deps: Dependencies): Memory.RuntimeHandle {
             : {}),
           ...(input.preferences
             ? memoryEnvironment(input.preferences)
-            : { AI_MEMORY_EMBEDDING_PROVIDER: "none" }),
+            : {
+                AI_MEMORY_EMBEDDING_PROVIDER: "none",
+                AI_MEMORY_DECAY__OBSERVATION_RETENTION_DAYS: "0",
+              }),
           AI_MEMORY_RERANKER: "",
           AI_MEMORY_AUTH_TOKEN: Redacted.value(input.token),
         },

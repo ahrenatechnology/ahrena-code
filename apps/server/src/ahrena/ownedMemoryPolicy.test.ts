@@ -101,14 +101,14 @@ it("#795/AC-1 checks installed models and refuses a new expiry without independe
     maintenance: "weekly",
     observationRetentionDays: null,
   } as const;
-  expect(preferenceDecision(base, { ...base, semanticDedup: true }, true)).toBe("unsupported");
-  expect(preferenceDecision(base, { ...base, localEmbeddings: true }, false)).toBe("unsupported");
+  expect(preferenceDecision({ ...base, semanticDedup: true }, true)).toBe("unsupported");
+  expect(preferenceDecision({ ...base, localEmbeddings: true }, false)).toBe("unsupported");
   const expires = { ...base, observationRetentionDays: 30 };
-  expect(preferenceDecision(base, expires, false)).toBe("unsupported");
-  expect(preferenceDecision(expires, { ...expires, observationRetentionDays: 31 }, false)).toBe(
+  expect(preferenceDecision(expires, false)).toBe("unsupported");
+  expect(preferenceDecision({ ...expires, observationRetentionDays: 31 }, false)).toBe(
     "unsupported",
   );
-  expect(preferenceDecision(expires, base, false)).toBe("apply");
+  expect(preferenceDecision(base, false)).toBe("apply");
   expect(memoryEnvironment(base)).toMatchObject({
     AI_MEMORY_EMBEDDING_PROVIDER: "none",
     AI_MEMORY_DECAY__COMPACT_COLD_EPISODIC: "true",
@@ -126,6 +126,21 @@ it("#795/AC-1 checks installed models and refuses a new expiry without independe
     AI_MEMORY_EMBEDDING_PROVIDER: "local",
     AI_MEMORY_DECAY__DEDUP_COLD_CLUSTERS: "true",
     AI_MEMORY_MAINTENANCE__ENABLED: "false",
-    AI_MEMORY_DECAY__OBSERVATION_RETENTION_DAYS: "30",
+    AI_MEMORY_DECAY__OBSERVATION_RETENTION_DAYS: "0",
   });
+});
+
+it("#795/AC-1 never promotes stored manual retention to an automatic sweep", () => {
+  const manual = {
+    maintenance: "manual",
+    observationRetentionDays: 30,
+    localEmbeddings: false,
+    semanticDedup: false,
+    coldCompression: true,
+  } as const;
+  for (const maintenance of ["daily", "weekly"] as const) {
+    const automatic = { ...manual, maintenance };
+    expect(preferenceDecision(automatic, false)).toBe("unsupported");
+    expect(memoryEnvironment(automatic).AI_MEMORY_DECAY__OBSERVATION_RETENTION_DAYS).toBe("0");
+  }
 });

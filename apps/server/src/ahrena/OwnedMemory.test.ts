@@ -291,40 +291,49 @@ it.effect("bounds stalled reads and writes and releases the control lock", () =>
   }),
 );
 
-it.effect("interrupts a pending load on shutdown and a cancelled save before retry", () =>
-  Effect.gen(function* () {
-    const f = yield* fixture();
-    const started = yield* Deferred.make<void>();
-    const cancelled = yield* Deferred.make<void>();
-    const stalled = Deferred.succeed(started, undefined).pipe(
-      Effect.andThen(Effect.never),
-      Effect.onInterrupt(() => Deferred.succeed(cancelled, undefined).pipe(Effect.asVoid)),
-    );
-    yield* Deferred.await(started).pipe(
-      Effect.provide(f.build(undefined, { ...f.storage, load: stalled })),
-    );
-    yield* Deferred.await(cancelled);
-    const saving = yield* Deferred.make<void>();
-    yield* Effect.gen(function* () {
-      const service = yield* Memory.OwnedMemory;
-      yield* drain;
-      const writer = yield* Effect.forkChild(service.setEnabled(false));
-      yield* Deferred.await(saving);
-      yield* Fiber.interrupt(writer);
-      assert.strictEqual((yield* service.getStatus).state, "unavailable");
-      assert.isTrue(Option.isNone(yield* service.getInstance));
-      yield* service.restart;
-      yield* drain;
-      assert.strictEqual(f.launches.length, 2);
-    }).pipe(
-      Effect.provide(
-        f.build(undefined, {
-          ...f.storage,
-          save: () => Deferred.succeed(saving, undefined).pipe(Effect.andThen(Effect.never)),
-        }),
-      ),
-    );
-  }),
+it.effect(
+  "interrupts a pending load on shutdown but waits for a cancelled writer before retry",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      const started = yield* Deferred.make<void>();
+      const cancelled = yield* Deferred.make<void>();
+      const stalled = Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() => Deferred.succeed(cancelled, undefined).pipe(Effect.asVoid)),
+      );
+      yield* Deferred.await(started).pipe(
+        Effect.provide(f.build(undefined, { ...f.storage, load: stalled })),
+      );
+      yield* Deferred.await(cancelled);
+      const saving = yield* Deferred.make<void>();
+      const finishSave = yield* Deferred.make<void>();
+      yield* Effect.gen(function* () {
+        const service = yield* Memory.OwnedMemory;
+        yield* drain;
+        const writer = yield* Effect.forkChild(service.setEnabled(false));
+        yield* Deferred.await(saving);
+        yield* Fiber.interrupt(writer);
+        assert.strictEqual((yield* service.getStatus).state, "unavailable");
+        assert.isTrue(Option.isNone(yield* service.getInstance));
+        const retry = yield* Effect.forkChild(service.restart);
+        yield* drain;
+        const blocked = retry.pollUnsafe() === undefined;
+        yield* Deferred.succeed(finishSave, undefined);
+        yield* Fiber.join(retry);
+        yield* drain;
+        assert.isTrue(blocked);
+        assert.strictEqual(f.launches.length, 2);
+      }).pipe(
+        Effect.provide(
+          f.build(undefined, {
+            ...f.storage,
+            save: () =>
+              Deferred.succeed(saving, undefined).pipe(Effect.andThen(Deferred.await(finishSave))),
+          }),
+        ),
+      );
+    }),
 );
 
 it.effect("closes the service without waiting for an uninterruptible storage acquisition", () =>
@@ -880,4 +889,161 @@ it.effect.each(["load", "installed", "save", "restore", "restoreFailure"] as con
         if (stage === "save") assert.strictEqual(saved.maintenance, "weekly");
       }).pipe(Effect.provide(f.build(runtime, store)));
     }),
+);
+
+it.effect("#795/AC-1 neutralizes persisted expiry at startup, resume and rollback", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    const manual = {
+      localEmbeddings: false,
+      semanticDedup: false,
+      coldCompression: true,
+      observationRetentionDays: 30,
+      maintenance: "manual",
+    } as const;
+    let saved: import("./OwnedMemoryPreferences.ts").OwnedMemoryPreferences = manual;
+    const store = Memory.Storage.of({
+      ...f.storage,
+      preferences: {
+        load: Effect.sync(() => saved),
+        save: (value) =>
+          Effect.sync(() => {
+            const old = saved;
+            saved = value;
+            return old;
+          }),
+      },
+    });
+    const runtime = Memory.Runtime.of({
+      start: (input) =>
+        input.preferences?.maintenance === "weekly"
+          ? f.failure("start_failed").start(input)
+          : f.runtime.start(input),
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* Memory.OwnedMemory;
+      yield* drain;
+      assert.strictEqual(f.launches[0]?.preferences?.observationRetentionDays, null);
+      assert.deepStrictEqual(saved, manual);
+      assert.strictEqual(
+        (yield* service.configure({ ...manual, maintenance: "daily" })).status,
+        "unsupported",
+      );
+      yield* service.setEnabled(false);
+      yield* service.setEnabled(true);
+      yield* drain;
+      const safe = { ...manual, observationRetentionDays: null };
+      assert.strictEqual(
+        (yield* service.configure({ ...safe, maintenance: "weekly" })).status,
+        "rolled_back",
+      );
+      assert.deepStrictEqual(saved, manual);
+      assert.strictEqual(
+        (yield* service.configure({ ...safe, maintenance: "daily" })).status,
+        "applied",
+      );
+      assert.isNull(saved.observationRetentionDays);
+      assert.strictEqual(f.launches.length, 5);
+      for (const input of f.launches) assert.isNull(input.preferences?.observationRetentionDays);
+    }).pipe(Effect.provide(f.build(runtime, store)));
+  }),
+);
+
+it.effect.each(["save", "restore"] as const)(
+  "#795/AC-2 waits for a late native %s callback before a new preference write",
+  (stage) =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      const base = {
+        localEmbeddings: false,
+        semanticDedup: false,
+        coldCompression: true,
+        observationRetentionDays: null,
+        maintenance: "daily",
+      } as const;
+      type Preferences = import("./OwnedMemoryPreferences.ts").OwnedMemoryPreferences;
+      let saved: Preferences = base;
+      const writes: string[] = [];
+      let finish: (() => void) | undefined;
+      const save = Effect.effectify(
+        (value: Preferences, callback: (error: Error | null, previous?: Preferences) => void) => {
+          const previous = saved;
+          writes.push(value.maintenance);
+          const commit = () => {
+            saved = value;
+            callback(null, previous);
+          };
+          if (writes.length === (stage === "save" ? 1 : 2)) finish = commit;
+          else commit();
+        },
+      );
+      const store = Memory.Storage.of({
+        ...f.storage,
+        preferences: {
+          load: Effect.sync(() => saved),
+          save: (value) => save(value).pipe(Effect.mapError(() => "storage_unavailable" as const)),
+        },
+      });
+      const runtime = Memory.Runtime.of({
+        start: (input) =>
+          input.preferences?.maintenance === "weekly"
+            ? f.failure("start_failed").start(input)
+            : f.runtime.start(input),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Memory.OwnedMemory;
+        yield* drain;
+        const changing = yield* Effect.forkChild(
+          service.configure({ ...base, maintenance: "weekly" }),
+        );
+        yield* drain;
+        yield* TestClock.adjust("5 seconds");
+        const timedOut = changing.pollUnsafe() !== undefined;
+        const newer = yield* Effect.forkChild(
+          service.configure({ ...base, maintenance: "manual" }),
+        );
+        yield* drain;
+        const before = writes.slice();
+        finish?.();
+        yield* drain;
+        assert.isTrue(timedOut);
+        assert.strictEqual((yield* Fiber.join(changing)).status, "unavailable");
+        assert.strictEqual((yield* Fiber.join(newer)).status, "applied");
+        assert.deepStrictEqual(before, stage === "save" ? ["weekly"] : ["weekly", "daily"]);
+        assert.strictEqual(saved.maintenance, "manual");
+      }).pipe(Effect.provide(f.build(runtime, store)));
+    }),
+);
+
+it.effect("#795/AC-2 waits for a legacy mode migration before disabling", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    let finish: (() => void) | undefined;
+    let enabled = true;
+    const migrate = Effect.effectify((callback: (error: Error | null, mode?: boolean) => void) => {
+      finish = () => {
+        enabled = true;
+        callback(null, true);
+      };
+    });
+    const store = Memory.Storage.of({
+      ...f.storage,
+      load: migrate().pipe(Effect.mapError(() => "storage_unavailable" as const)),
+      save: (value) =>
+        Effect.sync(() => {
+          enabled = value;
+        }),
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* Memory.OwnedMemory;
+      yield* drain;
+      yield* TestClock.adjust("5 seconds");
+      const disabling = yield* Effect.forkChild(service.setEnabled(false));
+      yield* drain;
+      finish?.();
+      yield* drain;
+      assert.strictEqual((yield* Fiber.join(disabling)).state, "disabled");
+      assert.isFalse(enabled);
+    }).pipe(Effect.provide(f.build(undefined, store)));
+  }),
 );

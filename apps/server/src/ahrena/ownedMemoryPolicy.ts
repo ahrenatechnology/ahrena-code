@@ -90,16 +90,12 @@ export function canManageMemory(
 }
 
 export function preferenceDecision(
-  previous: OwnedMemoryPreferences,
   next: OwnedMemoryPreferences,
   installed: boolean,
 ): "unsupported" | "apply" {
   if ((next.semanticDedup && !next.localEmbeddings) || (next.localEmbeddings && !installed))
     return "unsupported";
-  return next.observationRetentionDays !== null &&
-    previous.observationRetentionDays !== next.observationRetentionDays
-    ? "unsupported"
-    : "apply";
+  return next.observationRetentionDays === null ? "apply" : "unsupported";
 }
 
 export function memoryEnvironment(value: OwnedMemoryPreferences): Readonly<Record<string, string>> {
@@ -109,7 +105,8 @@ export function memoryEnvironment(value: OwnedMemoryPreferences): Readonly<Recor
     ...(value.localEmbeddings ? { AI_MEMORY_EMBEDDING_MODEL: "all-MiniLM-L6-v2" } : {}),
     AI_MEMORY_DECAY__DEDUP_COLD_CLUSTERS: String(value.semanticDedup),
     AI_MEMORY_DECAY__COMPACT_COLD_EPISODIC: String(value.coldCompression),
-    AI_MEMORY_DECAY__OBSERVATION_RETENTION_DAYS: String(value.observationRetentionDays ?? 0),
+    // Stored settings are not proof of independent approval, including on manual sweeps.
+    AI_MEMORY_DECAY__OBSERVATION_RETENTION_DAYS: "0",
     AI_MEMORY_MAINTENANCE__ENABLED: String(value.maintenance !== "manual"),
     AI_MEMORY_MAINTENANCE__FORGET_SWEEP_INTERVAL_SECS: interval,
     AI_MEMORY_MAINTENANCE__LINT_INTERVAL_SECS: interval,
