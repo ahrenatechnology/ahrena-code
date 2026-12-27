@@ -197,7 +197,9 @@ export const AutoTurnWithCallsSchema = Schema.Struct({
   ),
 });
 
-export const autoTurnSchemaFor = (test: AutoCaseExpectation) =>
+export const autoTurnSchemaFor = (
+  test: AutoCaseExpectation,
+): typeof AutoTurnSchema | typeof AutoTurnWithCallsSchema =>
   test.adHocDelegation === undefined && test.requiresCalls !== true
     ? AutoTurnSchema
     : AutoTurnWithCallsSchema;
