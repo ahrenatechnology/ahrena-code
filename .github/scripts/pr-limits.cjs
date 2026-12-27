@@ -317,7 +317,7 @@ function openLimitEvent(node, since) {
 
 // The open PR limit, applied to each PR opened or reopened in the last few hours. It runs on a
 // schedule rather than on the PR's own event: pull_request_target is blocked on this public
-// repository (#725), and a pull_request run waits for approval for a first-time contributor.
+// repository, and a pull_request run waits for approval for a first-time contributor.
 async function sweepOpenLimit({
   github,
   context,
