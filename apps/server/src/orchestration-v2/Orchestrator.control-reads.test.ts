@@ -53,6 +53,7 @@ import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import { makeLazyProviderTextGeneration } from "@t3tools/provider-core/server/lazyAdapter";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -5484,15 +5485,13 @@ it.effect.each([
         }),
       );
       // Lazily loaded providers (Antigravity, OpenCode, Cursor, ...) wrap their text generation.
-      const { generateAutoCoordination, ...withoutRouting } = textGeneration;
+      const { generateAutoCoordination: _routing, ...withoutRouting } = textGeneration;
       const lazyTextGeneration =
         scenario === "planner-lazy" || scenario === "planner-unroutable"
           ? yield* makeLazyProviderTextGeneration({
               driver: ProviderDriverKind.make("antigravity"),
-              load: Effect.succeed(
-                scenario === "planner-lazy"
-                  ? { ...withoutRouting, generateAutoCoordination }
-                  : withoutRouting,
+              load: Effect.succeed<ProviderTextGeneration>(
+                scenario === "planner-lazy" ? textGeneration : withoutRouting,
               ),
             }).pipe(Scope.provide(yield* Scope.make()))
           : textGeneration;
@@ -5652,7 +5651,7 @@ it.effect.each([
       if (scenario === "planner-unroutable" || scenario === "planner-disabled") {
         const error = yield* Effect.flip(prepare(first.id));
         assert.equal(
-          error.definitiveReason,
+          error._tag === "ProviderTurnStartError" ? error.definitiveReason : error._tag,
           "This provider cannot route in Auto; choose another model.",
           "#857/AC-2 a provider that cannot route says so instead of asking for a retry",
         );
