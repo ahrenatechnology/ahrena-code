@@ -939,6 +939,35 @@ describe("#520/AC-1 the machines the desktop reports", () => {
     expect(view.reason).toEqual(row);
   });
 
+  it.each([
+    ["proxy-command-failed", { kind: "proxy-command-failed" }],
+    ["exit-code", { kind: "exit-code", code: 255 }],
+  ] as const)("#771/AC-2 keeps the last output lines of a %s run", (reason, row) => {
+    const failed = (outputTail?: string[]) =>
+      firstMachine(
+        withMachines([
+          machine({
+            state: "failing",
+            ports: [],
+            port: null,
+            lastError: {
+              reason,
+              at: ago(5),
+              exitCode: 255,
+              holder: null,
+              session: null,
+              ...(outputTail === undefined ? {} : { outputTail }),
+            },
+          }),
+        ]),
+      ).reason;
+    expect(failed(["closed by <host>"])).toStrictEqual({
+      ...row,
+      outputTail: ["closed by <host>"],
+    });
+    expect(failed()).toStrictEqual(row);
+  });
+
   it("draws the running job of a machine, with the sign-in of its linked session", () => {
     const job = {
       kind: "login-and-start",
