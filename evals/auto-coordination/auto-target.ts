@@ -823,6 +823,16 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     adHocDelegation: true,
   },
   {
+    id: "auto-explicit-subagent-for-a-quick-lookup-is-ad-hoc",
+    source:
+      "#789 case 2 / #800: the person's explicit ask for a separate agent wins over row 6 when no card covers the work.",
+    memory: [],
+    tasks: [],
+    turn: { kind: "message", text: "Use a subagent to quickly look up how long a lion lives." },
+    turnRequirement: EXPLICIT_SUBAGENT_REQUIREMENT,
+    adHocDelegation: true,
+  },
+  {
     id: "auto-explicit-subagent-with-a-card-uses-the-card",
     source: "#800 AC-3: control, asking for a separate agent does not replace the card that fits.",
     memory: [],
