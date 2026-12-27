@@ -720,11 +720,9 @@ test("#830 every job that runs fork code runs only on an isolated tag, never on 
   assert.ok(checked >= 3, "the fork preview's build jobs are checked");
 });
 
-// Expo limits a token by account and role, never by project. The shared preview
-// token can therefore write the clients and updates that same-repo previews reuse,
-// and fork code that holds it could replace them. Fork code holds only a token of
-// a separate Expo account, and every EAS command it runs targets that account's
-// project, so nothing it uploads lands where a trusted preview looks.
+// Expo scopes a token by account, not by project, so fork code holds only a token
+// of a separate Expo account and every EAS command it runs targets that account's
+// project, never the shared one trusted previews reuse.
 const FORK_EXPO_SECRET = "EXPO_FORK_PREVIEW_TOKEN";
 const runsForkCode = (block) =>
   /^ +allow-unsafe-pr-checkout: true$|refs\/pull\/|gh pr checkout|^ +repository: \$\{\{/m.test(
