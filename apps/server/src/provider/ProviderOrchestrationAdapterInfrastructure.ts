@@ -6,6 +6,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ClaudeAdapterSupport from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as CodexAdapterSupport from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as ProviderProcesses from "../process/providerProcesses.ts";
+import * as CodexAppServers from "./CodexAppServers.ts";
 import type * as CursorAgentSdk from "@t3tools/provider-cursor/server/CursorAgentSdk";
 import * as CursorAgentSdkProcessRunner from "@t3tools/provider-cursor/server/CursorAgentSdkProcessRunner";
 import * as CursorSdk from "@t3tools/provider-cursor/server/CursorSdk";
@@ -62,6 +63,7 @@ const resolveCursorWorkerLaunch = Effect.gen(function* () {
 export const layer = Layer.mergeAll(
   ClaudeAdapterSupport.layerQueryRunner,
   CodexAdapterSupport.layerAppServerClientFactory,
+  CodexAppServers.layer,
   Layer.unwrap(
     Effect.gen(function* () {
       const path = yield* Path.Path;

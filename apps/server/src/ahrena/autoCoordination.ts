@@ -268,7 +268,7 @@ ${remainingTopicsContext(topics, "routed")}`;
 }
 
 /** A competence is router-written text, so runtime text holds it on one line, then quotes it. */
-export const competenceLine = (competence: string): string =>
+const competenceLine = (competence: string): string =>
   competence.replace(/[\s\u0085]+/g, " ").trim();
 
 export const quotedCompetence = (competence: string): string =>

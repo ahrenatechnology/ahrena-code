@@ -369,6 +369,7 @@ const harness = (
       // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the cloud service is read for its state and profile alone; a sign-in would be a call this mock does not have
       Layer.mock(DesktopAwsCloud)({
         getState: Effect.succeed(aws),
+        preferProbeProfiles: () => Effect.void,
         profileOf: () => Effect.succeed(profile),
       }),
       Layer.succeed(SsmMachineLister, {

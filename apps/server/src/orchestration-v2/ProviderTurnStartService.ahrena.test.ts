@@ -28,6 +28,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -201,6 +202,7 @@ function makeLocalCommandHarness(input: {
   readonly previousNativeSession?: boolean;
   readonly previousMessages?: ReadonlyArray<string>;
   readonly createdBy?: "agent" | "system";
+  readonly idleCompaction?: "onReturn";
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly logoutFailure?: string;
   readonly openFailure?: unknown;
@@ -301,6 +303,7 @@ function makeLocalCommandHarness(input: {
     text: input.text,
     attachments: [],
     streaming: false,
+    ...(input.idleCompaction === undefined ? {} : { idleCompaction: input.idleCompaction }),
     createdBy: input.createdBy ?? "user",
     creationSource: input.createdBy === undefined ? "web" : "mcp",
     ...(input.scheduledTaskId === undefined ? {} : { scheduledTaskId: input.scheduledTaskId }),
@@ -868,17 +871,22 @@ function makeLocalCommandHarness(input: {
     updatedAt: now,
     lastError: null,
   };
+  const resumeThread = vi.fn(() => undefined);
   const resumeFallbackSession = {
     driver: providerThread.driver,
     providerSession,
     resumeThread: () =>
-      Effect.fail(
-        input.resumeFailure ??
-          new ProviderAdapter.ProviderAdapterEventStreamError({
-            driver: providerThread.driver,
-            providerSessionId,
-            cause: "native thread is gone",
-          }),
+      Effect.sync(resumeThread).pipe(
+        Effect.andThen(
+          Effect.fail(
+            input.resumeFailure ??
+              new ProviderAdapter.ProviderAdapterEventStreamError({
+                driver: providerThread.driver,
+                providerSessionId,
+                cause: "native thread is gone",
+              }),
+          ),
+        ),
       ),
     ensureThread: fallbackEnsureThread,
   };
@@ -971,7 +979,7 @@ function makeLocalCommandHarness(input: {
   );
   const tryHandlePromptCommand = vi.fn(() =>
     input.logoutFailure === undefined
-      ? Effect.succeed(true)
+      ? Effect.succeed(input.idleCompaction === undefined)
       : Effect.fail(
           new ProviderSetupError({
             instanceId: oldInstanceId,
@@ -1245,6 +1253,7 @@ function makeLocalCommandHarness(input: {
     setupDone,
     open,
     fallbackEnsureThread,
+    resumeThread,
     writeIfRunCurrent,
     startRootRun,
     startTurn,
@@ -1442,5 +1451,99 @@ effectIt.effect.each([
         expect(harness.settledRuns).toEqual(["failed"]);
       }
     }
+  }),
+);
+
+const threadInUse = new ProviderAdapter.ProviderAdapterThreadInUseError({
+  driver: ProviderDriverKind.make("codex"),
+  providerThreadId: ProviderThreadId.make("new-provider-thread"),
+  detail: "This conversation is open in another Codex client: the ChatGPT app.",
+  holder: {
+    clientKind: "chatgpt_app",
+    pid: 4242,
+    processName: "codex",
+    since: "2026-12-26T13:35:00.000Z",
+  },
+  cause: "thread already has an active writer",
+});
+
+effectIt.effect.each([true, false])(
+  "#813/AC-3 #813/AC-4 retries a thread in use once and reports its holder once, willRetry=%s",
+  (willRetry) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({ text: "Continue", resumeFailure: threadInUse });
+      const asked = yield* Deferred.make<void>();
+      harness.resumeThread.mockImplementation(() => void Deferred.doneUnsafe(asked, Effect.void));
+      const starting = yield* Effect.forkChild(willRetry ? harness.startWithRetry : harness.start);
+      yield* Deferred.await(asked);
+      yield* TestClock.adjust("999 millis");
+      expect(harness.resumeThread).toHaveBeenCalledTimes(1);
+      yield* TestClock.adjust("1 millis");
+      yield* Fiber.join(starting);
+      expect(harness.resumeThread).toHaveBeenCalledTimes(2);
+      expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
+      expect(harness.settledRuns).toEqual(["failed"]);
+      expect(harness.projection().turnItems).toMatchObject([
+        {
+          type: "error",
+          failure: { code: "thread_in_use", threadHolder: threadInUse.holder },
+        },
+      ]);
+    }),
+);
+
+effectIt.effect(
+  "#813/AC-3 skips an automatic compaction of a thread in use and leaves the error to the message",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        idleCompaction: "onReturn",
+        previousMessages: ["Earlier work"],
+        resumeFailure: threadInUse,
+      });
+      const asked = yield* Deferred.make<void>();
+      harness.resumeThread.mockImplementation(() => void Deferred.doneUnsafe(asked, Effect.void));
+      const starting = yield* Effect.forkChild(harness.startWithRetry);
+      yield* Deferred.await(asked);
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(starting);
+      expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
+      expect(harness.projection().runs.at(-1)?.status).toBe("completed");
+      expect(harness.projection().turnItems).toMatchObject([
+        { type: "compaction", status: "cancelled" },
+      ]);
+    }),
+);
+
+// A turn start reloads the thread, and the adapter or a layer above may wrap the refusal.
+const refusedTurnStart = new ProviderAdapter.ProviderAdapterTurnStartError({
+  driver: ProviderDriverKind.make("codex"),
+  threadId: ThreadId.make("thread"),
+  providerThreadId: ProviderThreadId.make("new-provider-thread"),
+  runId: RunId.make("run"),
+  cause: threadInUse,
+});
+
+effectIt.effect("#813/AC-3 retries a turn start refused as in use once, after a pause", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue the task",
+      sideChat: { contextRun: "delivered" },
+    });
+    const asked = yield* Deferred.make<void>();
+    harness.startTurn.mockImplementation(
+      () =>
+        Deferred.succeed(asked, undefined).pipe(
+          Effect.andThen(Effect.fail(refusedTurnStart)),
+        ) as never,
+    );
+    const starting = yield* Effect.forkChild(Effect.exit(harness.start));
+    yield* Deferred.await(asked);
+    yield* TestClock.adjust("999 millis");
+    expect(harness.startTurn).toHaveBeenCalledTimes(1);
+    yield* TestClock.adjust("1 second");
+    yield* Fiber.join(starting);
+    expect(harness.startTurn).toHaveBeenCalledTimes(2);
   }),
 );

@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { cloudLookup } from "./SsmCloudLink.ts";
+import { cloudLookup, signedInSince } from "./SsmCloudLink.ts";
 import type { Failure, Memo } from "./SsmConnectionState.ts";
 import { deriveMachine } from "./SsmMachineConnection.ts";
 import {
@@ -43,6 +43,8 @@ export interface MachinesDeps {
   readonly home: string;
   readonly sshPath: string;
   readonly aws: Effect.Effect<DesktopAwsState>;
+  /** The profiles the machines name, so the session probe checks those. */
+  readonly preferProbeProfiles: (profiles: ReadonlyArray<string>) => Effect.Effect<void>;
   /** The one way a machine's session is signed in: today the app's own sign-in. */
   readonly login: (sessionId: string) => Effect.Effect<"valid" | "failed" | "timed-out">;
   readonly cancelLogin: (sessionId: string) => Effect.Effect<void>;
@@ -61,7 +63,10 @@ interface MachineRuntime {
   failure: Failure | null;
   memo: Memo | null;
   assumedUp: boolean;
+  /** The machine's own port: its state and reason come from this alone. */
   probe: SsmPortOutcome | null;
+  /** The other ports its ssh host forwards. */
+  forwardProbes: ReadonlyMap<number, SsmPortOutcome>;
 }
 
 type JobEnd = "succeeded" | "failed" | "timed-out";
@@ -87,6 +92,7 @@ const LOGIN_STEP_SECONDS = 300;
 const STOP_TIMEOUT_SECONDS = 30;
 const READ_TIMEOUT_SECONDS = 60;
 const PROBE_EVERY = "500 millis";
+const PROBE_CONCURRENCY = 8;
 
 const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
@@ -98,6 +104,7 @@ const freshRuntime = (): MachineRuntime => ({
   memo: null,
   assumedUp: false,
   probe: null,
+  forwardProbes: new Map(),
 });
 
 const stepsOf = (
@@ -230,7 +237,11 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
         saved.flatMap((config) => ("targetId" in config ? [config.targetId] : [])),
       ),
       takenIds: new Set(saved.map((config) => config.id)),
+      sshConfig: lastSshText,
     });
+    yield* deps.preferProbeProfiles(
+      built.machines.flatMap((machine) => (machine.profile === null ? [] : [machine.profile])),
+    );
     const problem = listingProblem(reading, built.dropped);
     const issue =
       problem === null
@@ -267,12 +278,17 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
     specs.map((spec) => {
       const runtime = runtimeOf(spec.id);
       const sessionId = sessionFor(aws, spec.profile);
+      const cloud = sessionId === null ? null : cloudLookup(aws, sessionId, now);
+      // Dropped, not only hidden: a later check that cannot run must not bring the evidence back.
+      if (signedInSince(runtime.failure, cloud)) runtime.failure = null;
       const { view, memo } = deriveMachine({
         machine: {
           id: spec.id,
           label: spec.label,
           source: spec.source,
           port: spec.port,
+          remotePort: spec.remotePort,
+          forwards: spec.forwards,
           hasStop: spec.stop !== null,
           sourceUnreadable: unreadable.has(spec.source),
         },
@@ -281,8 +297,9 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
         stoppedAt: runtime.stoppedAt,
         failure: runtime.failure,
         probe: runtime.probe,
+        forwardProbes: runtime.forwardProbes,
         assumedUp: runtime.assumedUp,
-        cloud: sessionId === null ? null : cloudLookup(aws, sessionId),
+        cloud,
         now,
         memo: runtime.memo,
       });
@@ -299,17 +316,46 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
     return outside;
   });
 
+  const same = (before: SsmPortOutcome | null | undefined, after: SsmPortOutcome) =>
+    before?.probe === after.probe && before.holder === after.holder;
+
+  /** Probes the other forwarded ports; true when any reading changed. */
+  const probeForwards = Effect.fn("SsmMachines.probeForwards")(function* (
+    spec: MachineSpec,
+    runtime: MachineRuntime,
+  ) {
+    const ports = spec.forwards
+      .map((forward) => forward.localPort)
+      .filter((port) => port !== spec.port);
+    const found = yield* Effect.forEach(
+      ports,
+      (port) => Effect.map(probeOne(port), (outcome) => [port, outcome] as const),
+      { concurrency: PROBE_CONCURRENCY },
+    );
+    const changed = found.some(
+      ([port, outcome]) => !same(runtime.forwardProbes.get(port), outcome),
+    );
+    runtime.forwardProbes = new Map(found);
+    return changed;
+  });
+
+  /** Something listens on one of the machine's ports, so the next tick reads them again. */
+  const isLive = (runtime: MachineRuntime): boolean =>
+    [runtime.probe, ...runtime.forwardProbes.values()].some(
+      (outcome) => outcome !== null && outcome.probe !== "outside",
+    );
+
   const probe = Effect.fn("SsmMachines.probe")(function* (only: "all" | "live") {
     let changed = false;
     for (const spec of specs) {
       const runtime = runtimeOf(spec.id);
-      if (spec.port === null || runtime.jobFiber !== null) continue;
-      if (only === "live" && (runtime.probe === null || runtime.probe.probe === "outside"))
-        continue;
-      const outcome = yield* probeOne(spec.port);
-      if (runtime.probe?.probe !== outcome.probe || runtime.probe.holder !== outcome.holder)
-        changed = true;
-      runtime.probe = outcome;
+      if (runtime.jobFiber !== null || (only === "live" && !isLive(runtime))) continue;
+      if (spec.port !== null) {
+        const outcome = yield* probeOne(spec.port);
+        if (!same(runtime.probe, outcome)) changed = true;
+        runtime.probe = outcome;
+      }
+      if (yield* probeForwards(spec, runtime)) changed = true;
     }
     if (changed) yield* deps.notify;
   });
@@ -324,13 +370,22 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
 
   const runCommand = Effect.fn("SsmMachines.runCommand")(function* (
     command: NonNullable<MachineSpec["stop"]>,
-    seconds: number,
+    spec: MachineSpec,
   ) {
+    const aws = yield* deps.aws;
     return yield* runMachineCommand({
+      known: {
+        hosts: spec.hostNames,
+        profiles: [
+          ...knownNames(aws),
+          ...aws.outOfScope,
+          ...(spec.profile === null ? [] : [spec.profile]),
+        ],
+      },
       argv: command.argv,
       cwd: deps.home,
       env: machineEnvironment(process.env),
-      timeout: `${seconds} seconds`,
+      timeout: `${stepTimeout(command === spec.stop ? "stop" : "start", spec)} seconds`,
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, deps.spawner));
   });
 
@@ -349,7 +404,7 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
         reason: "unavailable",
       });
     }
-    const outcome = yield* runCommand(command, stepTimeout(step, spec));
+    const outcome = yield* runCommand(command, spec);
     if (outcome.status === "exited" && outcome.exitCode === 0) return spec;
     const when = yield* at;
     if (outcome.status === "exited") {
@@ -358,6 +413,7 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
         at: when,
         exitCode: outcome.exitCode,
         session: null,
+        ...(outcome.outputTail === undefined ? {} : { outputTail: outcome.outputTail }),
       });
     } else if (step === "start" || outcome.status === "spawn-failed") {
       record(runtime, { reason: "exit-code", at: when, exitCode: null, session: null });
@@ -391,6 +447,7 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
       record(runtime, { reason: "exit-code", at: yield* at, exitCode: null, session: null });
       return yield* new MachineJobFailure({ state: "failed", exitCode: null, reason: "not-ready" });
     }
+    yield* probeForwards(spec, runtime);
     runtime.stoppedAt = null;
     runtime.failure = null;
     runtime.assumedUp = spec.port === null;
@@ -450,6 +507,7 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
           runtime.failure = null;
           runtime.assumedUp = false;
           runtime.probe = null;
+          runtime.forwardProbes = new Map();
         } else current = yield* commandStep("start", spec.id, runtime);
       }
       return "succeeded" as const;

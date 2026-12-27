@@ -8,6 +8,7 @@ import {
   NodeId,
   RuntimeRequestId,
   OrchestratorMcpCapabilitiesResult,
+  type NoCanonicalFit,
   OrchestratorMcpFailure,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpTaskCancelResult,
@@ -113,12 +114,17 @@ export const remoteDelegateCommandId = (scope: ThreadScope, key: string): Comman
  * like a local one, without a child thread, and a follower completes it when
  * the thread there ends, so the parent wakes as it would for a local child.
  */
+/** `delegate_task` as the server takes it: the tool's schema does not carry the decision yet. */
+export type DelegateTaskInput = OrchestratorMcpDelegateTaskInput & {
+  readonly noCanonicalFit?: NoCanonicalFit | undefined;
+};
+
 export class RemoteDelegation extends Context.Service<
   RemoteDelegation,
   {
     readonly delegate: (
       scope: ThreadScope,
-      input: OrchestratorMcpDelegateTaskInput & {
+      input: DelegateTaskInput & {
         // Checked by the caller: the thread there is named for the work, never for this parent.
         readonly title: string;
         readonly target: NonNullable<OrchestratorMcpDelegateTaskInput["target"]> & {

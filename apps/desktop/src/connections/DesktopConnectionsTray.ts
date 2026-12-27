@@ -13,6 +13,7 @@ import * as Electron from "electron";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
 import * as DesktopAssets from "../app/DesktopAssets.ts";
+import * as DesktopAwsCloud from "../cloud/DesktopAwsCloud.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopVpn from "./DesktopVpn.ts";
@@ -39,6 +40,7 @@ const make = Effect.gen(function* () {
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const vpn = yield* DesktopVpn.DesktopVpn;
   const ssm = yield* DesktopSsm.DesktopSsm;
+  const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
   let tray: Electron.Tray | null = null;
   const destroy = () => {
     tray?.destroy();
@@ -75,7 +77,11 @@ const make = Effect.gen(function* () {
     if (!Electron.app.isReady()) return;
     const state = yield* vpn.getState;
     const tunnels = cloudOn
-      ? ssmTrayLines(yield* ssm.getState, yield* Clock.currentTimeMillis)
+      ? ssmTrayLines(
+          yield* ssm.getState,
+          yield* Clock.currentTimeMillis,
+          (yield* cloud.getState).sessions,
+        )
       : [];
     const icons = yield* assets.iconPaths;
     if (Option.isNone(icons.png)) return;

@@ -719,3 +719,72 @@ test("#830 every job that runs fork code runs only on an isolated tag, never on 
   }
   assert.ok(checked >= 3, "the fork preview's build jobs are checked");
 });
+
+// Expo scopes a token by account, not by project, so fork code holds only a token
+// of a separate Expo account and every EAS command it runs targets that account's
+// project, never the shared one trusted previews reuse.
+const FORK_EXPO_SECRET = "EXPO_FORK_PREVIEW_TOKEN";
+const runsForkCode = (block) =>
+  /^ +allow-unsafe-pr-checkout: true$|refs\/pull\/|gh pr checkout|^ +repository: \$\{\{/m.test(
+    block,
+  );
+
+test("#833 a job that runs fork code holds no Expo token of the shared preview project", () => {
+  const { readdirSync } = require("node:fs");
+  const dir = join(__dirname, "..", "workflows");
+  let checked = 0;
+  for (const file of readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
+    for (const [name, block] of Object.entries(jobs(`workflows/${file}`))) {
+      if (!runsForkCode(block)) continue;
+      checked += 1;
+      const secrets = new Set(Array.from(block.matchAll(/secrets\.(\w+)/g), (match) => match[1]));
+      assert.deepEqual(
+        [...secrets].filter((secret) => secret !== FORK_EXPO_SECRET),
+        [],
+        `${file} ${name} runs fork code with a secret other than ${FORK_EXPO_SECRET}`,
+      );
+      assert.doesNotMatch(block, /^ +secrets: inherit$/m, `${file} ${name} inherits secrets`);
+      if (!secrets.has(FORK_EXPO_SECRET)) continue;
+      // Job-level, so no step, script or action of the PR runs EAS against the shared project.
+      const jobEnv = /^ {4}env:\n((?: {6}.+\n)+)/m.exec(block)?.[1] ?? "";
+      assert.match(
+        jobEnv,
+        /^ {6}AHRENA_CODE_EAS_PROJECT_ID: \$\{\{ vars\.EXPO_FORK_PREVIEW_PROJECT_ID \}\}$/m,
+        `${file} ${name} targets the fork preview project`,
+      );
+      assert.match(
+        jobEnv,
+        /^ {6}AHRENA_CODE_EAS_OWNER: \$\{\{ vars\.EXPO_FORK_PREVIEW_OWNER \}\}$/m,
+        `${file} ${name} targets the fork preview account`,
+      );
+    }
+  }
+  assert.ok(checked >= 3, "the fork preview's build jobs are checked");
+  assert.doesNotMatch(read("workflows/mobile-eas-preview-fork.yml"), /EXPO_PREVIEW_TOKEN/);
+});
+
+test("#833 the app config moves its EAS project, update URL and owner together, and keeps the shared project by default", () => {
+  const config = read("../apps/mobile/app.config.ts");
+  assert.match(config, /^const SHARED_EAS_PROJECT_ID = "d763fcb8-d37c-41ea-a773-b54a0ab4a454";$/m);
+  assert.match(
+    config,
+    /^const easProjectId =\n {2}brandEnvironmentValue\(repoEnv, "AHRENA_CODE_EAS_PROJECT_ID"\) \|\| SHARED_EAS_PROJECT_ID;$/m,
+  );
+  assert.match(config, /^ {4}url: `https:\/\/u\.expo\.dev\/\$\{easProjectId\}`,$/m);
+  assert.match(config, /^ {6}projectId: easProjectId,$/m);
+  assert.match(
+    config,
+    /^ {2}owner: brandEnvironmentValue\(repoEnv, "AHRENA_CODE_EAS_OWNER"\) \|\| "pingdotgg",$/m,
+  );
+  assert.equal(config.match(/d763fcb8-d37c-41ea-a773-b54a0ab4a454/g).length, 1);
+});
+
+test("#833 a fork preview reuses no client of the shared project, whose clients cannot load its updates", () => {
+  const { preview, comment } = forkPreview;
+  assert.doesNotMatch(preview, /mobile-(?:android|ios)-preview-build\/|accounts\/pingdotgg/);
+  assert.match(preview, /^ {6}project_id: \$\{\{ vars\.EXPO_FORK_PREVIEW_PROJECT_ID \}\}$/m);
+  assert.match(
+    comment,
+    /^ {10}AHRENA_CODE_EAS_PROJECT_ID: \$\{\{ needs\.preview\.outputs\.project_id \}\}$/m,
+  );
+});

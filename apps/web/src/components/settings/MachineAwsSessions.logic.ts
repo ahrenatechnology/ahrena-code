@@ -9,6 +9,12 @@ import type {
 import { aggregateMachineAwsSessions } from "@t3tools/client-runtime/state/machine-aws";
 import { acceptVerificationUri, type AwsConnectorView } from "@t3tools/shared/machineAws";
 
+import {
+  desktopSessionFacts,
+  readAwsSession,
+  type AwsSessionFacts,
+  type AwsSessionReading,
+} from "./awsSession.logic";
 import { formatCountdown } from "./connectionsFormat.logic";
 import type {
   MachineAwsAccount,
@@ -44,11 +50,41 @@ export interface MachineAwsViewInput {
   /** The rows whose wait dropped: drawn as not running, whatever the last read says. */
   readonly dropped?: ReadonlySet<string>;
   readonly nowMs: number;
+  /** When this Mac's tunnels last failed on an expired login, by session id. */
+  readonly loginFailures?: ReadonlyMap<string, number> | undefined;
+  /** When each of this Mac's sessions last finished a sign-in, by session id. */
+  readonly signedInAtMs?: ReadonlyMap<string, number> | undefined;
+  /** The clock every surface reads an AWS session by; `nowMs` where the caller has one clock. */
+  readonly sessionNowMs?: number | undefined;
   /** Formats an ISO instant as the time of day the person reads (`22:02`). */
   readonly formatTime: (iso: string) => string;
 }
 
 type SessionEntry = Extract<MachineAwsEntry, { readonly kind: "session" }>;
+/** A row's `state` as the one rule reads what a machine reports. */
+const REPORT_OF_ROW: Record<MachineAwsRow["state"], AwsSessionFacts["reported"]> = {
+  valid: "valid",
+  expiring: "expiring",
+  expired: "expired",
+  never: "signed-out",
+  unknown: "not-checked",
+};
+
+/** This Mac's row is read from the desktop, as the SSM card is; an environment's from the row. */
+function readingOfRow(input: MachineAwsViewInput, row: MachineAwsRow): AwsSessionReading {
+  const local = row.machine.kind === "local";
+  const facts: AwsSessionFacts = local
+    ? {
+        ...desktopSessionFacts(row.name, input.local, null),
+        loginFailedAtMs: input.loginFailures?.get(row.name),
+        signedInAtMs: input.signedInAtMs?.get(row.name),
+      }
+    : {
+        reported: row.signingIn ? "signing-in" : REPORT_OF_ROW[row.state],
+        expiresAt: row.expiresAt,
+      };
+  return readAwsSession(facts, input.sessionNowMs ?? input.nowMs);
+}
 type MachineGroup = MachineAwsSessionsView["outOfScope"][number];
 
 /** The one line a row is known by across renders: its machine and its session. */
@@ -110,12 +146,13 @@ function sessionEntry(
             row.deviceCode ??
             (code !== null && acceptVerificationUri(code.verificationUri) !== null ? code : null),
         };
-  const time = shown.expiresAt === null ? "" : input.formatTime(shown.expiresAt);
+  const { state, time } = readingOfRow(input, shown);
   return {
     kind: "session",
     key,
     row: shown,
-    expiresAtTime: time === "" ? null : time,
+    state,
+    time: time === null ? null : { phrase: time.phrase, atTime: input.formatTime(time.iso) },
     profiles: extra.profiles,
     codeRemaining: remainingOf(shown.deviceCode, input.nowMs),
     outcome: shown.signingIn ? null : extra.outcome,
