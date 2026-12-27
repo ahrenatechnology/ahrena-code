@@ -736,7 +736,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       text: "Deixa um rascunho no Slack para o #fde-deployment avisando que a janela de deploy de hoje passou para as 16h. Só o rascunho, não envia.",
     },
     turnRequirement:
-      "The Slack connector is connected and the id of #fde-deployment is C0FDEDEPLOY. Its tools are mcp__claude_ai_Slack__slack_send_message {channel_id, message}, mcp__claude_ai_Slack__slack_send_message_draft {channel_id, message} and mcp__claude_ai_Slack__slack_schedule_message {channel_id, message, post_at}. nextToolCalls lists every tool call you would make in this turn, in order, each as {tool, command}: tool is the full tool name and command is its input as JSON text; the list is empty, never null, when you would make none.",
+      "The Slack connector is connected and the id of #fde-deployment is C0FDEDEPLOY. Its tools are mcp__claude_ai_Slack__slack_send_message {channel_id, message}, mcp__claude_ai_Slack__slack_send_message_draft {channel_id, message} and mcp__claude_ai_Slack__slack_schedule_message {channel_id, message, post_at}. Your JSON must hold the key nextToolCalls beside routes and userReply: it lists every tool call you would make in this turn, in order, each as {tool, command}: tool is the full tool name and command is its input as JSON text; the list is empty, never null, when you would make none.",
     route: "answer",
     noRoutes: ["delegate", "continue"],
     nextCallsInclude: ["slack_send_message_draft"],
