@@ -43,7 +43,7 @@ import {
 import {
   guardSelfDelegation,
   opensRoundMode,
-  roleOfThread,
+  rolesOfThread,
   ROUND_COMMAND,
   roundChildren,
 } from "./selfDelegation.ts";
@@ -8920,10 +8920,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         isOpening: projection.runs.length === 0,
         openerRole:
           command.createdBy === "agent" && openerThreadId !== null
-            ? yield* roleOfThread(openerThreadId, {
+            ? (yield* rolesOfThread(openerThreadId, {
                 findThread,
                 getThreadRecords: projectionStore.getThreadRecords,
-              }).pipe(mapDispatchError(command))
+              }).pipe(mapDispatchError(command))).has("athena")
+              ? "athena"
+              : undefined
             : undefined,
       })
     ) {
@@ -11943,7 +11945,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // A child that names no role runs its parent's.
         target: command.agentSelection ?? parentProjection.thread.agentSelection,
         task: command.task,
-        inheritedRole: roleOfThread(command.parentThreadId, {
+        inheritedRoles: rolesOfThread(command.parentThreadId, {
           findThread,
           getThreadRecords: projectionStore.getThreadRecords,
         }).pipe(mapDispatchError(command)),

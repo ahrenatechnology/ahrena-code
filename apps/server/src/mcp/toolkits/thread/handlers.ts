@@ -20,7 +20,7 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { ahrenaRole, roleOfThread } from "../../../orchestration-v2/selfDelegation.ts";
+import { ahrenaRole, rolesOfThread } from "../../../orchestration-v2/selfDelegation.ts";
 import { forwardedWithOrder, guardCallerSelfDelegation } from "../../callerSelfDelegation.ts";
 import { requireRemoteCanonicalRolesFor } from "../../../peer/canonicalRoles.ts";
 import {
@@ -343,14 +343,14 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         if (params.action !== "fork" || params.threadId === undefined)
           return forwardedWithOrder(params, undefined, undefined);
         const { threads, caller } = yield* readCaller();
-        const callerRole =
+        const callerRoles =
           caller === undefined
             ? undefined
-            : yield* roleOfThread(caller.id, {
+            : yield* rolesOfThread(caller.id, {
                 findThread: threads.getThreadShell,
                 getThreadRecords: threads.getThreadRecords,
               }).pipe(Effect.mapError(unavailable));
-        if (callerRole === undefined) return forwardedWithOrder(params, undefined, undefined);
+        if (!callerRoles?.size) return forwardedWithOrder(params, undefined, undefined);
         // The role to ask about is the source's, which only its own environment knows.
         const source = yield* forwarding.call(
           scope,

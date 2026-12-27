@@ -6,7 +6,7 @@
 import { type MessageId, OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { guardSelfDelegation, roleOfThread } from "../orchestration-v2/selfDelegation.ts";
+import { guardSelfDelegation, rolesOfThread } from "../orchestration-v2/selfDelegation.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { loadCaller, unavailable } from "./threadAccess.ts";
 
@@ -23,7 +23,7 @@ export const guardCallerSelfDelegation = Effect.fn("mcp.guardCallerSelfDelegatio
       caller,
       target: input.agentSelection,
       task: input.task ?? "",
-      inheritedRole: roleOfThread(caller.id, {
+      inheritedRoles: rolesOfThread(caller.id, {
         findThread: threads.getThreadShell,
         getThreadRecords: threads.getThreadRecords,
       }).pipe(Effect.mapError(unavailable)),

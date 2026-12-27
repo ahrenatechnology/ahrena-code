@@ -58,7 +58,7 @@ import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import { delegatedTaskText, taskPlacement } from "../orchestration-v2/delegatedTaskText.ts";
 import {
   guardSelfDelegation,
-  roleOfThread,
+  rolesOfThread,
   roundChildren,
 } from "../orchestration-v2/selfDelegation.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -357,7 +357,7 @@ const make = Effect.gen(function* () {
             caller: parent.thread,
             target: input.agentSelection ?? parent.thread.agentSelection,
             task: input.task,
-            inheritedRole: roleOfThread(parent.thread.id, {
+            inheritedRoles: rolesOfThread(parent.thread.id, {
               findThread: threads.getThreadShell,
               getThreadRecords: threads.getThreadRecords,
             }),

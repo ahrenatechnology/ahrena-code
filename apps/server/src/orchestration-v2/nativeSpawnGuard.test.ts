@@ -7,6 +7,7 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
+  RunId,
   type OrchestrationV2Subagent,
   ThreadId,
 } from "@t3tools/contracts";
@@ -27,6 +28,10 @@ interface World {
   readonly roleMode?: "round";
   /** An Athena thread opened this one. */
   readonly openedByAthena?: true;
+  /** An Apollo thread opened this one. */
+  readonly openedByApollo?: true;
+  /** An Athena thread sent to this one after the operator opened it. */
+  readonly sentByAthena?: "as the run's message" | "steered into the run";
   /** The operator's message of the thread's active run; absent when no run is active. */
   readonly order?: string;
   /** Tasks of native children already projected, each holding its issue. */
@@ -45,19 +50,51 @@ function guardFor(world: World) {
     archivedAt: null,
     settledAt: null,
     settledOverride: null,
-    lineage: partial({ parentThreadId: world.openedByAthena ? ThreadId.make("opener") : null }),
+    lineage: partial({
+      parentThreadId: world.openedByAthena
+        ? ThreadId.make("opener")
+        : world.openedByApollo
+          ? ThreadId.make("apollo-opener")
+          : null,
+    }),
   });
   const message = partial<OrchestrationV2ConversationMessage>({
     id: MessageId.make("message:operator"),
     createdBy: "user",
     creationSource: "web",
     text: world.order ?? "",
+    runId: RunId.make("run:active"),
   });
   const run = partial<OrchestrationV2Run>({
+    id: RunId.make("run:active"),
     ordinal: 1,
     status: "running",
     userMessageId: message.id,
   });
+  // The operator opened the thread; the run now active came after that opening run.
+  const opening = partial<OrchestrationV2Run>({
+    id: RunId.make("run:opening"),
+    ordinal: 0,
+    status: "completed",
+    userMessageId: MessageId.make("message:opening"),
+  });
+  const openingMessage = { ...message, id: opening.userMessageId, runId: opening.id };
+  const sent = partial<OrchestrationV2ConversationMessage>({
+    id: MessageId.make(
+      world.sentByAthena === "steered into the run" ? "message:steer" : message.id,
+    ),
+    runId: run.id,
+    createdBy: "agent",
+    creationSource: "mcp",
+    text: "Plan it",
+    senderThreadId: ThreadId.make("opener"),
+  });
+  const messages =
+    world.sentByAthena === undefined
+      ? [message]
+      : world.sentByAthena === "as the run's message"
+        ? [openingMessage, sent]
+        : [openingMessage, message, sent];
   const subagents = (world.children ?? []).map((prompt) =>
     partial<OrchestrationV2Subagent>({
       origin: "provider_native",
@@ -76,12 +113,29 @@ function guardFor(world: World) {
           ? thread
           : threadId === "opener"
             ? { ...thread, agentSelection: ATHENA_FRAMEWORK_AGENT }
-            : { ...thread, agentSelection: null },
+            : threadId === "apollo-opener"
+              ? { ...thread, agentSelection: { id: APOLLO_TYPE, revision: FRAMEWORK_REVISION } }
+              : { ...thread, agentSelection: null },
       ),
-    getThreadRecords: (() =>
+    getThreadRecords: ((
+      id: ThreadId,
+      _fields: unknown,
+      filter?: { messageIds?: ReadonlyArray<string>; messageRunIds?: ReadonlyArray<string> },
+    ) =>
       Effect.succeed({
-        runs: world.order === undefined ? [] : [run],
-        messages: [message],
+        runs:
+          world.sentByAthena !== undefined
+            ? id === THREAD_ID
+              ? [opening, run]
+              : []
+            : world.order === undefined
+              ? []
+              : [run],
+        messages: messages.filter(
+          (each) =>
+            (filter?.messageIds?.includes(each.id) ?? true) &&
+            (filter?.messageRunIds?.includes(each.runId!) ?? true),
+        ),
         subagents,
       })) as Parameters<typeof makeNativeSpawnGuard>[0]["getThreadRecords"],
   };
@@ -122,6 +176,32 @@ describe("native spawn guard", () => {
           allowed: true,
         });
       }),
+  );
+
+  it.effect.each(["as the run's message", "steered into the run"] as const)(
+    "#818/AC-8 refuses a role-less thread the role of the thread that sent to it, %s",
+    (sentByAthena) =>
+      Effect.gen(function* () {
+        const guard = guardFor({ role: undefined, sentByAthena });
+        expect(yield* guard({ agentType: ATHENA_TYPE, task: "Plan it" })).toEqual(refused);
+        expect(yield* guard({ agentType: APOLLO_TYPE, task: "Plan it" })).toMatchObject({
+          allowed: true,
+        });
+      }),
+  );
+
+  it.effect("#818/AC-8 holds a role-less thread to its opener's role and its sender's", () =>
+    Effect.gen(function* () {
+      const guard = guardFor({
+        role: undefined,
+        openedByApollo: true,
+        sentByAthena: "as the run's message",
+      });
+      expect(yield* guard({ agentType: ATHENA_TYPE, task: "Plan it" })).toEqual(refused);
+      expect(yield* guard({ agentType: APOLLO_TYPE, task: "Plan it" })).toMatchObject({
+        allowed: false,
+      });
+    }),
   );
 
   it.effect("#818/AC-8 refuses the opener's role to a thread with no role of its own", () =>

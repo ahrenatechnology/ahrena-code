@@ -183,7 +183,7 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import { resolveDelegation } from "../ahrena/adHocDelegation.ts";
 import {
   guardSelfDelegation,
-  roleOfThread,
+  rolesOfThread,
   roundChildren,
 } from "../orchestration-v2/selfDelegation.ts";
 import { autoTally } from "../ahrena/autoOutcome.ts";
@@ -3567,7 +3567,7 @@ const make = Effect.gen(function* () {
           caller: parent.thread,
           target: input.agentSelection ?? parent.thread.agentSelection,
           task: input.task,
-          inheritedRole: roleOfThread(parent.thread.id, {
+          inheritedRoles: rolesOfThread(parent.thread.id, {
             findThread: threadManagement.getThreadShell,
             getThreadRecords: threadManagement.getThreadRecords,
           }).pipe(Effect.mapError(unavailable)),
