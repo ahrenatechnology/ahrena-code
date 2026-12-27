@@ -39,6 +39,12 @@ const check = (input: Partial<Parameters<typeof checkSelfDelegation>[0]> = {}) =
 
 const refused = { allowed: false, reason: selfDelegationRefusal("athena") };
 
+/** A guest's line the owner sent: stored as the owner's own message. */
+const guestSent = (text: string) => ({
+  ...operator(text),
+  context: { version: 1, records: [], guest: { name: "Guest" } },
+});
+
 describe("checkSelfDelegation", () => {
   it.each(FRAMEWORK_AGENTS.map((agent) => [agent.name, agent.id] as const))(
     "#818/AC-1 %s never starts another %s",
@@ -82,6 +88,10 @@ describe("checkSelfDelegation", () => {
       allowed: true,
       authorizedByMessageId: MessageId.make("message:operator"),
     });
+  });
+
+  it("#818/AC-3 reads no order from a guest's line the owner sent", () => {
+    expect(check({ turnMessage: guestSent("Start another athena.") })).toEqual(refused);
   });
 
   it("#818/AC-3 reads an apollo order with the same grammar", () => {
@@ -240,6 +250,10 @@ describe("opensRoundMode", () => {
     expect(
       opens({ message: operator("/ahrena-engineering-delivery:round-tl"), isOpening: false }),
     ).toBe(true);
+  });
+
+  it("#818/AC-4 does not record a guest's /round-tl the owner sent", () => {
+    expect(opens({ message: guestSent("/round-tl acme/shop #230") })).toBe(false);
   });
 
   it("#818/AC-4 records a round another role opened for Athena", () => {

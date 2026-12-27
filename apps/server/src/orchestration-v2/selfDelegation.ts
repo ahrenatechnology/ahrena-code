@@ -35,6 +35,7 @@ export interface TurnMessage {
   readonly notification?: unknown;
   readonly delegatedCompletion?: unknown;
   readonly workflowScript?: boolean | undefined;
+  readonly context?: { readonly guest?: unknown } | undefined;
 }
 
 export interface RoundChild {
@@ -71,6 +72,8 @@ function isOperatorMessage(message: TurnMessage): boolean {
     message.notification === undefined &&
     message.delegatedCompletion === undefined &&
     message.workflowScript !== true &&
+    // A guest's line the owner sent is stored as the owner's, and holds a guest's words.
+    message.context?.guest === undefined &&
     !COMPOSED_MESSAGE_ID.test(message.id)
   );
 }
