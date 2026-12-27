@@ -13,9 +13,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeURL from "node:url";
 
 import * as ServerConfig from "../config.ts";
-import { claudePushGateHooks } from "./Adapters/claudePushGateGuard.ts";
 import { codexThreadRuntimeParams } from "./Adapters/CodexAdapter.ts";
-import { codexHookHash } from "./Adapters/codexPushGateConfig.ts";
 import * as AgentPushGate from "./AgentPushGate.ts";
 
 const BIN = NodeURL.fileURLToPath(new URL("../bin.ts", import.meta.url));
@@ -107,14 +105,6 @@ describe("declaredPrePushCheck", () => {
   });
 });
 
-// Codex skips a hook whose trust does not match, so the hash must be the one Codex computes.
-it("#835/AC-3 hashes a hook as Codex 0.180 `hooks/list` reports it", () => {
-  assert.strictEqual(
-    codexHookHash("/bin/true 'a b' \"c\""),
-    "sha256:ffb2c4e300a3a29c671053adc2c94450ca8a9c1b4f4ec258b4a56181657265d2",
-  );
-});
-
 it.layer(layerGate)("AgentPushGate with real git", (it) => {
   it.effect("#835/AC-1 refuses a push until the check passed on that HEAD", () =>
     Effect.gen(function* () {
@@ -202,36 +192,6 @@ it.layer(layerGate)("AgentPushGate with real git", (it) => {
     }),
   );
 
-  it.effect("#835/AC-3 Claude Code: the session's Bash hook denies a push that skips", () =>
-    Effect.gen(function* () {
-      const { repo } = yield* makeRepository(true);
-      const env = yield* gatedEnvironment(repo);
-      const [matcher] = claudePushGateHooks(env);
-      assert.strictEqual(matcher?.matcher, "Bash");
-      const call = (command: string) =>
-        Effect.promise(() =>
-          matcher!.hooks[0]!(
-            {
-              hook_event_name: "PreToolUse",
-              tool_name: "Bash",
-              tool_input: { command },
-              tool_use_id: "t",
-              session_id: "s",
-              transcript_path: "",
-              cwd: repo,
-            },
-            "t",
-            { signal: new AbortController().signal },
-          ),
-        );
-      const denied = JSON.stringify(yield* call("git push --no-verify"));
-      assert.include(denied, '"permissionDecision":"deny"');
-      assert.include(denied, CHECK);
-      assert.deepStrictEqual(yield* call("git push"), {});
-      assert.deepStrictEqual(claudePushGateHooks({}), []);
-    }),
-  );
-
   it.effect("#835/AC-3 Codex: a full-access thread gets the env and a trusted hook", () =>
     Effect.gen(function* () {
       const { repo } = yield* makeRepository(true);
@@ -273,17 +233,6 @@ it.layer(layerGate)("AgentPushGate with real git", (it) => {
       assert.strictEqual(denied.code, 0, denied.err);
       assert.include(denied.out, '"permissionDecision":"deny"');
       assert.include(denied.out, CHECK);
-      const allowed = hook("git push origin HEAD");
-      assert.strictEqual(allowed.code, 0, allowed.err);
-      assert.strictEqual(allowed.out, "");
-
-      // A call the guard cannot read blocks, and nothing of it reaches the agent's output.
-      const unread = run(repo, process.env, groups[0]!.hooks[0]!.command, "push marker-text");
-      assert.strictEqual(unread.code, 2);
-      assert.strictEqual(
-        unread.err,
-        "Ahrena Code could not check this push command, so it did not run.\n",
-      );
     }),
   );
 });

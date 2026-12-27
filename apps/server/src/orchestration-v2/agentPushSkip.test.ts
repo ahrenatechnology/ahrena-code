@@ -27,6 +27,8 @@ describe("#835/AC-4 command lines that would skip the push gate", () => {
     "git send-pack ../remote.git main",
     "git config alias.p 'push --no-verify' && git p",
     "git -c alias.p='push --no-verify' p",
+    "git -c alias.p=push p --no-verify",
+    "git config alias.p push && git p --no-verify",
   ])("refuses %s", (command) => {
     expect(findPushGateSkip(command)).not.toBeNull();
   });

@@ -79,14 +79,14 @@ if [ -n "$refs" ]; then printf '%s\\n' "$refs" | "$hook" "$@"; else "$hook" "$@"
 export const shellQuote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /**
- * Codex runs this before each shell call. Only a line that mentions a push starts the server's
+ * Codex runs this before each shell call. Only a line that may push starts the server's
  * own runtime, and a guard that cannot answer blocks the call (exit 2). Its own stderr is
  * dropped: a decode error there would repeat the whole command.
  */
 export function guardScript(command: ReadonlyArray<string>): string {
   return `#!/bin/sh
 input=$(cat)
-case $input in *push*|*send-pack*) ;; *) exit 0 ;; esac
+case $input in *push*|*send-pack*|*--no-v*|*alias*) ;; *) exit 0 ;; esac
 printf '%s' "$input" | ELECTRON_RUN_AS_NODE=1 NODE_OPTIONS= ${command.map(shellQuote).join(" ")} __agent-push-guard "$1" 2>/dev/null || {
   echo "Ahrena Code could not check this push command, so it did not run." >&2
   exit 2

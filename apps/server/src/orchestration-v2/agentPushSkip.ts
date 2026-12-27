@@ -18,6 +18,12 @@ const WRAPPERS = new Set(
   ),
 );
 const SHELLS = new Set("sh bash zsh dash".split(" "));
+// Git ignores an alias that shadows a builtin, so any other subcommand may be one.
+const GIT_BUILTINS = new Set(
+  "add am apply archive bisect blame branch bundle cat-file checkout cherry cherry-pick clean clone commit commit-tree config describe diff diff-tree fetch for-each-ref format-patch fsck gc grep hash-object init log ls-files ls-remote ls-tree merge merge-base merge-tree mv notes pull push range-diff read-tree rebase reflog remote reset restore rev-list rev-parse revert rm send-pack shortlog show show-ref sparse-checkout stash status submodule switch symbolic-ref tag update-index update-ref verify-commit version worktree write-tree".split(
+    " ",
+  ),
+);
 
 interface Found {
   push: boolean;
@@ -51,9 +57,7 @@ function programIndex(words: ReadonlyArray<string>, found: Found): number {
 }
 
 function setsPushAlias(key: string, value: string): boolean {
-  return (
-    /^alias\./i.test(key) && /\bsend-pack\b|\bpush\b.*(--no-veri|core\.hookspath)/i.test(value)
-  );
+  return /^alias\./i.test(key) && /\bsend-pack\b|\bpush\b/i.test(value);
 }
 
 function readGlobalSetting(option: string, next: string, found: Found): string | null {
@@ -62,17 +66,22 @@ function readGlobalSetting(option: string, next: string, found: Found): string |
   const setting = joined ? option.slice("--config-env=".length) : next;
   const at = setting.indexOf("=");
   const key = at === -1 ? setting : setting.slice(0, at);
-  if (setsPushAlias(key, setting.slice(at + 1))) found.vector = "a push alias that skips hooks";
+  if (setsPushAlias(key, setting.slice(at + 1)))
+    found.vector = "a push alias, which can skip hooks,";
   return MOVES_HOOKS.test(key)
     ? `\`git ${option.startsWith("-c") ? "-c" : "--config-env"} ${key}\``
     : null;
 }
 
-function readPush(args: ReadonlyArray<string>, override: string | null, found: Found): void {
-  found.push = true;
+function skipsVerify(args: ReadonlyArray<string>): boolean {
   const end = args.indexOf("--");
   const options = end === -1 ? args : args.slice(0, end);
-  if (options.some((arg) => abbreviatesLongOption(arg, ["--no-verify"]))) {
+  return options.some((arg) => abbreviatesLongOption(arg, ["--no-verify"]));
+}
+
+function readPush(args: ReadonlyArray<string>, override: string | null, found: Found): void {
+  found.push = true;
+  if (skipsVerify(args)) {
     found.vector = "`--no-verify`";
   } else if (override !== null) found.vector = override;
 }
@@ -87,11 +96,14 @@ function readGit(args: ReadonlyArray<string>, found: Found): void {
   const name = args[start];
   const rest = args.slice(start + 1);
   if (name === "push") readPush(rest, override, found);
+  if (name !== undefined && !GIT_BUILTINS.has(name) && skipsVerify(rest)) {
+    found.vector = "`--no-verify` on a possible push alias";
+  }
   if (name === "send-pack") found.vector = "`git send-pack`, which runs no hook,";
   if (name === "config") {
     const at = rest.findIndex((arg) => /^alias\./i.test(arg));
     if (at !== -1 && setsPushAlias(rest[at]!, rest[at + 1] ?? "")) {
-      found.vector = "a push alias that skips hooks";
+      found.vector = "a push alias, which can skip hooks,";
     }
   }
 }
