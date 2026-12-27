@@ -408,6 +408,9 @@ interface McpServiceOverrides {
   readonly wrapScheduledTasks?: (
     real: ScheduledTaskService.ScheduledTaskService["Service"],
   ) => ScheduledTaskService.ScheduledTaskService["Service"];
+  readonly wrapRemoteDelegation?: (
+    real: RemoteDelegation.RemoteDelegation["Service"],
+  ) => RemoteDelegation.RemoteDelegation["Service"];
 }
 
 const layerOrchestratorMcp = (
@@ -436,6 +439,17 @@ const layerOrchestratorMcp = (
       Layer.provide(
         ProviderAdapterRegistry.layerFromAdapters(
           overrides.adapterInstanceIds.map((instanceId) => makeStubAdapter(instanceId)),
+        ),
+      ),
+    );
+  }
+  if (overrides.wrapRemoteDelegation !== undefined) {
+    const wrap = overrides.wrapRemoteDelegation;
+    layer = layer.pipe(
+      Layer.provide(
+        Layer.effect(
+          RemoteDelegation.RemoteDelegation,
+          Effect.map(RemoteDelegation.RemoteDelegation, wrap),
         ),
       ),
     );
@@ -1672,7 +1686,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
   });
 
   it.effect.each(["running", "waiting", "pending"] as const)(
-    "#282/AC-3 Auto dispatches independent work alongside a %s specialist, with no target environment",
+    "#282/AC-3 #803/AC-1 #803/AC-2 Auto dispatches independent work alongside a %s specialist, with no target environment",
     (status) =>
       Effect.gen(function* () {
         const dispatched = yield* Ref.make<ReadonlyArray<OrchestrationV2ServerCommand>>([]);
@@ -1703,6 +1717,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           thread: {
             ...original.thread,
             agentSelection: DEFAULT_FRAMEWORK_AGENT,
+            interactionMode: "plan" as const,
             autoState: {
               activeAgent: ATHENA_FRAMEWORK_AGENT,
               sourceMessageId: MessageId.make("previous-request"),
@@ -1724,7 +1739,39 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           runs: [{ ...parent.runs[0]!, id: RunId.make("busy-child"), threadId: childThreadId }],
           nodes: [],
         };
+        let adHocOnly = false;
+        const adHocParent = {
+          ...parent,
+          thread: {
+            ...parent.thread,
+            autoState: null,
+            adHocAutoTally: { sourceMessageId: MessageId.make("previous-request"), handoffs: 1 },
+          },
+          subagents: [
+            {
+              ...task,
+              noCanonicalFit: {
+                competence: "tax law",
+                reason: "No installed specialist card covers tax law.",
+              },
+            },
+          ],
+        };
+        const adHocChild = { ...child, thread: { ...child.thread, agentSelection: null } };
+        const defaultMachine = EnvironmentId.make("environment:default-machine");
+        const sentThere = yield* Ref.make<
+          Parameters<RemoteDelegation.RemoteDelegation["Service"]["delegate"]>[1] | null
+        >(null);
         const layer = layerOrchestratorMcp({
+          settings: { defaultExecutionEnvironmentId: defaultMachine },
+          wrapRemoteDelegation: (real) => ({
+            ...real,
+            answers: () => Effect.succeed(true),
+            delegate: (_scope, input) =>
+              Ref.set(sentThere, input).pipe(
+                Effect.andThen(Effect.die("captured before launching there")),
+              ),
+          }),
           providers: [
             providerSnapshot({
               instanceId: codexInstanceId,
@@ -1739,7 +1786,16 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             ThreadManagementService.ThreadManagementService.of({
               ...real,
               hasReceipt: () => Effect.succeed(false),
-              getThreadRecords: (id) => Effect.succeed(id === parentThreadId ? parent : child),
+              getThreadRecords: (id) =>
+                Effect.sync(() =>
+                  id === parentThreadId
+                    ? adHocOnly
+                      ? adHocParent
+                      : parent
+                    : adHocOnly
+                      ? adHocChild
+                      : child,
+                ),
               isProviderInstanceEnabledForProject: () => Effect.succeed(true),
               dispatch: (command) =>
                 Ref.update(dispatched, (commands) => [...commands, command]).pipe(
@@ -1794,6 +1850,61 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 command.type === "auto.specialist.observe" && command.workBlocked === true,
             ),
           );
+          const noCanonicalFit = {
+            competence: "tax law",
+            reason: "No installed specialist card covers tax law.",
+          };
+          const adHoc = {
+            title: "Research the tax rules",
+            task: "Research the tax rules",
+            handoff: "Only the 2026 rules.",
+            noCanonicalFit,
+            mode: "async" as const,
+          };
+          yield* service.delegateTask(scope, {
+            ...adHoc,
+            role: "research",
+            clientRequestId: "ad-hoc-work",
+          });
+          const sent = (yield* Ref.get(dispatched)).findLast(
+            (command) => command.type === "delegated_task.request",
+          );
+          assert.deepInclude(sent, {
+            noCanonicalFit,
+            role: "research",
+            runtimeMode: parent.thread.runtimeMode,
+            interactionMode: "plan",
+          });
+          assert.notProperty(sent, "agentSelection");
+
+          const accepted = (yield* Ref.get(dispatched)).length;
+          const widened = yield* Effect.exit(
+            service.delegateTask(scope, {
+              ...adHoc,
+              interactionMode: "default",
+              clientRequestId: "ad-hoc-widened",
+            }),
+          );
+          assert.isTrue(Exit.isFailure(widened));
+          assert.lengthOf(yield* Ref.get(dispatched), accepted);
+
+          yield* Effect.exit(
+            service.delegateTask(scope, {
+              ...adHoc,
+              role: "test",
+              clientRequestId: "ad-hoc-heavy-work",
+            }),
+          );
+          const there = yield* Ref.get(sentThere);
+          assert.equal(there?.target.environmentId, defaultMachine);
+          assert.deepInclude(there, { noCanonicalFit });
+
+          adHocOnly = true;
+          yield* service.taskStatus(scope, taskId);
+          assert.deepInclude((yield* Ref.get(dispatched)).at(-1), {
+            type: "auto.specialist.observe",
+            taskId,
+          });
         }).pipe(Effect.provide(layer));
       }),
   );

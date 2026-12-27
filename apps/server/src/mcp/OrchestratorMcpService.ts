@@ -27,7 +27,6 @@ import {
   type OrchestratorMcpCreateThreadsInput,
   type OrchestratorMcpCreateThreadsResult,
   type OrchestratorMcpCreatedThread,
-  type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegateTaskResult,
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
@@ -179,6 +178,8 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import { resolveDelegation } from "../ahrena/adHocDelegation.ts";
+import { autoTally } from "../ahrena/autoOutcome.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -232,7 +233,7 @@ export interface OrchestratorMcpServiceShape {
   ) => Effect.Effect<OrchestratorMcpCapabilitiesResult, OrchestratorMcpFailure>;
   readonly delegateTask: (
     scope: McpInvocationScope,
-    input: OrchestratorMcpDelegateTaskInput,
+    input: RemoteDelegation.DelegateTaskInput,
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
   readonly taskStatus: (
     scope: McpInvocationScope,
@@ -2440,9 +2441,10 @@ const make = Effect.gen(function* () {
     let coordinationOutcome: OrchestratorMcpDelegateTaskResult["coordinationOutcome"];
     if (
       parentRecords.thread.agentSelection?.id === AHRENA_AUTO_ID &&
-      parentRecords.thread.autoState &&
-      childControls.thread.agentSelection &&
-      childControls.thread.agentSelection.id !== AHRENA_AUTO_ID
+      autoTally(parentRecords.thread) &&
+      (childControls.thread.agentSelection
+        ? childControls.thread.agentSelection.id !== AHRENA_AUTO_ID
+        : task.noCanonicalFit !== undefined)
     ) {
       const autoParent = yield* loadCallerRecords(scope.thread.threadId, ["runs"]);
       const observingRun = ThreadManagementService.latestActiveRun({
@@ -3466,11 +3468,12 @@ const make = Effect.gen(function* () {
           "Ahrena Auto may only pick the machine and project (target.environmentId and target.projectId). Omit the other target fields.",
         );
       }
-      if (auto && (!input.agentSelection || !input.handoff)) {
-        return yield* failure(
-          "invalid_request",
-          "Ahrena Auto requires agentSelection and handoff.",
-        );
+      const delegationChoice = resolveDelegation({ ...input, auto });
+      if (delegationChoice.kind === "refused") {
+        return yield* failure("invalid_request", delegationChoice.reason);
+      }
+      if (auto && !input.handoff) {
+        return yield* failure("invalid_request", "Ahrena Auto requires a handoff.");
       }
       const placement =
         input.target === undefined && isHeavyTaskRole(input.role)
@@ -3687,6 +3690,7 @@ const make = Effect.gen(function* () {
               ...(input.role === undefined ? {} : { role: input.role }),
               ...(input.lane ? { lane: input.lane } : {}),
               ...(input.agentSelection ? { agentSelection: input.agentSelection } : {}),
+              ...(auto && input.noCanonicalFit ? { noCanonicalFit: input.noCanonicalFit } : {}),
               ...(input.handoff ? { handoff: input.handoff } : {}),
               ...(placement.fallback === undefined ? {} : { fallback: placement.fallback }),
               title,
