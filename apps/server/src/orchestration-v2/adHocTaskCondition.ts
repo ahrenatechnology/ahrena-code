@@ -1,6 +1,6 @@
 /**
- * The task records that carry a no-canonical-fit decision. The partial index of migration 167 and
- * the read in ProjectionStore must spell this predicate the same way for SQLite to use the index.
+ * The task records that carry a no-canonical-fit decision. The partial index over them and the read
+ * in ProjectionStore share this predicate: SQLite uses the index only when both spell it the same way.
  * The CASE keeps an unreadable payload from failing the index build.
  */
 export const AD_HOC_TASK_CONDITION =
