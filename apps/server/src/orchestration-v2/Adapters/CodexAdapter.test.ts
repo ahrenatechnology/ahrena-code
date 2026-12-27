@@ -37,6 +37,7 @@ import {
   ThreadId,
   TurnItemId,
   type ServerProviderModel,
+  FRAMEWORK_REVISION,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
@@ -8659,4 +8660,38 @@ it.effect("binds an Ahrena role to Codex turns with bounded application context"
       ),
     );
   }),
+);
+
+/** A sentence only Apollo's pinned source carries, so the role is its own instructions. */
+const APOLLO_BODY = "You are the backend executor. You take one backend plan and write it yourself";
+
+it.effect("#704/AC-9 Codex is given the selected agent's canonical instructions", () =>
+  Effect.gen(function* () {
+    const { thread, harness, controller } = yield* openCodexHarness();
+    const input = makeCodexTestTurnInput({
+      threadId: thread.threadId,
+      providerThread: thread.currentProviderThread(),
+      now: yield* DateTime.now,
+      attemptId: RunAttemptId.make("attempt-role"),
+      text: "Build the plan.",
+    });
+    yield* harness.session.startTurn({
+      ...input,
+      appThread: {
+        ...input.appThread,
+        agentSelection: { id: "ahrena-engineering-backend:apollo", revision: FRAMEWORK_REVISION },
+      },
+    });
+    const start = controller.requests().find((request) => request.method === "turn/start");
+    const { additionalContext } = start!.params as {
+      readonly additionalContext: Record<string, { readonly value: string }>;
+    };
+    const role = Object.entries(additionalContext)
+      .filter(([key]) => key.startsWith("ahrena_role_"))
+      .map(([, entry]) => entry.value)
+      .join("");
+    assert.include(role, `## Active Ahrena role: apollo`);
+    assert.include(role, FRAMEWORK_REVISION);
+    assert.include(role, APOLLO_BODY);
+  }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
 );

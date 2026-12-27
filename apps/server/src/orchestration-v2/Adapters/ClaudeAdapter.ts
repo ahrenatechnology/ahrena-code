@@ -18,6 +18,7 @@ import {
   isClaudeDetailCategory,
 } from "./claudeContextBreakdown.ts";
 import { cdBeforeGitDenialReason, findCdBeforeGit } from "./claudeCdGitGuard.ts";
+import { claudePushGateHooks } from "./claudePushGateGuard.ts";
 import { findGhApiUse, ghApiGuardApplies, ghApiGuardRules } from "./claudeGhApiGuard.ts";
 import {
   commandDescription,
@@ -3176,6 +3177,7 @@ export function makeClaudeQueryOptions(input: {
           }),
       PreToolUse: [
         { matcher: "Bash", hooks: [denyCdBeforeGit] },
+        ...claudePushGateHooks(input.environment),
         ...(ghGuard === undefined ? [] : [{ matcher: "Bash", hooks: [denyGhApiUse(ghGuard)] }]),
         ...(input.autoAnswerGuard === undefined
           ? []
@@ -3375,6 +3377,7 @@ export const CLAUDE_AHRENA_MCP_TOOL_NAMES: ReadonlyArray<string> = [
   "mcp__ahrena-code__ahrena_project_update",
   "mcp__ahrena-code__ahrena_terminal_read",
   "mcp__ahrena-code__ahrena_queue",
+  "mcp__ahrena-code__ahrena_review_round",
   "mcp__ahrena-code__ahrena_submit_output",
   "mcp__ahrena-code__ahrena_theme_read",
   "mcp__ahrena-code__ahrena_theme_set",

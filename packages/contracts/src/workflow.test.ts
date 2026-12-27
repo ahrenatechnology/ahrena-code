@@ -1,7 +1,9 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { WorkflowRun } from "./workflow.ts";
+import { WorkflowBuiltInDefinition, WorkflowRun } from "./workflow.ts";
+
+const encodeWorkflowBuiltInDefinition = Schema.encodeSync(WorkflowBuiltInDefinition);
 
 const stored = {
   runId: "run-1",
@@ -27,5 +29,20 @@ describe("WorkflowRun starter", () => {
     const starter = { startedBy: "Laptop", startedBySession: "session-laptop" };
     expect(decode({ ...stored, ...starter })).toMatchObject(starter);
     expect(decode(stored)).toEqual(stored);
+  });
+});
+
+describe("WorkflowBuiltInDefinition label", () => {
+  const builtIn = { name: "develop-issue", version: 1, payload: {} };
+  const labelled = { ...builtIn, label: "Desenvolver issue" };
+  const decode = Schema.decodeUnknownSync(WorkflowBuiltInDefinition);
+
+  it("#704/AC-1 decodes and encodes the name the screen shows", () => {
+    expect(decode(labelled)).toEqual(labelled);
+    expect(encodeWorkflowBuiltInDefinition(decode(labelled))).toEqual(labelled);
+  });
+
+  it("#704/AC-1 still decodes what a server without labels sends", () => {
+    expect(decode(builtIn)).toEqual(builtIn);
   });
 });

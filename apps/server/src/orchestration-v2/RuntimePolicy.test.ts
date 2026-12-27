@@ -28,6 +28,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import * as AgentPushGate from "./AgentPushGate.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
@@ -159,6 +160,7 @@ const layerWithPolicy = (
   options?: {
     readonly workspaceFolders?: Layer.Layer<WorkspaceFolders.WorkspaceFolders>;
     readonly agentEnvironment?: Layer.Layer<AgentSourceControlEnvironment.AgentSourceControlEnvironment>;
+    readonly pushGate?: Layer.Layer<AgentPushGate.AgentPushGate>;
     readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
     readonly trackedFolders?: ReadonlyArray<{ readonly name: string; readonly path: string }>;
   },
@@ -166,6 +168,7 @@ const layerWithPolicy = (
   RuntimePolicy.layerFromProjectStore.pipe(
     Layer.provide(ServerSettings.layerTest(options?.settings ?? {}, policy)),
     Layer.provide(options?.agentEnvironment ?? AgentSourceControlEnvironment.layerNone),
+    Layer.provide(options?.pushGate ?? AgentPushGate.layerNone),
     Layer.provide(options?.workspaceFolders ?? layerWorkspaceFoldersTest()),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
@@ -249,6 +252,23 @@ it.effect(
     }).pipe(Effect.provide(layerWithPolicy(undefined, { agentEnvironment })));
   },
 );
+
+it.effect("#835/AC-3 adds the push gate's variables to the agent's processes", () => {
+  const pushGate = Layer.succeed(
+    AgentPushGate.AgentPushGate,
+    AgentPushGate.AgentPushGate.of({
+      forCheckout: () => Effect.succeed({ AHRENA_PUSH_GATE_CHECK: Redacted.make("make check") }),
+    }),
+  );
+  return Effect.gen(function* () {
+    const policy = yield* RuntimePolicy.RuntimePolicyV2;
+    const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
+    const turn = yield* policy.resolve({ thread, modelSelection });
+    assert.deepStrictEqual(ProviderAdapter.runtimePolicyEnvironment(turn), {
+      AHRENA_PUSH_GATE_CHECK: "make check",
+    });
+  }).pipe(Effect.provide(layerWithPolicy(undefined, { pushGate })));
+});
 
 it.effect("leaves a provider instance's own GitHub token in charge of its agents", () =>
   Effect.gen(function* () {

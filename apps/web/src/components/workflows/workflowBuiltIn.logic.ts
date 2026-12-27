@@ -1,8 +1,10 @@
 /** The built-in workflows a person can start here; the others take lists the screen has no form for. */
-export type BuiltInStartForm = "deliver-issue" | "review-change";
+export type BuiltInStartForm = "develop-issue" | "review-change";
 
 export function startFormOf(workflow: string): BuiltInStartForm | null {
-  return workflow === "deliver-issue" || workflow === "review-change" ? workflow : null;
+  // The former name of develop-issue, which an older server still lists.
+  if (workflow === "deliver-issue") return "develop-issue";
+  return workflow === "develop-issue" || workflow === "review-change" ? workflow : null;
 }
 
 export interface StartFields {

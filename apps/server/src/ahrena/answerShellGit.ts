@@ -20,7 +20,14 @@ import {
 } from "./answerShellWords.ts";
 import { abbreviatesLongOption } from "./readOnlyShell.ts";
 
-const GIT_VALUED = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
+export const GIT_VALUED = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--config-env",
+]);
 
 const GIT_PLAIN = new Set(
   (
