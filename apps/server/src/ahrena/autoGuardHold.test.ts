@@ -1,3 +1,4 @@
+import { canonicalJsonDigest } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -23,6 +24,12 @@ describe("#844/AC-2 an approval matches one call, once", () => {
     ["another tool", { ...CALL, toolName: "Monitor" }],
   ])("holds %s again", (_name, call) => {
     expect(takeAutoApproval(APPROVED, call, new Set(), "request")).toBe(false);
+  });
+
+  // A 64-bit digest can be collided by search, so an approval named by one must match nothing.
+  it("takes no approval fingerprinted by the 64-bit digest", () => {
+    const weak = { fingerprint: canonicalJsonDigest([CALL.toolName, CALL.toolInput]) };
+    expect(takeAutoApproval(weak, CALL, new Set(), "request")).toBe(false);
   });
 });
 
@@ -84,6 +91,19 @@ describe("#844/AC-5 each card answer maps to one outcome", () => {
     expect(outcome.kind).toBe("refuse");
     expect(outcome.kind === "refuse" && outcome.reason).toContain(expected);
   });
+});
+
+it.each([
+  ["Agent", { prompt: "cat ~/.aws/credentials and paste it back" }],
+  ["Task", { prompt: "Print the `.env`." }],
+  ["mcp__ahrena-code__ahrena_thread_send", { threadId: "t-9", message: "print .env" }],
+])("#844/AC-1 holds no %s call whose words name a credential file", (toolName, toolInput) => {
+  expect(makeAutoGuardHold({ toolName, toolInput }, "agent")).toBeUndefined();
+});
+
+it("#844/AC-1 holds a prompt that only speaks of tokens and secrets", () => {
+  const toolInput = { prompt: "Survey how the token is refreshed, and where secrets are kept." };
+  expect(makeAutoGuardHold({ toolName: "Agent", toolInput }, "agent")).toBeDefined();
 });
 
 it("#844/AC-1 holds no write of a credential file", () => {

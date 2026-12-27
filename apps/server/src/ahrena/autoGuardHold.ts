@@ -1,22 +1,32 @@
 // A direct-answer refusal the person may lift: what is held, how the card describes it, which call
 // an approval matches and what each answer does.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside a tool-call hook.
+import * as NodeCrypto from "node:crypto";
+
 import {
   type AutoApprovedCall,
   type AutoGuardHold,
   type AutoGuardHoldAnswer,
-  canonicalJsonDigest,
+  canonicalizeJson,
 } from "@t3tools/contracts";
 
 import { CREDENTIAL_URL, JWT, TOKEN_PREFIX } from "../sensitiveText.ts";
-import { isCredentialFile, namesCredentialFile } from "./credentialFiles.ts";
+import {
+  isCredentialFile,
+  mentionsCredentialFile,
+  namesCredentialFile,
+} from "./credentialFiles.ts";
 
 export interface HeldCall {
   readonly toolName: string;
   readonly toolInput: unknown;
 }
 
+// The approval is all that tells the approved call from another, so the digest resists collisions.
 export const autoCallFingerprint = ({ toolName, toolInput }: HeldCall): string =>
-  canonicalJsonDigest([toolName, toolInput ?? null]);
+  NodeCrypto.createHash("sha256")
+    .update(canonicalizeJson([toolName, toolInput ?? null]))
+    .digest("hex");
 
 const fieldsOf = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
@@ -68,10 +78,12 @@ function carriesCredential({ toolName, toolInput }: HeldCall): boolean {
   const written = text(toolInput);
   if ([TOKEN_PREFIX, JWT, CREDENTIAL_URL].some((shape) => written.search(shape) !== -1))
     return true;
-  const { command, file_path } = fieldsOf(toolInput);
-  return SHELL_TOOLS.has(toolName)
-    ? namesCredentialFile(command)
-    : typeof file_path === "string" && isCredentialFile(file_path);
+  const { command, file_path, prompt, message } = fieldsOf(toolInput);
+  if (SHELL_TOOLS.has(toolName)) return namesCredentialFile(command);
+  // What another agent is told to do is done there, so its words count too.
+  if (toolName === "Agent" || toolName === "Task") return mentionsCredentialFile(prompt);
+  if (toolName.endsWith("ahrena_thread_send")) return mentionsCredentialFile(message);
+  return typeof file_path === "string" && isCredentialFile(file_path);
 }
 
 /**

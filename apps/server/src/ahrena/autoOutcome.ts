@@ -51,7 +51,7 @@ import {
 } from "../sensitiveText.ts";
 import { competenceKey } from "./adHocDelegation.ts";
 import { makeAutoGuardHold, takeAutoApproval } from "./autoGuardHold.ts";
-import { readsCredentialFile } from "./credentialFiles.ts";
+import { readsCredentialFile, toolReadsCredentialFile } from "./credentialFiles.ts";
 
 export const specialistTaskActive = (threadId: ThreadId): string =>
   `This specialist task is already active in ${threadId}. Continue it or reuse its original clientRequestId.`;
@@ -1302,9 +1302,11 @@ export function makeAutoAnswerGuard(
   return async (toolName, toolInput) => {
     if (privateCall(toolName, toolInput, shell)) return AUTO_ANSWER_REFUSAL;
     const shown = shownCall(toolName, toolInput);
+    // A credential is never read on a direct answer, asked for or approved.
     if (
-      SHELL_BUILTINS.has(shown.toolName) &&
-      readsCredentialFile(recordOf(shown.toolInput).command)
+      SHELL_BUILTINS.has(shown.toolName)
+        ? readsCredentialFile(recordOf(shown.toolInput).command)
+        : toolReadsCredentialFile(shown.toolName, shown.toolInput, shell)
     )
       return AUTO_ANSWER_REFUSAL;
     const call = judgeAnswerCall(toolName, toolInput, shell);
