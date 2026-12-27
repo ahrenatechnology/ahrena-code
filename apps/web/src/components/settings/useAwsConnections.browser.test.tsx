@@ -177,20 +177,23 @@ describe("useAwsConnections device-code countdown", () => {
 });
 
 describe("useAwsConnections session end", () => {
-  // A desktop that slept past the end still shows the session as valid until it is asked to look again.
-  it("asks the desktop to look again once when a valid session's end passes", async () => {
+  // The desktop looks at a stopped card only on its own slow tick, and after a sleep not until asked.
+  it("asks the desktop to look again once as the end nears, and once when it passes", async () => {
     using _timers = fakeTimers();
     vi.setSystemTime(Date.parse("2026-12-19T14:00:00.000Z"));
     using desktop = installDesktop(
       awsState({
-        sessions: [entry({ status: "valid", expiresAt: "2026-12-19T14:01:00.000Z" })],
+        sessions: [entry({ status: "valid", expiresAt: "2026-12-19T14:16:00.000Z" })],
       }),
     );
     await using mounted = await mount();
     await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(desktop.controlAws).not.toHaveBeenCalled();
     await act(() => vi.advanceTimersByTimeAsync(180_000));
     expect(desktop.controlAws).toHaveBeenCalledExactlyOnceWith({ action: "import" });
+    await act(() => vi.advanceTimersByTimeAsync(900_000));
+    expect(desktop.controlAws.mock.calls).toEqual([[{ action: "import" }], [{ action: "import" }]]);
   });
 });
 

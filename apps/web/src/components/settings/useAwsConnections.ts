@@ -1,4 +1,9 @@
-import type { DesktopAwsAction, DesktopAwsProblem, DesktopAwsState } from "@t3tools/contracts";
+import {
+  isAwsSessionExpiring,
+  type DesktopAwsAction,
+  type DesktopAwsProblem,
+  type DesktopAwsState,
+} from "@t3tools/contracts";
 import { msg, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -90,19 +95,20 @@ export function useAwsConnections(): {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The subscription is made once per mount; `accept` and `reportUnreachable` only call state setters and the toast manager.
   }, []);
 
-  // After a sleep the clock here passes an end before the desktop looks again, and it refuses a sign-in
-  // its view does not offer yet. Not `send`: a click meanwhile must not be dropped.
-  const reimportEnded = (atMs: number) => {
-    const ended = (published.current?.sessions ?? [])
-      .filter(
-        ({ status, expiresAt }) =>
-          status === "valid" && expiresAt !== null && Date.parse(expiresAt) <= atMs,
-      )
-      .map(({ id, expiresAt }) => `${id} ${expiresAt}`)
+  // The clock here reaches the warning window, or after a sleep the end, before the desktop looks
+  // again, and it refuses a sign-in its view does not offer yet. Not `send`: a click meanwhile must
+  // not be dropped.
+  const reimportEnding = (atMs: number) => {
+    const due = (published.current?.sessions ?? [])
+      .flatMap(({ id, status, expiresAt }) => {
+        if (status !== "valid" || expiresAt === null) return [];
+        if (Date.parse(expiresAt) <= atMs) return [`${id} ${expiresAt} ended`];
+        return isAwsSessionExpiring(expiresAt, atMs) ? [`${id} ${expiresAt} expiring`] : [];
+      })
       .filter((key) => !reimported.current.has(key));
     const bridge = window.desktopBridge;
-    if (ended.length === 0 || !bridge?.controlAws) return;
-    for (const key of ended) reimported.current.add(key);
+    if (due.length === 0 || !bridge?.controlAws) return;
+    for (const key of due) reimported.current.add(key);
     const initial = revision.current;
     void bridge.controlAws({ action: "import" }).then((value) => {
       if (revision.current === initial) accept(value);
@@ -116,12 +122,12 @@ export function useAwsConnections(): {
       () => {
         const atMs = Date.now();
         setNowMs(atMs);
-        reimportEnded(atMs);
+        reimportEnding(atMs);
       },
       codeOnScreen ? CODE_TICK_MS : SLOW_TICK_MS,
     );
     return () => clearInterval(timer);
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `reimportEnded` reads only refs and calls state setters; a new timer on every render would never fire.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `reimportEnding` reads only refs and calls state setters; a new timer on every render would never fire.
   }, [codeOnScreen]);
 
   /** Sends one action and keeps the answer. Resolves to the answer, or null when nothing was sent. */
