@@ -128,7 +128,7 @@ const TaskStatusTool = Tool.make("task_status", {
 
 const TaskCancelTool = Tool.make("task_cancel", {
   description:
-    "Stop one delegated task by `taskId`. Stops its running and queued turns, its delegates, and its PR watches, including later runs in its child thread. A finished task keeps its result.",
+    "Stop one delegated task by `taskId`. Stops its running and queued turns, delegates and PR watches, including later runs in its child thread. A finished task keeps its result.",
   parameters: OrchestratorMcpTaskCancelInput,
   success: OrchestratorMcpTaskCancelResult,
   failure: OrchestratorMcpFailure,
@@ -209,7 +209,7 @@ const ListScheduledTasksTool = Tool.make("list_scheduled_tasks", {
   .annotate(Tool.Idempotent, true);
 
 const DeleteScheduledTaskTool = Tool.make("delete_scheduled_task", {
-  description: "Delete a scheduled task now. To pause, use `schedule_task` with `enabled=false`.",
+  description: "Delete a scheduled task now. To pause: `schedule_task` with `enabled=false`.",
   parameters: OrchestratorMcpDeleteScheduledTaskInput,
   success: OrchestratorMcpDeleteScheduledTaskResult,
   failure: OrchestratorMcpFailure,
@@ -221,7 +221,7 @@ const DeleteScheduledTaskTool = Tool.make("delete_scheduled_task", {
 
 const RequestSecretTool = Tool.make("request_secret", {
   description:
-    'Ask for secrets in a private card, one value per single-line input; never combine values in one. Open it, don\'t offer it. Returns one-use `secretRef`, or `delivery: "file"` a file read only in its command, e.g. `adb pair <ip:port> "$(cat <file>)"`. Asked how: call now. Sign-in link: `url`. Pasted secret for child/script: `value`. Never from an old thread.',
+    'Ask for secrets in a private card, one value per single-line input, never combined. Open it, don\'t offer it. Returns one-use `secretRef`, or `delivery: "file"` a file read only in its command, e.g. `adb pair <ip:port> "$(cat <file>)"`. Asked how: call now. CLI code or setup page: `url`. Never for an expired login or dropped tunnel: reconnect card. Pasted secret for child/script: `value`. Never from an old thread.',
   parameters: OrchestratorMcpRequestSecretInput,
   success: OrchestratorMcpRequestSecretResult,
   failure: OrchestratorMcpFailure,
@@ -281,7 +281,7 @@ const ThreadReadTool = Tool.make("ahrena_thread_read", {
 
 const ThreadUpdateTool = Tool.make("ahrena_thread_update", {
   description:
-    "Rename a thread (`action:'rename'` with `title`), regenerate its title, or tag and untag it (`action:'update_tags'` with `tags:{add,remove}`). Omit `threadId` for this thread. Workspace and branch cannot change here.",
+    "Rename a thread (`action:'rename'` with `title`), regenerate its title, or tag and untag it (`action:'update_tags'` with `tags:{add,remove}`). Omit `threadId` for this thread. Workspace and branch can't change here.",
   // Keeps the input's action/field check, which rebuilding the struct would drop.
   parameters: ThreadMetadataMcpUpdateInput.mapFields(
     Struct.assign({ environmentId: OrchestratorMcpEnvironmentTarget }),
@@ -378,7 +378,7 @@ const EnvironmentLinksTool = Tool.make("ahrena_environment_links", {
 
 const EnvironmentLinkTool = Tool.make("ahrena_environment_link", {
   description:
-    "Ask the user to link another machine, in a card. For a machine the user names that is not linked. Pass `hint` from their words, `environmentId` when one names it (already linked: returns `linked`), `url` only when the user gave an address. Returns `pending`; the outcome arrives as a message in this thread. Do not wait, poll, or call it again to check. Never ask for a pairing code in chat.",
+    "Ask the user to link another machine, in a card. For a machine the user names that is not linked. Pass `hint` from their words, `environmentId` when one names it (already linked: returns `linked`), `url` only when the user gave an address. Returns `pending`; the outcome arrives here as a message. Don't wait, poll, or call it again to check. Never ask for a pairing code in chat.",
   parameters: OrchestratorMcpEnvironmentLinkInput,
   success: OrchestratorMcpEnvironmentLinkResult,
   failure: OrchestratorMcpFailure,
@@ -391,8 +391,7 @@ const EnvironmentLinkTool = Tool.make("ahrena_environment_link", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
 const EnvironmentUnlinkTool = Tool.make("ahrena_environment_unlink", {
-  description:
-    "Forget a linked environment. Its session on that machine ends too when the machine answers.",
+  description: "Forget a linked environment. Its session there ends too when the machine answers.",
   parameters: OrchestratorMcpEnvironmentUnlinkInput,
   success: OrchestratorMcpEnvironmentUnlinkResult,
   failure: OrchestratorMcpFailure,
@@ -406,7 +405,7 @@ const EnvironmentUnlinkTool = Tool.make("ahrena_environment_unlink", {
 
 const ChatGroupsListTool = Tool.make("ahrena_groups_list", {
   description:
-    "List the user's Ahrena chat groups and their member chat ids in this environment, including groups created in the sidebar. Use ahrena_thread_list/read for chat details. Groups synchronize through connected Ahrena clients; a disconnected machine can have an older snapshot.",
+    "List the user's Ahrena chat groups and their member chat ids in this environment, including groups created in the sidebar. Use ahrena_thread_list/read for chat details. Groups sync through connected Ahrena clients; a disconnected machine may have an older snapshot.",
   parameters: Schema.Struct({ groupId: Schema.optional(Schema.String) }),
   success: ChatGroupListResult,
   failure: OrchestratorMcpFailure,
@@ -423,7 +422,7 @@ const ChatGroupsListTool = Tool.make("ahrena_groups_list", {
 
 const ChatGroupsUpdateTool = Tool.make("ahrena_groups_update", {
   description:
-    "Organize Ahrena chats: create a group with a new unique groupId and name, rename/remove a listed group, or move this environment's threadIds into groupId (null ungroups). Group names and removal synchronize across the user's connected environments. Removing a group never deletes chats. Does not change account, provider, agent, history or execution. Full-access caller required. List groups first.",
+    "Organize Ahrena chats: create a group with a unique groupId and name, rename/remove a listed group, or move this environment's threadIds into groupId (null ungroups). Group names and removal sync across the user's connected environments. Removing a group never deletes chats. Does not change account, provider, agent, history or execution. Full-access caller required. List groups first.",
   parameters: Schema.Struct({ mutation: ChatGroupMcpMutation }),
   success: ChatGroupListResult,
   failure: OrchestratorMcpFailure,

@@ -11,6 +11,7 @@ import type {
   DesktopSsmPortView,
   DesktopSsmReason,
 } from "@t3tools/contracts";
+import { connectionFailureReason } from "@t3tools/shared/connectionFailure";
 import * as DateTime from "effect/DateTime";
 
 /**
@@ -18,23 +19,6 @@ import * as DateTime from "effect/DateTime";
  * (decision 0013 section 4): a pure function of what the app already knows. The process this app
  * owns and a probe of each forwarded local port stand where the Console reads the remote core.
  */
-
-/** The closed list of patterns searched in a failed start's own record, in order. */
-const LOG_PATTERNS: ReadonlyArray<readonly [RegExp, DesktopSsmReason]> = [
-  [/TargetNotConnected/, "ssm-agent-offline"],
-  [/Could not resolve hostname/, "host-unknown"],
-  [/Permission denied \(publickey/, "key-refused"],
-  [/Address already in use/, "port-busy"],
-  [/Token has expired|Error loading SSO Token/, "sso-expired"],
-  // What the person's own ProxyCommand script writes, in pt-BR, when its AWS login did not happen.
-  [/SSO expirado|login SSO nao concluido|SSO continua invalido/, "sso-expired"],
-  // What ssh writes when its ProxyCommand ends before the handshake.
-  [/kex_exchange_identification|Connection closed by UNKNOWN/, "proxy-command-failed"],
-];
-
-/** A line naming the proxy is a cause only beside ssh's own exit 255. */
-const PROXY_LINE = /ProxyCommand|proxy/i;
-const SSH_ERROR_EXIT = 255;
 
 /** At most this much of a run's record is searched: its last part, when it wrote more. */
 const MAX_REASON_BYTES = 2 * 1024 * 1024;
@@ -57,12 +41,7 @@ export function reasonFromBytes(
   maxBytes: number = MAX_REASON_BYTES,
 ): DesktopSsmReason {
   if (offset === null) return "exit-code";
-  const text = recordText(bytes, offset, maxBytes);
-  const known = LOG_PATTERNS.find(([pattern]) => pattern.test(text))?.[1];
-  if (known !== undefined) return known;
-  return exitCode === SSH_ERROR_EXIT && PROXY_LINE.test(text)
-    ? "proxy-command-failed"
-    : "exit-code";
+  return connectionFailureReason(recordText(bytes, offset, maxBytes), exitCode) ?? "exit-code";
 }
 
 const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|.)/g;

@@ -335,6 +335,7 @@ import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "../s
 import {
   type EnvironmentPresentation,
   useEnvironment,
+  useEnvironmentHttpBaseUrl,
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
   usePrimaryEnvironment,
@@ -485,6 +486,7 @@ import {
   type EnvironmentUnavailableState,
   useSystemComposerBanners,
 } from "./chat/useSystemComposerBanners";
+import { useThreadReconnect } from "./chat/useThreadReconnect";
 import { useDraftHeroLayoutTransition } from "./chat/useDraftHeroLayoutTransition";
 import { useLocalDispatchState } from "./chat/useLocalDispatchState";
 import { draftFanoutSelectionsAtom, draftSendState } from "./chat/chatViewSend";
@@ -1714,6 +1716,18 @@ export default function ChatView(props: ChatViewProps) {
     hasMultipleRegisteredEnvironments: environments.length > 1,
     automaticEnvironment,
     autoUpdateEnvironments,
+  });
+  const serverThreadReconnectEnvironmentId = serverThread?.environmentId ?? null;
+  const serverThreadReconnectHttpBaseUrl = useEnvironmentHttpBaseUrl(
+    serverThreadReconnectEnvironmentId,
+  );
+  const threadReconnectItems = useThreadReconnect({
+    environmentId: serverThreadReconnectEnvironmentId,
+    threadId: serverThread?.id ?? null,
+    rows: serverVisibleTurnItems,
+    httpBaseUrl: serverThreadReconnectHttpBaseUrl,
+    runtimeMode,
+    canOperate: canOperateThread,
   });
   const providerInstanceEntries = providerInstanceEntriesFor(
     providerStatuses,
@@ -3270,6 +3284,7 @@ export default function ChatView(props: ChatViewProps) {
         ...freshSessionItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
+        ...threadReconnectItems,
         ...handoffItems,
       ];
     }
@@ -3283,6 +3298,7 @@ export default function ChatView(props: ChatViewProps) {
       ...freshSessionItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
+      ...threadReconnectItems,
       ...handoffItems,
       branchMismatchBannerItem(
         {
