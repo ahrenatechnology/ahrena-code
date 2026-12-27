@@ -77,7 +77,10 @@ it("#704/AC-8 publishing a head again does not move its round, except after a re
 });
 
 it("#834/AC-3 a head already judged in the current budget is found with its verdict", () => {
-  const judged = [round("h1", 1, { verdict: "approve" }), round("h2", 2, { findings: [finding("blocking")] })];
+  const judged = [
+    round("h1", 1, { verdict: "approve" }),
+    round("h2", 2, { findings: [finding("blocking")] }),
+  ];
   assert.deepStrictEqual(verdictOn(record(judged), "h2"), {
     verdict: "request-changes",
     findings: [finding("blocking")],

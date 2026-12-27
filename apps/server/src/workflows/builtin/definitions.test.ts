@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1187,29 +1187,35 @@ const versionsOfAChange = Effect.gen(function* () {
   const path = yield* Path.Path;
   const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ahrena-versions-" });
   const git = (...args: ReadonlyArray<string>) =>
-    execFileSync(
+    NodeChildProcess.execFileSync(
       "git",
-      ["-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false"]
-        .concat(args),
+      [
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@localhost",
+        "-c",
+        "commit.gpgsign=false",
+      ].concat(args),
       { cwd: directory, encoding: "utf8" },
     ).trim();
   const write = (file: string, text: string) =>
     fileSystem.writeFileString(path.join(directory, file), text);
-  const commit = Effect.fnUntraced(function* (message: string) {
+  const commit = (message: string) => {
     git("add", "-A");
     git("commit", "--quiet", "-m", message);
     return git("rev-parse", "HEAD");
-  });
+  };
   git("init", "--quiet", "-b", "main");
   yield* write("a.ts", "one\n");
-  const base = yield* commit("base");
+  const base = commit("base");
   git("checkout", "--quiet", "-b", "feat/7");
   yield* write("a.ts", "one\ntwo\n");
-  const reviewed = yield* commit("add two");
+  const reviewed = commit("add two");
   // The base moves on a file the change does not touch.
   git("checkout", "--quiet", "main");
   yield* write("c.ts", "c\n");
-  const moved = yield* commit("add c");
+  const moved = commit("add c");
   git("checkout", "--quiet", "-b", "rebased", reviewed);
   git("rebase", "--quiet", "main");
   const rebased = git("rev-parse", "HEAD");
@@ -1219,13 +1225,13 @@ const versionsOfAChange = Effect.gen(function* () {
   // The base moves on the change's own line, and the conflict is resolved with other code.
   git("checkout", "--quiet", "-b", "conflicting", base);
   yield* write("a.ts", "ONE\n");
-  const conflicting = yield* commit("shout one");
+  const conflicting = commit("shout one");
   yield* write("a.ts", "ONE\ntwo, resolved\n");
-  const resolved = yield* commit("add two");
+  const resolved = commit("add two");
   // The change gets a new commit of its own.
   git("checkout", "--quiet", "-b", "fixed", reviewed);
   yield* write("d.ts", "d\n");
-  const fixed = yield* commit("add d");
+  const fixed = commit("add d");
   return { directory, base, reviewed, moved, rebased, merged, conflicting, resolved, fixed };
 });
 

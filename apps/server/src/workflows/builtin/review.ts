@@ -119,11 +119,7 @@ const narrowedTo = (since: SinceLast) =>
 export const review = Effect.fnUntraced(function* (at: string, target: ReviewTarget) {
   const { runId } = yield* RunContext;
   // A head that only moved onto its base keeps the last verdict, and spends no round.
-  const since = yield* step(
-    `${at}/compare`,
-    { returns: SinceLast },
-    sinceLast(target),
-  );
+  const since = yield* step(`${at}/compare`, { returns: SinceLast }, sinceLast(target));
   if (since.kind === "same" && reusable(since.from.verdict, target)) {
     const { verdict, findings } = since.from;
     return { verdict, findings, round: since.round } satisfies Review;

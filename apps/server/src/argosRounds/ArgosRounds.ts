@@ -210,7 +210,9 @@ const make = Effect.gen(function* () {
         const grant = yield* store.transact(key, (record): BudgetDecision<RoundGrant> => {
           const result = roundFor(withHeld(record, [...claims.values()]), headSha);
           const reviewed = verdictOn(record, headSha);
-          return { result: result.granted && reviewed !== undefined ? { ...result, reviewed } : result };
+          return {
+            result: result.granted && reviewed !== undefined ? { ...result, reviewed } : result,
+          };
         });
         // A head already judged is saved, so a claim on it holds no round.
         if (grant.granted && grant.reviewed === undefined && !claims.has(holder)) {

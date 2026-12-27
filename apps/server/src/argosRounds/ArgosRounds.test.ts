@@ -51,19 +51,21 @@ it.effect("#704/AC-8 three heads are rounds 1 to 3, and a head asked again is no
   }).pipe(Effect.provide(layer())),
 );
 
-it.effect("#834/AC-3 a claim on a head already judged returns its verdict and counts no round", () =>
-  Effect.gen(function* () {
-    const rounds = yield* ArgosRounds.ArgosRounds;
-    for (const n of [1, 2, 3]) yield* reviewed(n);
-    // The budget is spent, and a head it already judged still gets its verdict back.
-    const again = yield* rounds.claim({ ...head(2), source: "codex" });
-    assert.deepStrictEqual(again, {
-      granted: true,
-      round: 2,
-      reviewed: { verdict: "request-changes", findings: open },
-    });
-    assert.strictEqual((yield* rounds.status(key)).used, 3);
-  }).pipe(Effect.provide(layer())),
+it.effect(
+  "#834/AC-3 a claim on a head already judged returns its verdict and counts no round",
+  () =>
+    Effect.gen(function* () {
+      const rounds = yield* ArgosRounds.ArgosRounds;
+      for (const n of [1, 2, 3]) yield* reviewed(n);
+      // The budget is spent, and a head it already judged still gets its verdict back.
+      const again = yield* rounds.claim({ ...head(2), source: "codex" });
+      assert.deepStrictEqual(again, {
+        granted: true,
+        round: 2,
+        reviewed: { verdict: "request-changes", findings: open },
+      });
+      assert.strictEqual((yield* rounds.status(key)).used, 3);
+    }).pipe(Effect.provide(layer())),
 );
 
 it.effect("#834/AC-3 a head claimed but not yet published carries no verdict", () =>

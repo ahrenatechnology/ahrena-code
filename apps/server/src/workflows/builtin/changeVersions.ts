@@ -1,11 +1,10 @@
 // Two versions of one change, compared by git: whether a new head only moved onto its base.
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
-
-const run = promisify(execFile);
+import * as Stream from "effect/Stream";
 
 /** An interdiff larger than this is no narrower than the change: it is reviewed whole. */
 const MAX_INTERDIFF = 60_000;
@@ -25,7 +24,6 @@ class GitFailed extends Schema.TaggedError<GitFailed>()("GitFailed", {
 
 // A fixed identity and date make the squashed commits the same on every run, and git asks nobody.
 const environment = {
-  ...process.env,
   GIT_AUTHOR_NAME: "ahrena",
   GIT_AUTHOR_EMAIL: "ahrena@localhost",
   GIT_AUTHOR_DATE: "@0 +0000",
@@ -37,28 +35,36 @@ const environment = {
 
 const gitIn =
   (cwd: string) =>
-  (...args: ReadonlyArray<string>): Effect.Effect<string, GitFailed> =>
-    Effect.tryPromise({
-      try: (signal) =>
-        run("git", [...args], {
+  (...args: ReadonlyArray<string>): Effect.Effect<string, GitFailed> => {
+    const command = args[0] ?? "";
+    return Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const child = yield* spawner.spawn(
+        ChildProcess.make("git", [...args], {
           cwd,
           env: environment,
-          signal,
-          timeout: 60_000,
-          maxBuffer: 16 * 1024 * 1024,
-          encoding: "utf8",
+          extendEnv: true,
+          stdin: "ignore",
+          stdout: "pipe",
+          stderr: "ignore",
         }),
-      catch: (cause) =>
-        new GitFailed({
-          command: args[0] ?? "",
-          exitCode:
-            typeof cause === "object" && cause !== null && "code" in cause
-              ? typeof cause.code === "number"
-                ? cause.code
-                : null
-              : null,
-        }),
-    }).pipe(Effect.map(({ stdout }) => stdout.trim()));
+      );
+      const [stdout, exitCode] = yield* Effect.all(
+        [child.stdout.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
+        { concurrency: 2 },
+      );
+      if (exitCode !== 0) return yield* new GitFailed({ command, exitCode });
+      return stdout.trim();
+    }).pipe(
+      Effect.scoped,
+      Effect.timeout("60 seconds"),
+      Effect.catchTags({
+        PlatformError: () => Effect.fail(new GitFailed({ command, exitCode: null })),
+        TimeoutError: () => Effect.fail(new GitFailed({ command, exitCode: null })),
+      }),
+      Effect.provide(NodeServices.layer),
+    );
+  };
 
 /** The marks `git range-diff` gives each pair of commits: `=`, `!`, `<` or `>`. */
 const marksOf = (rangeDiff: string): ReadonlyArray<string> =>
@@ -92,7 +98,8 @@ const versionsOf = Effect.fnUntraced(function* (
   const marks = marksOf(interdiff);
   if (marks.length === 1 && marks[0] === "=") return { kind: "same" } satisfies Versions;
   const count = (range: string) => git("rev-list", "--count", "--no-merges", range);
-  const sameCommits = (yield* count(`${before}..${previous}`)) === (yield* count(`${after}..${head}`));
+  const sameCommits =
+    (yield* count(`${before}..${previous}`)) === (yield* count(`${after}..${head}`));
   const resolvedOnly =
     before !== after && sameCommits && marks.includes("!") && interdiff.length <= MAX_INTERDIFF;
   return resolvedOnly
