@@ -5,6 +5,10 @@ on:
   push:
     branches:
       - main
+  # The merge queue tests each entry on top of current main before it lands
+  # (#836). Inert until the main ruleset requires the queue.
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
