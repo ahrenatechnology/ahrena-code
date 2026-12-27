@@ -63,6 +63,8 @@ export interface SessionFixtureOptions extends ProfilesFixtureOptions {
   readonly helperStatus?: DesktopVpnHelperStatus;
   /** The browser sign-in; by default one that is never available. */
   readonly federated?: VpnPorts.VpnFederatedSignIn["Service"];
+  /** The addresses on the tunnel interfaces; none by default. */
+  readonly addresses?: ReadonlySet<string>;
 }
 
 export interface SessionFixture extends ProfilesFixture {
@@ -95,7 +97,7 @@ export function makeSessionFixture(
       memory,
       profiles,
       helper: fake.helper,
-      probe: { addresses: Effect.succeed(new Set<string>()) },
+      probe: { addresses: Effect.succeed(options.addresses ?? new Set<string>()) },
       federated: options.federated ?? {
         run: () => Effect.fail(new VpnPorts.VpnFederatedSignInError({ reason: "unavailable" })),
       },

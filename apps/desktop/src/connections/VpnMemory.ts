@@ -36,6 +36,8 @@ export interface VpnMemory {
    * Cleared only when a stop gets `ok` or `not_running` from the helper. A refused `start` marks nothing.
    */
   engineMayRun: string | null;
+  /** A live engine found after a restart with no profile to show it on: any Connect or Disconnect stops it. */
+  strayEngine: boolean;
   helper: DesktopVpnHelperStatus;
   importRefusal: DesktopVpnImportRefusal | null;
   problem: DesktopVpnProblem | null;
@@ -48,6 +50,7 @@ export const makeMemory = (): VpnMemory => ({
   connections: new Map(),
   session: null,
   engineMayRun: null,
+  strayEngine: false,
   helper: "unknown",
   importRefusal: null,
   problem: null,

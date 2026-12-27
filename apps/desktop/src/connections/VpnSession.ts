@@ -18,7 +18,7 @@ import type { VpnMemory, VpnSessionRecord } from "./VpnMemory.ts";
 import type { VpnConfirmations } from "./VpnProfileDialogs.ts";
 import { inspectProfile } from "./VpnProfileImport.ts";
 import type { VpnProfiles } from "./VpnProfiles.ts";
-import type { VpnStoredProfile } from "./VpnProfileStore.ts";
+import type { VpnStoredDocument, VpnStoredProfile } from "./VpnProfileStore.ts";
 import {
   VpnFederatedSignInError,
   type VpnFederatedSignIn,
@@ -29,6 +29,22 @@ import {
 
 const DISCONNECTED: DesktopVpnConnection = { phase: "disconnected" };
 const POLL_INTERVAL = "1 second";
+const LIVE_STATES: ReadonlySet<HelperStatusReport["state"]> = new Set([
+  "starting",
+  "connecting",
+  "awaiting_input",
+  "connected",
+  "stopping",
+]);
+
+// The profile a live engine found after a restart belongs to: the one recorded at its start, or
+// the only profile there is. Otherwise there is no profile it can be shown on.
+const ownerOf = (document: VpnStoredDocument | null): string | null => {
+  const all = document?.profiles ?? [];
+  const recorded = all.find((profile) => profile.id === document?.activeProfileId);
+  if (recorded !== undefined) return recorded.id;
+  return all.length === 1 ? (all[0]?.id ?? null) : null;
+};
 
 const SIGN_IN_REASONS: Record<VpnFederatedSignInFailure, DesktopVpnReason> = {
   unavailable: "federated_unavailable",
@@ -83,8 +99,14 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       (outcome.success.type === "error" && outcome.success.code === "not_running"));
   const stopEngine = Effect.fn("VpnSession.stopEngine")(function* (id: string) {
     const outcome = yield* send({ type: "stop" });
-    if (!engineStopped(outcome)) memory.engineMayRun = id;
-    else if (memory.engineMayRun === id) memory.engineMayRun = null;
+    if (!engineStopped(outcome)) {
+      memory.engineMayRun = id;
+      yield* profiles.markActive(id);
+      return outcome;
+    }
+    if (memory.engineMayRun === id) memory.engineMayRun = null;
+    memory.strayEngine = false;
+    yield* profiles.markActive(null);
     return outcome;
   });
 
@@ -134,6 +156,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     const browser = memory.session?.browser ?? null;
     const wasUp = memory.session?.wasUp ?? false;
     memory.session = null;
+    if (memory.engineMayRun !== id) yield* profiles.markActive(null);
     setConnection(
       id,
       connection.phase === "error" && wasUp ? { ...connection, dropped: true } : connection,
@@ -289,9 +312,40 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       yield* startBrowser(session, report.prompt?.challenge ?? null);
   });
 
+  // A session this app did not start in this run, such as one left by the app before a restart:
+  // the helper still runs it, so it is followed and stopped like one started here.
+  // Typed by hand: it starts the polling loop, which calls back into it through the poll.
+  const reattach: () => Effect.Effect<void> = Effect.fn("VpnSession.reattach")(function* () {
+    const outcome = yield* send({ type: "status" });
+    if (outcome._tag === "Failure" || outcome.success.type !== "status") return;
+    const report = outcome.success;
+    if (!LIVE_STATES.has(report.state)) {
+      memory.strayEngine = false;
+      if (memory.engineMayRun === null) yield* profiles.markActive(null);
+      return;
+    }
+    const owner = ownerOf(yield* profiles.load);
+    memory.strayEngine = owner === null;
+    if (owner === null) return;
+    // The tunnel is already up: its address is the only one there, or it cannot be told apart.
+    const addresses = yield* probe.addresses;
+    const session: VpnSessionRecord = {
+      profileId: owner,
+      before: addresses.size === 1 ? new Set() : addresses,
+      promptAnswered: false,
+      signedIn: false,
+      browser: null,
+      wasUp: false,
+      droppedAt: null,
+    };
+    memory.session = session;
+    yield* applyReport(session, report);
+    if (memory.session === session) yield* startPolling;
+  });
+
   const pollOnce = Effect.fn("VpnSession.poll")(function* () {
     const session = memory.session;
-    if (session === null) return;
+    if (session === null) return yield* reattach();
     const outcome = yield* send({ type: "status" });
     if (outcome._tag === "Failure") {
       yield* stopEngine(session.profileId);
@@ -361,6 +415,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     // An engine this app left running is stopped first; the helper stops it asynchronously, so the
     // start can still answer busy, and the next try finds it gone.
     if (memory.engineMayRun !== null) yield* stopEngine(memory.engineMayRun);
+    else if (memory.strayEngine) yield* stopEngine(id);
     const before = yield* probe.addresses;
     const outcome = yield* send({ type: "start", profile: profile.profile });
     if (outcome._tag === "Failure") {
@@ -372,6 +427,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       else yield* onHelperError(id, outcome.success);
       return;
     }
+    yield* profiles.markActive(id);
     memory.session = {
       profileId: id,
       before,
@@ -388,7 +444,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
   const disconnect = Effect.fn("VpnSession.disconnect")(function* (id: string) {
     const session = memory.session;
     if (session === null || session.profileId !== id) {
-      if (memory.engineMayRun === id) {
+      if (memory.engineMayRun === id || memory.strayEngine) {
         const stopped = yield* stopEngine(id);
         if (engineStopped(stopped) && connectionOf(id).phase === "error") {
           setConnection(id, DISCONNECTED);
