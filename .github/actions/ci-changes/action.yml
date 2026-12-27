@@ -27,6 +27,7 @@ runs:
       env:
         EVENT_NAME: ${{ github.event_name }}
         BEFORE_SHA: ${{ github.event.before }}
+        MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
       run: |
         set -uo pipefail
 
@@ -46,6 +47,13 @@ runs:
           # A pull request checks out GitHub's merge commit with fetch-depth: 2,
           # so its first parent is the base branch and the diff is the PR's change.
           base=HEAD^1
+          mode=()
+        elif [[ "$EVENT_NAME" == merge_group ]]; then
+          # A merge group's head holds main plus every entry queued up to this
+          # one; diffing against its base selects the jobs the whole group needs.
+          base=$MERGE_GROUP_BASE_SHA
+          git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$base" \
+            || fail_open "Could not fetch ${base}."
           mode=()
         else
           base=$BEFORE_SHA

@@ -114,6 +114,16 @@ export const ProviderAuthRespondInput = Schema.Struct({
 });
 export type ProviderAuthRespondInput = typeof ProviderAuthRespondInput.Type;
 
+/** Why a sign-in failed, for clients that word the failure themselves. */
+export const ProviderSetupFailureReason = Schema.Literals(["deviceCodeDisabled"]);
+export type ProviderSetupFailureReason = typeof ProviderSetupFailureReason.Type;
+
+const ProviderSetupFailure = Schema.Struct({
+  reason: ProviderSetupFailureReason,
+  /** The `ProviderAuthMethod.id` that still works. */
+  alternativeMethodId: Schema.optionalKey(SetupOperationId),
+});
+
 export const ProviderAuthState = Schema.Struct({
   instanceId: ProviderInstanceId,
   phase: Schema.Literals([
@@ -135,6 +145,8 @@ export const ProviderAuthState = Schema.Struct({
   ),
   interaction: ForwardCompatibleOptional(Schema.NullOr(ProviderAuthInteraction)),
   credentialOwner: ForwardCompatibleOptional(Schema.Literals(["provider", "t3"])),
+  // Set only with `phase: "failed"`; a reason this client does not know is dropped.
+  failure: ForwardCompatibleOptional(ProviderSetupFailure),
 });
 export type ProviderAuthState = typeof ProviderAuthState.Type;
 
@@ -190,6 +202,8 @@ export class ProviderSetupError extends Schema.TaggedError<ProviderSetupError>()
     operation: Schema.String,
     detail: Schema.String,
     cause: Schema.optional(Schema.Defect()),
+    reason: Schema.optionalKey(ProviderSetupFailureReason),
+    alternativeMethodId: Schema.optionalKey(SetupOperationId),
   },
 ) {
   override get message(): string {

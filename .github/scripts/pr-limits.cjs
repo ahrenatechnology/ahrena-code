@@ -13,6 +13,9 @@ const MAX_RECHECKS_PER_RUN = 150;
 const WRITE_PAUSE_MS = 1_000;
 // Measured here: about two and a half minutes until every open PR has an answer.
 const MERGEABLE_WAIT_MS = 150_000;
+// The open PR limit runs hourly. GitHub can start a scheduled run late or skip one, so each run
+// looks back over three hours; a PR it already closed is no longer open and is not read again.
+const OPEN_LIMIT_LOOKBACK_MS = 3 * HOUR_MS;
 const READ_ATTEMPTS = 4;
 const READ_RETRY_MS = 5_000;
 // GitHub stamps a label event and the PR's updatedAt a second or two apart.
@@ -64,6 +67,26 @@ const AUTHOR_OPEN_PRS_QUERY = `
   query ($q: String!) {
     search(query: $q, type: ISSUE, first: 50) {
       nodes { ... on PullRequest { number } }
+    }
+  }`;
+
+// Open PRs that moved inside the window. Opening and reopening both move updatedAt, so this finds
+// every PR that was opened or reopened since, among others the check then skips.
+const RECENT_OPEN_PRS_QUERY = `
+  query ($q: String!, $cursor: String) {
+    search(query: $q, type: ISSUE, first: 50, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        ... on PullRequest {
+          number
+          createdAt
+          author { __typename login }
+          labels(first: 100) { nodes { name } }
+          timelineItems(itemTypes: [REOPENED_EVENT], last: 1) {
+            nodes { ... on ReopenedEvent { createdAt actor { login } } }
+          }
+        }
+      }
     }
   }`;
 
@@ -279,12 +302,70 @@ async function sweep({ github, context, core, dryRun }) {
   return count;
 }
 
-async function enforceOpenLimit({ github, context, core, dryRun }) {
-  const pr = context.payload.pull_request;
-  const author = pr.user.login;
+// What opened a PR inside the window: its latest reopen if that falls inside, otherwise its
+// creation. The reopen's actor stands in for the event's sender. Null when neither is recent.
+function openLimitEvent(node, since) {
+  const reopen = node.timelineItems?.nodes?.at(-1);
+  if (reopen && Date.parse(reopen.createdAt) >= since) {
+    return { reopened: true, sender: reopen.actor?.login ?? "" };
+  }
+  if (Date.parse(node.createdAt) >= since) {
+    return { reopened: false, sender: node.author?.login ?? "" };
+  }
+  return null;
+}
+
+// The open PR limit, applied to each PR opened or reopened in the last few hours. It runs on a
+// schedule rather than on the PR's own event: pull_request_target is blocked on this public
+// repository, and a pull_request run waits for approval for a first-time contributor.
+async function sweepOpenLimit({
+  github,
+  context,
+  core,
+  dryRun,
+  now = Date.now(),
+  lookbackMs = OPEN_LIMIT_LOOKBACK_MS,
+}) {
+  const since = now - lookbackMs;
+  // Search takes whole seconds.
+  const from = new Date(since).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const q = `repo:${context.repo.owner}/${context.repo.repo} is:pr is:open updated:>=${from} sort:created-asc`;
+  const nodes = [];
+  for (let cursor = null; ;) {
+    const { search } = await read(github, RECENT_OPEN_PRS_QUERY, { q, cursor });
+    nodes.push(...search.nodes);
+    if (!search.pageInfo.hasNextPage) break;
+    cursor = search.pageInfo.endCursor;
+  }
+  let checked = 0;
+  for (const node of nodes) {
+    if (!node.number || !node.author) continue;
+    const event = openLimitEvent(node, since);
+    if (!event) continue;
+    checked += 1;
+    await checkOpenLimit({
+      github,
+      context,
+      core,
+      dryRun,
+      pr: {
+        number: node.number,
+        author: node.author.login,
+        bot: node.author.__typename === "Bot",
+        labels: node.labels.nodes.map((label) => label.name),
+      },
+      ...event,
+    });
+  }
+  core.info(`${dryRun ? "Dry run. " : ""}${checked} PRs opened or reopened since ${from}.`);
+  return checked;
+}
+
+async function checkOpenLimit({ github, context, core, dryRun, pr, reopened, sender }) {
+  const { author } = pr;
   // Who is trusted is decided here rather than by the vouch action, which reports its own failed
   // lookups as "not vouched". Every read below throws on failure, and a throw closes nothing.
-  if (pr.user.type === "Bot") return;
+  if (pr.bot) return;
   if (parseExemptions(fs.readFileSync(EXEMPTIONS_PATH, "utf8")).has(author.toLowerCase())) return;
   const { vouched, denounced } = parseVouchList(fs.readFileSync(VOUCHED_PATH, "utf8"));
   if (vouched.has(author.toLowerCase())) return;
@@ -293,10 +374,9 @@ async function enforceOpenLimit({ github, context, core, dryRun }) {
     username: author,
   });
   if (WRITE_PERMISSIONS.has(access.permission)) return;
-  if (pr.labels.some((label) => label.name === KEEP_OPEN_LABEL)) return;
+  if (pr.labels.includes(KEEP_OPEN_LABEL)) return;
   // Someone else reopening a PR is a maintainer overriding the limit.
-  const reopened = context.payload.action === "reopened";
-  if (reopened && context.payload.sender.login.toLowerCase() !== author.toLowerCase()) return;
+  if (reopened && sender.toLowerCase() !== author.toLowerCase()) return;
 
   if (denounced.has(author.toLowerCase())) {
     if (dryRun) {
@@ -341,4 +421,4 @@ async function enforceOpenLimit({ github, context, core, dryRun }) {
   core.info(`PR #${pr.number}: closed, ${author} has ${others} other open PRs.`);
 }
 
-module.exports = { decide, enforceOpenLimit, parseExemptions, sweep };
+module.exports = { checkOpenLimit, decide, openLimitEvent, parseExemptions, sweep, sweepOpenLimit };

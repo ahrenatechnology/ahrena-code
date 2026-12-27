@@ -246,6 +246,7 @@ const make = Effect.gen(function* () {
           interactionMode: input.launch?.interactionMode ?? "default",
           workspaceStrategy: input.launch?.workspace ?? { type: "root" },
           initialMessage: { messageId, text: input.prompt, attachments: [], ...outputSchema },
+          ...(input.launch?.agent === undefined ? {} : { agentSelection: input.launch.agent }),
           createdBy: "system",
           creationSource: "server",
           workflowRun: { environmentId: here, ...input.origin },

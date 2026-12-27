@@ -10,16 +10,18 @@ import {
   buildStack,
   confirmNoScreenChanges,
   type Delivery,
-  type Layer,
+  inStackOrder,
   landStack,
   OpenedLayer,
+  type Unit,
 } from "./delivery.ts";
-import { buildGraph, deliverIssueGraph, reviewChangeGraph } from "./graphs.ts";
+import { buildGraph, developIssueGraph, reviewChangeGraph } from "./graphs.ts";
 import {
   BACKEND,
+  builderOf,
+  checkPlannedUnit,
   DATA,
   FRONTEND,
-  inFrameworkOrder,
   LAYER_KINDS,
   type LayerKind,
 } from "./layers.ts";
@@ -27,11 +29,13 @@ import {
   ANSWER_WITHIN,
   askReviewQuestion,
   escalate,
+  escalateRefusal,
   HeadSha,
   listed,
-  MAX_ROUNDS,
   publishVerdict,
+  Repository,
   review,
+  reviewAttempts,
   RULES,
   WebAddress,
 } from "./review.ts";
@@ -60,6 +64,7 @@ const buildFlow = <const Kinds extends ReadonlyArray<LayerKind>>(
   lead: string,
 ) => ({
   graph: buildGraph(name, kinds),
+  label,
   ...workflow(
     name,
     {
@@ -82,17 +87,19 @@ const buildFlow = <const Kinds extends ReadonlyArray<LayerKind>>(
     },
     Effect.fnUntraced(function* (payload) {
       const base = payload.base ?? "main";
-      const layers: ReadonlyArray<Layer> = inFrameworkOrder(payload.layers);
-      yield* title(`${label}: ${layers.map((layer) => issueName(layer.issue)).join(", ")}`);
-      yield* confirmNoScreenChanges(layers);
+      const units = inStackOrder(
+        payload.layers.map(({ layer, issue }) => ({ layers: [layer], issue })),
+      );
+      yield* title(`${label}: ${units.map((unit) => issueName(unit.issue)).join(", ")}`);
+      yield* confirmNoScreenChanges(units);
       const scope = yield* agent("scope", {
         project: payload.project,
         workspace: newWorktree(base),
         returns: Scope,
-        brief: `Prepare a build of these layers, in this order:\n${layers.map((layer) => `- ${layer.layer}: ${layer.issue}`).join("\n")}\n\nRead the component map and the code graph with \`ahrena-engineering-fundamentals:reading-the-component-map\` and \`ahrena-engineering-fundamentals:querying-the-code-graph\`. Then ${lead} Write no file. Return the absolute path of the worktree you are in, and as \`context\` what each builder needs: that text, the project's words, folders and test tools, and why each layer not listed is skipped.\n\n${RULES}`,
+        brief: `Prepare a build of these layers, in this order:\n${units.map((unit) => `- ${unit.layer}: ${unit.issue}`).join("\n")}\n\nRead the component map and the code graph with \`ahrena-engineering-fundamentals:reading-the-component-map\` and \`ahrena-engineering-fundamentals:querying-the-code-graph\`. Then ${lead} Write no file. Return the absolute path of the worktree you are in, and as \`context\` what each builder needs: that text, the project's words, folders and test tools, and why each layer not listed is skipped.\n\n${RULES}`,
       });
       const delivery = { project: payload.project, base, ...scope.value };
-      const opened = yield* buildStack(delivery, layers);
+      const opened = yield* buildStack(delivery, units);
       return { pullRequests: opened.map((layer) => layer.opened) };
     }),
   ),
@@ -100,25 +107,27 @@ const buildFlow = <const Kinds extends ReadonlyArray<LayerKind>>(
 
 const Issue = Schema.Struct({ url: WebAddress, title: Schema.String });
 const Kind = Schema.Literals(LAYER_KINDS);
-const PlannedLayer = Schema.Struct({
+const PlannedUnit = Schema.Struct({
   title: Schema.String.annotate({ description: "In Brazilian Portuguese: a person approves it." }),
   scope: Schema.String,
-  layer: Schema.NullOr(Kind).annotate({
-    description: "Null when the route table does not decide it.",
+  layers: Schema.Array(Kind).annotate({
+    description: "The layers of one clade it builds. Empty when the route table does not decide.",
   }),
   candidates: Schema.Array(Kind).annotate({
-    description: "For an undecided layer, what it could be. Otherwise empty.",
+    description: "For an undecided unit, the layer it could be. Otherwise empty.",
   }),
   recommendation: Schema.String,
+  verification: Schema.String.annotate({ description: "How to tell the unit is done." }),
+  files: Schema.Array(Schema.String).annotate({ description: "The paths it expects to touch." }),
 });
 const Plan = Schema.Struct({
   ...Scope.fields,
-  layers: Schema.Array(PlannedLayer).check(Schema.isMinLength(1)),
+  units: Schema.Array(PlannedUnit).check(Schema.isMinLength(1)),
 });
 
-/** What the plan says a layer is, or what a person says when the plan could not. */
-const routeLayer = Effect.fnUntraced(function* (at: number, planned: typeof PlannedLayer.Type) {
-  if (planned.layer !== null) return planned.layer;
+/** What the plan says a unit's layers are, or what a person says when the plan could not. */
+const routeUnit = Effect.fnUntraced(function* (at: number, planned: typeof PlannedUnit.Type) {
+  if (planned.layers.length > 0) return planned.layers;
   const candidates = planned.candidates.length === 0 ? LAYER_KINDS : planned.candidates;
   const answer = yield* ask(`route/${at}`, {
     kind: "route",
@@ -129,11 +138,24 @@ const routeLayer = Effect.fnUntraced(function* (at: number, planned: typeof Plan
   if (Option.isNone(answer) || answer.value.choice === "Parar") {
     return yield* stop(`Camada "${planned.title}" sem responsável`);
   }
-  return answer.value.choice;
+  return [answer.value.choice];
 });
 
-const deliverIssue = workflow(
-  "deliver-issue",
+/** Stop the run on a unit no one builder can take, or that cannot be told done. */
+const checkUnit = Effect.fnUntraced(function* (unit: Unit & { readonly title: string }) {
+  const check = checkPlannedUnit({
+    layers: unit.layers,
+    verification: unit.verification ?? "",
+  });
+  if (!check.accepted) return yield* stop(`Unidade "${unit.title}": ${check.reason}`);
+  // Only the wireframe has its own builder inside a clade, and its own approval.
+  if (new Set(unit.layers.map(builderOf)).size > 1) {
+    return yield* stop(`Unidade "${unit.title}": o wireframe é uma unidade própria.`);
+  }
+});
+
+const developIssue = workflow(
+  "develop-issue",
   {
     version: 1,
     payload: Schema.Struct({
@@ -157,22 +179,24 @@ const deliverIssue = workflow(
       brief: `Find the issue that owns this work, or open it, with the \`ahrena-contributing:opening-issues\` skill. When the request already is an issue's address, only read it.\n\nRequest: ${request}\n\n${RULES}`,
     })).value;
     yield* subject(issue.url);
-    yield* title(`Entregar ${issueName(issue.url)}: ${issue.title}`);
+    yield* title(`Desenvolver ${issueName(issue.url)}: ${issue.title}`);
     const plan = (yield* agent("plan", {
       project,
       workspace: newWorktree(base),
       returns: Plan,
-      brief: `Plan ${issue.url} into layers, lowest first, as steps 3 to 5 of \`ahrena-engineering-development:orchestrating-development\` say: read the component map, split the work so each layer is one pull request of one owner, order the layers by what depends on what, and route each with the \`ahrena-engineering-development:routing-concern\` skill. Leave a route the table does not decide undecided, with its candidates and your recommendation. Create nothing and write no file: a person confirms the plan first. Return the absolute path of the worktree you are in, and as \`context\` the behaviour to reach and the project's words, folders and test tools.\n\n${RULES}`,
+      brief: `Plan ${issue.url} into units, lowest first, as steps 3 to 5 of \`ahrena-engineering-development:orchestrating-development\` say: read the component map, and split the work so each unit is one pull request of one owner. A unit's layers belong to one clade (frontend, backend, database for \`oltp\`, data), and a wireframe is a unit of its own. Order the units by what depends on what, and route each with the \`ahrena-engineering-development:routing-concern\` skill. Leave a route the table does not decide without layers, with its candidates and your recommendation. Give each unit how to verify it is done and the paths it expects to touch. Create nothing and write no file: a person confirms the plan first. Return the absolute path of the worktree you are in, and as \`context\` the behaviour to reach and the project's words, folders and test tools.\n\n${RULES}`,
     })).value;
-    const routed: Array<Omit<Layer, "issue"> & { title: string; scope: string }> = [];
-    for (const [at, planned] of plan.layers.entries()) {
-      const layer = yield* routeLayer(at + 1, planned);
-      routed.push({ title: planned.title, scope: planned.scope, layer });
+    const routed: Array<Omit<Unit, "issue"> & { title: string; scope: string }> = [];
+    for (const [at, planned] of plan.units.entries()) {
+      const { title, scope, verification, files } = planned;
+      const layers = yield* routeUnit(at + 1, planned);
+      routed.push({ title, scope, verification, files, layers });
     }
-    const layers = inFrameworkOrder(routed);
+    for (const unit of routed) yield* checkUnit({ ...unit, issue: issue.url });
+    const units = inStackOrder(routed.map((unit) => ({ ...unit, issue: issue.url })));
     const issues =
-      layers.length === 1 ? [issue.url] : yield* confirmPlan(project, plan, issue.url, layers);
-    const stack = layers.map((layer, at) => ({ ...layer, issue: issues[at] ?? issue.url }));
+      units.length === 1 ? [issue.url] : yield* confirmPlan(project, plan, issue.url, units);
+    const stack = units.map((unit, at) => ({ ...unit, issue: issues[at] ?? issue.url }));
     yield* confirmNoScreenChanges(stack);
     const delivery = {
       project,
@@ -186,14 +210,20 @@ const deliverIssue = workflow(
   }),
 );
 
-/** Ask a person for the plan, and only then make one issue per layer, in the plan's order. */
+/** Ask a person for the plan, and only then make one issue per unit, in the plan's order. */
 const confirmPlan = Effect.fnUntraced(function* (
   project: string,
   plan: Pick<typeof Plan.Type, "worktreePath">,
   issue: string,
-  layers: ReadonlyArray<{ readonly title: string; readonly layer: LayerKind; scope: string }>,
+  units: ReadonlyArray<{
+    readonly title: string;
+    readonly scope: string;
+    readonly layers: ReadonlyArray<LayerKind>;
+  }>,
 ) {
-  const lines = layers.map((layer, at) => `${at + 1}. ${layer.title} (${layer.layer})`).join("\n");
+  const lines = units
+    .map((unit, at) => `${at + 1}. ${unit.title} (${unit.layers.join(", ")})`)
+    .join("\n");
   const answer = yield* ask("plan-approval", {
     kind: "plan",
     title: `Aprovar este plano?\n${lines}`,
@@ -209,16 +239,18 @@ const confirmPlan = Effect.fnUntraced(function* (
     workspace: { type: "existing_worktree", worktreePath: plan.worktreePath },
     returns: Schema.Struct({
       issues: Schema.Array(WebAddress).check(
-        Schema.isMinLength(layers.length),
-        Schema.isMaxLength(layers.length),
+        Schema.isMinLength(units.length),
+        Schema.isMaxLength(units.length),
       ),
     }),
-    brief: `A person approved this plan for ${issue}. Make one sub-issue per layer with steps 4 to 6 of the \`ahrena-contributing:planning-changes\` skill, reusing any that already exist, and return their addresses in this order:\n${layers.map((layer, at) => `${at + 1}. ${layer.title} (${layer.layer}): ${layer.scope}`).join("\n")}\n\n${RULES}`,
+    brief: `A person approved this plan for ${issue}. Make one sub-issue per unit with steps 4 to 6 of the \`ahrena-contributing:planning-changes\` skill, reusing any that already exist, and return their addresses in this order:\n${units.map((unit, at) => `${at + 1}. ${unit.title} (${unit.layers.join(", ")}): ${unit.scope}`).join("\n")}\n\n${RULES}`,
   });
   return created.value.issues;
 });
 
 const Change = Schema.Struct({
+  repository: Repository,
+  branch: Schema.NonEmptyString.annotate({ description: "The pull request's head branch." }),
   worktreePath: Schema.NonEmptyString,
   baseSha: HeadSha,
   headSha: HeadSha,
@@ -245,7 +277,7 @@ const reviewChange = workflow(
     const what = `PR ${issueName(pullRequest)}`;
     yield* subject(pullRequest);
     yield* title(`Revisar ${what}`);
-    const readHead = `Fetch ${pullRequest}, check its head out detached in the worktree you are in, and return that worktree's absolute path, the merge base with the pull request's base branch, and the head. Review nothing.\n\n${RULES}`;
+    const readHead = `Fetch ${pullRequest}, check its head out detached in the worktree you are in, and return the repository, the name of its head branch, that worktree's absolute path, the merge base with the pull request's base branch, and the head. Review nothing.\n\n${RULES}`;
     const first = yield* agent("change/1", {
       project,
       workspace: newWorktree(payload.base ?? "main"),
@@ -254,9 +286,12 @@ const reviewChange = workflow(
     });
     let change = first.value;
     const answers: Array<string> = [];
+    const attempts = reviewAttempts();
     for (let round = 1; ; round++) {
       const { headSha } = change;
-      let { verdict, findings } = yield* review(`review/${round}`, {
+      const reviewed = yield* review(`review/${round}`, {
+        repository: change.repository,
+        branch: change.branch,
         project,
         worktreePath: change.worktreePath,
         base: change.baseSha,
@@ -264,6 +299,11 @@ const reviewChange = workflow(
         executionPermitted: change.writable,
         answers,
       });
+      if (reviewed.verdict === "refused") {
+        return yield* escalateRefusal("escalation", what, reviewed.findings);
+      }
+      const { findings } = reviewed;
+      let { verdict } = reviewed;
       if (verdict !== "stale") {
         const current = yield* publishVerdict(
           `publish/${round}`,
@@ -279,7 +319,9 @@ const reviewChange = workflow(
       if (verdict === "request-changes" && !change.writable) {
         return { verdict, headSha, rounds: round };
       }
-      if (round === MAX_ROUNDS) return yield* escalate("escalation", what, listed(findings));
+      if (attempts.exhausted(headSha, reviewed.verdict === "stale" ? undefined : reviewed.round)) {
+        return yield* escalate("escalation", what, listed(findings));
+      }
       if (verdict === "comment") {
         answers.push(yield* askReviewQuestion(`question/${round}`, what, findings));
       }
@@ -287,8 +329,9 @@ const reviewChange = workflow(
         const fixed = yield* agent(`fix/${round}`, {
           project,
           workspace: { type: "existing_worktree", worktreePath: change.worktreePath },
+          agent: "ahrena-engineering-quality:erodos",
           returns: Fixed,
-          brief: `Act as \`ahrena-engineering-quality:erodos\`. Apply these findings to ${pullRequest}, reviewed at ${headSha}, with the \`ahrena-engineering-quality:applying-fixes\` skill, and push one commit to its head branch. Return the head, and whether you pushed.\n\n${listed(findings)}\n\n${RULES}`,
+          brief: `Apply these findings to ${pullRequest}, reviewed at ${headSha}, with the \`ahrena-engineering-quality:applying-fixes\` skill, and push one commit to its head branch. Return the head, and whether you pushed.\n\n${listed(findings)}\n\n${RULES}`,
         });
         if (!fixed.value.pushed) return yield* escalate("escalation", what, listed(findings));
       }
@@ -320,6 +363,11 @@ export const builtInWorkflows: ReadonlyArray<WorkflowDefinition> = [
     DATA,
     "write the data contract the capability must satisfy: schema, types, keys, freshness and pinned source.",
   ),
-  { ...deliverIssue, graph: deliverIssueGraph(LAYER_KINDS) },
-  { ...reviewChange, graph: reviewChangeGraph },
+  {
+    ...developIssue,
+    label: "Desenvolver issue",
+    aliases: ["deliver-issue"],
+    graph: developIssueGraph(LAYER_KINDS),
+  },
+  { ...reviewChange, label: "Revisar mudança", graph: reviewChangeGraph },
 ];
