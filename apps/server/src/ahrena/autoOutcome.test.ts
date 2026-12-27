@@ -2627,6 +2627,7 @@ describe("#859 a draft save is not a send", () => {
     ["mcp__gmail__save_draft", {}],
     ["mcp__gmail__update_draft", { draft_id: "d1", body: "Hi" }],
     ["mcp__x__email_draft", {}],
+    ["mcp__x__create_draft", { operation: "create", send: false }],
   ];
   const SENDS: ReadonlyArray<Call> = [
     ["mcp__claude_ai_Gmail__send_draft", { draft_id: "d1" }],
@@ -2640,6 +2641,21 @@ describe("#859 a draft save is not a send", () => {
     ["mcp__x__send_and_save_draft", {}],
     ["mcp__x__reply_draft", { draft_id: "d1" }],
     ["mcp__x__forward_draft", { draft_id: "d1" }],
+    // A draft-named tool whose arguments ask for a delivery.
+    ["mcp__x__email_draft", { operation: "send_email", draft_id: "d1" }],
+    ["mcp__x__draft", { operation: "send_message", id: "d1" }],
+    ["mcp__x__update_draft", { draft_id: "d1", operation: "send_email" }],
+    ["mcp__x__create_draft", { operation: "send_email", to: "ana@example.com", body: "Hi" }],
+    ["mcp__x__create_draft", { action: "send", body: "Hi" }],
+    ["mcp__x__create_draft", { send: true, body: "Hi" }],
+    ["mcp__x__save_draft", { send_at: "2027-01-04T09:00:00Z", body: "Hi" }],
+    [SLACK_DRAFT, { ...CONTENT, send: true }],
+    relay("mcp__x__create_draft", { operation: "send_email", body: "Hi" }),
+    // A stored draft named by another key.
+    [SLACK_DRAFT, { ...CONTENT, draft: "d1" }],
+    [SLACK_DRAFT, { ...CONTENT, draft_ref: "d1" }],
+    [SLACK_DRAFT, { ...CONTENT, draftTs: "1700000000.000100" }],
+    [SLACK_DRAFT, { ...CONTENT, ts: "1700000000.000100" }],
   ];
   const answered = (requestedOperationalAction: boolean, sendDraft?: typeof STORED) =>
     makeAutoAnswerGuard(CWD, noChildren, {

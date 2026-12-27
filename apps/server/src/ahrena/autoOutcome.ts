@@ -897,14 +897,35 @@ function connectorTokens(toolName: string): ReadonlyArray<string> {
 
 const DRAFT_SAVE_VERBS = new Set(["create", "save", "update"]);
 const DRAFT_KINDS = new Set(["message", "email", "mail", "dm", "chat"]);
-const DRAFT_ID_KEY = /^(?:id|.*draft_?ids?)$/i;
+// Slack's `slack_send_message_draft` is called with the channel and the text (its schema is not in
+// this repository to check), so a key that names a stored draft asks for something else.
+const DRAFT_ID_KEY = /^(?:id|ts|drafts?|.*draft_?(?:ids?|refs?|ts))$/i;
+// Verbs that, in a dispatcher's `operation` or `action`, ask for a delivery.
+const SENDING_VERBS = new Set([...DELIVERY_VERBS, "deliver", "forward", "publish", "reply"]);
 
-// A connector call that stores a draft and delivers nothing: its name ends in `draft` and names no
-// verb, or ends in creating, saving or updating one. Slack's `send_message_draft` saves too, but
-// only with the text and no stored draft's id; `send_draft` and `publish_draft` are not saves.
+// Arguments that make a draft-named tool deliver: a sending `operation` or `action`, or a send or
+// schedule flag or time.
+function asksToSend(toolInput: unknown): boolean {
+  return Object.entries(recordOf(toolInput)).some(([key, value]) => {
+    if (key === "operation" || key === "action")
+      return typeof value === "string" && nameTokens(value).some((word) => SENDING_VERBS.has(word));
+    const words = nameTokens(key);
+    if (!words.some((word) => word === "send" || word === "schedule")) return false;
+    return value === true || value === "true" || (words.includes("at") && Boolean(value));
+  });
+}
+
+// A connector tool named like a draft, called with arguments that send it.
+const sendsFromDraft = (toolName: string, toolInput: unknown): boolean =>
+  connectorTokens(toolName).at(-1) === "draft" && asksToSend(toolInput);
+
+// A connector call that stores a draft and delivers nothing: its arguments ask for no send, and its
+// name ends in `draft` and names no verb, or ends in creating, saving or updating one. Slack's
+// `send_message_draft` saves too, but only with the text and no stored draft; `send_draft` and
+// `publish_draft` are not saves.
 function savesDraft(toolName: string, toolInput: unknown): boolean {
   const words = connectorTokens(toolName);
-  if (words.at(-1) !== "draft") return false;
+  if (words.at(-1) !== "draft" || asksToSend(toolInput)) return false;
   const before = words.slice(0, -1);
   if (before.every((word) => DRAFT_KINDS.has(word))) return true;
   const at = before.findLastIndex((word) => DRAFT_SAVE_VERBS.has(word) || word === "send");
@@ -1104,9 +1125,11 @@ export function judgeAnswerCall(
       ? judgeAnswerCall(target, recordOf(toolInput).arguments, shell)
       : "needs-ask";
   }
-  // A draft stays with the user, but it is still a change in their account.
+  // A draft stays with the user, but it is still a change in their account. `savesDraft` is false
+  // when the arguments ask for a send, and such a call on a draft-named tool is a message.
   if (savesDraft(toolName, toolInput)) return "needs-ask";
-  if (isOutboundMessageTool(toolName, toolInput)) return "message";
+  if (sendsFromDraft(toolName, toolInput) || isOutboundMessageTool(toolName, toolInput))
+    return "message";
   if (!isRefusedUnderAnswer(toolName)) return "allowed";
   // A dispatcher names what it runs in `operation`.
   const { operation } = recordOf(toolInput);
