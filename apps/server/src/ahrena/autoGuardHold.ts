@@ -11,11 +11,6 @@ import {
 } from "@t3tools/contracts";
 
 import { CREDENTIAL_URL, JWT, TOKEN_PREFIX } from "../sensitiveText.ts";
-import {
-  isCredentialFile,
-  mentionsCredentialFile,
-  readsCredentialFile,
-} from "./credentialFiles.ts";
 
 export interface HeldCall {
   readonly toolName: string;
@@ -71,19 +66,22 @@ function describeCall({ toolName, toolInput }: HeldCall): string {
   return `Call ${toolName} with:\n${text(toolInput)}`;
 }
 
-const SHELL_TOOLS = new Set(["Bash", "Monitor"]);
+const PRIVATE_KEY = /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY/u;
+// An opaque token has no prefix of its own; a digit keeps prose about bearer tokens out.
+const BEARER_TOKEN = /\bbearer\s+(?=[A-Za-z0-9._~+/-]*\d)[A-Za-z0-9._~+/-]{16,}/iu;
+const CREDENTIAL_VALUES = [TOKEN_PREFIX, JWT, CREDENTIAL_URL, PRIVATE_KEY, BEARER_TOKEN];
 
-// A card shows the call and a record keeps it, so a call that carries or sends a credential has none.
-function carriesCredential({ toolName, toolInput }: HeldCall): boolean {
-  const written = text(toolInput);
-  if ([TOKEN_PREFIX, JWT, CREDENTIAL_URL].some((shape) => written.search(shape) !== -1))
-    return true;
-  const { command, file_path, prompt, message } = fieldsOf(toolInput);
-  if (SHELL_TOOLS.has(toolName)) return readsCredentialFile(command);
-  // What another agent is told to do is done there, so its words count too.
-  if (toolName === "Agent" || toolName === "Task") return mentionsCredentialFile(prompt);
-  if (toolName.endsWith("ahrena_thread_send")) return mentionsCredentialFile(message);
-  return typeof file_path === "string" && isCredentialFile(file_path);
+// A card shows the call and a record keeps it, so a call whose input holds a credential has none.
+// Each string is read as written: in serialized JSON an escaped newline hides the token after it.
+function carriesCredential(toolInput: unknown): boolean {
+  const written: Array<string> = [];
+  JSON.stringify(toolInput, (key, value: unknown) => {
+    written.push(key);
+    if (typeof value === "string") written.push(value);
+    return value;
+  });
+  const all = written.join("\n");
+  return CREDENTIAL_VALUES.some((shape) => all.search(shape) !== -1);
 }
 
 /**
@@ -95,7 +93,8 @@ export function makeAutoGuardHold(
   kind: AutoGuardHold["kind"],
   shown: HeldCall = call,
 ): AutoGuardHold | undefined {
-  if (carriesCredential(shown)) return undefined;
+  // A relayed call shows only part of its input, so the whole of it is read.
+  if (carriesCredential(call.toolInput)) return undefined;
   return {
     toolName: call.toolName,
     // A provider hands the guard a tool's input as parsed JSON.

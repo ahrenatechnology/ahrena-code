@@ -174,7 +174,7 @@ const SED_PRINT = new RegExp(
 
 // `sed -n 'ADDRESS p' file...`: the script only prints, so what follows are files, whose paths could
 // otherwise read as a script (`/tmp/e` is also "run at a line matching tmp").
-const onlyPrints = (args: Words): boolean =>
+export const onlyPrints = (args: Words): boolean =>
   args[0]?.text === "-n" &&
   SED_PRINT.test(args[1]?.text ?? "") &&
   args.slice(2).every((arg) => !isOption(arg.text) && !arg.splits);

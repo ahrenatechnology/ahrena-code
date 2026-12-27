@@ -51,7 +51,6 @@ import {
 } from "../sensitiveText.ts";
 import { competenceKey } from "./adHocDelegation.ts";
 import { makeAutoGuardHold, takeAutoApproval } from "./autoGuardHold.ts";
-import { readsCredentialFile, toolReadsCredentialFile } from "./credentialFiles.ts";
 
 export const specialistTaskActive = (threadId: ThreadId): string =>
   `This specialist task is already active in ${threadId}. Continue it or reuse its original clientRequestId.`;
@@ -345,7 +344,6 @@ export function isAutoSpecialistAction(
   if (item.type === "command_execution") {
     const command = unwrapShellInvocation(item.input) ?? item.input;
     if (privateCall("Bash", { command }, options)) return true;
-    if (answer !== undefined && readsCredentialFile(command, options)) return true;
     return answer === undefined
       ? !isAllowedAutoShellCommand(command, options)
       : isRefusedAnswer(judgeAnswerShell(command, options), answer.requestedOperationalAction);
@@ -1301,14 +1299,6 @@ export function makeAutoAnswerGuard(
   };
   return async (toolName, toolInput) => {
     if (privateCall(toolName, toolInput, shell)) return AUTO_ANSWER_REFUSAL;
-    const shown = shownCall(toolName, toolInput);
-    // A credential is never read on a direct answer, asked for or approved.
-    if (
-      SHELL_BUILTINS.has(shown.toolName)
-        ? readsCredentialFile(recordOf(shown.toolInput).command, shell)
-        : toolReadsCredentialFile(shown.toolName, shown.toolInput, shell)
-    )
-      return AUTO_ANSWER_REFUSAL;
     const call = judgeAnswerCall(toolName, toolInput, shell);
     if (isOutboundMessageCall(toolName, toolInput) && call !== "environment") {
       if (sendDraft === undefined || spent.has(requestId)) return AUTO_SEND_REFUSAL;
