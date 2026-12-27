@@ -6,6 +6,7 @@ import {
   allowsDelegation,
   AUTO_UNAPPLIED_PROPOSAL_CONTEXT,
   autoRecoveryText,
+  quotedCompetence,
   splitTopics,
   TOPIC_DELEGATION_HANDOFF,
   withRemainingTopics,
@@ -12011,7 +12012,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }
           }
         }
-        // An ad hoc child is no specialist, so it leaves the chat's agents as they were.
         counted = countedAutoHandoff(
           parentProjection.thread,
           { sourceMessageId, handoffs: handoffs + 1 },
@@ -12091,7 +12091,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           creationSource: command.creationSource,
         }),
         ...(command.agentSelection ? { agentSelection: command.agentSelection } : {}),
-        // Without this the child would inherit Auto from its parent.
         ...(noCanonicalFit ? { agentSelection: null } : {}),
         autoState: null,
         adHocAutoTally: null,
@@ -12202,7 +12201,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             type: "system_notice",
             status: "completed",
             title: `${autoName} · ${role ? "specialist" : "ad hoc agent"} selected`,
-            message: `${previousRole} → ${role ? `${role.name} · ${role.role}` : `ad hoc agent · ${noCanonicalFit!.competence}`}. ${command.title ?? command.task}`,
+            message: `${previousRole} → ${role ? `${role.name} · ${role.role}` : `ad hoc agent · ${quotedCompetence(noCanonicalFit!.competence)}`}. ${command.title ?? command.task}`,
             startedAt: now,
             completedAt: now,
             updatedAt: now,
@@ -20595,8 +20594,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : projection.subagents.find((item) => item.id === command.proposal.taskId);
         const taskChild =
           task?.childThreadId == null ? undefined : yield* findThread(task.childThreadId);
-        // A task is usable only when it is this thread's own framework specialist or ad hoc
-        // child; anything else never gets acted on, and the proposal degrades to coordination.
         const taskAgent = FRAMEWORK_AGENTS.find(
           (agent) => agent.id === taskChild?.agentSelection?.id,
         );
@@ -20617,7 +20614,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (command.proposal.action !== "continue" || taskChild.id === command.childThreadId)
             ? { task, child: taskChild, worker }
             : undefined;
-        // The runtime's texts name the worker they are about.
         const worded = (text: string) => (target ? target.worker.worded(text) : text);
         const topics = splitTopics(command.proposal.topics);
         const childGone =
@@ -20731,8 +20727,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             },
           });
         });
-        // A request the child cannot take becomes a new task for the same specialist, or ad hoc
-        // decision, when the current message allows delegating.
         const redelegateWithNotice = Effect.fn("Orchestrator.autoRedelegateWithNotice")(function* (
           chosen: NonNullable<typeof target>,
           reason: string,
@@ -20869,9 +20863,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               commandType: command.type,
               cause: "Auto delegation requires a canonical specialist proposal.",
             });
-          // A chosen card wins over a decision the router left beside it.
           const { agentSelection, noCanonicalFit } = command.proposal;
-          // The router's proposal names no role, so an ad hoc child is a general one.
           ({ interaction, context } = yield* delegateTo(
             autoWorker(
               agentSelection

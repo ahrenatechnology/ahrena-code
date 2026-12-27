@@ -1731,6 +1731,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           thread: {
             ...original.thread,
             agentSelection: DEFAULT_FRAMEWORK_AGENT,
+            interactionMode: "plan" as const,
             autoState: {
               activeAgent: ATHENA_FRAMEWORK_AGENT,
               sourceMessageId: MessageId.make("previous-request"),
@@ -1752,7 +1753,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           runs: [{ ...parent.runs[0]!, id: RunId.make("busy-child"), threadId: childThreadId }],
           nodes: [],
         };
-        // A parent whose only delegations were ad hoc has no `autoState`, only their tally.
         let adHocOnly = false;
         const adHocParent = {
           ...parent,
@@ -1894,10 +1894,25 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const sent = (yield* Ref.get(dispatched)).findLast(
             (command) => command.type === "delegated_task.request",
           );
-          assert.deepInclude(sent, { noCanonicalFit, role: "research" });
+          assert.deepInclude(sent, {
+            noCanonicalFit,
+            role: "research",
+            runtimeMode: parent.thread.runtimeMode,
+            interactionMode: "plan",
+          });
           assert.notProperty(sent, "agentSelection");
 
-          // and a heavy one is placed on the default machine, as a specialist's is
+          const accepted = (yield* Ref.get(dispatched)).length;
+          const widened = yield* Effect.exit(
+            service.delegateTask(scope, {
+              ...adHoc,
+              interactionMode: "default",
+              clientRequestId: "ad-hoc-widened",
+            }),
+          );
+          assert.isTrue(Exit.isFailure(widened));
+          assert.lengthOf(yield* Ref.get(dispatched), accepted);
+
           yield* Effect.exit(
             service.delegateTask(scope, {
               ...adHoc,
