@@ -426,10 +426,8 @@ it("#810/AC-4 states the expired login found by the probe with one action, then 
   expect(await auditAccessibility(screen.container)).toEqual([]);
 });
 
-/** A local wall-clock time on one day, so the screen reads the hour the scenario names. */
 const today = (hours: number, minutes: number) => new Date(2026, 11, 26, hours, minutes);
 const readAt = (instant: Date) => formatShortTimestamp(instant.toISOString(), "locale");
-/** Freezes the clock the screen reads; only `Date` is replaced. */
 const setNow = (instant: Date): Disposable => {
   vi.setSystemTime(instant);
   return { [Symbol.dispose]: () => void vi.useRealTimers() };
@@ -492,7 +490,6 @@ it.each([
     await expect.element(row).toMatchTextContent(word);
     await expect.element(row).toMatchTextContent(time);
     await expect.element(screen.getByText(`acme · ${time}`, { exact: true })).toBeVisible();
-    // The pill of the row and the value of the card's cell.
     expect(screen.getByText(word, { exact: true }).elements()).toHaveLength(2);
     expect(screen.getByText("Válida", { exact: true }).elements()).toHaveLength(0);
     expect(screen.getByText("Sem sessão", { exact: true }).elements()).toHaveLength(0);
@@ -529,7 +526,6 @@ it("#810/AC-4 states the expired login the tunnel output reported, although the 
     locale: "pt-BR",
   });
 
-  // No passed time is known, so the sentence carries none and the cell calls the cached one last known.
   await expect.element(screen.getByText("Login da AWS expirou", { exact: true })).toBeVisible();
   const time = `última expiração conhecida ${readAt(cachedEnd)}`;
   await expect.element(screen.getByText(`acme · ${time}`, { exact: true })).toBeVisible();
@@ -547,6 +543,70 @@ it("#810/AC-4 states the expired login the tunnel output reported, although the 
     id: "workstation",
   });
 });
+
+it.each([
+  {
+    title: "a ProxyCommand failure with its own cause and next step",
+    reason: "proxy-command-failed",
+    exitCode: 255,
+    cause: "Túnel fora · o ProxyCommand do SSH falhou.",
+    nextStep:
+      "O comando que abre o caminho pela AWS (ProxyCommand) terminou com erro antes de a conexão SSH começar. Veja as linhas abaixo e tente de novo; se repetir, rode o comando de subir no Terminal.",
+    exitCodeTexts: 0,
+    outputTail: [
+      "<host> is not reachable through the session",
+      "kex_exchange_identification: Connection closed by remote host",
+    ],
+  },
+  {
+    title: "an unmatched exit code with no known reason",
+    reason: "exit-code",
+    exitCode: 1,
+    cause: "O comando saiu com o código 1.",
+    nextStep: "Nenhum motivo conhecido apareceu. Os detalhes ficam no Diagnóstico.",
+    exitCodeTexts: 1,
+    outputTail: ["<user>@<host>: opening the tunnel", "the start script stopped early"],
+  },
+] as const)(
+  "#771/AC-2 states $title above the last lines of the output",
+  async ({ reason, exitCode, cause, nextStep, exitCodeTexts, outputTail }) => {
+    const cloud = {
+      sessionId: "acme",
+      state: "valid",
+      expiresAt: "2099-12-19T22:02:00.000Z",
+    } as const;
+    using _desktop = installDesktop({
+      aws: awsState({ session: { status: "valid", expiresAt: cloud.expiresAt } }),
+      ssm: ssmState({
+        state: "failing",
+        cloud,
+        lastError: {
+          reason,
+          at: "2026-12-19T06:11:00.000Z",
+          exitCode,
+          holder: null,
+          session: null,
+          outputTail: [...outputTail],
+        },
+        actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
+      }),
+    });
+    await using screen = await render(<ConnectionsSettings view="environments" />, {
+      locale: "pt-BR",
+    });
+
+    await expect.element(screen.getByText(cause, { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(nextStep, { exact: true })).toBeVisible();
+    expect(screen.getByText(/O comando saiu com o código/).elements()).toHaveLength(exitCodeTexts);
+    await expect
+      .element(screen.getByText("Últimas linhas da saída", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("alert"))
+      .toMatchTextContent(new RegExp(outputTail.join("\\s*")));
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+  },
+);
 
 it("searches the online machines of a signed-in session in the add form, fills Máquina from the pick, and saves with typing still possible", async () => {
   using desktop = installDesktop({
