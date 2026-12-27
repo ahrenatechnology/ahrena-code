@@ -66,7 +66,7 @@ export function useThreadReconnect(input: {
   const ssm = useSsmConnections(aws);
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   const [dismissedFailureId, setDismissedFailureId] = useState<string | null>(null);
-  const awaitingReconnect = useRef(false);
+  const pendingReconnect = useRef<{ threadId: ThreadId; connectionId: string } | null>(null);
   const supported = typeof window.desktopBridge?.controlSsm === "function";
 
   const failure = latestToolConnectionFailure(lastToolItems(input.rows));
@@ -76,11 +76,18 @@ export function useThreadReconnect(input: {
 
   const { environmentId, threadId, runtimeMode, canOperate } = input;
   const healthy = link !== null && need === null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A click belongs to the thread it was made in; leaving that thread drops it.
+  useEffect(() => {
+    pendingReconnect.current = null;
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- threadId is what triggers the drop, not a value it reads.
+  }, [threadId]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The reconnect ends in the desktop, which pushes its state; the message goes once the bound tunnel reads healthy.
   useEffect(() => {
-    if (!healthy || !awaitingReconnect.current) return;
-    awaitingReconnect.current = false;
-    if (environmentId === null || threadId === null || !canOperate) return;
+    const pending = pendingReconnect.current;
+    if (!healthy || pending === null) return;
+    pendingReconnect.current = null;
+    if (pending.threadId !== threadId || pending.connectionId !== link?.id) return;
+    if (environmentId === null || !canOperate) return;
     void startTurn({
       environmentId,
       input: {
@@ -102,7 +109,7 @@ export function useThreadReconnect(input: {
   const connectionId = need?.connectionId ?? null;
   const reconnect = useStableCallback((act: (id: string) => void) => {
     if (connectionId === null) return;
-    awaitingReconnect.current = true;
+    pendingReconnect.current = threadId === null ? null : { threadId, connectionId };
     act(connectionId);
   });
 
