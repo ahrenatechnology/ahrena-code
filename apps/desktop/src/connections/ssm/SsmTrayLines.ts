@@ -1,4 +1,5 @@
 import type {
+  DesktopAwsState,
   DesktopSsmConnectionView,
   DesktopSsmMachineView,
   DesktopSsmState,
@@ -85,8 +86,15 @@ const status = (view: TrayView, now: number): string => {
 };
 
 /** The card's rule: the session's cached end once passed, else the passed time the drop names. */
-const expiredLogin = (view: TrayView, now: number): string => {
-  const at = [view.cloud?.expiresAt, view.lastError?.session?.expiredAt].find(
+const expiredLogin = (
+  view: TrayView,
+  sessions: DesktopAwsState["sessions"],
+  now: number,
+): string => {
+  // The link drops a passed end while the AWS state still reads the session as valid.
+  const session = sessions.find((candidate) => candidate.id === view.cloud?.sessionId);
+  const cachedEnd = session === undefined ? view.cloud?.expiresAt : session.expiresAt;
+  const at = [cachedEnd, view.lastError?.session?.expiredAt].find(
     (iso): iso is string => iso != null && epoch(iso) <= now,
   );
   return at === undefined
@@ -94,7 +102,11 @@ const expiredLogin = (view: TrayView, now: number): string => {
     : m(msg`AWS login expired at ${{ time: clock(at) }}`);
 };
 
-const reason = (view: TrayView, now: number): string | null => {
+const reason = (
+  view: TrayView,
+  sessions: DesktopAwsState["sessions"],
+  now: number,
+): string | null => {
   const error = view.lastError;
   if (view.tunnel?.stopFailed === true) return m(msg("The tunnel did not stop in time"));
   if (view.state === "up") {
@@ -108,7 +120,7 @@ const reason = (view: TrayView, now: number): string | null => {
   if (error === null || view.state === "stopped") return null;
   switch (error.reason) {
     case "sso-expired":
-      return expiredLogin(view, now);
+      return expiredLogin(view, sessions, now);
     case "port-busy":
       return error.holder === null
         ? m(msg("Port busy on this Mac"))
@@ -134,14 +146,18 @@ const reason = (view: TrayView, now: number): string | null => {
  * One disabled line per connection and machine and, when it has a reason, one more beneath it. The
  * tray only reads: starting or stopping a tunnel needs the window.
  */
-export const ssmTrayLines = (state: DesktopSsmState, now: number): SsmTrayLine[] => {
+export const ssmTrayLines = (
+  state: DesktopSsmState,
+  now: number,
+  sessions: DesktopAwsState["sessions"] = [],
+): SsmTrayLine[] => {
   if (state.status === "disabled") return [];
   const views: ReadonlyArray<TrayView> = [
     ...state.connections.map((view) => ({ ...view, label: view.config.label })),
     ...(state.machines ?? []).map((view) => ({ ...view, tunnel: null, ownPort: view.port })),
   ];
   return views.slice(0, 20).flatMap((view) => {
-    const why = reason(view, now);
+    const why = reason(view, sessions, now);
     const head: SsmTrayLine = {
       label: `${short(view.label)}: ${status(view, now)}`,
       enabled: false,
