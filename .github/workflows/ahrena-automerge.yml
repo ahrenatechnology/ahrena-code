@@ -6,8 +6,11 @@ on:
     types: [completed]
   pull_request_review:
     types: [submitted, dismissed]
-  pull_request_target:
-    types: [labeled, unlabeled, ready_for_review]
+  # No pull_request_target (#725): this repository is public, and GitHub blocks
+  # that trigger on public repositories unless an Actions policy allows it, so
+  # declaring it failed every run at startup. We keep GitHub's protection
+  # instead. A label or ready_for_review change is picked up by the next CI or
+  # review run, which re-reads every open PR from the API.
 
 permissions:
   contents: write
