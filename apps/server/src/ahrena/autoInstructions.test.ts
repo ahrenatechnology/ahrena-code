@@ -353,3 +353,15 @@ describe("Auto knows the terminal panel is part of Ahrena Code", () => {
     expect(instructions).toContain("ahrena_terminal_read");
   });
 });
+
+describe("agent names", () => {
+  it("#861/AC-C tells Auto and its router that an agent's name wins over a person's", () => {
+    for (const prompt of [
+      autoInstructions("/root", "person-facing"),
+      autoCoordinationPrompt({ text: "a", attachments: [] }, []),
+    ]) {
+      expect(prompt).toMatch(/even if a person has the same name/);
+      expect(prompt).toMatch(/only when the message is truly ambiguous/);
+    }
+  });
+});

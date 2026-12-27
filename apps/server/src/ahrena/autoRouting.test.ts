@@ -463,3 +463,13 @@ describe("Approval of a send Auto drafted", () => {
     ).toBeUndefined();
   });
 });
+
+describe("asking an installed agent by name", () => {
+  it("#861/AC-A is a go signal, and asking a person is not", () => {
+    expect(hasGoSignal("peça para o Helios voltar ao nome dessa conta")).toBe(true);
+    expect(hasGoSignal("pede pra Athena revisar o plano")).toBe(true);
+    expect(hasGoSignal("ask Helios to roll it back")).toBe(true);
+    expect(hasGoSignal("peça para o João voltar ao nome dessa conta")).toBe(false);
+    expect(hasGoSignal("não peça para o Helios mexer nisso")).toBe(false);
+  });
+});

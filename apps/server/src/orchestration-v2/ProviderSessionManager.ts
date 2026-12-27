@@ -3481,6 +3481,7 @@ export const layerWithOptions = (
                       instructions,
                       request,
                       decisionNote,
+                      selection !== undefined,
                     );
                     return yield* runtime
                       .startTurn({

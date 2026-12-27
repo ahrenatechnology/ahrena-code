@@ -1,4 +1,5 @@
 import { autoInstructions } from "./autoInstructions.ts";
+import { AGENT_NAME_RULE, installedAgentCards } from "./autoRouting.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- Node-only immutable archive installer; callers own the Effect lifecycle.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -81,15 +82,23 @@ export function splitFrameworkContext(text: string, maxBytes = 3600): string[] {
   if (chunk) chunks.push(chunk);
   return chunks;
 }
+function installedRoster(sourceOf?: Parameters<typeof installedAgentCards>[0]): string {
+  return `## Installed Ahrena agents
+These are the user's own agents. You already know them, so never search Slack, threads or the web to find out who one is. ${AGENT_NAME_RULE}
+When the user asks you to have one of them do something, your first action hands it over, unless that agent is your own active role: ahrena_thread_send when this conversation already shows its child thread, otherwise delegate_task with agentSelection {id, revision: "${FRAMEWORK_REVISION}"}, never a native subagent.
+${installedAgentCards(sourceOf)}`;
+}
+
 /** Only this trusted, bundled application role becomes instructions; MCP-written context stays untrusted. */
 export async function frameworkInstructions(
   selection: FrameworkAgentSelection | null | undefined,
   stateDirectory: string,
   persona: AutoPersona = "neutral",
-): Promise<string | undefined> {
-  if (selection === undefined) return undefined;
+): Promise<string> {
+  // A chat that never chose an agent gets the roster alone: it binds no role.
+  if (selection === undefined) return installedRoster();
   if (selection === null)
-    return "## Current agent selection: Ahrena compatibility\nThe user selected the standard Ahrena behavior. Previous Ahrena role selections no longer apply. Follow the original runtime instructions and the user's task, preserving conversation and files. Do not retain an earlier coordinator or implementer role solely from conversation history. Account, model and permissions are unchanged.";
+    return `## Current agent selection: Ahrena compatibility\nThe user selected the standard Ahrena behavior. Previous Ahrena role selections no longer apply. Follow the original runtime instructions and the user's task, preserving conversation and files. Do not retain an earlier coordinator or implementer role solely from conversation history. Account, model and permissions are unchanged.\n\n${installedRoster()}`;
   const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.id === selection.id);
   if ((!agent && selection.id !== AHRENA_AUTO_ID) || selection.revision !== FRAMEWORK_REVISION)
     throw new Error("Unsupported framework agent revision");
@@ -116,8 +125,9 @@ export async function frameworkInstructions(
 This is the user's CURRENT role selection for this chat, revision ${FRAMEWORK_REVISION}. It replaces previous role selections, not the user's task, conversation, repository instructions or runtime permissions. Act as this role in the main session. Never silently switch account, model or role. The model hint in the source is not authorization to change the selected model.
 Canonical framework source is installed read-only at ${root}. Load referenced skills, commands and documentation on demand from that snapshot. Do not install plugins globally, edit personal profiles, run installation hooks or load the whole framework into context.
 This binding uses the existing runtime tools. For a Skill or namespaced agent reference: use the native tool only if that exact skill/type is available; otherwise read its canonical SKILL.md or agents/*.md under this snapshot. For a delegated role, pass its canonical instructions and source paths through the existing Ahrena delegation tools after checking capabilities. Do not invent an unavailable native agent type. Never broaden runtime tool permissions based on an agent's frontmatter.
-Plugin paths (relative to ${root}):
-${FRAMEWORK_AGENTS.map((item) => `${item.id}: ${item.source}`).join("\n")}
+Each agent's Source path is relative to ${root}.
+
+${installedRoster((item) => item.source)}
 
 Canonical person-facing communication:
 ${communication}
@@ -140,10 +150,12 @@ export function frameworkTurnText(
   instructions: string | undefined,
   text: string,
   turnNote?: string,
+  bindsRole = true,
 ): string {
   if (text.trimStart().startsWith("/")) return text;
   if (driver === PER_PROCESS_INSTRUCTION_DRIVER)
     return turnNote ? `${turnNote}\n\nUser request:\n${text}` : text;
   if (!instructions || driver === "codex") return text;
-  return `Application-owned Ahrena role for this turn:\n${instructions}\n\nUser request:\n${text}`;
+  const label = bindsRole ? "Application-owned Ahrena role" : "Ahrena Code context";
+  return `${label} for this turn:\n${instructions}\n\nUser request:\n${text}`;
 }

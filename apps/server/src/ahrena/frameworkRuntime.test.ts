@@ -83,7 +83,6 @@ describe("framework runtime binding", () => {
   it("installs a pinned snapshot once across concurrent turns without altering the compatibility path", async () => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ahrena-framework-"));
     try {
-      expect(await frameworkInstructions(undefined, root)).toBeUndefined();
       const [first, second] = await Promise.all([
         frameworkInstructions(ATHENA_FRAMEWORK_AGENT, root),
         frameworkInstructions(ATHENA_FRAMEWORK_AGENT, root),
@@ -316,5 +315,40 @@ describe("the bundled framework installed for Codex", () => {
     } finally {
       await NodeFSP.rm(state, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the installed roster", () => {
+  const helios = `ahrena-engineering-devops:helios (helios, executor, devops-engineer)`;
+  const roster = (text: string) => {
+    expect(text).toContain(helios);
+    for (const agent of FRAMEWORK_AGENTS) expect(text, agent.id).toContain(`- ${agent.id} (`);
+    expect(text).toContain(FRAMEWORK_REVISION);
+    expect(text).toMatch(/even if a person has the same name/);
+    expect(text).toMatch(/only when the message is truly ambiguous/);
+  };
+
+  it("#861/AC-A reaches compatibility, never-set and every role selection", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ahrena-roster-"));
+    try {
+      roster(await frameworkInstructions(null, root));
+      roster(await frameworkInstructions(undefined, root));
+      for (const { id } of FRAMEWORK_AGENTS)
+        roster(await frameworkInstructions({ id, revision: FRAMEWORK_REVISION }, root));
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("#861/AC-D reaches per-turn drivers without presenting a never-set selection as a role", async () => {
+    const never = await frameworkInstructions(undefined, "");
+    for (const driver of ["opencode", "pi", "acp-custom"]) {
+      const text = frameworkTurnText(driver, never, "Ask Helios", undefined, false);
+      expect(text).toContain(helios);
+      expect(text).toContain("User request:\nAsk Helios");
+      expect(text).not.toContain("role for this turn");
+    }
+    for (const driver of ["claudeAgent", "codex"])
+      expect(frameworkTurnText(driver, never, "Ask Helios", undefined, false)).toBe("Ask Helios");
   });
 });
