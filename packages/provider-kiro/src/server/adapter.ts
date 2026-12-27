@@ -470,7 +470,9 @@ function normalizeKiroSessionUpdate(
 }
 
 /** The `invoke_sub_agent` call; it completes with the sub-agent's final response. */
-function extractKiroSubagentUpdate(tool: AcpToolCallState): AcpAdapterSubagentUpdate | undefined {
+export function extractKiroSubagentUpdate(
+  tool: AcpToolCallState,
+): AcpAdapterSubagentUpdate | undefined {
   const subtask = decodeKiroAgentSubtask(tool.data.meta);
   if (Option.isNone(subtask) || subtask.value.kiro.kind !== "agent-subtask") return undefined;
   const input = decodeKiroSubagentInput(tool.data.rawInput);

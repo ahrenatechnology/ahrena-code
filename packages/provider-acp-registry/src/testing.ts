@@ -5,6 +5,7 @@ export {
   makeAcpRegistryAdapter,
   registerMistralVibeAcpExtensions,
 } from "./server/adapter.ts";
+export { claudeNativeSpawnRequest, extractClaudeSubagentUpdate } from "./server/claudeAcp.ts";
 export {
   extractDevinSubagentUpdate,
   normalizeDevinSessionUpdate,

@@ -1049,7 +1049,10 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
             {
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
-              nativeSubagents: input.subscriptionSharing !== true,
+              // `spawn_agent` cannot be refused before it starts, so a role delegates instead.
+              nativeSubagents:
+                input.subscriptionSharing !== true &&
+                !(input.frameworkRole ?? input.frameworkInstructions !== undefined),
               homeWidgets: input.homeWidgetsAvailable === true,
               frameworkRole: input.frameworkRole ?? input.frameworkInstructions !== undefined,
               frameworkAuto: input.frameworkAuto ?? false,

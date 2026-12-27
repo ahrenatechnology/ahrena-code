@@ -123,6 +123,7 @@ export interface ThreadLaunchInput {
   /** The caller chose `title`, so a first message keeps it. */
   readonly titleRenamed?: boolean;
   readonly agentSelection?: import("@t3tools/contracts").FrameworkAgentSelection | null;
+  readonly authorizedByMessageId?: import("@t3tools/contracts").MessageId;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -1809,6 +1810,9 @@ const make = Effect.gen(function* () {
               ...(input.agentSelection === undefined
                 ? {}
                 : { agentSelection: input.agentSelection }),
+              ...(input.authorizedByMessageId === undefined
+                ? {}
+                : { authorizedByMessageId: input.authorizedByMessageId }),
               modelSelection: input.modelSelection,
               runtimeMode: input.runtimeMode,
               interactionMode: input.interactionMode,

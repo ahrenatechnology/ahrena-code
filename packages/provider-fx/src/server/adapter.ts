@@ -116,7 +116,9 @@ export function fxSubagentOutcome(
 }
 
 /** fx streams no child frames over ACP, so each `subagent` call becomes a child thread holding its task and reply. */
-function extractFxSubagentUpdate(tool: AcpToolCallState): AcpAdapterSubagentUpdate | undefined {
+export function extractFxSubagentUpdate(
+  tool: AcpToolCallState,
+): AcpAdapterSubagentUpdate | undefined {
   if (tool.data.name !== "subagent") return undefined;
   const input = decodeFxSubagentInput(tool.data.rawInput);
   if (Option.isNone(input)) return undefined;

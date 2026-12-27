@@ -5320,6 +5320,195 @@ it.effect.each([
   }),
 );
 
+it.effect("#818/AC-8 hands every started and resumed turn the native spawn guard", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+    const resumed = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterResumeTurnInput>>(
+      [],
+    );
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("native-spawn-guard");
+      const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+      yield* eventSink.write({
+        events: [
+          {
+            ...created,
+            payload: { ...created.payload, agentSelection: ATHENA_FRAMEWORK_AGENT },
+          },
+        ],
+      });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      const messageId = MessageId.make("native-spawn-guard-message");
+      const turn = {
+        appThread: yield* projections.getThread(threadId),
+        threadId,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+        rootNodeId: idAllocator.derive.rootNode({ runId }),
+        providerThread: makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+          nativeThreadId: `native-${threadId}`,
+        }),
+        modelSelection,
+        runtimePolicy,
+      };
+      yield* runtime.startTurn({
+        ...turn,
+        message: {
+          createdBy: "user",
+          creationSource: "web",
+          messageId,
+          text: "Deliver it",
+          attachments: [],
+        },
+      });
+      yield* runtime.resumeTurn!({ ...turn, messageId });
+      for (const handed of [(yield* Ref.get(started))[0]!, (yield* Ref.get(resumed))[0]!]) {
+        const decision = yield* Effect.promise(() =>
+          handed.nativeSpawnGuard!({ agentType: "athena", task: "Plan it" }),
+        );
+        assert.deepEqual(decision, {
+          allowed: false,
+          reason: "self-delegation: athena never starts another athena; do the work in this thread",
+        });
+      }
+    }).pipe(
+      Effect.provide(
+        layerTest({ state, started, resumed }).pipe(
+          Layer.provideMerge(
+            ServerConfig.layerTest("/workspace", { prefix: "native-spawn-guard-" }).pipe(
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
+        ),
+      ),
+    );
+  }),
+);
+
+it.effect.each([
+  ["a role-less thread an Athena opened", true],
+  ["a role-less thread the operator opened", false],
+] as const)("#818/AC-8 tells every turn of %s whether it inherits a role", ([, opened]) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+    const resumed = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterResumeTurnInput>>(
+      [],
+    );
+    const compacted = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const openerId = ThreadId.make("inherited-role-opener");
+      const threadId = ThreadId.make("inherited-role-child");
+      const opener = yield* makeThreadCreatedEvent({ idAllocator, threadId: openerId, now });
+      const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+      yield* eventSink.write({
+        events: [
+          { ...opener, payload: { ...opener.payload, agentSelection: ATHENA_FRAMEWORK_AGENT } },
+          opened
+            ? {
+                ...created,
+                payload: {
+                  ...created.payload,
+                  lineage: {
+                    ...created.payload.lineage,
+                    parentThreadId: openerId,
+                    relationshipToParent: "subagent",
+                  },
+                },
+              }
+            : created,
+        ],
+      });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      const messageId = MessageId.make("inherited-role-message");
+      const turn = {
+        appThread: yield* projections.getThread(threadId),
+        threadId,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+        rootNodeId: idAllocator.derive.rootNode({ runId }),
+        providerThread: makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+          nativeThreadId: `native-${threadId}`,
+        }),
+        modelSelection,
+        runtimePolicy,
+      };
+      const message = {
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        messageId,
+        text: "Deliver it",
+        attachments: [],
+      };
+      yield* runtime.startTurn({ ...turn, message });
+      yield* runtime.resumeTurn!({ ...turn, messageId });
+      yield* runtime.compactThread!({ ...turn, message: { ...message, text: "/compact" } });
+      const handed = [
+        (yield* Ref.get(started))[0]!,
+        (yield* Ref.get(resumed))[0]!,
+        (yield* Ref.get(compacted))[0]!,
+      ];
+      assert.deepEqual(
+        handed.map((input) => input.inheritsAhrenaRole === true),
+        [opened, opened, opened],
+      );
+    }).pipe(
+      Effect.provide(
+        layerTest({ state, started, resumed, compacted }).pipe(
+          Layer.provideMerge(
+            ServerConfig.layerTest("/workspace", { prefix: "inherited-role-" }).pipe(
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
+        ),
+      ),
+    );
+  }),
+);
+
 const isEventStreamError = Schema.is(ProviderAdapter.ProviderAdapterEventStreamError);
 
 type StreamClosure = {
