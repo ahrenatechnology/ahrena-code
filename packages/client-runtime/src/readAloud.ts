@@ -57,27 +57,51 @@ export function createReadAloudWarmup(
 
 export type AssistantReply = {
   readonly id: string;
+  readonly runId: string | null;
   readonly text: string;
   readonly streaming: boolean;
 };
 
-/** The reply that finished between two views of a thread's assistant replies, oldest first. */
-export function newlyFinishedReply(
+const unfinishedReply = (reply: AssistantReply) => reply.streaming || !reply.text.trim();
+
+/** The newest reply that finished between two views of a thread's replies, oldest first. */
+function finishedSince(
   previous: ReadonlyArray<AssistantReply> | null,
   current: ReadonlyArray<AssistantReply>,
 ): AssistantReply | null {
   if (!previous) return null;
-  const unfinished = (reply: AssistantReply) => reply.streaming || !reply.text.trim();
   // An unseen reply ahead of a seen one is earlier history loading, not a new reply.
   let followedBySeen = false;
   for (let index = current.length - 1; index >= 0; index--) {
     const reply = current[index]!;
     const seen = previous.findLast((candidate) => candidate.id === reply.id);
-    if (unfinished(reply)) followedBySeen ||= seen !== undefined;
-    else if (seen) return unfinished(seen) ? reply : null;
+    if (unfinishedReply(reply)) followedBySeen ||= seen !== undefined;
+    else if (seen) return unfinishedReply(seen) ? reply : null;
     else return followedBySeen ? null : reply;
   }
   return null;
+}
+
+/**
+ * The reply that ended a turn since the thread was last seen, and what to pass as `seen` next time.
+ * A turn waiting on an approval or on input has not ended. `runningRunId` marks the run in
+ * progress, so a turn that a queued message follows at once still counts as ended.
+ */
+export function newlyFinishedReply(
+  seen: ReadonlyArray<AssistantReply> | null,
+  current: ReadonlyArray<AssistantReply>,
+  turn: { readonly ended: boolean; readonly runningRunId: string | null },
+): { readonly seen: ReadonlyArray<AssistantReply>; readonly reply: AssistantReply | null } {
+  const seenIds = new Set(seen?.map((reply) => reply.id));
+  // Replies of a turn still in progress stay out of the view, so the last one is new when it ends.
+  const view = current.filter(
+    (reply) =>
+      turn.ended ||
+      (turn.runningRunId !== null && reply.runId !== null && reply.runId !== turn.runningRunId) ||
+      seenIds.has(reply.id) ||
+      (seen === null && !unfinishedReply(reply)),
+  );
+  return { seen: view, reply: finishedSince(seen, view) };
 }
 
 /** A word as UTF-16 offsets in the text a playback speaks. */

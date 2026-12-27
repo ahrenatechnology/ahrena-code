@@ -111,9 +111,9 @@ On web and desktop, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash t
 
 Choose a speech provider in **Settings → Voice → Read aloud**, then use **Read aloud**
 beside a completed assistant reply. Select it again to stop playback. To have replies read
-without asking, turn on **Read new replies aloud** there (web and desktop): each reply is read as it
-finishes in the open thread, unless something is already being read. Leaving the
-thread stops it; on mobile, screens opened over the thread, such as a file preview, keep it
+without asking, turn on **Read new replies aloud** there (web and desktop): the final reply of each
+turn in the open thread is read when the turn ends, unless something is already being read.
+Messages written along the way are not. Leaving the thread stops it; on mobile, screens opened over the thread, such as a file preview, keep it
 reading. Code blocks are skipped by default.
 
 The paragraph and the word being read are highlighted, and the thread scrolls along until

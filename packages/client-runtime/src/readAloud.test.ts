@@ -686,22 +686,63 @@ it("toggles a reply's reading: read, cancel while speech is made, stop, and resu
   expect(controller.getSnapshot().status).toBe("idle");
 });
 
-it("#851/AC-2 picks only a reply that finished since the thread was last seen", () => {
-  const reply = (id: string, streaming = false, text = id) => ({ id, text, streaming });
-  const writing = [reply("old"), reply("new", true)];
-  const done = [reply("old"), reply("new")];
+it("#851/AC-2 reads only the reply that ends a turn", () => {
+  const reply = (id: string, runId = "run-1", streaming = false, text = id) => ({
+    id,
+    runId,
+    text,
+    streaming,
+  });
+  const follow = () => {
+    let seen: Parameters<typeof newlyFinishedReply>[0] = null;
+    return (
+      replies: ReadonlyArray<ReturnType<typeof reply>>,
+      runningRunId: string | null = null,
+      ended = runningRunId === null,
+    ) => {
+      const next = newlyFinishedReply(seen, replies, { ended, runningRunId });
+      seen = next.seen;
+      return next.reply?.id ?? null;
+    };
+  };
+  const old = reply("old", "run-0");
 
-  expect(newlyFinishedReply(null, done)).toBeNull();
-  expect(newlyFinishedReply([reply("old")], writing)).toBeNull();
-  expect(newlyFinishedReply(writing, done)).toEqual(reply("new"));
-  expect(newlyFinishedReply([reply("old")], done)).toEqual(reply("new"));
-  expect(newlyFinishedReply([], [reply("first")])).toEqual(reply("first"));
-  expect(newlyFinishedReply(done, done)).toBeNull();
-  expect(newlyFinishedReply(writing, [reply("old"), reply("new", false, " ")])).toBeNull();
-  expect(newlyFinishedReply(writing, [...done, reply("next", true)])).toEqual(reply("new"));
-  // Earlier history loaded into the view is not new, even behind a reply still being written.
-  expect(newlyFinishedReply(done, [reply("earlier"), ...done])).toBeNull();
-  expect(
-    newlyFinishedReply([reply("new", true)], [reply("earlier"), reply("new", true)]),
-  ).toBeNull();
+  const turn = follow();
+  expect(turn([old])).toBeNull();
+  // The send has no run yet, so nothing tells which turn is in progress.
+  expect(turn([old], null, false)).toBeNull();
+  expect(turn([old, reply("intro", "run-1", true)], "run-1")).toBeNull();
+  expect(turn([old, reply("intro")], "run-1")).toBeNull();
+  // Paused for approval or input: the run is no longer painted as working, yet has not ended.
+  expect(turn([old, reply("intro")], null, false)).toBeNull();
+  expect(turn([old, reply("intro"), reply("final")], "run-1")).toBeNull();
+  expect(turn([old, reply("intro"), reply("final")])).toBe("final");
+  expect(turn([old, reply("intro"), reply("final")])).toBeNull();
+
+  // A queued message starts the next turn with no idle view in between.
+  const queued = follow();
+  queued([old], "run-1");
+  expect(queued([old, reply("first")], "run-1")).toBeNull();
+  expect(queued([old, reply("first")], "run-2")).toBe("first");
+
+  // The final text may still be arriving when the turn is reported over.
+  const late = follow();
+  late([old], "run-1");
+  expect(late([old, reply("final", "run-1", true)])).toBeNull();
+  expect(late([old, reply("final")])).toBe("final");
+
+  // Opened mid-turn, with a reply already being written.
+  const opened = follow();
+  expect(opened([old, reply("intro", "run-1", true)], "run-1")).toBeNull();
+  expect(opened([old, reply("intro")], "run-1")).toBeNull();
+  expect(opened([old, reply("intro"), reply("final")])).toBe("final");
+
+  const view = follow();
+  view([], "run-1");
+  expect(view([reply("blank", "run-1", false, " ")])).toBeNull();
+  // Earlier history loading into the view is not new.
+  const history = follow();
+  history([old]);
+  expect(history([reply("earlier", "run-0"), old])).toBeNull();
+  expect(history([reply("earliest", "run-0"), reply("earlier", "run-0"), old], "run-1")).toBeNull();
 });
