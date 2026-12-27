@@ -223,6 +223,19 @@ export const makeLazyProviderTextGeneration = Effect.fn("ProviderTextGeneration.
               }),
             ),
         ),
+      generateAutoCoordination: (input) =>
+        Effect.flatMap(
+          resolve("generateAutoCoordination"),
+          (service) =>
+            service.generateAutoCoordination?.(input) ??
+            Effect.fail(
+              new TextGenerationError({
+                operation: "generateAutoCoordination",
+                detail: `${options.driver} cannot route in Auto.`,
+                unsupported: true,
+              }),
+            ),
+        ),
       generateTranscriptionPostProcessing: (input) =>
         Effect.flatMap(resolve("generateTranscriptionPostProcessing"), (service) =>
           service.generateTranscriptionPostProcessing(input),
