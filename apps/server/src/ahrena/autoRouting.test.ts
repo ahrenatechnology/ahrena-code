@@ -182,6 +182,19 @@ describe("Auto conversation mode", () => {
     expect(AUTO_ROUTING_CRITERIA).toContain("answered here, in this chat");
   });
 
+  it("#803/AC-1 drops noCanonicalFit from a delegation with no go signal", () => {
+    const adHoc = {
+      ...delegate,
+      agentSelection: null,
+      noCanonicalFit: { competence: "tax law", reason: "No specialist card covers it." },
+    };
+
+    const decided = applyConversationMode(adHoc, discussion, []);
+
+    expect(decided.action).toBe("answer");
+    expect(decided).not.toHaveProperty("noCanonicalFit");
+  });
+
   it("#482/AC-1 lets a task that awaits the user keep its row 1 phase hand-off", () => {
     const awaiting = task("The design is ready. Do you approve it?", "completed");
     expect(applyConversationMode(delegate, "ok, all of it", [awaiting])).toEqual(delegate);
