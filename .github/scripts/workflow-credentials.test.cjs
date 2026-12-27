@@ -668,7 +668,7 @@ test("#696 builds Windows ARM64 from pinned source in an isolated job", () => {
   assert.match(releaseJobs["memory-smoke"], /windows-11-arm/);
 });
 
-// #830: a run's cache token can write entries under the run's own ref, and runs on
+// A run's cache token can write entries under the run's own ref, and runs on
 // main restore main's entries. So code from a fork never runs on a ref that can be
 // main: only on a tag under this prefix, which no trusted run restores from.
 const ISOLATED_REF_PREFIX = "refs/tags/mobile-preview-fork/";
@@ -687,7 +687,7 @@ test("#830 every job that runs fork code runs only on an isolated tag, never on 
   let checked = 0;
   for (const file of readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
     const text = readFileSync(join(dir, file), "utf8");
-    // A pull_request run writes caches under refs/pull/N/merge only (#830).
+    // A pull_request run writes caches under refs/pull/N/merge only.
     if (triggers(text).every((name) => name === "pull_request")) continue;
     for (const [name, block] of Object.entries(jobs(`workflows/${file}`))) {
       const forkCode =
@@ -696,7 +696,7 @@ test("#830 every job that runs fork code runs only on an isolated tag, never on 
       checked += 1;
       const condition = /^ {4}if: (.+)$/m.exec(block)?.[1] ?? "";
       // One of the terms ANDed together must be the guard itself, so no `!`,
-      // `||` or wrapping can turn it around (#830).
+      // `||` or wrapping can turn it around.
       assert.doesNotMatch(
         condition,
         /\|\||\$\{\{/,
@@ -706,7 +706,7 @@ test("#830 every job that runs fork code runs only on an isolated tag, never on 
         condition.split(" && ").includes(`startsWith(github.ref, '${ISOLATED_REF_PREFIX}')`),
         `${file} ${name} runs fork code on a run whose ref can be main, so it can write main's caches`,
       );
-      // Sticky disks are shared across refs, so the tag does not isolate them (#830).
+      // Sticky disks are shared across refs, so the tag does not isolate them.
       assert.doesNotMatch(
         block,
         /useblacksmith\/stickydisk/,
