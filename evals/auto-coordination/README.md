@@ -148,7 +148,7 @@ Observed for #805 (Haiku, all personas, on the workstation; samples passed). `b7
 | Run                                                               | `b7c867bec2` | `3269ef50fa` |
 | ----------------------------------------------------------------- | ------------ | ------------ |
 | Router, the two ad hoc cases, `--samples 5` (`final-router`)      | 0/30         | 30/30        |
-| Router, the five controls, `--samples 5` (`final-router`)         | see below    | 75/75        |
+| Router, the five controls, `--samples 5` (`final-router`)         | 75/75        | 75/75        |
 | Auto, the explicit subagent case, `--samples 5` (`final-auto`)    | 0/15         | 15/15        |
 | Auto, its control, `--samples 5` (`final-auto`)                   | 15/15        | 15/15        |
 | Full router target, `--samples 3` (`final-full-router-<persona>`) | 623/810      | 642/810      |
@@ -156,4 +156,4 @@ Observed for #805 (Haiku, all personas, on the workstation; samples passed). `b7
 
 The controls on the text before the change passed 75/75 as well (`805-router-base`, and `805b-router-base` for the approved-design case after it lost its schema migration, which had made it two concerns). Runs cost 0.10 USD (`final-router`), 0.03 USD (`final-auto`), 0.82 USD (full router) and 0.26 USD (full Auto) per side, as the CLI reported it. Most full-router misses are on both texts: delegating cases with no go signal, written before conversation mode. Cases that dropped in the full runs were rerun at `--samples 10`, before then after: `continue-approval-older-awaiting` 16/30, 17/30; `approved-design-next-phase` 27/30, 28/30; `continue-refinement-plus-unrelated-topic` 26/30, 28/30; `continue-refinement-second-plus-unrelated-topic` 18/30, 24/30; `auto-pdf-request-uses-the-export-tool` 27/30, 28/30; `auto-docx-request-is-not-exported` 18/30, 16/30; `auto-holds-blocked-topic-routes-the-rest` 27/30, 26/30.
 
-The router contract is sensitive here: a longer sentence about `noCanonicalFit` in it took `continue-refinement-second-plus-unrelated-topic` from 48/60 to 39/60 (20 samples per persona), and from 46/60 to 33/60 with the contract change alone. Keep that rule in the routing criteria.
+The router contract is sensitive here. With a sentence of its own about `noCanonicalFit` in it, `continue-refinement-second-plus-unrelated-topic` scored 39/60 (20 samples per persona) against 48/60 on the text before, and 33/60 with that contract change alone. Keep the rule in the routing criteria.
