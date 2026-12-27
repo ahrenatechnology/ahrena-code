@@ -168,6 +168,10 @@
       "types": "./src/linkRequest.ts",
       "default": "./src/linkRequest.ts"
     },
+    "./provider-auth-method-label": {
+      "types": "./src/providerAuthMethodLabel.ts",
+      "default": "./src/providerAuthMethodLabel.ts"
+    },
     "./provider-sign-in-recovery": {
       "types": "./src/providerSignInRecovery.ts",
       "default": "./src/providerSignInRecovery.ts"

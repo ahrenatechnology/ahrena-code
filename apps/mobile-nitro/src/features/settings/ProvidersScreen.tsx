@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  readProviderChangeAccountLabel,
+  readProviderSignInWithLabel,
+} from "@t3tools/client-runtime/provider-auth-method-label";
 import { readProviderSignInRecovery } from "@t3tools/client-runtime/provider-sign-in-recovery";
 import {
   isAtomCommandInterrupted,
@@ -409,8 +413,8 @@ function ProviderAccount(props: {
               icon="person.crop.circle"
               title={
                 signedIn
-                  ? m(msg`Change account: ${{ method: method.name }}`)
-                  : m(msg`Sign in with ${{ method: method.name }}`)
+                  ? readProviderChangeAccountLabel(method, m)
+                  : readProviderSignInWithLabel(method, m)
               }
               disabled={disabled}
               onPress={() => start(method.id)}

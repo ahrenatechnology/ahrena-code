@@ -40,13 +40,13 @@ describe("readProviderSignInRecovery", () => {
     expect(
       readProviderSignInRecovery({
         phase: "failed",
-        failure: { ...failure, alternativeMethodId: "sso" },
-        methods: [{ id: "sso", name: "Company SSO", description: null, type: "agent" }],
+        failure: { ...failure, alternativeMethodId: "companySso" },
+        methods: [{ id: "companySso", name: "Company SSO", description: null, type: "agent" }],
       }),
     ).toEqual({
       message:
         "ChatGPT refused device-code sign-in for this account. Sign in with Company SSO instead, or turn on device-code sign-in in your ChatGPT security settings.",
-      alternative: { methodId: "sso", label: "Use Company SSO" },
+      alternative: { methodId: "companySso", label: "Use Company SSO" },
     });
   });
 

@@ -8,6 +8,7 @@ import type {
 } from "@t3tools/contracts";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { readProviderAuthMethodLabel } from "@t3tools/client-runtime/provider-auth-method-label";
 import { readProviderSignInRecovery } from "@t3tools/client-runtime/provider-sign-in-recovery";
 import {
   isAtomCommandInterrupted,
@@ -1400,6 +1401,7 @@ function OtherWaysToSignIn({
   readonly onPickMethod: (methodId: string) => void;
   readonly onUseTerminal: () => void;
 }) {
+  const m = useMessages();
   const [open, setOpen] = useState(false);
   const methods = auth?.methods ?? [];
   const active = activeMethod ?? methods[0]?.id ?? null;
@@ -1425,7 +1427,7 @@ function OtherWaysToSignIn({
             onPickMethod(method.id);
           }}
         >
-          {method.name}
+          {readProviderAuthMethodLabel(method, m)}
         </Button>
       ))}
       {terminalAvailable ? (

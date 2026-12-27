@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { readProviderAuthMethodLabel } from "@t3tools/client-runtime/provider-auth-method-label";
 import { readProviderSignInRecovery } from "@t3tools/client-runtime/provider-sign-in-recovery";
 
 import {
@@ -108,6 +109,7 @@ export function ProviderAuthenticationSection({
             : gt`Sign in on ${{ environment: environmentLabel }}.`;
   const recovery = readProviderSignInRecovery(auth, m);
   const alternative = recovery?.alternative;
+  const selectedMethod = auth?.methods?.find((method) => method.id === methodId);
   const statusMessage = auth?.phase === "failed" ? (recovery?.message ?? auth.message) : null;
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
@@ -232,8 +234,9 @@ export function ProviderAuthenticationSection({
             >
               <SelectTrigger size="sm" aria-label={gt`Sign-in method`} className="w-auto min-w-44!">
                 <SelectValue>
-                  {auth?.methods?.find((method) => method.id === methodId)?.name ??
-                    gt`Provider default`}
+                  {selectedMethod
+                    ? readProviderAuthMethodLabel(selectedMethod, m)
+                    : gt`Provider default`}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -242,7 +245,7 @@ export function ProviderAuthenticationSection({
                 </SelectItem>
                 {auth?.methods?.map((method) => (
                   <SelectItem key={method.id} value={method.id}>
-                    {method.name}
+                    {readProviderAuthMethodLabel(method, m)}
                   </SelectItem>
                 ))}
               </SelectPopup>

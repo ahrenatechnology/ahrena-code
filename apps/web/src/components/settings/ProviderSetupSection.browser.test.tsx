@@ -6,7 +6,7 @@ import {
   type ProviderInstallState,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
@@ -234,5 +234,32 @@ describe("refused device-code sign-in", () => {
       environmentId,
       input: expect.objectContaining({ instanceId, methodId: "apiKey" }),
     });
+  });
+});
+
+describe("sign-in method picker", () => {
+  it("#827/AC-1 words each known method itself, instead of the server's name", async () => {
+    resetSetup();
+    setup.auth = authState({
+      phase: "idle",
+      flowId: null,
+      authorizationUrl: null,
+      methods: [
+        { id: "chatgpt", name: "Server ChatGPT phrase", description: null, type: "agent" },
+        { id: "apiKey", name: "Server key phrase", description: null, type: "credentials" },
+        { id: "custom", name: "Company SSO", description: null, type: "agent" },
+      ],
+    });
+    await using _screen = await renderSetup();
+
+    await userEvent.click(page.getByRole("combobox", { name: "Sign-in method" }));
+    await expect.element(page.getByRole("option", { name: "ChatGPT account" })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: "Company SSO" })).toBeVisible();
+    await userEvent.click(page.getByRole("option", { name: "API key" }));
+
+    await expect
+      .element(page.getByRole("combobox", { name: "Sign-in method" }))
+      .toHaveTextContent("API key");
+    expect(document.body.textContent).not.toContain("Server");
   });
 });

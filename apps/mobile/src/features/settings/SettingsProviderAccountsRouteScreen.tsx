@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { readProviderAuthMethodLabel } from "@t3tools/client-runtime/provider-auth-method-label";
 import { readProviderSignInRecovery } from "@t3tools/client-runtime/provider-sign-in-recovery";
 import { useMessages, T, useGT, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -293,7 +294,7 @@ function ProviderAccount({
   // A provider with several sign-in methods picks one from a menu on the same control.
   const methodActions: MenuAction[] = methods.map((method) => ({
     id: `method:${method.id}`,
-    title: method.name,
+    title: readProviderAuthMethodLabel(method, m),
   }));
   const removableMethods = methods.filter((method) => method.canRemove);
   const removeActions: MenuAction[] = removableMethods.length
@@ -304,7 +305,7 @@ function ProviderAccount({
           attributes: { disabled: disabled || active || !canRemoveMethod },
           subactions: removableMethods.map((method) => ({
             id: `remove:${method.id}`,
-            title: method.name,
+            title: readProviderAuthMethodLabel(method, m),
             attributes: { destructive: true, disabled: disabled || active || !canRemoveMethod },
           })),
         },
