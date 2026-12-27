@@ -316,7 +316,7 @@ describe("#445/AC-2 the section view", () => {
     });
   });
 
-  it("draws the running job with its elapsed time, and no limit when the desktop sets none", () => {
+  it("#810/AC-1 T10 draws the running job with its elapsed time and the session the band states", () => {
     const view = first(
       state(
         connection({
@@ -335,6 +335,7 @@ describe("#445/AC-2 the section view", () => {
       ),
     );
     expect(view.job).toEqual({ step: "login", elapsed: "1:15", limit: "2:00", thenStart: true });
+    expect(view.session).toMatchObject({ state: "valid", name: "acme" });
     const noLimit = first(
       state(
         connection({

@@ -39,11 +39,15 @@ const view = (patch: Partial<DesktopSsmConnectionView>): DesktopSsmConnectionVie
     ...patch,
   }) as DesktopSsmConnectionView;
 
+const idle = (...views: DesktopSsmConnectionView[]): DesktopSsmState => ({
+  status: "idle",
+  connections: views,
+  problem: null,
+  storeUnreadable: false,
+});
+
 const lines = (...views: DesktopSsmConnectionView[]) =>
-  ssmTrayLines(
-    { status: "idle", connections: views, problem: null, storeUnreadable: false },
-    NOW,
-  ).map((line) => line.label);
+  ssmTrayLines(idle(...views), NOW).map((line) => line.label);
 
 it("#444/AC-4 formats spans and holder names", () => {
   assert.equal(span(30_000), "less than 1 min");
@@ -206,23 +210,44 @@ it.each([
     expiredAt: null,
     line: "  AWS login expired",
   },
-])("#771/AC-4 an expired login says $title", ({ expiresAt, expiredAt, line }) => {
-  assert.equal(
-    lines(
-      view({
-        lastError: {
-          reason: "sso-expired",
-          at: ago(1),
-          exitCode: 255,
-          holder: null,
-          session: expiredAt === null ? null : { sessionId: "s1", expiredAt },
-        },
-        cloud: { sessionId: "s1", state: "expired", expiresAt },
-      }),
-    )[1],
-    line,
-  );
-});
+  {
+    title: "the session's cached end although the link reads valid with no time",
+    state: "valid" as const,
+    expiresAt: null,
+    cachedEnd: ago(14),
+    expiredAt: null,
+    line: `  AWS login expired at ${clockOf(ago(14))}`,
+  },
+])(
+  "#771/AC-4 an expired login says $title",
+  ({ state = "expired" as const, expiresAt, cachedEnd, expiredAt, line }) => {
+    const shown = view({
+      lastError: {
+        reason: "sso-expired",
+        at: ago(1),
+        exitCode: 255,
+        holder: null,
+        session: expiredAt === null ? null : { sessionId: "s1", expiredAt },
+      },
+      cloud: { sessionId: "s1", state, expiresAt },
+    });
+    const sessions =
+      cachedEnd === undefined
+        ? []
+        : [
+            {
+              id: "s1",
+              setup: { startUrl: "https://acme.awsapps.com/start", region: "us-east-1" },
+              status: "valid" as const,
+              expiresAt: cachedEnd,
+              profiles: [],
+              activeProfile: null,
+              problem: null,
+            },
+          ];
+    assert.equal(ssmTrayLines(idle(shown), NOW, sessions)[1]?.label, line);
+  },
+);
 
 it("#771/AC-2 names a ProxyCommand failure on its own line, without the output lines", () => {
   assert.deepEqual(
