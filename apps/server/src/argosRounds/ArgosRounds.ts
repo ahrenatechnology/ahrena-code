@@ -19,14 +19,20 @@ import { Finding } from "./finding.ts";
 import {
   type ArgosRound,
   type BudgetRecord,
+  Judged,
   MAX_ARGOS_ROUNDS,
   roundFor,
   type RoundGrant,
   roundToSave,
+  verdictOn,
 } from "./roundBudget.ts";
 
 export const RoundGrantSchema = Schema.Union([
-  Schema.Struct({ granted: Schema.Literal(true), round: Schema.Int }),
+  Schema.Struct({
+    granted: Schema.Literal(true),
+    round: Schema.Int,
+    reviewed: Schema.optional(Judged),
+  }),
   Schema.Struct({
     granted: Schema.Literal(false),
     lastHeadSha: Schema.String,
@@ -63,7 +69,7 @@ export class ArgosRounds extends Context.Service<
   {
     /**
      * Ask before reviewing a head. A granted head holds its round until it is published or
-     * released, and for `HELD_CLAIM_TTL` at most.
+     * released, and for `HELD_CLAIM_TTL` at most. A head already judged gets its verdict back.
      */
     readonly claim: (claim: Claim) => Effect.Effect<RoundGrant, ArgosRoundStoreError>;
     /** Record a head's verdict. Refused, and not recorded, when the budget has no round for it. */
@@ -201,10 +207,13 @@ const make = Effect.gen(function* () {
       key,
       Effect.gen(function* () {
         const claims = yield* liveOn(key);
-        const grant = yield* store.transact(key, (record) => ({
-          result: roundFor(withHeld(record, [...claims.values()]), headSha),
-        }));
-        if (grant.granted && !claims.has(holder)) {
+        const grant = yield* store.transact(key, (record): BudgetDecision<RoundGrant> => {
+          const result = roundFor(withHeld(record, [...claims.values()]), headSha);
+          const reviewed = verdictOn(record, headSha);
+          return { result: result.granted && reviewed !== undefined ? { ...result, reviewed } : result };
+        });
+        // A head already judged is saved, so a claim on it holds no round.
+        if (grant.granted && grant.reviewed === undefined && !claims.has(holder)) {
           claims.set(holder, { headSha, source, runId, reviewedAt: yield* now });
         }
         return grant;
