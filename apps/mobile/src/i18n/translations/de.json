@@ -3794,6 +3794,7 @@
     ["usage"],
     ", während dieser Rechner überlastet ist. Ihn zu stoppen hilft den übrigen."
   ],
+  "3dfea5720723bed0": "Der Thread konnte nicht fortgesetzt werden.",
   "3d6039f3e56f6448": "Warte auf Status des Hosts",
   "3b9a568cd929340c": [
     [
@@ -8302,6 +8303,53 @@
   "dd07bcf545851ad4": "Feedback konnte nicht an OpenAI gesendet werden",
   "b194c0c461e28712": ["Feedback an OpenAI gesendet.\n\nThread-ID: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Feedback konnte nicht an OpenAI gesendet werden.\n\n", ["errorMessage"]],
+  "d0376a33895af0f2": "Eine frühere Ahrena-Code-Sitzung hält diese Unterhaltung.",
+  "89044ba334999ae8": [
+    "Eine frühere Ahrena-Code-Sitzung hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "Ein externer Client, die ChatGPT-Desktop-App, hält diese Unterhaltung.",
+  "f035561e7631cb42": [
+    "Ein externer Client, die ChatGPT-Desktop-App, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "Ein externer Client, die Codex-App, hält diese Unterhaltung.",
+  "11b9f2f7e2f022ae": [
+    "Ein externer Client, die Codex-App, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "Ein externer Client, die Codex-CLI, hält diese Unterhaltung.",
+  "ddd5212b19d5a50f": [
+    "Ein externer Client, die Codex-CLI, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "Ein externer Client, eine Editor-Erweiterung, hält diese Unterhaltung.",
+  "a29f6a0115797a69": [
+    "Ein externer Client, eine Editor-Erweiterung, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "3e5a01d3b71f9aed": "Ein externer Client, ein anderer Codex-Client, hält diese Unterhaltung.",
+  "a7f3522d4717412d": [
+    "Ein externer Client, ein anderer Codex-Client, hält diese Unterhaltung seit etwa ",
+    ["time"],
+    "."
+  ],
+  "c9fa874acaf14d89": "Ahrena Code hat diese Unterhaltung noch geöffnet",
+  "c61217fe891cce63": "Beenden Sie die ChatGPT-App",
+  "cdab65ebc34e6fd0": "Beenden Sie die Codex-App",
+  "a9580b14aef0a353": "Schließen Sie die Codex-CLI",
+  "695403d6ea9fc54e": "Schließen Sie die Editor-Erweiterung",
+  "ed8c26ac332149fc": "Schließen Sie den anderen Codex-Client",
+  "c8a2dfd04711551a": ["Prozess ", ["name"], "."],
+  "d99510b078ef97a6": ["Prozess ", ["name"], " (PID ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Prozess mit PID ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Nur die Engine zu beenden hilft nicht, weil die App sie neu startet.",
+  "11f259fdf40f66ce": "Hier fortsetzen",
   "7c3356f5c9b20257": "<1 Min.",
   "99176868269d7231": "Mehr",
   "9d8419ae066f8832": "Neu anordnen",

@@ -3816,6 +3816,7 @@
     ["usage"],
     " mientras esta máquina está sobrecargada. Detenerlo ayuda al resto."
   ],
+  "3dfea5720723bed0": "No se pudo reanudar el hilo.",
   "3d6039f3e56f6448": "Esperando el estado del host",
   "3b9a568cd929340c": [
     [
@@ -8288,6 +8289,53 @@
   "dd07bcf545851ad4": "No se pudieron enviar los comentarios a OpenAI",
   "b194c0c461e28712": ["Comentarios enviados a OpenAI.\n\nID del hilo: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["No se pudieron enviar los comentarios a OpenAI.\n\n", ["errorMessage"]],
+  "d0376a33895af0f2": "Una sesión anterior de Ahrena Code tiene esta conversación.",
+  "89044ba334999ae8": [
+    "Una sesión anterior de Ahrena Code tiene esta conversación desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "Un cliente externo, la app de escritorio de ChatGPT, tiene esta conversación.",
+  "f035561e7631cb42": [
+    "Un cliente externo, la app de escritorio de ChatGPT, tiene esta conversación desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "Un cliente externo, la app de Codex, tiene esta conversación.",
+  "11b9f2f7e2f022ae": [
+    "Un cliente externo, la app de Codex, tiene esta conversación desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "Un cliente externo, la CLI de Codex, tiene esta conversación.",
+  "ddd5212b19d5a50f": [
+    "Un cliente externo, la CLI de Codex, tiene esta conversación desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "Un cliente externo, una extensión del editor, tiene esta conversación.",
+  "a29f6a0115797a69": [
+    "Un cliente externo, una extensión del editor, tiene esta conversación desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "3e5a01d3b71f9aed": "Un cliente externo, otro cliente de Codex, tiene esta conversación.",
+  "a7f3522d4717412d": [
+    "Un cliente externo, otro cliente de Codex, tiene esta conversación desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "c9fa874acaf14d89": "Ahrena Code todavía tiene abierta esta conversación",
+  "c61217fe891cce63": "Cierra la app de ChatGPT",
+  "cdab65ebc34e6fd0": "Cierra la app de Codex",
+  "a9580b14aef0a353": "Cierra la CLI de Codex",
+  "695403d6ea9fc54e": "Cierra la extensión del editor",
+  "ed8c26ac332149fc": "Cierra el otro cliente de Codex",
+  "c8a2dfd04711551a": ["Proceso ", ["name"], "."],
+  "d99510b078ef97a6": ["Proceso ", ["name"], " (pid ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Proceso con pid ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Terminar solo su motor no sirve, porque la app lo vuelve a iniciar.",
+  "11f259fdf40f66ce": "Retomar aquí",
   "7c3356f5c9b20257": "<1 min",
   "99176868269d7231": "Más",
   "9d8419ae066f8832": "Reordenar",

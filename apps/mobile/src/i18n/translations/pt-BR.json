@@ -3814,6 +3814,7 @@
     ["usage"],
     " enquanto esta máquina está sobrecarregada. Pará-lo ajuda os demais."
   ],
+  "3dfea5720723bed0": "Não foi possível retomar a thread.",
   "3d6039f3e56f6448": "Aguardando o estado do host",
   "3b9a568cd929340c": [
     [
@@ -8280,6 +8281,53 @@
   "dd07bcf545851ad4": "Não foi possível enviar o feedback para a OpenAI",
   "b194c0c461e28712": ["Feedback enviado para a OpenAI.\n\nID da thread: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Não foi possível enviar o feedback para a OpenAI.\n\n", ["errorMessage"]],
+  "d0376a33895af0f2": "Uma sessão anterior do próprio Ahrena Code está com esta conversa.",
+  "89044ba334999ae8": [
+    "Uma sessão anterior do próprio Ahrena Code está com esta conversa desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "Um cliente externo, o app do ChatGPT para desktop, está com esta conversa.",
+  "f035561e7631cb42": [
+    "Um cliente externo, o app do ChatGPT para desktop, está com esta conversa desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "Um cliente externo, o app do Codex, está com esta conversa.",
+  "11b9f2f7e2f022ae": [
+    "Um cliente externo, o app do Codex, está com esta conversa desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "Um cliente externo, a CLI do Codex, está com esta conversa.",
+  "ddd5212b19d5a50f": [
+    "Um cliente externo, a CLI do Codex, está com esta conversa desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "Um cliente externo, uma extensão de editor, está com esta conversa.",
+  "a29f6a0115797a69": [
+    "Um cliente externo, uma extensão de editor, está com esta conversa desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "3e5a01d3b71f9aed": "Um cliente externo, outro cliente do Codex, está com esta conversa.",
+  "a7f3522d4717412d": [
+    "Um cliente externo, outro cliente do Codex, está com esta conversa desde aproximadamente ",
+    ["time"],
+    "."
+  ],
+  "c9fa874acaf14d89": "O Ahrena Code ainda está com esta conversa aberta",
+  "c61217fe891cce63": "Feche o app do ChatGPT",
+  "cdab65ebc34e6fd0": "Feche o app do Codex",
+  "a9580b14aef0a353": "Feche a CLI do Codex",
+  "695403d6ea9fc54e": "Feche a extensão do editor",
+  "ed8c26ac332149fc": "Feche o outro cliente do Codex",
+  "c8a2dfd04711551a": ["Processo ", ["name"], "."],
+  "d99510b078ef97a6": ["Processo ", ["name"], " (pid ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Processo com pid ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Encerrar só o motor dele não adianta, porque o app o inicia de novo.",
+  "11f259fdf40f66ce": "Retomar aqui",
   "7c3356f5c9b20257": "<1min",
   "99176868269d7231": "Mais",
   "9d8419ae066f8832": "Reordenar",

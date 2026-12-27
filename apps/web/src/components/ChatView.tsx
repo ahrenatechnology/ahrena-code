@@ -46,6 +46,9 @@ import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
+import { formatDayAwareTimestamp } from "../timestampFormat";
+import { useThreadInUseRetry } from "./chat/useThreadInUseRetry";
+import { deriveThreadInUse, isThreadInUse } from "@t3tools/client-runtime/state/thread-in-use";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
@@ -1273,6 +1276,14 @@ export default function ChatView(props: ChatViewProps) {
   const [, setThreadErrorBannerDismissTick] = useState(0);
   const threadErrorIsServerRuntimeError =
     localServerError === null && visibleThreadError === serverRuntime?.lastError;
+  const threadInUse =
+    serverProjection !== null && threadErrorIsServerRuntimeError
+      ? deriveThreadInUse(serverProjection, serverRuntime)
+      : null;
+  const retryThreadInUse = useThreadInUseRetry(
+    serverThread ?? undefined,
+    threadInUse?.retry ?? null,
+  );
   const defaultRuntimeMode = resolveProjectSettings(settings, activeThread?.projectId ?? null)
     .settings.defaultRuntimeMode;
   const runtimeMode =
@@ -3086,6 +3097,7 @@ export default function ChatView(props: ChatViewProps) {
     !nativeResumeCompactionDismissed &&
     !compactDisabled &&
     !hasHeldQueuedRuns &&
+    !isThreadInUse(serverRuntime) &&
     multipleModelSelections === null
       ? resumeCompactionAvailableAtMs({
           provider: selectedProvider,
@@ -4254,6 +4266,23 @@ export default function ChatView(props: ChatViewProps) {
                 threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null
               }
               threadErrorBannerKey={threadErrorBannerKey}
+              threadInUse={
+                threadInUse === null
+                  ? null
+                  : {
+                      holder: threadInUse.holder,
+                      since: threadInUse.holder?.since
+                        ? formatDayAwareTimestamp(
+                            threadInUse.holder.since,
+                            timestampFormat,
+                            undefined,
+                            undefined,
+                            messages,
+                          )
+                        : null,
+                      onRetry: retryThreadInUse,
+                    }
+              }
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />
