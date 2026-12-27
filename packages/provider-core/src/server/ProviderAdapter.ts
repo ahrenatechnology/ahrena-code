@@ -736,6 +736,23 @@ export interface AutoToolObserver {
   ) => void;
 }
 
+/** A provider's native subagent spawn, as its tool asks for it. */
+export interface NativeSubagentSpawn {
+  /** The requested agent type; absent for the provider's default agent. */
+  readonly agentType: string | undefined;
+  readonly task: string;
+  /** The type of the native subagent making the call; absent on the thread's own turn. */
+  readonly callerAgentType?: string | undefined;
+}
+
+export type NativeSubagentSpawnDecision =
+  | { readonly allowed: true; readonly authorizedByMessageId?: MessageId }
+  | { readonly allowed: false; readonly reason: string };
+
+export type NativeSubagentSpawnGuard = (
+  spawn: NativeSubagentSpawn,
+) => Promise<NativeSubagentSpawnDecision>;
+
 export interface ProviderAdapterTurnInput {
   /** Internal recovery gate. Never serialized into a prompt or accepted from client RPC. */
   readonly recoveryEligibility?: {
@@ -749,6 +766,11 @@ export interface ProviderAdapterTurnInput {
    * Adapters with a pre-execution hook that names the tool call it.
    */
   readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<AutoAnswerVerdict>;
+  /**
+   * Internal. Asked before a native subagent starts. Adapters with a pre-execution hook that names
+   * the requested agent type call it; the others' native spawn carries no Ahrena role.
+   */
+  readonly nativeSpawnGuard?: NativeSubagentSpawnGuard;
   /** Internal. Set beside the guard: adapters with a post-execution hook report each result to it. */
   readonly autoToolObserver?: AutoToolObserver;
   readonly agentFeedback?: AgentFeedbackMode;

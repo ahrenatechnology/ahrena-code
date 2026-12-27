@@ -1958,3 +1958,15 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
       }),
   );
 });
+
+// The launch is reported after the child started, so it cannot be refused; its `Role` is free text
+// the model writes, not an agent type, and Ahrena Code registers no Ahrena agent with agy.
+it("#818/AC-8 #818/AC-7 reads only free text and the prompt from an Antigravity spawn", () => {
+  expect(antigravitySubagentLaunches({ Role: "athena", Prompt: "Plan it" })).toEqual([
+    { role: "athena", prompt: "Plan it" },
+  ]);
+  expect(describeAntigravitySubagentLaunches([{ role: "athena", prompt: "Plan it" }])).toEqual({
+    title: "athena",
+    prompt: "Plan it",
+  });
+});

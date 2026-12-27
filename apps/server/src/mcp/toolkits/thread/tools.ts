@@ -181,7 +181,7 @@ const threadConfiguration = Schema.Struct({
 const ThreadConfigureTool = Tool.make("ahrena_thread_configure", {
   ...commandTool,
   description:
-    "Read a thread's provider, model, and modes, or set its provider, model, and options with `modelSelection`. Omit `threadId` for this thread. Permission modes stay. Values from `orchestrator_capabilities`. To change the Ahrena role only when the user asks, set `agentSelection` (null restores Ahrena compatibility), separately from modelSelection, between turns.",
+    "Read a thread's provider, model, and modes, or set its provider, model, and options with `modelSelection`. Omit `threadId` for this thread. Permission modes stay. Values from `orchestrator_capabilities`. To change the Ahrena role only when the user asks, set `agentSelection` (null restores Ahrena compatibility), separately from modelSelection, between turns; a running thread keeps its role.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),

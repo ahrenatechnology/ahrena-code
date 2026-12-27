@@ -233,7 +233,7 @@ const RELEASED_STATUSES: ReadonlyArray<OrchestrationV2Subagent["status"]> = [
   "interrupted",
 ];
 
-/** The caller's app-owned children as the round exception reads them. */
+/** The caller's children, app-owned and native, as the round exception reads them. */
 export const roundChildren = Effect.fn("selfDelegation.roundChildren")(function* <E, R>(input: {
   readonly tasks: ReadonlyArray<OrchestrationV2Subagent>;
   readonly findThread: (
@@ -241,7 +241,7 @@ export const roundChildren = Effect.fn("selfDelegation.roundChildren")(function*
   ) => Effect.Effect<OrchestrationV2AppThread | null | undefined, E, R>;
 }) {
   return yield* Effect.forEach(
-    input.tasks.filter((task) => task.origin === "app_owned"),
+    input.tasks,
     Effect.fnUntraced(function* (task) {
       // A linked environment's thread cannot be read here, so only its task's status releases it.
       const child =

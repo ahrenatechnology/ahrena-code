@@ -1,3 +1,4 @@
+import { ACTIVE_RUN_STATUSES, isActiveRun, latestActiveRun } from "./activeRun.ts";
 import type {
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -632,17 +633,6 @@ export class ThreadManagementService extends Context.Service<
   ThreadManagementServiceShape
 >()("ahrena-code/orchestration-v2/ThreadManagementService") {}
 
-export const ACTIVE_RUN_STATUSES = [
-  "preparing",
-  "starting",
-  "running",
-  "waiting",
-] as const satisfies ReadonlyArray<OrchestrationV2Run["status"]>;
-
-export function isActiveRun(run: OrchestrationV2Run): boolean {
-  return (ACTIVE_RUN_STATUSES as ReadonlyArray<OrchestrationV2Run["status"]>).includes(run.status);
-}
-
 export function isTerminalRunStatus(
   status: OrchestrationV2Run["status"],
 ): status is ThreadManagementTerminalRunStatus {
@@ -655,18 +645,12 @@ export function isTerminalRunStatus(
   );
 }
 
+export { ACTIVE_RUN_STATUSES, isActiveRun, latestActiveRun };
+
 function latestRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs">,
 ): OrchestrationV2Run | undefined {
   return projection.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
-}
-
-export function latestActiveRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs">,
-): OrchestrationV2Run | undefined {
-  return projection.runs
-    .filter(isActiveRun)
-    .toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }
 
 function latestSteerableRun(

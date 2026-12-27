@@ -129,6 +129,7 @@ import {
   endRunlessRootTurns,
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { makeNativeSpawnGuard } from "./nativeSpawnGuard.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
@@ -747,6 +748,12 @@ export const layerWithOptions = (
             ),
           ),
         );
+      const nativeSpawnGuardFor = (
+        threadId: ThreadId,
+      ): ProviderAdapter.NativeSubagentSpawnGuard => {
+        const guard = makeNativeSpawnGuard(projectionStore, threadId);
+        return (spawn) => runPromise(guard(spawn));
+      };
       // The guard fields of one Auto turn, refused here when its decision needs an enforced guard.
       const autoTurnChecks = Effect.fn("ProviderSessionManager.autoTurnChecks")(function* (
         runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
@@ -3488,6 +3495,7 @@ export const layerWithOptions = (
                         ...input,
                         agentFeedback,
                         ...guardFields?.(pages),
+                        nativeSpawnGuard: nativeSpawnGuardFor(input.threadId),
                         ...(instructions === undefined
                           ? {}
                           : { frameworkInstructions: instructions }),
@@ -3538,6 +3546,7 @@ export const layerWithOptions = (
                       return yield* runtime.resumeTurn!({
                         ...input,
                         ...autoWeb,
+                        nativeSpawnGuard: nativeSpawnGuardFor(input.threadId),
                       }).pipe(
                         Effect.onError(() =>
                           Effect.sync(() => {

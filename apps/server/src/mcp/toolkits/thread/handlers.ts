@@ -20,6 +20,7 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { ahrenaRole } from "../../../orchestration-v2/selfDelegation.ts";
 import { forwardedWithOrder, guardCallerSelfDelegation } from "../../callerSelfDelegation.ts";
 import { requireRemoteCanonicalRolesFor } from "../../../peer/canonicalRoles.ts";
 import {
@@ -32,7 +33,7 @@ import {
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
-import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
@@ -393,13 +394,24 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               });
             const {
               threads,
-              projection: { thread },
-            } = yield* readThread(input.threadId);
+              projection: { thread, runs },
+            } = yield* readThread(input.threadId, ["runs"]);
             const authorizedByMessageId = yield* orderForThread({
               threadId: thread.id,
               agentSelection: input.agentSelection,
               claimed: input.authorizedByMessageId,
             });
+            // The role a run started with binds it, or an agent could drop it and start its own.
+            const role = ahrenaRole(thread.agentSelection);
+            if (
+              role !== undefined &&
+              input.agentSelection?.id !== thread.agentSelection?.id &&
+              ThreadManagement.latestActiveRun({ runs }) !== undefined
+            )
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: `A thread cannot change or clear its ${role} role during an active run. The user can switch it between runs.`,
+              });
             const result = yield* threads
               .dispatch({
                 type: "thread.metadata.update",

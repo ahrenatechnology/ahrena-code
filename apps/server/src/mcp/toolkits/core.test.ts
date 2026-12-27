@@ -1086,6 +1086,27 @@ it.effect("#818/AC-3 the operator's order allows it and names the message", () =
   }),
 );
 
+it.effect("#818/AC-1 #818/AC-9 a running thread cannot clear or change its own role", () =>
+  Effect.gen(function* () {
+    const { results, dispatched } = yield* callTools({
+      text: "Athena, deliver it",
+      calls: [
+        ["ahrena_thread_configure", { agentSelection: null }],
+        [
+          "ahrena_thread_configure",
+          { agentSelection: { ...athena, id: "ahrena-engineering-backend:apollo" } },
+        ],
+      ],
+    });
+    const locked = {
+      message:
+        "A thread cannot change or clear its athena role during an active run. The user can switch it between runs.",
+    };
+    expect(results.map(declaredFailure)).toMatchObject([locked, locked]);
+    expect(dispatched).toEqual([]);
+  }),
+);
+
 it.effect("#818/AC-6 leaves its own thread's role and another role unaffected", () =>
   Effect.gen(function* () {
     const { results, dispatched } = yield* callTools({

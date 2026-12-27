@@ -4671,20 +4671,15 @@ const lane = {
   expectedOutcome: "Return migration plan and risks",
 };
 
-const PROVIDERS = [
-  { driver: "codex", selection: modelSelection },
-  { driver: "claude", selection: claudeModelSelection },
-];
-
-it.effect.each(PROVIDERS)(
-  "#818/AC-1 #818/AC-5 refuses same-role delegation on $driver, with or without a lane",
-  ({ driver, selection }) =>
+it.effect(
+  "#818/AC-1 #818/AC-5 #818/AC-7 refuses same-role delegation, with or without a lane",
+  () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const { threadId, request } = yield* startRoleThread({
-        name: `refused-${driver}`,
+        name: "refused",
         text: "Athena, implement the feature",
-        selection,
+        selection: modelSelection,
       });
       const attempts = [
         request("inherited", "Plan the follow-up"),
@@ -4704,16 +4699,16 @@ it.effect.each(PROVIDERS)(
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect.each(PROVIDERS)(
-  "#818/AC-3 records the operator's order on the $driver child and keeps lanes unique",
-  ({ driver, selection }) =>
+it.effect(
+  "#818/AC-3 #818/AC-7 records the operator's order on the child and keeps lanes unique",
+  () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const name = `ordered-${driver}`;
+      const name = "ordered";
       const { threadId, request } = yield* startRoleThread({
         name,
         text: "Implement the feature, then start another athena to plan the follow-up",
-        selection,
+        selection: modelSelection,
       });
       const accepted = { ...request("accepted", "Plan the follow-up"), lane };
       yield* orchestrator.dispatch(accepted);
@@ -4749,35 +4744,33 @@ it.effect.each(PROVIDERS)(
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect.each(PROVIDERS)(
-  "#818/AC-4 a $driver round-mode Athena starts one issue-mode Athena per issue",
-  ({ driver, selection }) =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const { threadId, request } = yield* startRoleThread({
-        name: `round-${driver}`,
-        text: "/round-tl acme/shop #230",
-        selection,
-      });
-      const parent = yield* orchestrator.getThreadProjection(threadId);
-      assert.equal(parent.thread.roleMode, "round");
-      yield* orchestrator.dispatch(request("first", "mode: issue\nDeliver #12"));
-      const after = yield* orchestrator.getThreadProjection(threadId);
-      const child = yield* orchestrator.getThreadProjection(after.subagents[0]!.childThreadId!);
-      assert.isUndefined(child.thread.roleMode);
-      assert.isUndefined(after.subagents[0]!.authorizedByMessageId);
-      for (const [id, task] of [
-        ["held", "mode: issue\nDeliver #12 again"],
-        ["forwarded", "/round-tl acme/shop #230"],
-        ["two", "mode: issue\nDeliver #13 and #14"],
-      ] as const)
-        assert.equal(
-          (yield* orchestrator.dispatch(request(id, task)).pipe(Effect.flip))._tag,
-          "OrchestratorDispatchError",
-        );
-      yield* orchestrator.dispatch(request("second", "mode: issue\nDeliver #13"));
-      assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).subagents, 2);
-    }).pipe(Effect.provide(layerTest)),
+it.effect("#818/AC-4 #818/AC-7 a round-mode Athena starts one issue-mode Athena per issue", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const { threadId, request } = yield* startRoleThread({
+      name: "round",
+      text: "/round-tl acme/shop #230",
+      selection: modelSelection,
+    });
+    const parent = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(parent.thread.roleMode, "round");
+    yield* orchestrator.dispatch(request("first", "mode: issue\nDeliver #12"));
+    const after = yield* orchestrator.getThreadProjection(threadId);
+    const child = yield* orchestrator.getThreadProjection(after.subagents[0]!.childThreadId!);
+    assert.isUndefined(child.thread.roleMode);
+    assert.isUndefined(after.subagents[0]!.authorizedByMessageId);
+    for (const [id, task] of [
+      ["held", "mode: issue\nDeliver #12 again"],
+      ["forwarded", "/round-tl acme/shop #230"],
+      ["two", "mode: issue\nDeliver #13 and #14"],
+    ] as const)
+      assert.equal(
+        (yield* orchestrator.dispatch(request(id, task)).pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+    yield* orchestrator.dispatch(request("second", "mode: issue\nDeliver #13"));
+    assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).subagents, 2);
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("cancels an obsolete Auto recovery before draining its queued turn", () =>

@@ -1473,13 +1473,12 @@ it.effect(
     }),
 );
 
-it.effect.each([
-  { driver: "codex", model: "gpt-5.4" },
-  { driver: "claudeAgent", model: "claude-opus" },
-])(
-  "#818/AC-2 #818/AC-3 a $driver Athena launches another Athena only on the operator's order",
-  ({ driver, model }) =>
+it.effect(
+  "#818/AC-2 #818/AC-3 #818/AC-7 an Athena launches another Athena only on the operator's order",
+  () =>
     Effect.gen(function* () {
+      const driver = "codex";
+      const model = "gpt-5.4";
       const athena = {
         id: "ahrena-engineering-development:athena",
         revision: FRAMEWORK_REVISION,

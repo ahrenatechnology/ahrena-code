@@ -2866,6 +2866,49 @@ const denyToolCallUnderAnswer =
     };
   };
 
+type ClaudeNativeSpawnGuard = (
+  spawn: ProviderAdapter.NativeSubagentSpawn,
+  toolUseId: string,
+) => Promise<ProviderAdapter.NativeSubagentSpawnDecision>;
+
+/*
+ * A native spawn of the caller's own role is refused before it starts. A hook, as `canUseTool` is
+ * not asked under bypass, and it runs for native subagents' spawns too. `Task` is `Agent`'s old name.
+ */
+const denyOwnRoleSpawn =
+  (guard: ClaudeNativeSpawnGuard): HookCallback =>
+  async (hookInput) => {
+    if (
+      hookInput.hook_event_name !== "PreToolUse" ||
+      (hookInput.tool_name !== "Agent" && hookInput.tool_name !== "Task")
+    )
+      return {};
+    const { subagent_type: agentType, prompt } = (hookInput.tool_input ?? {}) as {
+      readonly subagent_type?: unknown;
+      readonly prompt?: unknown;
+    };
+    const decision = await guard(
+      {
+        agentType: typeof agentType === "string" ? agentType : undefined,
+        task: typeof prompt === "string" ? prompt : "",
+        // `agent_type` alone also names a main thread started with `--agent`.
+        ...(hookInput.agent_id === undefined
+          ? {}
+          : { callerAgentType: hookInput.agent_type ?? "" }),
+      },
+      hookInput.tool_use_id,
+    );
+    return decision.allowed
+      ? {}
+      : {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse" as const,
+            permissionDecision: "deny" as const,
+            permissionDecisionReason: decision.reason,
+          },
+        };
+  };
+
 /**
  * Whether a directory below the thread's may answer to another repository or branch: it, or a
  * parent below the thread's, has its own `.git`, or it cannot be checked.
@@ -2955,6 +2998,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
   readonly autoAnswerGuard?: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
+  readonly nativeSpawnGuard?: ClaudeNativeSpawnGuard;
   readonly autoToolObserver?: ProviderAdapter.AutoToolObserver;
   readonly pullRequestGate?: ClaudePullRequestGate;
   readonly githubToolGuard?: ProviderAdapter.ProviderAdapterGitHubToolGuard;
@@ -3176,6 +3220,16 @@ export function makeClaudeQueryOptions(input: {
           }),
       PreToolUse: [
         { matcher: "Bash", hooks: [denyCdBeforeGit] },
+        ...(input.nativeSpawnGuard === undefined
+          ? []
+          : [
+              {
+                matcher: "Agent|Task",
+                // A hook that throws or times out must refuse the spawn, not let it run.
+                onFailure: "block" as const,
+                hooks: [denyOwnRoleSpawn(input.nativeSpawnGuard)],
+              },
+            ]),
         ...(ghGuard === undefined ? [] : [{ matcher: "Bash", hooks: [denyGhApiUse(ghGuard)] }]),
         ...(input.autoAnswerGuard === undefined
           ? []
@@ -7487,6 +7541,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         // shell command that is not read-only). Every Auto turn also has the web-fetch checks.
         let autoAnswerGuard: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
         let autoToolObserver: ProviderAdapter.AutoToolObserver | undefined;
+        // By native thread, read per spawn: a query outlives the turn that opened it.
+        const nativeSpawnGuards = new Map<string, ProviderAdapter.NativeSubagentSpawnGuard>();
+        // The operator's message that ordered a spawn, until its task records it.
+        const spawnOrdersByToolUseId = new Map<string, MessageId>();
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.
         const resultLedgerUsage = new WeakMap<SDKMessage, ClaudeLedgerUsage>();
         const resultsReportingNewContextWindow = new WeakSet<SDKMessage>();
@@ -10275,6 +10333,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     )
                   : undefined));
           const model = input.model ?? priorTask?.model ?? null;
+          const order =
+            input.toolUseId === undefined ? undefined : spawnOrdersByToolUseId.get(input.toolUseId);
           const movesToCurrentRun =
             input.reopen === true && input.status === "running" && existingSubagent !== undefined;
           const task = {
@@ -10300,6 +10360,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               result: null,
               startedAt: now,
             }),
+            ...(order === undefined ? {} : { authorizedByMessageId: order }),
             status: input.status,
             ...(movesToCurrentRun ? { runId: input.context.input.runId } : {}),
             ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
@@ -16283,6 +16344,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 }),
             canUseTool,
             onAutoGuardDenial: (toolUseId: string) => guardDeniedToolUseIds.add(toolUseId),
+            nativeSpawnGuard: async (spawn, toolUseId) => {
+              const decision = (await nativeSpawnGuards.get(nativeThreadId)?.(spawn)) ?? {
+                allowed: true,
+              };
+              if (decision.allowed && decision.authorizedByMessageId !== undefined)
+                spawnOrdersByToolUseId.set(toolUseId, decision.authorizedByMessageId);
+              return decision;
+            },
             ...(pullRequestGate === undefined ? {} : { pullRequestGate }),
             ...(githubToolGuard === undefined ? {} : { githubToolGuard }),
             onUserDialog,
@@ -16623,6 +16692,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             guardDeniedToolUseIds.clear();
             autoAnswerGuard = turnInput.autoAnswerGuard;
+            // A turn that hands none, such as a compaction, keeps the thread's last one.
+            if (turnInput.nativeSpawnGuard !== undefined)
+              nativeSpawnGuards.set(nativeThreadId, turnInput.nativeSpawnGuard);
             autoToolObserver = turnInput.autoToolObserver;
             yield* Ref.update(lastTurnRouteByNativeThread, (current) => {
               const updated = new Map(current);
