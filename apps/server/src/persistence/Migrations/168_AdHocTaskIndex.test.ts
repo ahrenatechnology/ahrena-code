@@ -8,11 +8,11 @@ import { runMigrations } from "../Migrations.ts";
 
 const layer = it.layer(NodeSqliteClient.layer({ filename: ":memory:" }));
 
-layer("167_AdHocTaskIndex", (it) => {
+layer("168_AdHocTaskIndex", (it) => {
   it.effect("#804/AC-1 restricts the index to ad hoc tasks, past an unreadable row", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 166 });
+      yield* runMigrations({ toMigrationInclusive: 167 });
       for (const [id, payload] of [
         ["ad-hoc", '{"noCanonicalFit":{"competence":"legal review","reason":"none"}}'],
         ["canonical", "{}"],
@@ -29,7 +29,7 @@ layer("167_AdHocTaskIndex", (it) => {
         `;
       }
 
-      yield* runMigrations({ toMigrationInclusive: 167 });
+      yield* runMigrations({ toMigrationInclusive: 168 });
 
       const [index] = yield* sql<{ readonly sql: string }>`
         SELECT sql FROM sqlite_master
