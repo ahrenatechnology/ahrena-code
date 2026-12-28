@@ -149,8 +149,13 @@ export function frameworkTurnText(
   turnNote?: string,
 ): string {
   if (text.trimStart().startsWith("/")) return text;
-  if (driver === PER_PROCESS_INSTRUCTION_DRIVER)
-    return turnNote ? `${turnNote}\n\nUser request:\n${text}` : text;
+  if (driver === PER_PROCESS_INSTRUCTION_DRIVER) return turnNoteText(text, turnNote);
   if (!instructions || driver === "codex") return text;
   return `Application-owned Ahrena role for this turn:\n${instructions}\n\nUser request:\n${text}`;
+}
+
+/** Binds a turn-scoped note ahead of the request, for a model that already holds the role. */
+export function turnNoteText(text: string, turnNote?: string): string {
+  if (!turnNote || text.trimStart().startsWith("/")) return text;
+  return `${turnNote}\n\nUser request:\n${text}`;
 }

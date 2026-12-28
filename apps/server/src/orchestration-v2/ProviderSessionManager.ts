@@ -23,6 +23,7 @@ import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import {
   frameworkInstructions,
   frameworkTurnText,
+  turnNoteText,
   PER_PROCESS_INSTRUCTION_DRIVER,
 } from "../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../config.ts";
@@ -942,6 +943,47 @@ export const layerWithOptions = (
             })),
             Effect.orElseSucceed(() => defaultAutoVoice),
           );
+      const roleInstructions = Effect.fn("ProviderSessionManager.roleInstructions")(function* (
+        runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        input: Pick<
+          ProviderAdapter.ProviderAdapterTurnInput,
+          "appThread" | "threadId" | "runId" | "providerThread"
+        >,
+      ) {
+        const selection = input.appThread.agentSelection;
+        const refused = (cause: unknown) =>
+          new ProviderAdapter.ProviderAdapterTurnStartError({
+            driver: runtime.driver,
+            threadId: input.threadId,
+            providerThreadId: input.providerThread.id,
+            runId: input.runId,
+            refusedBeforePrompt: true,
+            cause,
+          });
+        if (selection != null && Option.isNone(frameworkConfig)) {
+          return yield* refused("Ahrena framework runtime is unavailable on this server.");
+        }
+        const voice = yield* autoVoice;
+        return yield* Effect.tryPromise({
+          try: () =>
+            frameworkInstructions(
+              selection,
+              Option.isSome(frameworkConfig) ? frameworkConfig.value.stateDir + "/ahrena" : "",
+              voice.persona,
+              voice.name,
+            ),
+          catch: refused,
+        });
+      });
+      // A resumed or compacting turn has no text to bind the role to, so only a native channel gets it.
+      const nativeRoleFields = Effect.fn("ProviderSessionManager.nativeRoleFields")(function* (
+        runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        input: Parameters<typeof roleInstructions>[1],
+      ) {
+        if (runtime.carriesFrameworkInstructions !== true) return {};
+        const instructions = yield* roleInstructions(runtime, input);
+        return instructions === undefined ? {} : { frameworkInstructions: instructions };
+      });
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
           if (Option.isNone(serverSettings))
@@ -3460,16 +3502,7 @@ export const layerWithOptions = (
                 Effect.flatMap((agentFeedback) =>
                   Effect.gen(function* () {
                     const selection = input.appThread.agentSelection;
-                    if (selection != null && Option.isNone(frameworkConfig)) {
-                      return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
-                        driver: runtime.driver,
-                        threadId: input.threadId,
-                        providerThreadId: input.providerThread.id,
-                        runId: input.runId,
-                        refusedBeforePrompt: true,
-                        cause: "Ahrena framework runtime is unavailable on this server.",
-                      });
-                    }
+                    const role = yield* roleInstructions(runtime, input);
                     const memoryRequest =
                       selection != null && !input.message.text.trimStart().startsWith("/");
                     const autoRequest = memoryRequest && selection?.id === AHRENA_AUTO_ID;
@@ -3491,27 +3524,6 @@ export const layerWithOptions = (
                           Effect.catchCause(() => Effect.undefined),
                         )
                       : undefined;
-                    const voice = yield* autoVoice;
-                    let instructions = yield* Effect.tryPromise({
-                      try: () =>
-                        frameworkInstructions(
-                          selection,
-                          Option.isSome(frameworkConfig)
-                            ? frameworkConfig.value.stateDir + "/ahrena"
-                            : "",
-                          voice.persona,
-                          voice.name,
-                        ),
-                      catch: (cause) =>
-                        new ProviderAdapter.ProviderAdapterTurnStartError({
-                          driver: runtime.driver,
-                          threadId: input.threadId,
-                          providerThreadId: input.providerThread.id,
-                          runId: input.runId,
-                          refusedBeforePrompt: true,
-                          cause,
-                        }),
-                    });
                     let decisionNote: string | undefined;
                     let claudeConfigDirs: ReadonlyArray<string> | null = null;
                     let guardFields:
@@ -3530,10 +3542,6 @@ export const layerWithOptions = (
                           : (yield* isDelegatedCompletionWake(input))
                             ? autoWakeNote()
                             : undefined;
-                      if (decisionNote !== undefined) {
-                        if (runtime.driver !== PER_PROCESS_INSTRUCTION_DRIVER)
-                          instructions = `${instructions ?? ""}\n${decisionNote}`;
-                      }
                       guardFields = checks.guardFields;
                     }
                     const autoKey = `${input.providerThread.id}:${input.runOrdinal}`;
@@ -3583,12 +3591,18 @@ export const layerWithOptions = (
                     const request = memoryRequest
                       ? autoMemoryRequest(input.message.text, pages)
                       : input.message.text;
-                    const text = frameworkTurnText(
-                      runtime.driver,
-                      instructions,
-                      request,
-                      decisionNote,
-                    );
+                    const native =
+                      runtime.carriesFrameworkInstructions === true || runtime.driver === "codex";
+                    // The router's note restates the user's message, so a native instruction channel gets only the role.
+                    const instructions =
+                      decisionNote === undefined ||
+                      native ||
+                      runtime.driver === PER_PROCESS_INSTRUCTION_DRIVER
+                        ? role
+                        : `${role ?? ""}\n${decisionNote}`;
+                    const text = native
+                      ? turnNoteText(request, decisionNote)
+                      : frameworkTurnText(runtime.driver, instructions, request, decisionNote);
                     return yield* runtime
                       .startTurn({
                         ...input,
@@ -3649,6 +3663,7 @@ export const layerWithOptions = (
                       return yield* runtime.resumeTurn!({
                         ...input,
                         ...autoWeb,
+                        ...(yield* nativeRoleFields(runtime, input)),
                         ...(yield* inheritedRoleFields(runtime, input)),
                         nativeSpawnGuard: nativeSpawnGuardFor(input.threadId),
                       }).pipe(
@@ -3680,8 +3695,12 @@ export const layerWithOptions = (
                             }
                           : input;
                       const inherited = yield* inheritedRoleFields(runtime, input);
+                      const fields = {
+                        ...(yield* nativeRoleFields(runtime, input)),
+                        ...inherited,
+                      };
                       return yield* runtime.compactThread!(
-                        inherited.inheritsAhrenaRole ? { ...turn, ...inherited } : turn,
+                        Object.keys(fields).length === 0 ? turn : { ...turn, ...fields },
                       ).pipe(turnMetrics("compact", input.modelSelection.model));
                     }),
                   ),

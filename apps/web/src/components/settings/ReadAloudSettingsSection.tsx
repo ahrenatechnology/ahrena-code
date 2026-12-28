@@ -946,7 +946,7 @@ export function ReadAloudSettingsSection() {
           )}
           <SettingsRow
             title={gt`Read new replies aloud`}
-            description={gt`Reads each reply as it finishes in the open thread.`}
+            description={gt`Reads the final reply of each turn in the open thread.`}
             control={
               <Switch
                 aria-label={gt`Read new replies aloud`}

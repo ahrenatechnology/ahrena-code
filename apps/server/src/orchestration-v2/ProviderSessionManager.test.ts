@@ -15,6 +15,7 @@ import {
   EnvironmentId,
   DEFAULT_FRAMEWORK_AGENT,
   ATHENA_FRAMEWORK_AGENT,
+  FRAMEWORK_REVISION,
   MessageId,
   NodeId,
   EventId,
@@ -481,6 +482,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly backgroundTasksEndWithProcess?: boolean;
     /** Defaults to true; false stands for an adapter, such as Antigravity or Codex, that cannot enforce the answer guard. */
     readonly enforcesAutoAnswerGuard?: boolean;
+    readonly carriesFrameworkInstructions?: boolean;
     readonly canResumeAfterRestart?: boolean;
     readonly runtimeIdleTimeoutMs?: number;
     readonly hangSessionScopeClose?: boolean;
@@ -616,6 +618,9 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.enforcesAutoAnswerGuard === false
             ? {}
             : { enforcesAutoAnswerGuard: true as const }),
+          ...(options.carriesFrameworkInstructions === true
+            ? { carriesFrameworkInstructions: true as const }
+            : {}),
           ...(options.canResumeAfterRestart === undefined
             ? {}
             : { canResumeAfterRestart: options.canResumeAfterRestart }),
@@ -752,6 +757,7 @@ function layerTest(input: {
   readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly enforcesAutoAnswerGuard?: boolean;
+  readonly carriesFrameworkInstructions?: boolean;
   readonly canResumeAfterRestart?: boolean;
   readonly runtimeIdleTimeoutMs?: number;
   readonly hangSessionScopeClose?: boolean;
@@ -830,6 +836,9 @@ function layerTest(input: {
       ...(input.enforcesAutoAnswerGuard === undefined
         ? {}
         : { enforcesAutoAnswerGuard: input.enforcesAutoAnswerGuard }),
+      ...(input.carriesFrameworkInstructions === undefined
+        ? {}
+        : { carriesFrameworkInstructions: input.carriesFrameworkInstructions }),
       ...(input.canResumeAfterRestart === undefined
         ? {}
         : { canResumeAfterRestart: input.canResumeAfterRestart }),
@@ -5875,5 +5884,263 @@ it.effect("#485/AC-3 an event that fails to ingest closes the stream as event_in
     const mapped = makeProviderFailure({ cause: failure });
     assert.equal(mapped.code, "event_ingest_failed");
     assert.notInclude(mapped.message, "ingest-secret");
+  }),
+);
+
+/** A sentence only Apollo's pinned source carries, so the role is its own instructions. */
+const APOLLO_BODY = "You are the backend executor. You take one backend plan and write it yourself";
+
+it.effect.each([
+  { name: "#794/AC-1 an adapter without its own channel gets it in the turn text", native: false },
+  { name: "#794/AC-1 an adapter with its own channel gets it beside the text", native: true },
+])("hands the selected agent's canonical instructions to the adapter: $name", ({ native }) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+    const resumed = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterResumeTurnInput>>(
+      [],
+    );
+    const compacted = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make(`framework-role-${native}`);
+      const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+      yield* eventSink.write({
+        events: [
+          {
+            ...created,
+            payload: {
+              ...created.payload,
+              agentSelection: {
+                id: "ahrena-engineering-backend:apollo",
+                revision: FRAMEWORK_REVISION,
+              },
+            },
+          },
+        ],
+      });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      const turn = {
+        appThread: yield* projections.getThread(threadId),
+        threadId,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+        rootNodeId: idAllocator.derive.rootNode({ runId }),
+        providerThread: makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+          nativeThreadId: `native-${threadId}`,
+        }),
+        modelSelection,
+        runtimePolicy,
+      };
+      const messageId = MessageId.make(`framework-role-${native}-message`);
+      const message = {
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        messageId,
+        text: "Build the plan.",
+        attachments: [],
+      };
+      yield* runtime.startTurn({ ...turn, message });
+      yield* runtime.resumeTurn!({ ...turn, messageId });
+      yield* runtime.compactThread!({ ...turn, message: { ...message, text: "/compact" } });
+      const handed = (yield* Ref.get(started))[0]!;
+      assert.include(handed.frameworkInstructions ?? "", "## Active Ahrena role: apollo");
+      assert.include(handed.frameworkInstructions ?? "", FRAMEWORK_REVISION);
+      assert.include(handed.frameworkInstructions ?? "", APOLLO_BODY);
+      if (native) assert.strictEqual(handed.message.text, "Build the plan.");
+      else {
+        assert.include(handed.message.text, APOLLO_BODY);
+        assert.include(handed.message.text, "User request:\nBuild the plan.");
+      }
+      for (const later of [(yield* Ref.get(resumed))[0]!, (yield* Ref.get(compacted))[0]!]) {
+        assert.strictEqual(
+          later.frameworkInstructions,
+          native ? handed.frameworkInstructions : undefined,
+        );
+      }
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          started,
+          resumed,
+          compacted,
+          driver: ProviderDriverKind.make("opencode"),
+          carriesFrameworkInstructions: native,
+        }).pipe(
+          Layer.provideMerge(
+            ServerConfig.layerTest("/workspace", { prefix: "framework-role-" }).pipe(
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
+        ),
+      ),
+    );
+  }),
+);
+
+/** The decision context Auto's router writes, which restates the user's message. */
+const ROUTER_RESTATEMENT = "Runtime consulted the task state for the restated request.";
+
+it.effect.each([
+  {
+    name: "#794/AC-1 an adapter without its own channel keeps it in the turn text",
+    driver: "opencode",
+    carries: false,
+    ownChannel: false,
+  },
+  {
+    name: "#794/AC-1 an adapter with its own channel keeps it out of that channel",
+    driver: "opencode",
+    carries: true,
+    ownChannel: true,
+  },
+  {
+    name: "#794/AC-1 Codex keeps it out of its own channel",
+    driver: "codex",
+    carries: false,
+    ownChannel: true,
+  },
+])("keeps Auto's decision note in the turn text: $name", ({ driver, carries, ownChannel }) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+    const mcpConfigs = yield* Ref.make<
+      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+    >([]);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make(`auto-decision-note-${driver}-${carries}`);
+      const messageId = MessageId.make(`auto-decision-note-${driver}-${carries}-message`);
+      const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+      yield* eventSink.write({
+        events: [
+          {
+            ...created,
+            payload: { ...created.payload, agentSelection: DEFAULT_FRAMEWORK_AGENT },
+          },
+        ],
+      });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = makeProviderThread({
+        idAllocator,
+        threadId,
+        providerSessionId,
+        now,
+        nativeThreadId: `native-${threadId}`,
+      });
+      const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      yield* eventSink.write({
+        events: [
+          {
+            id: yield* idAllocator.allocate.event({ threadId }),
+            type: "run.created",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: runId,
+              threadId,
+              ordinal: 1,
+              providerInstanceId: modelSelection.instanceId,
+              modelSelection,
+              providerThreadId: providerThread.id,
+              userMessageId: messageId,
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "running",
+              requestedAt: now,
+              startedAt: now,
+              completedAt: null,
+              checkpointId: null,
+              contextHandoffId: null,
+              autoSpecialistInteraction: {
+                taskId: NodeId.make("accepted-task"),
+                kind: "status" as const,
+                runtimeDecision: {
+                  requestId: messageId,
+                  action: "answer" as const,
+                  context: ROUTER_RESTATEMENT,
+                },
+              },
+            },
+          },
+        ],
+      });
+      yield* runtime.startTurn({
+        appThread: yield* projections.getThread(threadId),
+        threadId,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+        rootNodeId: idAllocator.derive.rootNode({ runId }),
+        providerThread,
+        message: {
+          createdBy: "user",
+          creationSource: "web",
+          messageId,
+          text: "How is the task going?",
+          attachments: [],
+        },
+        modelSelection,
+        runtimePolicy,
+      });
+      const handed = (yield* Ref.get(started))[0]!;
+      if (ownChannel) {
+        assert.include(handed.frameworkInstructions ?? "", "You are Ahrena Auto");
+        assert.notInclude(handed.frameworkInstructions ?? "", ROUTER_RESTATEMENT);
+      }
+      assert.include(handed.message.text, ROUTER_RESTATEMENT);
+      assert.include(handed.message.text, "User request:\nHow is the task going?");
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          started,
+          mcpConfigs,
+          driver: ProviderDriverKind.make(driver),
+          carriesFrameworkInstructions: carries,
+        }).pipe(
+          Layer.provideMerge(
+            ServerConfig.layerTest("/workspace", { prefix: "auto-decision-note-" }).pipe(
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
+        ),
+      ),
+    );
   }),
 );

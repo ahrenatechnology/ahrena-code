@@ -53,6 +53,31 @@ it.effect("#704/AC-8 a head saved again keeps its first date and takes the new v
   }).pipe(Effect.provide(layer())),
 );
 
+it.effect(
+  "#807/AC-2 every verdict saved on a head stays in the log, before and after a reset",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* ArgosRoundStore;
+      yield* store.saveRound(key, round(1));
+      yield* store.saveRound(key, { ...round(1), verdict: "approve", findings: [] });
+      yield* store.saveReset(key, { resetAt: "2026-12-26T01:00:00.000Z", resetBy: "a person" });
+      yield* store.saveRound(key, round(1, "2026-12-26T02:00:00.000Z"));
+
+      const logged = yield* sql<{ readonly verdict: string; readonly reviewedAt: string }>`
+      SELECT verdict, reviewed_at AS "reviewedAt" FROM argos_round_verdicts ORDER BY id
+    `;
+      assert.deepStrictEqual(logged, [
+        { verdict: "request-changes", reviewedAt: round(1).reviewedAt },
+        { verdict: "approve", reviewedAt: round(1).reviewedAt },
+        { verdict: "request-changes", reviewedAt: "2026-12-26T02:00:00.000Z" },
+      ]);
+      assert.deepStrictEqual((yield* store.load(key)).rounds, [
+        round(1, "2026-12-26T02:00:00.000Z"),
+      ]);
+    }).pipe(Effect.provide(layer())),
+);
+
 it.effect("#704/AC-8 a head reviewed again after a reset takes its new date", () =>
   Effect.gen(function* () {
     const store = yield* ArgosRoundStore;
@@ -148,7 +173,7 @@ it.effect("#704/AC-8 the budget survives in the database and hides the database'
     }
     assert.isFalse((yield* rounds.claim({ ...key, headSha: "h4", source: "codex" })).granted);
 
-    yield* sql`DROP TABLE argos_rounds`;
+    yield* sql`DROP VIEW argos_rounds`;
     const error = yield* Effect.flip(rounds.status(key));
     assert.match(String(error.cause), /^correlation id [0-9a-z]+$/);
     assert.notInclude(`${error.message} ${String(error.cause)}`, "argos_rounds");

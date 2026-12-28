@@ -24875,7 +24875,7 @@
   "b971c34c2a6001c1": "Velocidad",
   "b406fdff78ca6204": "Velocidad de reproducción.",
   "b98b7c30db1c2924": "Leer en voz alta las respuestas nuevas",
-  "04594899df36378d": "Lee cada respuesta en cuanto termina en el hilo abierto.",
+  "45eb2419d890c480": "Lee la respuesta final de cada turno en el hilo abierto.",
   "06159fe223ae0433": "Omitir bloques de código",
   "8e581086faee8a75": "Lee la prosa y los identificadores en línea sin narrar los bloques de código.",
   "a7ed9f047a895afc": "Omitir bloques de código al leer",

@@ -92,6 +92,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import { makeTurnInput } from "./AcpAdapter.testkit.ts";
+import { frameworkTurnText } from "../../ahrena/frameworkRuntime.ts";
 import { makeNativeSpawnGuard } from "../nativeSpawnGuard.ts";
 import {
   antigravityApprovalPresentation,
@@ -3024,6 +3025,25 @@ describe("AcpAdapter", () => {
       yield* acp.thread.turn("Plan it");
       assert.include(prompts[0] ?? "", "never start a subagent with a native tool");
       assert.notInclude(prompts[0] ?? "", "use your native tool");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("#794/AC-1 hands an ACP agent the selected agent's instructions in its prompt", () =>
+    Effect.gen(function* () {
+      const role = "## Active Ahrena role: apollo\nYou are the backend executor.";
+      const prompts: Array<string> = [];
+      const acp = yield* openAcpHarness({
+        runtime: {
+          onPrompt: (payload) =>
+            Effect.sync(() => {
+              prompts.push(promptText(payload));
+              return END_TURN;
+            }),
+        },
+      });
+      assert.isUndefined(acp.harness.session.carriesFrameworkInstructions);
+      yield* acp.thread.turn(frameworkTurnText(ACP_TEST_DRIVER, role, "Build the plan."));
+      assert.include(prompts[0] ?? "", `${role}\n\nUser request:\nBuild the plan.`);
     }).pipe(Effect.provide(layerTest)),
   );
 
