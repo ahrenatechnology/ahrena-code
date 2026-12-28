@@ -24477,7 +24477,7 @@
   "b971c34c2a6001c1": "Speed",
   "b406fdff78ca6204": "Playback speed.",
   "b98b7c30db1c2924": "Read new replies aloud",
-  "04594899df36378d": "Reads each reply as it finishes in the open thread.",
+  "45eb2419d890c480": "Reads the final reply of each turn in the open thread.",
   "06159fe223ae0433": "Skip code blocks",
   "8e581086faee8a75": "Read the prose and inline identifiers without narrating fenced code blocks.",
   "a7ed9f047a895afc": "Skip code blocks when reading",

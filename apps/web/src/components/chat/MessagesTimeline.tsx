@@ -850,7 +850,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     readAloudSettings.provider !== "off" &&
     !syncing &&
     timelineEntries.length > 0;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Starts the speech player when a reply arrives finished from the environment.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Starts the speech player when a turn ends in the environment.
   useEffect(() => {
     if (!followsNewReplies) {
       seenReplies.current = null;
@@ -860,13 +860,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
       entry.kind === "message" && entry.message.role === "assistant" ? [entry.message] : [],
     );
     const seen = seenReplies.current;
-    seenReplies.current = { thread: listIdentityKey, replies };
-    const reply = newlyFinishedReply(
+    const next = newlyFinishedReply(
       seen?.thread === listIdentityKey ? seen.replies : null,
       replies,
+      { ended: !isWorking && awaitingUser === null, runningRunId },
     );
-    if (reply) readNewReply(reply);
-  }, [followsNewReplies, listIdentityKey, timelineEntries]);
+    seenReplies.current = { thread: listIdentityKey, replies: next.seen };
+    if (next.reply) readNewReply(next.reply);
+  }, [followsNewReplies, listIdentityKey, timelineEntries, isWorking, awaitingUser, runningRunId]);
   // Read aloud reads only finished replies, as the reply's own button does.
   const readableText = (messageId: string) => {
     const row = rows.find(
