@@ -25,6 +25,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
@@ -41,6 +42,9 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { ArgosRoundStore } from "../argosRounds/ArgosRoundStore.ts";
+import { inMemoryRoundStore } from "../argosRounds/ArgosRoundStore.testkit.ts";
+import * as ArgosRounds from "../argosRounds/ArgosRounds.ts";
 import { FEEDBACK_CLI_CLIENT_LABEL } from "../feedback/FeedbackReport.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import * as GitManager from "../git/GitManager.ts";
@@ -71,6 +75,8 @@ import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
+import * as ArgosRoundsHandlers from "./toolkits/argosRounds/handlers.ts";
+import { ArgosRoundsToolkit } from "./toolkits/argosRounds/tools.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
@@ -2183,6 +2189,127 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         "schedule_task",
         "small_budget_tool",
       ]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#794/AC-3 offers ahrena_review_round to every kind of MCP client a provider is", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const registryContext = yield* Layer.build(layerSessionRegistry);
+      const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+      const serverLayer = McpHttpServer.layerMcpTransport(
+        Layer.mergeAll(
+          McpHttpServer.toolkitRegistration(ArgosRoundsToolkit, ArgosRoundsHandlers.layer),
+          McpHttpServer.layerToolSearch,
+        ),
+      ).pipe(
+        Layer.provide(
+          ArgosRounds.layer.pipe(
+            Layer.provide(Layer.succeed(ArgosRoundStore, inMemoryRoundStore())),
+          ),
+        ),
+        Layer.provide(layerLiveThreadShell),
+        Layer.provide(makeLayerMcpSupport("t3-mcp-review-round-")),
+        Layer.provide(Layer.succeedContext(registryContext)),
+      );
+      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const httpClient = yield* HttpClient.HttpClient;
+      const session = Effect.fn("reviewRound.session")(function* (
+        exposure: "listed" | "deferred" | "deferred-proxy",
+      ) {
+        const issued = yield* registry.issue({
+          threadId: ThreadId.make(`thread-review-round-${exposure}`),
+          providerInstanceId: ProviderInstanceId.make("opencode"),
+          capabilities: new Set(["orchestration"]),
+        });
+        const headers = {
+          accept: "application/json, text/event-stream",
+          authorization: issued.config.authorizationHeader,
+          ...(exposure === "listed" ? {} : { "t3-tool-exposure": exposure }),
+        };
+        const initialize = yield* httpClient.post("/mcp", {
+          headers,
+          body: HttpBody.text(
+            `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+            "application/json",
+          ),
+        });
+        return (method: string, params: object) =>
+          httpClient
+            .post("/mcp", {
+              headers: {
+                ...headers,
+                "mcp-session-id": initialize.headers["mcp-session-id"]!,
+                "mcp-protocol-version": "2025-06-18",
+              },
+              body: HttpBody.text(
+                JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+                "application/json",
+              ),
+            })
+            .pipe(
+              Effect.flatMap((response) => response.text),
+              // tool_search answers over SSE, after its list_changed notification.
+              Effect.map(
+                (text) =>
+                  text
+                    .split("\n")
+                    .filter((line) => line.startsWith("data: ") || line.startsWith("{"))
+                    .map((line): unknown => JSON.parse(line.replace(/^data: /u, "")))
+                    .find(
+                      (message) => Predicate.hasProperty(message, "id") && message.id === 2,
+                    ) as {
+                    readonly result?: {
+                      readonly tools?: ReadonlyArray<{ readonly name: string }>;
+                      readonly structuredContent?: {
+                        readonly tools?: ReadonlyArray<{ readonly name: string }>;
+                      };
+                    };
+                  },
+              ),
+            );
+      });
+      const named = (tools: ReadonlyArray<{ readonly name: string }> | undefined) =>
+        tools?.map((tool) => tool.name);
+      const status = {
+        name: "ahrena_review_round",
+        arguments: { action: "status", repository: "acme/app", branch: "feat/1" },
+      };
+      const statusResult = { used: 0, max: 3, heads: [] };
+
+      const listing = yield* session("listed");
+      expect(named((yield* listing("tools/list", {})).result?.tools)).toContain(
+        "ahrena_review_round",
+      );
+      expect((yield* listing("tools/call", status)).result?.structuredContent).toMatchObject(
+        statusResult,
+      );
+
+      const deferring = yield* session("deferred");
+      const search = { name: "tool_search", arguments: { query: "Argos review budget" } };
+      expect(
+        named((yield* deferring("tools/call", search)).result?.structuredContent?.tools),
+      ).toContain("ahrena_review_round");
+      expect(named((yield* deferring("tools/list", {})).result?.tools)).toContain(
+        "ahrena_review_round",
+      );
+
+      const proxying = yield* session("deferred-proxy");
+      expect((yield* proxying("tools/call", search)).result?.structuredContent?.tools).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: "ahrena_review_round",
+            inputSchema: expect.objectContaining({ type: "object" }),
+          }),
+        ]),
+      );
+      expect(
+        (yield* proxying("tools/call", { name: "tool_call", arguments: status })).result
+          ?.structuredContent,
+      ).toMatchObject(statusResult);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

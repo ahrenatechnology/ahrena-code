@@ -321,6 +321,20 @@ describe("PiAdapter", () => {
   );
 
   piTest(
+    "#794/AC-1 hands Pi the selected agent's instructions in its prompt",
+    Effect.gen(function* () {
+      const bound =
+        "Application-owned Ahrena role for this turn:\n## Active Ahrena role: apollo\nYou are the backend executor.\n\nUser request:\nBuild the plan.";
+      const { fake, harness, thread } = yield* openPi();
+      assert.isUndefined(harness.session.carriesFrameworkInstructions);
+      const turn = yield* thread.startTurn(bound);
+      assert.equal((yield* fake.takeRequest("prompt"))["message"], bound);
+      yield* fake.emitTurnEnd();
+      assert.equal((yield* turn.awaitTerminal()).status, "completed");
+    }),
+  );
+
+  piTest(
     "replaces keyed extension statuses while idle without producing conversation items",
     Effect.gen(function* () {
       const { fake, harness } = yield* openPiSession();

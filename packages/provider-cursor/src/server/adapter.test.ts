@@ -726,6 +726,29 @@ describe("CursorAdapter", () => {
     }).pipe(Effect.scoped, Effect.provide(CURSOR_TEST_LAYER)),
   );
 
+  it.effect("#794/AC-1 hands Cursor the selected agent's instructions in its message", () =>
+    Effect.gen(function* () {
+      const bound =
+        "Application-owned Ahrena role for this turn:\n## Active Ahrena role: apollo\nYou are the backend executor.\n\nUser request:\nBuild the plan.";
+      const sent: Array<string> = [];
+      const { harness, thread } = yield* openCursorHarness({
+        onSend: ({ input, agentId, runId }) =>
+          Effect.sync(() => {
+            sent.push(typeof input.message === "string" ? input.message : input.message.text);
+            return {
+              agentId,
+              runId,
+              wait: Effect.succeed(cursorRunResult("finished")),
+              cancel: Effect.void,
+            };
+          }),
+      });
+      assert.isUndefined(harness.session.carriesFrameworkInstructions);
+      yield* thread.turn(bound);
+      assert.include(sent[0] ?? "", bound);
+    }).pipe(Effect.scoped, Effect.provide(CURSOR_TEST_LAYER)),
+  );
+
   it.effect("carries a dropped prompt forward, and resumes a checkpointed one natively", () =>
     Effect.gen(function* () {
       const sentMessages: Array<string> = [];

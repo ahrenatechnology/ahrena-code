@@ -1050,6 +1050,11 @@ export interface ProviderAdapterSessionRuntime {
    * `autoAnswerGuard`. An adapter without it ignores the guard.
    */
   readonly enforcesAutoAnswerGuard?: true;
+  /**
+   * Set only by adapters that hand a turn's `frameworkInstructions` to the provider through its
+   * own instruction channel. The others receive the role in the turn text.
+   */
+  readonly carriesFrameworkInstructions?: true;
   readonly getModelContextWindow?: (
     modelSelection: ModelSelection,
     cwd?: string | null,
