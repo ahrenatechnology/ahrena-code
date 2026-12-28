@@ -35,12 +35,13 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon } from "../ui/input-group";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { AgentPromptDialog } from "./AgentPromptDialog";
+import { AgentSkills, portraitSrc, SkillShelf } from "./AgentShelfSkills";
 import { ComposerControl } from "./ComposerControl";
 import { cn } from "~/lib/utils";
 
 type AgentId = FrameworkAgentSelection["id"] | null;
-const portraitSrc = (name: string) => `${import.meta.env.BASE_URL}agents/cartoon/${name}.jpg`;
 
 const nameOf = (id: string | null, autoName: string) => {
   if (id === AHRENA_AUTO_ID) return autoName;
@@ -64,6 +65,7 @@ export function AgentShelf(props: {
   const gt = useGT();
   const autoName = props.autoName ?? DEFAULT_AUTO_DISPLAY_NAME;
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"agents" | "skills">("agents");
   const [picked, setPicked] = useState<AgentId>(null);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
@@ -128,6 +130,7 @@ export function AgentShelf(props: {
     setCategory("all");
     setFilters(EMPTY_AGENT_FILTERS);
     setFeedback(null);
+    setView("agents");
     setOpen(true);
   };
   const apply = async () => {
@@ -223,209 +226,250 @@ export function AgentShelf(props: {
         <DialogPopup className="w-[min(960px,calc(100vw-2rem))] max-w-none!">
           <DialogHeader>
             <DialogTitle>{gt`Agent shelf`}</DialogTitle>
-            <DialogDescription>{gt`Choose who works in this chat. Your account, model and conversation stay in place.`}</DialogDescription>
+            <DialogDescription>
+              {view === "skills"
+                ? gt`See the skills of each specialty and which agents load each one.`
+                : gt`Choose who works in this chat. Your account, model and conversation stay in place.`}
+            </DialogDescription>
+            <ToggleGroup
+              aria-label={gt`Shelf view`}
+              className="mt-1"
+              value={[view]}
+              onValueChange={(value) => {
+                const next = value[0];
+                if (next === "agents" || next === "skills") setView(next);
+              }}
+            >
+              <Toggle value="agents">{gt`Agents`}</Toggle>
+              <Toggle value="skills">{gt`Skills`}</Toggle>
+            </ToggleGroup>
           </DialogHeader>
           <div className="flex min-h-0 flex-col gap-4 px-6 pb-4">
-            <InputGroup>
-              <InputGroupAddon>
-                <SearchIcon />
-              </InputGroupAddon>
-              <Input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder={gt`Search agents or specialties`}
-                aria-label={gt`Search agents or specialties`}
-              />
-            </InputGroup>
-            {filtersEnabled ? (
-              <AgentFilters value={filters} onChange={setFilters} />
+            {view === "skills" ? (
+              <SkillShelf />
             ) : (
-              <div className="flex flex-wrap gap-2" aria-label={gt`Agent categories`}>
-                {(
-                  [
-                    ["all", gt`All`],
-                    ["coordination", gt`Coordination`],
-                    ["build", gt`Build`],
-                    ["specialists", gt`Specialists`],
-                  ] as const
-                ).map(([value, label]) => (
-                  <Button
-                    key={value}
-                    size="sm"
-                    variant="outline"
-                    aria-pressed={category === value}
-                    onClick={() => setCategory(value)}
+              <>
+                <InputGroup>
+                  <InputGroupAddon>
+                    <SearchIcon />
+                  </InputGroupAddon>
+                  <Input
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder={gt`Search agents or specialties`}
+                    aria-label={gt`Search agents or specialties`}
+                  />
+                </InputGroup>
+                {filtersEnabled ? (
+                  <AgentFilters value={filters} onChange={setFilters} />
+                ) : (
+                  <div className="flex flex-wrap gap-2" aria-label={gt`Agent categories`}>
+                    {(
+                      [
+                        ["all", gt`All`],
+                        ["coordination", gt`Coordination`],
+                        ["build", gt`Build`],
+                        ["specialists", gt`Specialists`],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <Button
+                        key={value}
+                        size="sm"
+                        variant="outline"
+                        aria-pressed={category === value}
+                        onClick={() => setCategory(value)}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                <div className="grid min-h-0 gap-5 md:grid-cols-[minmax(0,1fr)_260px]">
+                  <div
+                    className="grid max-h-[44vh] content-start gap-3 overflow-y-auto p-0.5 sm:grid-cols-2"
+                    role="group"
+                    aria-label={gt`Available agents`}
                   >
-                    {label}
-                  </Button>
-                ))}
-              </div>
-            )}
-            <div className="grid min-h-0 gap-5 md:grid-cols-[minmax(0,1fr)_260px]">
-              <div
-                className="grid max-h-[44vh] content-start gap-3 overflow-y-auto p-0.5 sm:grid-cols-2"
-                role="group"
-                aria-label={gt`Available agents`}
-              >
-                <button
-                  type="button"
-                  className={cn(
-                    "ahrena-agent-card sm:col-span-2",
-                    picked === AHRENA_AUTO_ID && "ahrena-agent-card-selected",
-                  )}
-                  aria-pressed={picked === AHRENA_AUTO_ID}
-                  disabled={!supported || !autoSupported}
-                  onClick={() => {
-                    setPicked(AHRENA_AUTO_ID);
-                    setFeedback(null);
-                  }}
-                >
-                  <strong>{autoName}</strong>
-                  <span className="text-xs leading-relaxed text-muted-foreground">{gt`Choose and delegate to the right agent for each step, preserving context.`}</span>
-                </button>
-                {filtersEnabled && agents.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">{gt`No agents match these filters.`}</p>
-                ) : null}
-                {agents.map((agent) => (
-                  <button
-                    type="button"
-                    key={agent.id}
-                    className={cn(
-                      "ahrena-agent-card",
-                      picked === agent.id && "ahrena-agent-card-selected",
-                    )}
-                    aria-pressed={picked === agent.id}
-                    onClick={() => {
-                      setPicked(agent.id);
-                      setFeedback(null);
-                    }}
-                  >
-                    <span className="flex items-center gap-3">
-                      <img
-                        src={portraitSrc(agent.name)}
-                        alt=""
-                        width={40}
-                        height={40}
-                        loading="lazy"
-                        decoding="async"
-                        className="size-10 shrink-0 rounded-lg object-cover"
-                      />
-                      <span className="flex min-w-0 flex-1 flex-col gap-1">
-                        <strong>{nameOf(agent.id, autoName)}</strong>
-                        <span className="ahrena-agent-role">{agent.role.replaceAll("-", " ")}</span>
-                      </span>
-                      {picked === agent.id && (
-                        <CheckIcon className="size-4 shrink-0 text-primary" />
+                    <button
+                      type="button"
+                      className={cn(
+                        "ahrena-agent-card sm:col-span-2",
+                        picked === AHRENA_AUTO_ID && "ahrena-agent-card-selected",
                       )}
-                    </span>
-                    <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                      {agent.description}
-                    </span>
-                  </button>
-                ))}
-                {!filtersEnabled && agents.length === 0 && (
-                  <p className="col-span-full py-6 text-center text-sm text-muted-foreground">{gt`No agents found.`}</p>
+                      aria-pressed={picked === AHRENA_AUTO_ID}
+                      disabled={!supported || !autoSupported}
+                      onClick={() => {
+                        setPicked(AHRENA_AUTO_ID);
+                        setFeedback(null);
+                      }}
+                    >
+                      <strong>{autoName}</strong>
+                      <span className="text-xs leading-relaxed text-muted-foreground">{gt`Choose and delegate to the right agent for each step, preserving context.`}</span>
+                    </button>
+                    {filtersEnabled && agents.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">{gt`No agents match these filters.`}</p>
+                    ) : null}
+                    {agents.map((agent) => (
+                      <button
+                        type="button"
+                        key={agent.id}
+                        className={cn(
+                          "ahrena-agent-card",
+                          picked === agent.id && "ahrena-agent-card-selected",
+                        )}
+                        aria-pressed={picked === agent.id}
+                        onClick={() => {
+                          setPicked(agent.id);
+                          setFeedback(null);
+                        }}
+                      >
+                        <span className="flex items-center gap-3">
+                          <img
+                            src={portraitSrc(agent.name)}
+                            alt=""
+                            width={40}
+                            height={40}
+                            loading="lazy"
+                            decoding="async"
+                            className="size-10 shrink-0 rounded-lg object-cover"
+                          />
+                          <span className="flex min-w-0 flex-1 flex-col gap-1">
+                            <strong>{nameOf(agent.id, autoName)}</strong>
+                            <span className="ahrena-agent-role">
+                              {agent.role.replaceAll("-", " ")}
+                            </span>
+                          </span>
+                          {picked === agent.id && (
+                            <CheckIcon className="size-4 shrink-0 text-primary" />
+                          )}
+                        </span>
+                        <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                          {agent.description}
+                        </span>
+                      </button>
+                    ))}
+                    {!filtersEnabled && agents.length === 0 && (
+                      <p className="col-span-full py-6 text-center text-sm text-muted-foreground">{gt`No agents found.`}</p>
+                    )}
+                    <button
+                      type="button"
+                      className={cn(
+                        "ahrena-agent-card sm:col-span-2",
+                        picked === null && "ahrena-agent-card-selected",
+                      )}
+                      aria-pressed={picked === null}
+                      onClick={() => {
+                        setPicked(null);
+                        setFeedback(null);
+                      }}
+                    >
+                      <span className="flex items-center justify-between gap-2">
+                        <strong>{gt`Ahrena · compatibility`}</strong>
+                        {picked === null && <CheckIcon className="size-4 text-primary" />}
+                      </span>
+                      <span className="text-xs leading-relaxed text-muted-foreground">{gt`Standard Ahrena behavior, with the native provider agents and tools.`}</span>
+                    </button>
+                  </div>
+                  <aside
+                    // The panel scrolls as a whole, so keyboard users need to reach it.
+                    tabIndex={0}
+                    className="min-w-0 space-y-3 rounded-xl border border-border p-4 md:max-h-[44vh] md:overflow-y-auto"
+                  >
+                    <p className="text-xs text-muted-foreground">{gt`Selected agent`}</p>
+                    <div className="flex items-center gap-3">
+                      {selected && (
+                        <img
+                          src={portraitSrc(selected.name)}
+                          alt=""
+                          width={48}
+                          height={48}
+                          decoding="async"
+                          className="size-12 shrink-0 rounded-lg object-cover"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <h3 className="text-xl font-semibold">{nameOf(picked, autoName)}</h3>
+                        {selected && (
+                          <p className="ahrena-agent-role">{selected.role.replaceAll("-", " ")}</p>
+                        )}
+                      </div>
+                    </div>
+                    <p
+                      tabIndex={0}
+                      className="max-h-36 overflow-y-auto text-sm leading-relaxed text-muted-foreground"
+                    >
+                      {picked === AHRENA_AUTO_ID
+                        ? gt`Choose and delegate to the right agent for each step, preserving context.`
+                        : (selected?.description ??
+                          gt`Use the standard Ahrena instructions without an Ahrena role.`)}
+                    </p>
+                    {picked === AHRENA_AUTO_ID && (
+                      <AgentPromptDialog name="auto" source={`${autoName} · global instructions`} />
+                    )}
+                    {selected && (
+                      <AgentPromptDialog
+                        key={selected.id}
+                        name={selected.name}
+                        source={selected.source}
+                      />
+                    )}
+                    <AgentSkills agentId={picked} />
+                    <p className="text-xs leading-relaxed text-muted-foreground">{gt`The change applies to the next turn. History and files are preserved.`}</p>
+                    {selected && (
+                      <p className="text-xs text-muted-foreground">
+                        {gt`Versioned Ahrena Framework`} · {FRAMEWORK_REVISION.slice(0, 7)}
+                      </p>
+                    )}
+                  </aside>
+                </div>
+                {props.busy && (
+                  <p
+                    role="status"
+                    className="text-sm text-muted-foreground"
+                  >{gt`Finish or stop the current turn before changing the agent.`}</p>
                 )}
-                <button
-                  type="button"
-                  className={cn(
-                    "ahrena-agent-card sm:col-span-2",
-                    picked === null && "ahrena-agent-card-selected",
-                  )}
-                  aria-pressed={picked === null}
-                  onClick={() => {
-                    setPicked(null);
-                    setFeedback(null);
-                  }}
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <strong>{gt`Ahrena · compatibility`}</strong>
-                    {picked === null && <CheckIcon className="size-4 text-primary" />}
-                  </span>
-                  <span className="text-xs leading-relaxed text-muted-foreground">{gt`Standard Ahrena behavior, with the native provider agents and tools.`}</span>
-                </button>
-              </div>
-              <aside className="min-w-0 space-y-3 rounded-xl border border-border p-4">
-                <p className="text-xs text-muted-foreground">{gt`Selected agent`}</p>
-                {selected && (
-                  <img
-                    src={portraitSrc(selected.name)}
-                    alt=""
-                    width={96}
-                    height={96}
-                    decoding="async"
-                    className="size-24 rounded-xl object-cover"
-                  />
-                )}
-                <h3 className="text-xl font-semibold">{nameOf(picked, autoName)}</h3>
-                {selected && (
-                  <p className="ahrena-agent-role">{selected.role.replaceAll("-", " ")}</p>
-                )}
-                <p className="max-h-36 overflow-y-auto text-sm leading-relaxed text-muted-foreground">
-                  {picked === AHRENA_AUTO_ID
-                    ? gt`Choose and delegate to the right agent for each step, preserving context.`
-                    : (selected?.description ??
-                      gt`Use the standard Ahrena instructions without an Ahrena role.`)}
-                </p>
-                {picked === AHRENA_AUTO_ID && (
-                  <AgentPromptDialog name="auto" source={`${autoName} · global instructions`} />
-                )}
-                {selected && (
-                  <AgentPromptDialog
-                    key={selected.id}
-                    name={selected.name}
-                    source={selected.source}
-                  />
-                )}
-                <p className="text-xs leading-relaxed text-muted-foreground">{gt`The change applies to the next turn. History and files are preserved.`}</p>
-                {selected && (
-                  <p className="text-xs text-muted-foreground">
-                    {gt`Versioned Ahrena Framework`} · {FRAMEWORK_REVISION.slice(0, 7)}
+                {(!catalogEnabled || !autoEnabled) && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {!catalogEnabled
+                      ? gt`New agent selections are disabled in this environment’s Settings → Labs. Existing chats and saved choices are preserved.`
+                      : gt`New Auto selections are disabled in this environment’s Settings → Labs. Existing Auto chats continue.`}
                   </p>
                 )}
-              </aside>
-            </div>
-            {props.busy && (
-              <p
-                role="status"
-                className="text-sm text-muted-foreground"
-              >{gt`Finish or stop the current turn before changing the agent.`}</p>
-            )}
-            {(!catalogEnabled || !autoEnabled) && (
-              <p role="status" className="text-sm text-muted-foreground">
-                {!catalogEnabled
-                  ? gt`New agent selections are disabled in this environment’s Settings → Labs. Existing chats and saved choices are preserved.`
-                  : gt`New Auto selections are disabled in this environment’s Settings → Labs. Existing Auto chats continue.`}
-              </p>
-            )}
-            {!serverSupported && (
-              <p role="status" className="text-sm text-muted-foreground">
-                {gt`Update Ahrena Code on this environment to use this agent catalog. The connected server cannot save these roles yet.`}
-              </p>
-            )}
-            {!supportsFrameworkAgents(props.provider, config?.frameworkUniversalVersion === 1) &&
-              picked !== null && (
-                <p
-                  role="status"
-                  className="text-sm text-muted-foreground"
-                >{gt`Ahrena roles currently support Claude and Codex. Select Ahrena compatibility for this provider.`}</p>
-              )}
-            {feedback && (
-              <p role="status" className="text-sm">
-                {feedback}
-              </p>
+                {!serverSupported && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {gt`Update Ahrena Code on this environment to use this agent catalog. The connected server cannot save these roles yet.`}
+                  </p>
+                )}
+                {!supportsFrameworkAgents(
+                  props.provider,
+                  config?.frameworkUniversalVersion === 1,
+                ) &&
+                  picked !== null && (
+                    <p
+                      role="status"
+                      className="text-sm text-muted-foreground"
+                    >{gt`Ahrena roles currently support Claude and Codex. Select Ahrena compatibility for this provider.`}</p>
+                  )}
+                {feedback && (
+                  <p role="status" className="text-sm">
+                    {feedback}
+                  </p>
+                )}
+              </>
             )}
           </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={blocked || !props.projectId}
-              onClick={() => void makeDefault()}
-            >{gt`Make project default`}</Button>
-            <Button disabled={blocked} onClick={() => void apply()}>
-              {saving ? gt`Saving…` : gt`Use in this chat`}
-            </Button>
-          </DialogFooter>
+          {view === "agents" && (
+            <DialogFooter>
+              <Button
+                variant="outline"
+                disabled={blocked || !props.projectId}
+                onClick={() => void makeDefault()}
+              >{gt`Make project default`}</Button>
+              <Button disabled={blocked} onClick={() => void apply()}>
+                {saving ? gt`Saving…` : gt`Use in this chat`}
+              </Button>
+            </DialogFooter>
+          )}
         </DialogPopup>
       </Dialog>
     </>

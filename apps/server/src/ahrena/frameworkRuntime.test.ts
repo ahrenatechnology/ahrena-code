@@ -8,6 +8,7 @@ import {
   DEFAULT_FRAMEWORK_AGENT,
   ATHENA_FRAMEWORK_AGENT,
   FRAMEWORK_REVISION,
+  FRAMEWORK_AGENT_SKILLS,
   FRAMEWORK_AGENTS,
   FRAMEWORK_SKILLS,
   FrameworkAgentSelection,
@@ -83,6 +84,21 @@ describe("bundled framework and catalogs", () => {
       const plugin = JSON.parse(bundled[`${root}.claude-plugin/plugin.json`]!).name;
       expect(skill.id).toBe(`${plugin}:${skill.name}`);
       expect(skill.name).toBe(frontmatter(skill.source, "name"));
+    }
+  });
+
+  it("#705/AC-3 records which agents load each skill, always or by the work, as the bundled definitions say", () => {
+    const catalog = FRAMEWORK_SKILLS.map((skill) => skill.id);
+    const mentioned = (text: string) =>
+      catalog.filter((id) => new RegExp(`(?<![\\w-])${id}(?![\\w-])`).test(text));
+    for (const agent of FRAMEWORK_AGENTS) {
+      const definition = bundled[agent.source]!;
+      const setup = definition.match(/^## Before you start\n([\s\S]*?)^## /m)?.[1] ?? "";
+      const always = catalog.filter((id) => setup.includes(`\`${id}\``));
+      expect(FRAMEWORK_AGENT_SKILLS[agent.id], agent.id).toEqual({
+        always,
+        byWork: mentioned(definition).filter((id) => !always.includes(id)),
+      });
     }
   });
 });
