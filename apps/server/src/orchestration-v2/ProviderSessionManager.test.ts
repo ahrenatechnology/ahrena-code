@@ -5816,6 +5816,10 @@ it.effect.each([
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
     const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+    const resumed = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterResumeTurnInput>>(
+      [],
+    );
+    const compacted = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
     yield* Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -5849,7 +5853,7 @@ it.effect.each([
         runtimePolicy,
       });
       const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
-      yield* runtime.startTurn({
+      const turn = {
         appThread: yield* projections.getThread(threadId),
         threadId,
         runId,
@@ -5864,16 +5868,20 @@ it.effect.each([
           now,
           nativeThreadId: `native-${threadId}`,
         }),
-        message: {
-          createdBy: "user",
-          creationSource: "web",
-          messageId: MessageId.make(`framework-role-${native}-message`),
-          text: "Build the plan.",
-          attachments: [],
-        },
         modelSelection,
         runtimePolicy,
-      });
+      };
+      const messageId = MessageId.make(`framework-role-${native}-message`);
+      const message = {
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        messageId,
+        text: "Build the plan.",
+        attachments: [],
+      };
+      yield* runtime.startTurn({ ...turn, message });
+      yield* runtime.resumeTurn!({ ...turn, messageId });
+      yield* runtime.compactThread!({ ...turn, message: { ...message, text: "/compact" } });
       const handed = (yield* Ref.get(started))[0]!;
       assert.include(handed.frameworkInstructions ?? "", "## Active Ahrena role: apollo");
       assert.include(handed.frameworkInstructions ?? "", FRAMEWORK_REVISION);
@@ -5883,11 +5891,19 @@ it.effect.each([
         assert.include(handed.message.text, APOLLO_BODY);
         assert.include(handed.message.text, "User request:\nBuild the plan.");
       }
+      for (const later of [(yield* Ref.get(resumed))[0]!, (yield* Ref.get(compacted))[0]!]) {
+        assert.strictEqual(
+          later.frameworkInstructions,
+          native ? handed.frameworkInstructions : undefined,
+        );
+      }
     }).pipe(
       Effect.provide(
         layerTest({
           state,
           started,
+          resumed,
+          compacted,
           driver: ProviderDriverKind.make("opencode"),
           carriesFrameworkInstructions: native,
         }).pipe(

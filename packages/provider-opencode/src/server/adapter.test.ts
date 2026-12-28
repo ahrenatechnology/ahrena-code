@@ -2593,6 +2593,34 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
     }),
   );
 
+  it.effect("#794/AC-1 keeps the selected agent's instructions on a resumed OpenCode turn", () =>
+    Effect.gen(function* () {
+      const role = "## Active Ahrena role: apollo\nYou are the backend executor.";
+      const prompts: Array<{ system?: string }> = [];
+      const { thread, session, modelSelection, policy } = yield* openHarness({
+        suffix: "framework-role-resume",
+        session: {
+          promptAsync: async (i: (typeof prompts)[number]) => (prompts.push(i), ok(true)),
+        },
+      });
+      yield* session.resumeTurn!({
+        appThread: thread.appThread,
+        threadId: thread.threadId,
+        runId: RunId.make(`run:${thread.threadId}:1`),
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: RunAttemptId.make(`attempt:${thread.threadId}:1`),
+        rootNodeId: NodeId.make(`node:${thread.threadId}:1`),
+        providerThread: thread.currentProviderThread(),
+        messageId: MessageId.make(`message:${thread.threadId}:1`),
+        modelSelection,
+        runtimePolicy: policy,
+        frameworkInstructions: role,
+      });
+      assert.include(prompts[0]?.system ?? "", role);
+    }),
+  );
+
   it.effect("keeps a newly admitted prompt alive across stale idle and delayed busy evidence", () =>
     Effect.gen(function* () {
       const [p, pStart, sp, spStart, stopStart, stCalled, steerStCalled, abortCalled] = Array.from(

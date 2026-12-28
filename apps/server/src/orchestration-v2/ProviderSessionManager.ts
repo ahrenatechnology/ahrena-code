@@ -942,6 +942,47 @@ export const layerWithOptions = (
             })),
             Effect.orElseSucceed(() => defaultAutoVoice),
           );
+      const roleInstructions = Effect.fn("ProviderSessionManager.roleInstructions")(function* (
+        runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        input: Pick<
+          ProviderAdapter.ProviderAdapterTurnInput,
+          "appThread" | "threadId" | "runId" | "providerThread"
+        >,
+      ) {
+        const selection = input.appThread.agentSelection;
+        const refused = (cause: unknown) =>
+          new ProviderAdapter.ProviderAdapterTurnStartError({
+            driver: runtime.driver,
+            threadId: input.threadId,
+            providerThreadId: input.providerThread.id,
+            runId: input.runId,
+            refusedBeforePrompt: true,
+            cause,
+          });
+        if (selection != null && Option.isNone(frameworkConfig)) {
+          return yield* refused("Ahrena framework runtime is unavailable on this server.");
+        }
+        const voice = yield* autoVoice;
+        return yield* Effect.tryPromise({
+          try: () =>
+            frameworkInstructions(
+              selection,
+              Option.isSome(frameworkConfig) ? frameworkConfig.value.stateDir + "/ahrena" : "",
+              voice.persona,
+              voice.name,
+            ),
+          catch: refused,
+        });
+      });
+      // A resumed or compacting turn has no text to bind the role to, so only a native channel gets it.
+      const nativeRoleFields = Effect.fn("ProviderSessionManager.nativeRoleFields")(function* (
+        runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        input: Parameters<typeof roleInstructions>[1],
+      ) {
+        if (runtime.carriesFrameworkInstructions !== true) return {};
+        const instructions = yield* roleInstructions(runtime, input);
+        return instructions === undefined ? {} : { frameworkInstructions: instructions };
+      });
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
           if (Option.isNone(serverSettings))
@@ -3460,16 +3501,7 @@ export const layerWithOptions = (
                 Effect.flatMap((agentFeedback) =>
                   Effect.gen(function* () {
                     const selection = input.appThread.agentSelection;
-                    if (selection != null && Option.isNone(frameworkConfig)) {
-                      return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
-                        driver: runtime.driver,
-                        threadId: input.threadId,
-                        providerThreadId: input.providerThread.id,
-                        runId: input.runId,
-                        refusedBeforePrompt: true,
-                        cause: "Ahrena framework runtime is unavailable on this server.",
-                      });
-                    }
+                    let instructions = yield* roleInstructions(runtime, input);
                     const autoRequest =
                       selection?.id === AHRENA_AUTO_ID &&
                       !input.message.text.trimStart().startsWith("/");
@@ -3491,27 +3523,6 @@ export const layerWithOptions = (
                           Effect.catchCause(() => Effect.undefined),
                         )
                       : undefined;
-                    const voice = yield* autoVoice;
-                    let instructions = yield* Effect.tryPromise({
-                      try: () =>
-                        frameworkInstructions(
-                          selection,
-                          Option.isSome(frameworkConfig)
-                            ? frameworkConfig.value.stateDir + "/ahrena"
-                            : "",
-                          voice.persona,
-                          voice.name,
-                        ),
-                      catch: (cause) =>
-                        new ProviderAdapter.ProviderAdapterTurnStartError({
-                          driver: runtime.driver,
-                          threadId: input.threadId,
-                          providerThreadId: input.providerThread.id,
-                          runId: input.runId,
-                          refusedBeforePrompt: true,
-                          cause,
-                        }),
-                    });
                     let decisionNote: string | undefined;
                     let claudeConfigDirs: ReadonlyArray<string> | null = null;
                     let guardFields:
@@ -3642,6 +3653,7 @@ export const layerWithOptions = (
                       return yield* runtime.resumeTurn!({
                         ...input,
                         ...autoWeb,
+                        ...(yield* nativeRoleFields(runtime, input)),
                         ...(yield* inheritedRoleFields(runtime, input)),
                         nativeSpawnGuard: nativeSpawnGuardFor(input.threadId),
                       }).pipe(
@@ -3673,8 +3685,12 @@ export const layerWithOptions = (
                             }
                           : input;
                       const inherited = yield* inheritedRoleFields(runtime, input);
+                      const fields = {
+                        ...(yield* nativeRoleFields(runtime, input)),
+                        ...inherited,
+                      };
                       return yield* runtime.compactThread!(
-                        inherited.inheritsAhrenaRole ? { ...turn, ...inherited } : turn,
+                        Object.keys(fields).length === 0 ? turn : { ...turn, ...fields },
                       ).pipe(turnMetrics("compact", input.modelSelection.model));
                     }),
                   ),
