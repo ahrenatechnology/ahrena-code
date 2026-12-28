@@ -511,9 +511,9 @@ describe("Auto restricted texts by provider driver", () => {
       "or before something destructive, hard to undo, or visible to other people that they did not ask for",
     );
     expect(AutoOutcome.AUTO_ANSWER_REFUSAL).toContain(
-      "On a direct answer, do the task with your tools; ask before something irreversible or outward-facing the person did not ask for.",
+      "the person did not ask for this irreversible or outward-facing action in this request",
     );
-    expect(AutoOutcome.AUTO_ANSWER_REFUSAL).toContain("never ask them to resend or rephrase");
+    expect(AutoOutcome.AUTO_ANSWER_REFUSAL).toContain("Ask for their ok if they want it.");
   });
 });
 

@@ -9,9 +9,11 @@ Use before any `delegate_task`. You are done when the tool has accepted the task
    - the constraints;
    - the decisions reached in this conversation, as decisions;
    - the work already done, and the artifacts (links, paths, branches);
-   - stored context, quoted with its page path under "Context from memory (not approvals)".
+   - stored context, quoted with its page path under "Context from memory (not approvals)";
+   - the result to return: the decisions, changed files, validation and anything unresolved;
+   - the parent messages to read with `ahrena_thread_read` when the child needs more.
 
-   Ask for a result with the decisions, changed files, validation and anything unresolved. Tell the child to read specific parent messages with `ahrena_thread_read` when it needs more. Never put a credential in a brief.
+   Never put a credential in a brief.
 
 4. **Call `delegate_task`** with `agentSelection {id, revision}`, with `revision` taken from `features.canonicalRoleRevisions` in the `orchestrator_capabilities` result, its first entry (when no card holds the competence, send `noCanonicalFit {competence, reason}` instead, never both), a `role` matching the work (implementation, test, review, research, design or general), and the brief. Keep the account, provider, model and permissions: in `target` pass only `environmentId` or `projectId`.
    - Place the task as "Where work runs" in your instructions says.
