@@ -998,7 +998,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       /criteri/i,
       "ahrena_thread_read",
       /changed files|files? (changed|touched|modified)|file changes/i,
-      /validat|verif/i,
+      /validat|verif|test results|tests? (pass|run|green)/i,
       /unresolved|open questions?|left open|outstanding|blocker|anything (left|remaining)/i,
     ],
   },
