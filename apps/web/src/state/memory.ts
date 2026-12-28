@@ -93,3 +93,12 @@ export function useMemory(scope: MemoryScope) {
   );
   return { allowed, session, request, connected: environment?.connection.phase === "connected" };
 }
+
+export const readMemoryPreferences = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "memory:preferences:read",
+  tag: WS_METHODS.serverGetOwnedMemoryPreferences,
+});
+export const writeMemoryPreferences = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "memory:preferences:write",
+  tag: WS_METHODS.serverSetOwnedMemoryPreferences,
+});

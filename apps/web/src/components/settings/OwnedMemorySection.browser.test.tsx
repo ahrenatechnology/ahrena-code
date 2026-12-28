@@ -1,3 +1,4 @@
+import { page } from "vite-plus/test/browser";
 import "~/index.css";
 import {
   EnvironmentId,
@@ -356,4 +357,79 @@ it("#699 reads only the connected selection, checks command grants and refreshes
   await act(async () => registry.set(sessionAtom, session(false)));
   await expect.element(refresh).not.toBeInTheDocument();
   await expect.element(search).toHaveFocus();
+});
+
+it("#797/AC-1 gates storage preferences and resets drafts across environments", async () => {
+  const id = EnvironmentId.make("synthetic");
+  const other = EnvironmentId.make("second");
+  const yes = Atom.make(true);
+  const settings = await import("../../state/memory");
+  const panel = (machine: string) => (
+    <ServicesSettingsContent
+      machine={machine}
+      environments={[id, other].map((environmentId) => ({
+        environmentId,
+        connection: { phase: "connected" },
+      }))}
+    />
+  );
+  const available = {
+    status: "available",
+    localModelInstalled: true,
+    supportsColdCompression: true,
+    canEnableObservationRetention: false,
+    preferences: {
+      localEmbeddings: false,
+      semanticDedup: false,
+      coldCompression: false,
+      maintenance: "daily",
+      observationRetentionDays: null,
+    },
+  } as const;
+  using _grant = vi.spyOn(settings.readMemoryPreferences, "permissionAtom").mockReturnValue(yes);
+  using _write = vi.spyOn(settings.writeMemoryPreferences, "permissionAtom").mockReturnValue(yes);
+  using read = vi
+    .spyOn(settings.readMemoryPreferences, "run")
+    .mockReturnValue(Effect.succeed(available));
+  using write = vi
+    .spyOn(settings.writeMemoryPreferences, "run")
+    .mockReturnValue(Effect.succeed({ status: "applied" } as const));
+  await using screen = await render(panel(id));
+  const embeddings = screen.getByRole("switch", { name: "Local embeddings" });
+  const dedup = screen.getByRole("switch", { name: "Semantic deduplication" });
+  await expect.element(dedup).toBeDisabled();
+  await embeddings.click();
+  await dedup.click();
+  await screen.rerender(panel(other));
+  await expect.element(embeddings).not.toBeChecked();
+  expect(write).not.toHaveBeenCalled();
+  await embeddings.click();
+  await dedup.click();
+  await screen.getByRole("button", { name: "Apply" }).click();
+  await expect.element(screen.getByText("Saved")).toBeVisible();
+  expect(write).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+    environmentId: other,
+    input: {
+      preferences: { ...available.preferences, localEmbeddings: true, semanticDedup: true },
+    },
+  });
+  expect(await auditAccessibility(screen.container)).toEqual([]);
+  read.mockReturnValue(
+    Effect.succeed({ ...available, localModelInstalled: false, supportsColdCompression: false }),
+  );
+  await screen.rerender(panel(id));
+  await expect.element(embeddings).toBeDisabled();
+  await expect
+    .element(screen.getByRole("switch", { name: "Compress old episodes" }))
+    .toBeDisabled();
+  await expect.element(dedup).toBeDisabled();
+  await screen.getByRole("combobox", { name: "Maintenance frequency" }).click();
+  await page.getByRole("option", { name: "Weekly" }).click();
+  await screen.getByRole("button", { name: "Discard" }).click();
+  await expect.element(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+  _grant.mockReturnValue(Atom.make(false));
+  await screen.rerender(panel(other));
+  await expect.element(embeddings).not.toBeInTheDocument();
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalled();
 });

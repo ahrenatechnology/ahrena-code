@@ -1004,3 +1004,95 @@ describe("SidebarChromeFooter Connections entry", () => {
     await expectConnections(false);
   });
 });
+
+const voice = vi.hoisted(() => ({
+  cancel: vi.fn(),
+  blocked: false,
+  commit: (_text: string) => {},
+}));
+vi.mock("../../speech/useEnvironmentSpeechInput", async (original) => {
+  const react = await import("react");
+  return {
+    ...(await original<typeof import("../../speech/useEnvironmentSpeechInput")>()),
+    useEnvironmentSpeechInput(input: { commitDraft: (text: string) => void }) {
+      const [phase, set] = react.useState("idle");
+      voice.commit = input.commitDraft;
+      return {
+        available: true,
+        state: { phase, errorCode: voice.blocked ? "microphone-blocked" : undefined },
+        setup: { open: false },
+        transcriptionEnvironmentLabel: "Synthetic speech",
+        cancel: voice.cancel,
+        start: () => set(voice.blocked ? "error" : "recording"),
+        stop: () => {
+          set("idle");
+          input.commitDraft("Orbit");
+        },
+      };
+    },
+  };
+});
+
+it("#780/AC-2 reviews synthetic dictation before searching or saving", async () => {
+  setupMemory();
+  voice.blocked = false;
+  voice.cancel.mockClear();
+  const { MemoryWorkspace } = await import("../MemoryWorkspace");
+  await using screen = await render(<MemoryWorkspace />);
+  const start = async (label: string) => {
+    await screen.getByRole("button", { name: label }).click();
+    await page.getByRole("button", { name: "Start voice input" }).click();
+    await page.getByRole("button", { name: "Stop voice input" }).click();
+  };
+  await start("Dictate search");
+  const transcript = page.getByRole("textbox", { name: "Transcript" });
+  await expect.element(transcript).toHaveValue("Orbit");
+  expect(memoryRpc.mock.calls.some(([a]) => a.kind === "search")).toBe(false);
+  await transcript.fill("Updated");
+  await page.getByRole("button", { name: "Use transcript" }).click();
+  await expect.element(screen.getByRole("searchbox")).toHaveValue("Updated");
+  await screen.getByRole("button", { name: "New page" }).click();
+  await start("Dictate content");
+  await page.getByRole("button", { name: "Use transcript" }).click();
+  await expect
+    .element(page.getByRole("textbox", { name: "Content", exact: true }))
+    .toHaveValue("Orbit");
+  expect(memoryRpc.mock.calls.some(([a]) => a.kind === "create")).toBe(false);
+  expect(voice.cancel).toHaveBeenCalled();
+});
+it("#780/AC-2 cancels blocked dictation and discards late transcripts", async () => {
+  setupMemory();
+  voice.blocked = true;
+  const { MemoryWorkspace } = await import("../MemoryWorkspace");
+  await using screen = await render(<MemoryWorkspace />);
+  await screen.getByRole("button", { name: "Dictate search" }).click();
+  await page.getByRole("button", { name: "Start voice input" }).click();
+  await expect.element(page.getByText("Microphone access denied.")).toBeVisible();
+  const late = voice.commit;
+  await userEvent.keyboard("{Escape}");
+  await act(() => late("Stale"));
+  await expect.element(screen.getByRole("searchbox")).toHaveValue("");
+  voice.blocked = false;
+});
+
+it("#780/AC-2 discards recording and late speech after a memory session change", async () => {
+  setupMemory();
+  voice.blocked = false;
+  voice.cancel.mockClear();
+  const { MemoryWorkspace } = await import("../MemoryWorkspace");
+  await using screen = await render(<MemoryWorkspace />);
+  const entry = screen.getByRole("button", { name: "Dictate search" });
+  entry.element().focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByRole("button", { name: "Start voice input" }).click();
+  await expect.element(page.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+  const late = voice.commit;
+  access.session = "new";
+  await screen.rerender(<MemoryWorkspace />);
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(voice.cancel).toHaveBeenCalled();
+  await act(() => late("Old transcript"));
+  await expect.element(screen.getByRole("searchbox")).toHaveValue("");
+  expect(memoryRpc.mock.calls.some(([a]) => a.kind === "search")).toBe(false);
+  setupMemory();
+});

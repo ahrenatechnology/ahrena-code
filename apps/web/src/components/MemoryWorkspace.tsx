@@ -3,10 +3,11 @@ import { randomUUID } from "../lib/utils";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useThreadShell } from "../state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useState, useEffect, useRef } from "react";
+import { createContext, useContext, useId, useState, useEffect, useRef } from "react";
 import { useGT } from "gt-react";
 import type { OwnedMemoryRequest, OwnedMemoryResult } from "@t3tools/contracts";
-import { BookOpenIcon, PlusIcon, ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
+import { useEnvironmentSpeechInput } from "../speech/useEnvironmentSpeechInput";
+import { MicIcon, BookOpenIcon, PlusIcon, ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import {
   reportMemoryFailure,
   useMemory,
@@ -76,12 +77,18 @@ export function MemoryWorkspace() {
   );
 }
 
-function ProjectMemory({ project }: { project: MemoryScope }) {
+type MemoryProject = ReturnType<typeof useMemoryProjects>[number];
+const ProjectContext = createContext<MemoryProject | null>(null);
+function ProjectMemory({ project }: { project: MemoryProject }) {
   const gt = useGT();
   const { allowed, connected, request, session } = useMemory(project);
   if (!connected) return <p role="alert">{gt`The memory service is unavailable.`}</p>;
   if (!allowed) return <p role="alert">{gt`Read only. Memory requires write access.`}</p>;
-  return <MemorySession key={session} request={request} />;
+  return (
+    <ProjectContext value={project}>
+      <MemorySession key={session} request={request} />
+    </ProjectContext>
+  );
 }
 async function boundedRequest(request: Request, action: Action) {
   const controller = new AbortController();
@@ -284,21 +291,35 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
         ))}
       </nav>
       {tab < 3 && (
-        <Input
-          ref={input}
-          type="search"
-          aria-label={gt`Search memory`}
-          placeholder={gt`Search memory`}
-          maxLength={256}
-          value={query}
-          onChange={(e) => {
-            readSequence.current++;
-            wait(false);
-            fail("");
-            search(e.target.value);
-            focusNode("");
-          }}
-        />
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <Input
+              ref={input}
+              type="search"
+              aria-label={gt`Search memory`}
+              placeholder={gt`Search memory`}
+              maxLength={256}
+              value={query}
+              onChange={(e) => {
+                readSequence.current++;
+                wait(false);
+                fail("");
+                search(e.target.value);
+                focusNode("");
+              }}
+            />
+          </div>
+          <Dictate
+            search
+            apply={(text) => {
+              readSequence.current++;
+              wait(false);
+              fail("");
+              search(text);
+              focusNode("");
+            }}
+          />
+        </div>
       )}
       {tab === 0 && (
         <section className="grid grid-cols-2 gap-3 md:grid-cols-3">
@@ -584,6 +605,11 @@ export function MemoryDialog({
               />
             </label>
           )}
+          {writing && !busy && (
+            <Dictate
+              apply={(text) => setBody((current) => (current ? current + "\n" + text : text))}
+            />
+          )}
           {malformed && (
             <p role="status">{gt`Start with # and a title, then add content on a new line.`}</p>
           )}
@@ -773,15 +799,17 @@ function MessageEditor({
       </Dialog>
     );
   return (
-    <MemoryDialog
-      key={session}
-      initial={{ mode: "create" }}
-      message={text}
-      projectName={`${project.title} · ${project.label}`}
-      request={request}
-      close={close}
-      saved={() => close()}
-    />
+    <ProjectContext value={project}>
+      <MemoryDialog
+        key={session}
+        initial={{ mode: "create" }}
+        message={text}
+        projectName={`${project.title} · ${project.label}`}
+        request={request}
+        close={close}
+        saved={() => close()}
+      />
+    </ProjectContext>
   );
 }
 
@@ -968,5 +996,121 @@ function MemoryGraph({
       </div>
       {data.truncated && <p>{gt`Only the first 50 links are shown.`}</p>}
     </section>
+  );
+}
+
+function Dictate({ search = false, apply }: { search?: boolean; apply: (text: string) => void }) {
+  const project = useContext(ProjectContext);
+  const gt = useGT();
+  const [open, show] = useState(false);
+  if (!project) return null;
+  const label = search ? gt`Dictate search` : gt`Dictate content`;
+  return (
+    <>
+      <Button variant="outline" aria-label={label} title={label} onClick={() => show(true)}>
+        <MicIcon />
+      </Button>
+      {open && (
+        <DictationDialog
+          project={project}
+          label={label}
+          limit={search ? 256 : 64000}
+          apply={apply}
+          close={() => show(false)}
+        />
+      )}
+    </>
+  );
+}
+function DictationDialog({
+  project,
+  label,
+  limit,
+  apply,
+  close,
+}: {
+  project: MemoryProject;
+  label: string;
+  limit: number;
+  apply: (text: string) => void;
+  close: () => void;
+}) {
+  const gt = useGT();
+  const ownerKey = useId();
+  const [text, edit] = useState("");
+  const speech = useEnvironmentSpeechInput({
+    environmentId: project.environmentId,
+    projectId: project.id,
+    ownerKey,
+    label,
+    offerSetup: false,
+    cleanup: false,
+    readsActivity: false,
+    acceptsAudio: false,
+    readDraft: () => ({ text: "", selection: { start: 0, end: 0 } }),
+    commitDraft: edit,
+  });
+  const { cancel } = speech;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release recordings and retained retry audio when the scoped review closes
+  useEffect(() => () => cancel(), [cancel]);
+  const { phase, errorCode } = speech.state;
+  const unavailable = !speech.available || speech.setup.open;
+  const idle = phase === "idle";
+  return (
+    <Dialog
+      open
+      onOpenChange={(value) => {
+        if (!value) close();
+      }}
+    >
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>{label}</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <p className="wrap-anywhere">
+            {project.title} · {project.label}
+          </p>
+          <p className="text-muted-foreground">
+            {gt`Transcription`} · {speech.transcriptionEnvironmentLabel ?? gt`Voice settings`}
+          </p>
+          {phase === "error" || unavailable ? (
+            <p role="alert">
+              {errorCode === "microphone-blocked"
+                ? gt`Microphone access denied.`
+                : gt`Check Voice settings or continue typing.`}
+            </p>
+          ) : phase === "recording" ? (
+            <Button onClick={() => void speech.stop()}>{gt`Stop voice input`}</Button>
+          ) : !idle ? (
+            <p role="status">{gt`Loading…`}</p>
+          ) : (
+            <Button onClick={() => void speech.start()}>{gt`Start voice input`}</Button>
+          )}
+          <label className="block">
+            {gt`Transcript`}
+            <Textarea
+              rows={4}
+              disabled={!idle}
+              value={text}
+              onChange={(e) => edit(e.target.value)}
+            />
+          </label>
+          {text.trim().length > limit && (
+            <p role="alert">{gt`Shorten the transcript before continuing.`}</p>
+          )}
+        </DialogPanel>
+        <DialogFooter>
+          <Button variant="outline" onClick={close}>{gt`Cancel`}</Button>
+          <Button
+            disabled={!idle || !text.trim() || text.trim().length > limit}
+            onClick={() => {
+              apply(text.trim());
+              close();
+            }}
+          >{gt`Use transcript`}</Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }
