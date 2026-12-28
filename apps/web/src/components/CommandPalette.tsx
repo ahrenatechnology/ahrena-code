@@ -67,6 +67,7 @@ import {
   ArrowLeftIcon,
   BotIcon,
   BugIcon,
+  BookOpenIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -2133,6 +2134,16 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  actionItems.push({
+    kind: "action",
+    value: "action:memory",
+    searchTerms: ["memory", "notes", gt`Memory`],
+    title: gt`Open memory`,
+    icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/memory" });
+    },
+  });
   actionItems.push({
     kind: "action",
     value: "action:usage",
