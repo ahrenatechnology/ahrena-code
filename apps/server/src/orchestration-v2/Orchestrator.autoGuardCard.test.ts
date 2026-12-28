@@ -35,6 +35,7 @@ import * as Stream from "effect/Stream";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
   AUTO_ANSWER_ENVIRONMENT_REFUSAL,
+  AUTO_ANSWER_PRIVATE_READ_REFUSAL,
   AUTO_ANSWER_REFUSAL,
   AUTO_SEND_REFUSAL,
   hasAutoSpecialistAction,
@@ -608,7 +609,8 @@ it.effect("#845/AC-5 refuses with no card what the person's ask cannot lift", ()
           { threadId: "t", environmentId: "elsewhere" },
           AUTO_ANSWER_ENVIRONMENT_REFUSAL,
         ],
-        ["mcp__ahrena-code__memory_query", { query: "x" }, AUTO_ANSWER_REFUSAL],
+        // A private read is refused with the refusal no ok lifts.
+        ["mcp__ahrena-code__memory_query", { query: "x" }, AUTO_ANSWER_PRIVATE_READ_REFUSAL],
         ["Bash", { command: `gh secret set T --body ghp_${"a1".repeat(18)}` }, AUTO_ANSWER_REFUSAL],
       ] as const;
       for (const [index, [toolName, toolInput, refusal]] of refused.entries())

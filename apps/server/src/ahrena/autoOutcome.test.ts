@@ -23,6 +23,7 @@ import {
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_ANSWER_AGENT_REFUSAL,
   AUTO_ANSWER_ENVIRONMENT_REFUSAL,
+  AUTO_ANSWER_PRIVATE_READ_REFUSAL,
   AUTO_ANSWER_REFUSAL,
   AUTO_ANSWER_THREAD_REFUSAL,
   AUTO_EXPORT_REFUSAL,
@@ -748,8 +749,13 @@ describe("Auto consult turn, built-in reads", () => {
           "ls .",
           "ls",
         ]) {
-          for (const guard of guards)
-            expect.soft(await guard("Bash", { command }), command).toBeTypeOf("string");
+          // A direct answer lists names; the turns that only consult still refuse it.
+          const listsNames = command.startsWith("ls");
+          for (const [at, guard] of guards.entries()) {
+            const verdict = await guard("Bash", { command });
+            if (at === 0 && listsNames) expect.soft(verdict, command).toBeNull();
+            else expect.soft(verdict, command).toBeTypeOf("string");
+          }
           expect
             .soft(isAutoSpecialistAction(shellItem(command), { cwd: checkout, home }), command)
             .toBe(true);
@@ -4253,5 +4259,79 @@ describe("#844 the guard holds what a question card may lift", () => {
     ["mcp__claude_ai_Slack__slack_send_message_draft", { id: "d1" }],
   ])("#844/AC-4 still refuses %s of a stored draft as a send", async (name, input) => {
     expect(await holds().guard(name, input)).toBe(AUTO_SEND_REFUSAL);
+  });
+});
+
+describe("#942 a direct answer runs metadata reads and refuses private reads truthfully", () => {
+  const PRIVATE_READS = [
+    "cat ~/.claude/projects/x.jsonl",
+    "find ~ -name '*.jsonl' -exec cat {} +",
+    "grep -r x ~/.claude/projects",
+    // Conservative: a substitution, a listed name fed to a runner, or a find that writes.
+    "du -sh $(cat ~/.claude/projects/x.jsonl)",
+    "ls ~/.claude/projects | xargs cat",
+    "find ~/.claude/projects -fprint /tmp/list",
+    "ls ~/.claude/projects > /tmp/list",
+    "ls ~/cleanup-*.sh && cat ~/.claude/projects/x.jsonl",
+  ];
+
+  it("#942/AC-1 refuses a private read with the private-read refusal, which never asks for an ok", async () => {
+    expect(await answerGuard(false)("Read", { file_path: "~/.claude/projects/p/a.jsonl" })).toBe(
+      AUTO_ANSWER_PRIVATE_READ_REFUSAL,
+    );
+    expect(await answerGuard(true)(...bash("cat ~/.claude/projects/x.jsonl"))).toBe(
+      AUTO_ANSWER_PRIVATE_READ_REFUSAL,
+    );
+    const barrier = makeAutoWebBarrier({
+      ...WRITE_ROOTS,
+      cwd: CHECKOUT,
+      personTexts: async () => [],
+      correlationId: "fixture",
+    });
+    expect(await barrier.guard()("Read", { file_path: "~/.claude/projects/p/a.jsonl" })).toBe(
+      AUTO_ANSWER_PRIVATE_READ_REFUSAL,
+    );
+    expect(AUTO_ANSWER_PRIVATE_READ_REFUSAL).toContain("no ok lifts that on a direct answer");
+    expect(AUTO_ANSWER_PRIVATE_READ_REFUSAL).toContain("delegate_task");
+    expect(AUTO_ANSWER_PRIVATE_READ_REFUSAL).not.toMatch(/\bask (?:for )?(?:their|an) ok\b/i);
+  });
+
+  it("#942/AC-2 keeps the needs-ask refusal byte-identical", async () => {
+    expect(AUTO_ANSWER_REFUSAL).toBe(
+      "Refused: the person did not ask for this irreversible or outward-facing action in this request, so it did not run. Ask for their ok if they want it.",
+    );
+    expect(await answerGuard(false)(...bash("git push --force"))).toBe(AUTO_ANSWER_REFUSAL);
+  });
+
+  it.each([
+    "du -sh ~/* 2>/dev/null",
+    "df -h /home",
+    "ls ~/cleanup-*.sh",
+    "find ~ -maxdepth 1 -name '*.sh'",
+    "du -sh ~/* 2>/dev/null | sort -h | head -20",
+    "stat ~/.claude/projects",
+  ])("#942/AC-3 runs the metadata read %s without a refusal", async (command) => {
+    expect(await answerGuard(false)(...bash(command))).toBeNull();
+    expect(countsAsWork(bash(command), false)).toBe(false);
+  });
+
+  it.each(PRIVATE_READS)("#942/AC-3 still refuses %s as a private read", async (command) => {
+    expect(await answerGuard(true)(...bash(command))).toBe(AUTO_ANSWER_PRIVATE_READ_REFUSAL);
+    expect(countsAsWork(bash(command), true)).toBe(true);
+  });
+
+  it("#942/AC-5 removes the scripts the person asked for with no refusal and no hold", async () => {
+    const held: unknown[] = [];
+    const guard = makeAutoAnswerGuard(CHECKOUT, noChildren, {
+      ...WRITE_ROOTS,
+      requestedOperationalAction: true,
+      localEnvironmentId: LOCAL_ENVIRONMENT,
+      onHold: (hold) => held.push(hold),
+    });
+    const command =
+      'rm -f ~/cleanup-worktrees.sh ~/cleanup-workspace-dup.sh && ls ~/cleanup-*.sh 2>/dev/null || echo "removed"';
+    expect(await guard(...bash(command))).toBeNull();
+    expect(held).toEqual([]);
+    expect(countsAsWork(bash(command), true)).toBe(false);
   });
 });

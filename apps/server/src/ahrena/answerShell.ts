@@ -537,3 +537,57 @@ export function judgeAnswerShell(command: unknown, options: AnswerShellOptions =
       judgeCommand({ words, fed: false, redirects: [], writes: [] }, context),
   });
 }
+
+// Programs that print names, sizes and dates and read no file's contents.
+const METADATA_PROGRAMS = new Set(["ls", "du", "df", "stat", "find"]);
+
+// Programs that only filter what a pipe feeds them; a file operand is judged like any other.
+const PIPE_FILTERS = new Set(["sort", "head", "tail", "wc", "uniq", "cut", "tr", "grep", "column"]);
+
+// `find` actions that run a program, delete or write a file, and options of either program that
+// read a list of names or patterns from a file.
+const FIND_ACTIONS = /^-(?:exec|execdir|ok|okdir|delete|fls|fprint.*|files0-from)$/;
+const DU_FILE_OPTIONS = /^(?:--(?:files0-from|exclude-from)(?:=.*)?|-[A-Za-z]*X.*)$/;
+
+// A word the rebuilt command spells as the shell read it.
+const PLAIN_WORD = /^[\w./~:=@%+,*?[\]{}$^!#-]+$/;
+
+// Whatever expands a command into another one is not split here, nor a backslash, which a Windows
+// path spells as a separator and the shell reads as an escape.
+const UNSPLIT = /`|\$\(|[<>]\(|\\/;
+
+const readsOnlyMetadata = ({ words, redirects, writes }: ShellCommand): boolean => {
+  const [program, ...args] = words;
+  if (program === undefined || program.dynamic || !METADATA_PROGRAMS.has(program.text))
+    return false;
+  if (redirects.some((target) => target !== "/dev/null" || !writes.includes(target))) return false;
+  if (program.text === "find") return !args.some(({ text }) => FIND_ACTIONS.test(text));
+  return program.text !== "du" || !args.some(({ text }) => DU_FILE_OPTIONS.test(text));
+};
+
+const rebuilt = ({ words, redirects }: ShellCommand): string | null => {
+  const texts = [...words.map(({ text }) => text), ...redirects];
+  return texts.every((text) => PLAIN_WORD.test(text)) ? texts.join(" ") : null;
+};
+
+/**
+ * The commands of a shell line that may read a file's contents, each spelled as a line of its own,
+ * so a line that only lists names, sizes and dates yields none. Null when the line cannot be split
+ * that way: it does not parse, it substitutes a command or holds a backslash, a command other than a filter reads what a
+ * pipe or a file feeds it, or a word cannot be spelled back plainly.
+ */
+export function contentReadingCommands(line: string): ReadonlyArray<string> | null {
+  const source = line.replace(/\\\n/g, " ");
+  if (UNSPLIT.test(source)) return null;
+  const commands = parseShellCommands(source);
+  if (commands === null) return null;
+  const others: Array<string> = [];
+  for (const command of commands) {
+    if (readsOnlyMetadata(command)) continue;
+    if (command.fed && !PIPE_FILTERS.has(command.words[0]?.text ?? "")) return null;
+    const spelled = rebuilt(command);
+    if (spelled === null) return null;
+    others.push(spelled);
+  }
+  return others;
+}
