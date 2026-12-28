@@ -7,7 +7,12 @@ import { useState, useEffect, useRef } from "react";
 import { useGT } from "gt-react";
 import type { OwnedMemoryRequest, OwnedMemoryResult } from "@t3tools/contracts";
 import { BookOpenIcon, PlusIcon, ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
-import { useMemory, useMemoryProjects, type MemoryScope } from "../state/memory";
+import {
+  reportMemoryFailure,
+  useMemory,
+  useMemoryProjects,
+  type MemoryScope,
+} from "../state/memory";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
@@ -84,10 +89,12 @@ async function boundedRequest(request: Request, action: Action) {
   const timer = window.setTimeout(() => {
     deadline.resolve(null);
     controller.abort();
+    reportMemoryFailure(action.kind, "timeout");
   }, 10000);
   try {
     return await Promise.race([request(action, controller.signal), deadline.promise]);
   } catch {
+    if (!controller.signal.aborted) reportMemoryFailure(action.kind, "exception");
     return null;
   } finally {
     window.clearTimeout(timer);

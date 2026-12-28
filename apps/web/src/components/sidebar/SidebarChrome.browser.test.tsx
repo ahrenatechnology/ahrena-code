@@ -1,3 +1,5 @@
+import { Cause } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import {
   ProjectId,
   type OwnedMemoryRequest,
@@ -53,7 +55,8 @@ const memoryRpc = vi.hoisted(() =>
   vi.fn<(action: OwnedMemoryRequest["action"]) => Promise<OwnedMemoryResult | null>>(),
 );
 const access = vi.hoisted(() => ({ session: "test", allowed: true }));
-vi.mock(import("../../state/memory"), () => ({
+vi.mock(import("../../state/memory"), async (original) => ({
+  ...(await original()),
   useMemoryProjects: () => [
     {
       environmentId: EnvironmentId.make("synthetic"),
@@ -700,11 +703,12 @@ describe("SidebarChromeFooter Connections entry", () => {
     expect(screen.getByRole("alert").query()).toBeNull();
   });
 
-  it("#780/AC-1 times out reads, reconciles a decision before retry and ignores late completion", async () => {
+  it("#779/OBS-1 #780/AC-1 times out reads, reconciles a decision before retry and ignores late completion", async () => {
     using _setup = setupConnections({
       bridge: { getLocalEnvironmentBootstraps: () => [], getLocalEnvironmentEnabled: () => false },
     });
     setupMemory();
+    using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const blocked = Promise.withResolvers<OwnedMemoryResult>();
     const decision = Promise.withResolvers<OwnedMemoryResult>();
     const refreshed = Promise.withResolvers<OwnedMemoryResult>();
@@ -744,6 +748,81 @@ describe("SidebarChromeFooter Connections entry", () => {
     await expect.element(screen.getByText(/Could not confirm the result/)).toBeVisible();
     await expect.element(screen.getByText("No pending suggestions")).toBeVisible();
     expect(memoryRpc.mock.calls.filter(([a]) => a.kind === "review")).toHaveLength(1);
+    expect(warn.mock.calls).toEqual([
+      [{ operation: "suggestions", category: "timeout" }],
+      [{ operation: "review", category: "timeout" }],
+    ]);
+  });
+
+  it("#779/OBS-1 strips command failure details and ignores failures after deadline cancellation", async () => {
+    const { memoryCommandValue } = await import("../../state/memory");
+    using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const sentinel = "PRIVATE_COMMAND_779";
+    const failure: AsyncResult.Failure<OwnedMemoryResult, unknown> = AsyncResult.failure(
+      Cause.fail({ message: sentinel, query: sentinel, path: sentinel }),
+    );
+    expect(memoryCommandValue("search", failure)).toBeNull();
+    expect(
+      memoryCommandValue("review", AsyncResult.failure(Cause.die(new Error(sentinel)))),
+    ).toBeNull();
+    expect(
+      memoryCommandValue("page", AsyncResult.failure(Cause.fail(new Cause.TimeoutError(sentinel)))),
+    ).toBeNull();
+    const unavailable = { status: "unavailable", correlationId: sentinel } as const;
+    expect(memoryCommandValue("review", AsyncResult.success(unavailable))).toBe(unavailable);
+    const cancelled = AbortSignal.abort();
+    expect(memoryCommandValue("review", failure, cancelled)).toBeNull();
+    memoryCommandValue("review", AsyncResult.success(unavailable), cancelled);
+    memoryCommandValue("review", AsyncResult.success({ status: "conflict" } as const));
+    expect(warn.mock.calls).toEqual([
+      [{ operation: "search", category: "command" }],
+      [{ operation: "review", category: "exception" }],
+      [{ operation: "page", category: "timeout" }],
+      [{ operation: "review", category: "unavailable" }],
+    ]);
+  });
+
+  it("#779/OBS-1 reports only fixed fields on search and uncertain review exceptions", async () => {
+    using _setup = setupConnections({
+      bridge: { getLocalEnvironmentBootstraps: () => [], getLocalEnvironmentEnabled: () => false },
+    });
+    setupMemory();
+    const sentinel = "PRIVATE_SYNTHETIC_779";
+    const error = Object.assign(new Error(sentinel), {
+      name: sentinel,
+      traceId: sentinel,
+      path: sentinel,
+    });
+    let reads = 0;
+    memoryRpc.mockImplementation(async (action) => {
+      if (action.kind === "suggestions")
+        return {
+          status: "suggestions",
+          retention: "runtime",
+          proposals:
+            reads++ === 0
+              ? [{ path: "notes/private.md", body: sentinel, revision: sentinel, author: sentinel }]
+              : [],
+        };
+      if (action.kind === "search" || action.kind === "review") throw error;
+      if (action.kind === "overview")
+        return { status: "overview", pages: 0, versions: 0, sessions: 0, observations: 0 };
+      return { status: "hits", hits: [] };
+    });
+    const { MemoryWorkspace } = await import("../MemoryWorkspace");
+    await using screen = await render(<MemoryWorkspace />);
+    using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await screen.getByRole("searchbox").fill(sentinel);
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await screen.getByRole("button", { name: "Review" }).click();
+    await screen.getByRole("button", { name: "Reject" }).click();
+    await expect.element(screen.getByText(/Could not confirm the result/)).toBeVisible();
+    await expect.element(screen.getByText("No pending suggestions")).toBeVisible();
+    expect(memoryRpc.mock.calls.filter(([a]) => a.kind === "review")).toHaveLength(1);
+    expect(warn.mock.calls).toEqual([
+      [{ operation: "search", category: "exception" }],
+      [{ operation: "review", category: "exception" }],
+    ]);
   });
 
   it.each(["conflict", "duplicate", "saved"] as const)(

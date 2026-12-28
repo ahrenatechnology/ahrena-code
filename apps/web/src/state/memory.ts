@@ -1,5 +1,9 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
+import { Cause, Option } from "effect";
+import {
+  createEnvironmentRpcCommand,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   WS_METHODS,
   type EnvironmentId,
@@ -14,6 +18,35 @@ import { useProjects } from "./entities";
 import { useEnvironments, useEnvironment } from "./environments";
 import { useAtomCommand } from "./use-atom-command";
 import { useStableCallback } from "../hooks/useStableCallback";
+
+type MemoryOperation = OwnedMemoryRequest["action"]["kind"];
+type MemoryFailure = "timeout" | "exception" | "command" | "unavailable";
+
+export function reportMemoryFailure(operation: MemoryOperation, category: MemoryFailure) {
+  console.warn({ operation, category });
+}
+
+export function memoryCommandValue(
+  operation: MemoryOperation,
+  result: AtomCommandResult<OwnedMemoryResult, unknown>,
+  signal?: AbortSignal,
+) {
+  // The deadline owns the diagnostic for an aborted command.
+  if (result._tag === "Success") {
+    if (result.value.status === "unavailable" && !signal?.aborted)
+      reportMemoryFailure(operation, "unavailable");
+    return result.value;
+  }
+  if (!signal?.aborted) {
+    const category = Option.exists(Cause.findErrorOption(result.cause), Cause.isTimeoutError)
+      ? "timeout"
+      : Cause.hasDies(result.cause)
+        ? "exception"
+        : "command";
+    reportMemoryFailure(operation, category);
+  }
+  return null;
+}
 
 const manage = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "memory:manage",
@@ -42,15 +75,20 @@ export function useMemory(scope: MemoryScope) {
       signal?: AbortSignal,
     ): Promise<OwnedMemoryResult | null> => {
       if (!registry.get(permission)) return { status: "denied" };
-      const result = await run(
-        {
-          environmentId,
-          input: { scope: { kind: "project", projectId: id }, action },
-        },
-        signal ? { signal } : undefined,
-      );
-      if (!registry.get(permission)) return { status: "denied" };
-      return result._tag === "Success" ? result.value : null;
+      try {
+        const result = await run(
+          {
+            environmentId,
+            input: { scope: { kind: "project", projectId: id }, action },
+          },
+          signal ? { signal } : undefined,
+        );
+        if (!registry.get(permission)) return { status: "denied" };
+        return memoryCommandValue(action.kind, result, signal);
+      } catch {
+        if (!signal?.aborted) reportMemoryFailure(action.kind, "exception");
+        return null;
+      }
     },
   );
   return { allowed, session, request, connected: environment?.connection.phase === "connected" };
