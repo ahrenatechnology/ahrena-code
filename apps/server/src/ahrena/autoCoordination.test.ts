@@ -367,12 +367,15 @@ describe("Auto recovery prompt", () => {
 
   it("#866/AC-1 leaves the routing rules to the system prompt", () => {
     expect(recovery).not.toContain(AUTO_START_INLINE);
-    for (const restated of ["routing criteria", "Respect Stop", "Themis", "execution brief"])
+    for (const restated of ["routing criteria", "Respect Stop", "execution brief"])
       expect(recovery).not.toContain(restated);
   });
 
   it("#298/AC-4 keeps a follow-up that was answered inline answered instead of forcing a delegation", () => {
     expect(recovery).toContain("already answered inline, a follow-up included, stays answered");
+    expect(recovery, "#866/AC-2 only the recovery note says it").toContain(
+      "An ambiguous request is clarified in this chat, never through a Themis task.",
+    );
     expect(recovery).toContain("do not delegate it just to recover");
   });
 

@@ -1278,7 +1278,7 @@ const isExportFormat = (value: unknown): value is "pdf" | "png" =>
   value === "pdf" || value === "png";
 
 // Why a call of html_export is refused, in place of the text-file refusal, which would send the model
-// to a text file it did not ask for. Both texts end by closing the road to a resend.
+// to a text file it did not ask for.
 export const AUTO_EXPORT_REFUSAL =
   "Refused: html_export needs an existing .html page and a new absolute .pdf or .png path, both in the places your instructions list, outside any git checkout, within this turn's file limit; pick a new name or place.";
 

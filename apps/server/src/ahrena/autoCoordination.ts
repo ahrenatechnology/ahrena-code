@@ -368,7 +368,7 @@ export function autoWorker(delegation: AutoWorkerDelegation): AutoWorker {
 }
 
 export function autoRecoveryText(activeContext: string, originalRequest: string): string {
-  return `${activeContext}The previous Auto turn did not record an accepted specialist handoff for the request below. Recover this request once, preserving its scope and permissions. Check existing delegated tasks first. If its specialist is still working, send the clarification to that child with ahrena_thread_send instead of creating a duplicate. If a completed specialist result answers the request, read it with task_status or ahrena_thread_read. A request that was already answered inline, a follow-up included, stays answered here: do not delegate it just to recover. This is the only automatic recovery attempt.
+  return `${activeContext}The previous Auto turn did not record an accepted specialist handoff for the request below. Recover this request once, preserving its scope and permissions. Check existing delegated tasks first. If its specialist is still working, send the clarification to that child with ahrena_thread_send instead of creating a duplicate. If a completed specialist result answers the request, read it with task_status or ahrena_thread_read. A request that was already answered inline, a follow-up included, stays answered here: do not delegate it just to recover. An ambiguous request is clarified in this chat, never through a Themis task. This is the only automatic recovery attempt.
 
 Original request:
 ${originalRequest}`;
