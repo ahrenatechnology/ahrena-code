@@ -43,6 +43,7 @@ import {
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Schema from "effect/Schema";
+import { autoSkill } from "../ahrena/autoSkills.ts";
 import * as AutoCoordinationService from "./AutoCoordinationService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -5508,13 +5509,13 @@ it.effect.each([
       if (scenario === "consult-empty-topics")
         assert.equal(
           saved.runtimeDecision?.context,
-          `${ADMINISTRATIVE_TOPICS_CONTEXT}${withRemainingTopics("", { first: CONTINUE_TOPICS[0], remaining: [CONTINUE_TOPICS[1]] }, "resolved")}`,
+          `${ADMINISTRATIVE_TOPICS_CONTEXT}\n${autoSkill("following-up")}${withRemainingTopics("", { first: CONTINUE_TOPICS[0], remaining: [CONTINUE_TOPICS[1]] }, "resolved")}`,
           "#298/AC-2 the remaining topic reaches Auto after a base sentence that does not forbid it",
         );
       else
         assert.equal(
           saved.runtimeDecision?.context,
-          ADMINISTRATIVE_CONTEXT,
+          `${ADMINISTRATIVE_CONTEXT}\n${autoSkill("following-up")}`,
           "#298/AC-3 no topics, the administrative context as before",
         );
       assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 0);
@@ -8309,7 +8310,7 @@ it.effect.each([
         .runtimeDecision?.context;
       assert.equal(
         context,
-        autoRestrictedInstructions({ userFiles: offersUserFiles }).administrative,
+        `${autoRestrictedInstructions({ userFiles: offersUserFiles }).administrative}\n${autoSkill("following-up")}`,
       );
       assert.equal(context?.includes("files for the user"), offersUserFiles);
       assert.include(context, "read-only shell lookups");

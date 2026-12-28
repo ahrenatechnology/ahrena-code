@@ -1,4 +1,5 @@
 import { autoInstructions } from "./autoInstructions.ts";
+import { AUTO_SKILL_NAMES, autoSkill } from "./autoSkills.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- Node-only immutable archive installer; callers own the Effect lifecycle.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -26,10 +27,15 @@ export function frameworkPersonFacingText(): string {
   return source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
 }
 async function install(parent: string): Promise<string> {
+  const skills = AUTO_SKILL_NAMES.map(
+    (name) => [`auto/skills/${name}.md`, autoSkill(name) + "\n"] as const,
+  );
+  // Auto's skills ship with the server, not the bundle, so they name the folder too.
+  const skillsSha = NodeCrypto.createHash("sha256").update(JSON.stringify(skills)).digest("hex");
   const root = NodePath.join(
     parent,
     "framework",
-    FRAMEWORK_REVISION + "-" + FRAMEWORK_BUNDLE_SHA256.slice(0, 12),
+    `${FRAMEWORK_REVISION}-${FRAMEWORK_BUNDLE_SHA256.slice(0, 12)}-${skillsSha.slice(0, 12)}`,
   );
   try {
     if (
@@ -43,7 +49,7 @@ async function install(parent: string): Promise<string> {
   await NodeFSP.mkdir(NodePath.dirname(root), { recursive: true });
   const staging = await NodeFSP.mkdtemp(root + "-staging-");
   try {
-    for (const [path, text] of Object.entries(unpack())) {
+    for (const [path, text] of [...Object.entries(unpack()), ...skills]) {
       if (path.startsWith("/") || path.split("/").some((part) => part === ".." || part === "."))
         throw new Error("Invalid framework bundle path");
       const target = NodePath.join(staging, path);
@@ -86,6 +92,7 @@ export async function frameworkInstructions(
   selection: FrameworkAgentSelection | null | undefined,
   stateDirectory: string,
   persona: AutoPersona = "neutral",
+  autoName?: string,
 ): Promise<string | undefined> {
   if (selection === undefined) return undefined;
   if (selection === null)
@@ -105,7 +112,7 @@ export async function frameworkInstructions(
   const files = unpack();
   const communication = frameworkPersonFacingText();
   if (selection.id === AHRENA_AUTO_ID) {
-    return autoInstructions(root, communication, persona);
+    return autoInstructions(root, communication, persona, autoName);
   }
   if (!agent) throw new Error("Unknown framework agent");
   const source = files[agent.source];

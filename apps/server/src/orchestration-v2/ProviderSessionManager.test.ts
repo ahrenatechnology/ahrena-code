@@ -5364,6 +5364,112 @@ it.effect.each([
   }),
 );
 
+it.effect.each([
+  { name: "a delegated completion wake", wake: true },
+  { name: "another agent's message", wake: false },
+])("#865/AC-5 puts the following-up skill on $name", ({ wake }) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("wake-turn");
+      const messageId = MessageId.make("wake-turn-message");
+      const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+      yield* eventSink.write({
+        events: [
+          {
+            ...created,
+            payload: { ...created.payload, agentSelection: DEFAULT_FRAMEWORK_AGENT },
+          },
+        ],
+      });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = makeProviderThread({
+        idAllocator,
+        threadId,
+        providerSessionId,
+        now,
+        nativeThreadId: `native-${threadId}`,
+      });
+      const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      const message = {
+        createdBy: "agent" as const,
+        creationSource: "server" as const,
+        messageId,
+        text: "Delegated work finished.",
+        attachments: [],
+      };
+      yield* eventSink.write({
+        events: [
+          {
+            id: yield* idAllocator.allocate.event({ threadId }),
+            type: "message.updated",
+            threadId,
+            runId,
+            occurredAt: now,
+            payload: {
+              id: messageId,
+              threadId,
+              runId,
+              nodeId: null,
+              role: "user",
+              text: message.text,
+              attachments: [],
+              streaming: false,
+              createdBy: message.createdBy,
+              creationSource: message.creationSource,
+              createdAt: now,
+              updatedAt: now,
+              ...(wake
+                ? { delegatedCompletion: { parentRunId: runId, generation: 1, taskIds: [] } }
+                : {}),
+            },
+          },
+        ],
+      });
+      yield* runtime.startTurn({
+        appThread: yield* projections.getThread(threadId),
+        threadId,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+        rootNodeId: idAllocator.derive.rootNode({ runId }),
+        providerThread,
+        message,
+        modelSelection,
+        runtimePolicy,
+      });
+      const sent = JSON.stringify((yield* Ref.get(started))[0]);
+      assert.strictEqual(sent.includes("# Following a task to its end"), wake);
+    }).pipe(
+      Effect.provide(
+        layerTest({ state, started }).pipe(
+          Layer.provideMerge(
+            ServerConfig.layerTest("/workspace", { prefix: "wake-turn-" }).pipe(
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
+        ),
+      ),
+    );
+  }),
+);
+
 it.effect("#818/AC-8 hands every started and resumed turn the native spawn guard", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);

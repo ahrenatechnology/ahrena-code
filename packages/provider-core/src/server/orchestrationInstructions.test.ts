@@ -224,7 +224,7 @@ it("leaves Auto's routing to its own criteria without changing compatibility ins
   const auto = t3CodeOrchestrationSections(true, true, true).join("\n");
   assert.include(
     auto,
-    "Ahrena Auto routes each request by its own routing criteria; it does not do a specialist's work with native tools or native subagents",
+    "Ahrena Auto delegates only through `delegate_task`, so the runtime records every task. Do the rest of the work yourself.",
   );
   assert.notInclude(auto, "Every work request requires a canonical specialist");
   assert.notInclude(auto, "Use Themis for unclear scope");

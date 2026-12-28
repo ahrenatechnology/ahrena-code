@@ -1,5 +1,10 @@
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
-import { AHRENA_AUTO_ID, type AutoPersona } from "@t3tools/contracts";
+import {
+  AHRENA_AUTO_ID,
+  type AutoPersona,
+  DEFAULT_AUTO_DISPLAY_NAME,
+  resolveAutoDisplayName,
+} from "@t3tools/contracts";
 import {
   recordCodexSteers,
   type CodexSteerState,
@@ -2396,6 +2401,12 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
           Effect.orElseSucceed(() => "neutral" as const),
         )
       : Effect.succeed("neutral" as const),
+    autoName: Option.isSome(serverSettings)
+      ? serverSettings.value.getSettings.pipe(
+          Effect.map(resolveAutoDisplayName),
+          Effect.orElseSucceed(() => DEFAULT_AUTO_DISPLAY_NAME),
+        )
+      : Effect.succeed(DEFAULT_AUTO_DISPLAY_NAME),
     sampleUsage: yield* CodexSampleUsage.CodexSampleUsage,
     continuationRequests,
     watchCommandStops: portDiscovery.watchAgentCommandStops,
@@ -2425,6 +2436,8 @@ export interface CodexAdapterOptions {
   readonly serverConfig: ServerConfig["Service"];
   /** The server's Auto persona, read per turn. Omitting this is neutral. */
   readonly autoPersona?: Effect.Effect<AutoPersona>;
+  /** The name the user gave Auto, read per turn. Omitting this is the default name. */
+  readonly autoName?: Effect.Effect<string>;
   /** Omitting this leaves late completions projection-only. */
   readonly continuationRequests?: {
     readonly offer: (
@@ -9200,6 +9213,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const autoPersona = yield* (
               adapterOptions.autoPersona ?? Effect.succeed("neutral" as const)
             );
+            const autoName = yield* (
+              adapterOptions.autoName ?? Effect.succeed(DEFAULT_AUTO_DISPLAY_NAME)
+            );
             const roleInstructions = yield* Effect.promise(
               async () =>
                 turnInput.frameworkInstructions ??
@@ -9207,6 +9223,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   turnInput.appThread.agentSelection,
                   serverConfig.baseDir + "/ahrena",
                   autoPersona,
+                  autoName,
                 ),
             );
             const turnStartParams = yield* buildCodexTurnStartParams({

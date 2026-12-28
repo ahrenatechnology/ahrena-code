@@ -46,7 +46,7 @@ export const t3CodeOrchestrationSections = (
 ): ReadonlyArray<string> => [
   `## Ahrena Code orchestration
 
-${automaticDelegation ? "Ahrena Auto is a coordinator, never the working specialist. Ahrena Auto routes each request by its own routing criteria; it does not do a specialist's work with native tools or native subagents." : "Ordinary coding tasks need no Ahrena tools."}
+${automaticDelegation ? "Ahrena Auto delegates only through `delegate_task`, so the runtime records every task. Do the rest of the work yourself." : "Ordinary coding tasks need no Ahrena tools."}
 
 - ${
     nativeSubagents && !automaticDelegation

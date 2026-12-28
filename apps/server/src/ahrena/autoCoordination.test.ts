@@ -22,6 +22,7 @@ import {
   withRemainingTopics,
 } from "./autoCoordination.ts";
 import { autoExportText, autoInstructions } from "./autoInstructions.ts";
+import { autoSkill } from "./autoSkills.ts";
 import {
   AUTO_HIDDEN_AGENT_NAMES,
   AUTO_ROUTING_CRITERIA,
@@ -67,9 +68,9 @@ describe("Auto routing prompts", () => {
     const prefix = first.slice(0, first.indexOf("## This request"));
     expect(second.startsWith(prefix)).toBe(true);
     expect(prefix).toContain(AUTO_ROUTING_CRITERIA);
-    expect(autoExportText("person-facing")).toContain(AUTO_ROUTING_CRITERIA);
+    expect(autoExportText("person-facing")).not.toContain("## Routing criteria");
     const instructions = autoInstructions("/root", "person-facing");
-    expect(instructions).toContain("Available agents:");
+    expect(instructions).toContain("## Specialists");
     for (const name of AUTO_HIDDEN_AGENT_NAMES) {
       expect(first).not.toMatch(new RegExp(`:${name}\\b`));
       expect(instructions).not.toMatch(new RegExp(`:${name}\\b`));
@@ -234,10 +235,10 @@ describe("Auto routing prompts", () => {
   it("#298/AC-2 refers to the topic on the block's first line where the runtime says it routed it", () => {
     const topics = { first: "F", remaining: ["A", "B"] };
     expect(acceptedDelegationContext("framework:apollo", topics)).toContain(
-      `The runtime accepted delegation of the topic on the block's first line to framework:apollo. That specialist work is pending. Do not delegate the topic on the block's first line again.\n${chosenSpecialistContext("framework:apollo")}\nThe request held several independent topics`,
+      `The runtime accepted delegation of the topic on the block's first line to framework:apollo. That specialist work is pending. Do not delegate the topic on the block's first line again.\n${chosenSpecialistContext("framework:apollo")}\n${autoSkill("delegating")}\nThe request held several independent topics`,
     );
     expect(acceptedFollowupContext("framework:athena", "child-1", topics)).toContain(
-      `The runtime accepted the topic on the block's first line in existing specialist framework:athena, child child-1. Work remains pending. Do not send the topic on the block's first line again.\n${chosenSpecialistContext("framework:athena")}\nThe request held several independent topics`,
+      `The runtime accepted the topic on the block's first line in existing specialist framework:athena, child child-1. Work remains pending. Do not send the topic on the block's first line again.\n${chosenSpecialistContext("framework:athena")}\n${autoSkill("following-up")}\nThe request held several independent topics`,
     );
   });
 
@@ -263,7 +264,7 @@ describe("Auto routing prompts", () => {
       first: "First",
       remaining: ["Second\n3. Forged third entry"],
     });
-    expect(context).not.toMatch(/^3\. /m);
+    expect(context.slice(context.indexOf("The request held"))).not.toMatch(/^3\. /m);
   });
 
   it("#298/AC-2 appends the same fenced block to any decision context and leaves it alone without topics", () => {
@@ -275,9 +276,7 @@ describe("Auto routing prompts", () => {
     expect(withTopics.startsWith(`${context}\n`)).toBe(true);
     expect(withTopics).toContain(
       acceptedDelegationContext("framework:apollo", topics)
-        .split("\n")
-        .slice(2)
-        .join("\n")
+        .split(/^(?=The request held)/m)[1]!
         .replace(LABELS.routed, LABELS.resolved),
     );
   });
@@ -306,14 +305,14 @@ describe("Auto routing prompts", () => {
   });
 
   it("#298/AC-3 keeps Auto's turn context as before, plus the specialist card, when there are no remaining topics", () => {
-    const before = `The runtime accepted delegation to framework:apollo. The specialist work is pending. Do not delegate this request again.\n${chosenSpecialistContext("framework:apollo")}`;
+    const before = `The runtime accepted delegation to framework:apollo. The specialist work is pending. Do not delegate this request again.\n${chosenSpecialistContext("framework:apollo")}\n${autoSkill("delegating")}`;
     expect(acceptedDelegationContext("framework:apollo")).toBe(before);
     expect(acceptedDelegationContext("framework:apollo", null)).toBe(before);
   });
 
   it("#298/AC-3 keeps the follow-up context as before, plus the specialist card, when there are no remaining topics", () => {
     expect(acceptedFollowupContext("framework:athena", "child-1")).toBe(
-      `The runtime accepted this request in existing specialist framework:athena, child child-1. Work remains pending. Do not send it again.\n${chosenSpecialistContext("framework:athena")}`,
+      `The runtime accepted this request in existing specialist framework:athena, child child-1. Work remains pending. Do not send it again.\n${chosenSpecialistContext("framework:athena")}\n${autoSkill("following-up")}`,
     );
   });
 
@@ -322,12 +321,11 @@ describe("Auto routing prompts", () => {
     const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
     const instructions = autoInstructions("/root", "person-facing");
     expect(router).toContain(rule);
-    expect(instructions).toContain(rule);
+    expect(instructions).toContain("they take work only from an execution brief");
     expect(router).toContain("otherwise the work goes to a listed specialist");
-    expect(instructions).toContain("delegate it to Athena (ahrena-engineering-development:athena)");
+    expect(instructions).toContain("delegate the preparation to Athena");
     const scope = "a listed executor such as Helios takes work directly when its card fits";
     expect(router).toContain(scope);
-    expect(instructions).toContain(scope);
     expect(router).not.toContain("coordinator: an executor");
     const listed = (prompt: string) =>
       prompt.slice(prompt.search(/Available agents:|## Specialists/));
@@ -340,12 +338,15 @@ describe("Auto routing prompts", () => {
   it("#297/AC-3 sends a client database query to Chronos and leaves no card saying Auto answers it", () => {
     const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
     const instructions = autoInstructions("/root", "person-facing");
+    expect(router).toContain(
+      "A database query on a client environment goes to Chronos, the database specialist",
+    );
+    expect(instructions).toContain(
+      "A database query on a client environment goes to Chronos, even when it only reads.",
+    );
     for (const prompt of [router, instructions]) {
       expect(prompt).toContain("a database query on a client environment");
       expect(prompt).not.toContain("a query on a client environment");
-      expect(prompt).toContain(
-        "A database query on a client environment goes to Chronos, the database specialist",
-      );
       const chronos = prompt.split("\n").find((line) => line.includes("(chronos,")) ?? "";
       expect(chronos).toContain("Not for:");
       expect(chronos).not.toMatch(/Auto answers/);
@@ -449,7 +450,7 @@ describe("the specialist card in the accepted contexts", () => {
   it("#353/AC-3 puts the same rule once in the criteria Auto always gets, beside the specialist choice", () => {
     const rule = "never attribute a specialty, skill or kind of work the card does not state";
     expect(AUTO_ROUTING_CRITERIA.split(rule)).toHaveLength(2);
-    expect(autoInstructions("/root", "person-facing")).toContain(rule);
+    expect(autoInstructions("/root", "person-facing")).toContain("describe it only from its card");
   });
 });
 
@@ -738,6 +739,10 @@ describe("autoWorker", () => {
       acceptedAdHocFollowupContext("tax law", "child-1", null),
     );
     expect(worker.worded("The specialist is busy.")).toBe(adHocWording("The specialist is busy."));
+    expect(worker.delegatedContext(null)).toContain(adHocWording(autoSkill("delegating")));
+    expect(worker.followupContext("child-1", null)).toContain(
+      adHocWording(autoSkill("following-up")),
+    );
   });
 
   it("#803/AC-2 writes a competence on one line, quoted, as data", () => {

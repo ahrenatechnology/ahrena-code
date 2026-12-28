@@ -2,6 +2,7 @@ import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { ServerConfig } from "../config.ts";
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
+import { autoSkill } from "../ahrena/autoSkills.ts";
 import {
   allowsDelegation,
   AUTO_UNAPPLIED_PROPOSAL_CONTEXT,
@@ -20996,7 +20997,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         } else if (action === "consult" && command.proposal.taskId === null && !active) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = withRemainingTopics(
-            topics ? restricted.administrativeTopics : restricted.administrative,
+            `${topics ? restricted.administrativeTopics : restricted.administrative}\n${autoSkill("following-up")}`,
             topics,
             "resolved",
           );
@@ -21160,7 +21161,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ...(childGone ? { blocker: worded(GONE_CHILD_NOTE) } : {}),
             }).pipe(mapDispatchError(command));
             context = withRemainingTopics(
-              coordination,
+              `${coordination}\n${autoSkill("following-up")}`,
               topics,
               action === "blocked" ? "held" : "resolved",
             );
