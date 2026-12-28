@@ -1,3 +1,4 @@
+import { useFormattingLocale } from "../i18n/I18nProvider";
 import { randomUUID } from "../lib/utils";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useThreadShell } from "../state/entities";
@@ -26,7 +27,7 @@ type Action = OwnedMemoryRequest["action"];
 type Page = Extract<OwnedMemoryResult, { status: "page" }>;
 type Preview = Extract<OwnedMemoryResult, { status: "preview" }>;
 type Mode = "create" | "edit" | "read" | "compare" | "delete" | "import" | "preview";
-type Editor = { mode: Mode; page?: Page; preview?: Preview };
+type Editor = { mode: Mode; page?: Page };
 function scopeKey(scope: MemoryScope) {
   return JSON.stringify([scope.environmentId, scope.id]);
 }
@@ -73,11 +74,15 @@ export function MemoryWorkspace() {
 function ProjectMemory({ project }: { project: MemoryScope }) {
   const gt = useGT();
   const { allowed, connected, request, session } = useMemory(project);
+  if (!connected) return <p role="alert">{gt`The memory service is unavailable.`}</p>;
+  if (!allowed) return <p role="alert">{gt`Read only. Memory requires write access.`}</p>;
+  return <MemorySession key={session} request={request} />;
+}
+function MemorySession({ request }: { request: Request }) {
+  const gt = useGT();
   const [attempt, retry] = useState(0);
   const [blocked, block] = useState(false);
   const deny = useStableCallback(() => block(true));
-  if (!connected) return <p role="alert">{gt`The memory service is unavailable.`}</p>;
-  if (!allowed) return <p role="alert">{gt`Read only. Memory requires write access.`}</p>;
   if (blocked)
     return (
       <div role="alert">
@@ -90,7 +95,7 @@ function ProjectMemory({ project }: { project: MemoryScope }) {
         >{gt`Retry`}</Button>
       </div>
     );
-  return <Workspace key={JSON.stringify([attempt, session])} request={request} denied={deny} />;
+  return <Workspace key={attempt} request={request} denied={deny} />;
 }
 
 function Workspace({ request, denied }: { request: Request; denied: () => void }) {
@@ -104,16 +109,21 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
     generation: number;
     data: Extract<OwnedMemoryResult, { status: "overview" }> | undefined;
   }>();
-  const overview = counts?.generation === refresh ? counts.data : undefined;
+
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   const [anchor, focusNode] = useState("");
-  const [previous, remember] = useState<Page>();
+  const [previous, remember] = useState(() => new Map<string, Page>());
+  const [expanded, expand] = useState(false);
+  const [overviewRetry, retryOverview] = useState(0);
+  const generation = refresh + overviewRetry;
+  const overview = counts?.generation === generation ? counts.data : undefined;
   const resultKey = JSON.stringify([tab, anchor, query, refresh]);
   const result = responseState?.key === resultKey ? responseState.value : undefined;
   const input = useRef<HTMLInputElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the search shortcut only while the workspace is open
   useEffect(() => {
+    if (tab >= 3) return;
     const view = input.current?.ownerDocument.defaultView;
     const focusSearch = (event: KeyboardEvent) => {
       if (
@@ -132,7 +142,7 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
     };
     view?.addEventListener("keydown", focusSearch);
     return () => view?.removeEventListener("keydown", focusSearch);
-  }, [editor]);
+  }, [editor, tab]);
   const labels = [gt`Overview`, gt`Pages`, gt`Graph`, gt`Activity`, gt`Review`];
   const unavailable = gt`The memory service is unavailable.`;
   const run = async (action: Action) => {
@@ -144,6 +154,7 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
   useEffect(() => {
     let active = true;
 
+    if (tab >= 3) return;
     const load = async () => {
       const term = query.trim();
       const response = await request(
@@ -169,13 +180,13 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
     void request({ kind: "overview" }).then((r) => {
       if (active) {
         if (r?.status === "denied") denied();
-        summary({ generation: refresh, data: r?.status === "overview" ? r : undefined });
+        summary({ generation, data: r?.status === "overview" ? r : undefined });
       }
     });
     return () => {
       active = false;
     };
-  }, [request, refresh, denied]);
+  }, [request, generation, denied]);
   async function read(path: string) {
     wait(true);
     fail("");
@@ -205,9 +216,10 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
             size="sm"
             variant={i === tab ? "outline" : "ghost"}
             aria-pressed={tab === i}
-            disabled={i > 2 || busy}
+            disabled={busy}
             onClick={() => {
               choose(i);
+              expand(false);
               focusNode("");
               fail("");
             }}
@@ -216,18 +228,20 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
           </Button>
         ))}
       </nav>
-      <Input
-        ref={input}
-        type="search"
-        aria-label={gt`Search memory`}
-        placeholder={gt`Search memory`}
-        maxLength={256}
-        value={query}
-        onChange={(e) => {
-          search(e.target.value);
-          focusNode("");
-        }}
-      />
+      {tab < 3 && (
+        <Input
+          ref={input}
+          type="search"
+          aria-label={gt`Search memory`}
+          placeholder={gt`Search memory`}
+          maxLength={256}
+          value={query}
+          onChange={(e) => {
+            search(e.target.value);
+            focusNode("");
+          }}
+        />
+      )}
       {tab === 0 && (
         <section className="grid grid-cols-2 gap-3 md:grid-cols-3">
           <div className="col-span-2 rounded-xl border p-4 md:col-span-1">
@@ -236,13 +250,19 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
               {ready ? gt`Running` : result === undefined ? gt`Loading…` : unavailable}
             </p>
           </div>
+          {counts?.generation === generation && !overview && (
+            <div role="alert" className="col-span-2 rounded-xl border p-4">
+              {gt`Could not load page counts.`}{" "}
+              <Button onClick={() => retryOverview((n) => n + 1)}>{gt`Retry`}</Button>
+            </div>
+          )}
           {overview &&
             [
               [gt`Page count`, overview.pages],
               [gt`Versions`, overview.versions],
             ].map(([name, count]) => (
               <div key={name} className="rounded-xl border p-4">
-                {name}
+                <h2>{name}</h2>
                 <div className="text-xl font-semibold">{count}</div>
               </div>
             ))}
@@ -250,10 +270,39 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
       )}
       {error && <p role="alert">{error}</p>}
       <section aria-live="polite" className="space-y-3">
-        {result === undefined ? (
+        {tab === 3 ? (
+          <>
+            <Activity kind="retrieval" request={request} denied={denied} />
+            <Activity kind="delivery" request={request} denied={denied} />
+          </>
+        ) : tab === 4 ? (
+          <Suggestions request={request} denied={denied} changed={() => reload((n) => n + 1)} />
+        ) : result === undefined ? (
           <p>{gt`Loading…`}</p>
         ) : result?.status === "hits" ? (
           <>
+            {tab === 0 && result.hits[0] && (
+              <div className="rounded-xl border p-3">
+                <Button
+                  variant="ghost"
+                  aria-expanded={expanded}
+                  onClick={() => expand(!expanded)}
+                >{gt`Graph preview`}</Button>
+                {expanded && (
+                  <GraphPreview
+                    key={result.hits[0].path}
+                    path={result.hits[0].path}
+                    request={request}
+                    denied={denied}
+                    read={read}
+                    navigate={(path) => {
+                      focusNode(path);
+                      choose(2);
+                    }}
+                  />
+                )}
+              </div>
+            )}
             <h2 className="font-medium">
               {tab === 2
                 ? gt`Select a page to explore its links`
@@ -277,31 +326,10 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
               ))}
             </div>
           </>
-        ) : result?.status === "relations" ? (
+        ) : result?.status === "relations" && result.path === anchor ? (
           <>
             <Button variant="ghost" onClick={() => focusNode("")}>{gt`Back`}</Button>
-            <div className="flex flex-col items-center gap-3 rounded-xl border p-4">
-              <Button disabled={busy} onClick={() => void read(anchor)}>
-                <span className="truncate">{anchor}</span>
-              </Button>
-              {!result.edges.length && <p>{gt`No links found`}</p>}
-              {result.edges.map((edge) => (
-                <div
-                  className="flex max-w-full items-center gap-2"
-                  key={edge.direction + edge.path}
-                >
-                  {edge.direction === "link" ? (
-                    <ArrowRightIcon aria-label={gt`Outgoing link`} />
-                  ) : (
-                    <ArrowLeftIcon aria-label={gt`Incoming link`} />
-                  )}
-                  <Button variant="outline" onClick={() => focusNode(edge.path)}>
-                    <span className="truncate">{edge.path}</span>
-                  </Button>
-                </div>
-              ))}
-              {result.truncated && <p>{gt`Only the first 50 links are shown.`}</p>}
-            </div>
+            <MemoryGraph data={result} navigate={focusNode} read={read} busy={busy} />
           </>
         ) : (
           <div role="alert">
@@ -313,10 +341,16 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
         <MemoryDialog
           initial={editor}
           request={run}
-          previous={previous}
+          previous={editor.page ? previous.get(editor.page.path) : undefined}
           close={() => open(null)}
           saved={(old) => {
-            remember(old);
+            if (old) remember((cache) => new Map(cache).set(old.path, old));
+            else if (editor.page)
+              remember((cache) => {
+                const next = new Map(cache);
+                next.delete(editor.page?.path ?? "");
+                return next;
+              });
             open(null);
             reload(refresh + 1);
           }}
@@ -363,12 +397,16 @@ export function MemoryDialog({
   const writing = mode === "create" || mode === "edit";
   const editable = page?.path.startsWith("notes/");
   const markdown = writing ? `# ${title.trim()}\n\n${body.trim()}` : body;
-  const invalid = !body.trim() || markdown.length > 64000 || (writing && !title.trim());
+  const validMarkdown = (text: string) => {
+    const [heading, ...lines] = text.trim().split(/\r?\n/);
+    const name = heading?.match(/^# [ \t]*(.+)$/)?.[1]?.trim();
+    return Boolean(name && name.length <= 512 && lines.join("").trim() && text.length <= 64000);
+  };
+  const malformed = mode === "import" && !validMarkdown(body);
+  const invalid =
+    malformed || !body.trim() || markdown.length > 64000 || (writing && !title.trim());
   const old =
-    previous?.path === page?.path &&
-    history?.versions.some((v) => v.revision === previous?.revision && v.superseded)
-      ? previous
-      : undefined;
+    previous?.path === page?.path && previous?.revision !== page?.revision ? previous : undefined;
   async function submit(action: Action) {
     wait(true);
     fail("");
@@ -380,6 +418,10 @@ export function MemoryDialog({
         change("compare");
         break;
       case "preview":
+        if (!validMarkdown(result.body) || result.body !== body) {
+          fail(gt`Check the Markdown title and body.`);
+          break;
+        }
         setPreview(result);
         change("preview");
         break;
@@ -428,14 +470,27 @@ export function MemoryDialog({
           {writing && (
             <label className="block">
               {gt`Title`}
-              <Input value={title} maxLength={512} onChange={(e) => setTitle(e.target.value)} />
+              <Input
+                disabled={busy}
+                value={title}
+                maxLength={512}
+                onChange={(e) => setTitle(e.target.value)}
+              />
             </label>
           )}
           {(writing || mode === "import") && (
             <label className="block">
               {gt`Content`}
-              <Textarea rows={9} value={body} onChange={(e) => setBody(e.target.value)} />
+              <Textarea
+                disabled={busy}
+                rows={9}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+              />
             </label>
+          )}
+          {malformed && (
+            <p role="status">{gt`Start with # and a title, then add content on a new line.`}</p>
           )}
           {markdown.length > 64000 && <p role="alert">{gt`Use at most 64,000 characters.`}</p>}
           {mode === "preview" && preview && (
@@ -461,9 +516,12 @@ export function MemoryDialog({
               <p className="whitespace-pre-wrap wrap-anywhere">{body}</p>
               {mode === "compare" && (
                 <>
+                  <p>{gt`History shows matching titles only. Previous text is from this session.`}</p>
+                  <h3>{title}</h3>
                   {old && (
                     <section>
                       <h3>{gt`Previous version`}</h3>
+                      <p>{splitPage(old).title}</p>
                       <p className="whitespace-pre-wrap wrap-anywhere">{splitPage(old).body}</p>
                     </section>
                   )}
@@ -474,7 +532,7 @@ export function MemoryDialog({
                         {v.title} · {gt`Only the title is available.`}
                       </p>
                     ))}
-                  {!history?.versions.some((v) => v.superseded) && (
+                  {!old && !history?.versions.some((v) => v.superseded) && (
                     <p>{gt`No previous version found`}</p>
                   )}
                 </>
@@ -549,7 +607,9 @@ export function MemoryDialog({
                 onClick={() => change("import")}
               >{gt`Back`}</Button>
               <Button
-                disabled={busy || preview.duplicate}
+                disabled={
+                  busy || preview.duplicate || !validMarkdown(preview.body) || preview.body !== body
+                }
                 onClick={() =>
                   void submit({
                     kind: "import",
@@ -627,5 +687,218 @@ function MessageEditor({
       close={close}
       saved={() => close()}
     />
+  );
+}
+
+type ResourceProps = { request: Request; denied: () => void };
+type Relations = Extract<OwnedMemoryResult, { status: "relations" }>;
+type GraphActions = { navigate: (path: string) => void; read: (path: string) => void };
+function useResource(
+  { request, denied }: ResourceProps,
+  kind: "retrieval" | "delivery" | "suggestions" | "relations",
+  path = "",
+) {
+  const [responseState, set] = useState<{ attempt: number; response: OwnedMemoryResult | null }>();
+  const [attempt, reload] = useState(0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the active view with its scoped server resource
+  useEffect(() => {
+    let active = true;
+    void request(kind === "relations" ? { kind, path } : { kind }).then((response) => {
+      if (!active) return;
+      if (response?.status === "denied") denied();
+      else set({ attempt, response });
+    });
+    return () => {
+      active = false;
+    };
+  }, [request, denied, kind, path, attempt]);
+  return {
+    result: responseState?.attempt === attempt ? responseState.response : undefined,
+    retry: () => {
+      reload((n) => n + 1);
+    },
+  };
+}
+function ResourceStatus({ loading, retry }: { loading: boolean; retry: () => void }) {
+  const gt = useGT();
+  return loading ? (
+    <p role="status">{gt`Loading…`}</p>
+  ) : (
+    <div role="alert">
+      {gt`The memory service is unavailable.`} <Button onClick={retry}>{gt`Retry`}</Button>
+    </div>
+  );
+}
+
+function Activity(props: ResourceProps & { kind: "retrieval" | "delivery" }) {
+  const gt = useGT();
+  const locale = useFormattingLocale();
+  const { result, retry } = useResource(props, props.kind);
+  const retrieved = props.kind === "retrieval";
+  return (
+    <section className="space-y-2 rounded-xl border p-4">
+      <h2 className="font-medium">{retrieved ? gt`Retrieved pages` : gt`Accepted by adapter`}</h2>
+      {result?.status === "activity" &&
+      result.stage === (retrieved ? "retrieval" : "adapterAccepted") ? (
+        result.events.length ? (
+          <ul className="divide-y">
+            {result.events.map((event) => (
+              <li key={event.lookupId} className="flex flex-wrap justify-between gap-2 py-2">
+                <time>{new Date(event.at).toLocaleString(locale)}</time>
+                <span>
+                  {gt`Page count`} · {event.pageCount}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>{gt`No activity yet`}</p>
+        )
+      ) : (
+        <ResourceStatus loading={result === undefined} retry={retry} />
+      )}
+    </section>
+  );
+}
+
+function Suggestions(props: ResourceProps & { changed: () => void }) {
+  const gt = useGT();
+  const { result, retry } = useResource(props, "suggestions");
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  async function review(revision: string, decision: "accept" | "reject") {
+    wait(true);
+    fail("");
+    const response = await props.request({ kind: "review", decision, revision });
+    wait(false);
+    if (response?.status === "denied") {
+      props.denied();
+      return;
+    }
+    if (response?.status === "saved" || response?.status === "rejected") {
+      retry();
+      props.changed();
+      return;
+    }
+    fail(
+      response?.status === "conflict" || response?.status === "missing"
+        ? gt`The suggestion changed. Refresh and try again.`
+        : response?.status === "duplicate"
+          ? gt`This page already exists.`
+          : gt`The memory service is unavailable.`,
+    );
+  }
+  if (result?.status !== "suggestions")
+    return <ResourceStatus loading={result === undefined} retry={retry} />;
+  return (
+    <>
+      {error && (
+        <div role="alert">
+          {error}{" "}
+          <Button
+            onClick={() => {
+              fail("");
+              retry();
+            }}
+          >{gt`Retry`}</Button>
+        </div>
+      )}
+      {!result.proposals.length && <p>{gt`No pending suggestions`}</p>}
+      {result.proposals.map((item) => (
+        <article className="space-y-3 rounded-xl border p-4" key={item.revision}>
+          <h2 className="font-medium wrap-anywhere">{item.path}</h2>
+          <p className="whitespace-pre-wrap wrap-anywhere">{item.body}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={busy}
+              onClick={() => void review(item.revision, "accept")}
+            >{gt`Accept and save`}</Button>
+            <Button
+              disabled={busy}
+              variant="outline"
+              onClick={() => void review(item.revision, "reject")}
+            >{gt`Reject`}</Button>
+          </div>
+        </article>
+      ))}
+    </>
+  );
+}
+
+function GraphPreview(props: ResourceProps & GraphActions & { path: string }) {
+  const { result, retry } = useResource(props, "relations", props.path);
+  return result?.status === "relations" && result.path === props.path ? (
+    <MemoryGraph data={result} read={props.read} navigate={props.navigate} busy={false} />
+  ) : (
+    <ResourceStatus loading={result === undefined} retry={retry} />
+  );
+}
+
+function MemoryGraph({
+  data,
+  navigate,
+  read,
+  busy,
+}: GraphActions & { data: Relations; busy: boolean }) {
+  const gt = useGT();
+  const [list, showList] = useState(false);
+  return (
+    <section className="space-y-3 rounded-xl border p-3">
+      <Button
+        variant="ghost"
+        aria-pressed={list}
+        onClick={() => showList(!list)}
+      >{gt`Link list`}</Button>
+      <div
+        className={list ? "space-y-2" : "grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center"}
+      >
+        <Button disabled={busy} title={data.path} onClick={() => read(data.path)}>
+          <span className="truncate">{data.path}</span>
+        </Button>
+        {!data.edges.length ? (
+          <p className="px-3">{gt`No links found`}</p>
+        ) : (
+          <ul>
+            {data.edges.map((edge, index) => {
+              const outgoing = edge.direction === "link";
+              const label = outgoing ? gt`Outgoing link` : gt`Incoming link`;
+              return (
+                <li key={edge.direction + edge.path} className="flex items-center">
+                  {list ? (
+                    <span className="shrink-0 pe-2 text-muted-foreground">{label}</span>
+                  ) : (
+                    <div className="relative flex h-12 w-12 shrink-0 items-center text-muted-foreground">
+                      <span
+                        className={`absolute left-1/2 border-l ${index === 0 ? "top-1/2" : "top-0"} ${index === data.edges.length - 1 ? "bottom-1/2" : "bottom-0"}`}
+                      />
+                      {index === Math.floor(data.edges.length / 2) && (
+                        <span
+                          className={`absolute left-0 w-1/2 border-t ${data.edges.length % 2 ? "top-1/2" : "top-0"}`}
+                        />
+                      )}
+                      <span className="absolute right-0 w-1/2 border-t" />
+                      {outgoing ? (
+                        <ArrowRightIcon className="absolute right-0 size-4" aria-label={label} />
+                      ) : (
+                        <ArrowLeftIcon className="absolute left-1/2 size-4" aria-label={label} />
+                      )}
+                    </div>
+                  )}
+                  <Button
+                    disabled={busy}
+                    title={edge.path}
+                    variant="outline"
+                    onClick={() => navigate(edge.path)}
+                  >
+                    <span className="truncate">{edge.path}</span>
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      {data.truncated && <p>{gt`Only the first 50 links are shown.`}</p>}
+    </section>
   );
 }

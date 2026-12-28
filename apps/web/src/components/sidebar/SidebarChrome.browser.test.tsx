@@ -52,6 +52,7 @@ vi.mock(import("../workflows/useWorkflowEnvironmentIds"), async (original) => ({
 const memoryRpc = vi.hoisted(() =>
   vi.fn<(action: OwnedMemoryRequest["action"]) => Promise<OwnedMemoryResult | null>>(),
 );
+const access = vi.hoisted(() => ({ session: "test", allowed: true }));
 vi.mock(import("../../state/memory"), () => ({
   useMemoryProjects: () => [
     {
@@ -68,14 +69,16 @@ vi.mock(import("../../state/memory"), () => ({
     },
   ],
   useMemory: ({ environmentId }) => ({
-    allowed: environmentId !== "other",
-    session: "test",
+    allowed: access.allowed && environmentId !== "other",
+    session: access.session,
     connected: true,
     request: memoryRpc,
   }),
 }));
 
 function setupMemory() {
+  access.session = "test";
+  access.allowed = true;
   let current: Extract<OwnedMemoryResult, { status: "page" }> | undefined;
   const versions: Extract<OwnedMemoryResult, { status: "history" }>["versions"][number][] = [];
   memoryRpc.mockReset().mockImplementation(async (action) => {
@@ -346,10 +349,15 @@ describe("SidebarChromeFooter Connections entry", () => {
     await using screen = await render(<MemoryWorkspace />);
     await screen.getByRole("button", { name: "Import Markdown" }).click();
     const dialog = page.getByRole("dialog");
-    const body = "<img src=x onerror=alert(1)>";
+    const body = "# Test\n<img src=x onerror=alert(1)>";
+    const field = dialog.getByRole("textbox", { name: "Content" });
+    for (const invalid of ["No heading", "# Only title", "#    \nBody"]) {
+      await field.fill(invalid);
+      await expect.element(dialog.getByRole("button", { name: "Preview" })).toBeDisabled();
+    }
     await dialog.getByRole("textbox", { name: "Content" }).fill(body);
     await dialog.getByRole("button", { name: "Preview" }).click();
-    await expect.element(dialog.getByText(body)).toBeVisible();
+    await expect.element(dialog.getByText(/<img src=/)).toBeVisible();
     await expect
       .element(dialog.getByRole("button", { name: "Import", exact: true }))
       .toBeDisabled();
@@ -410,11 +418,225 @@ describe("SidebarChromeFooter Connections entry", () => {
     // Exercise navigation through the footer and the routed outlet together.
     await using screen = await render(<RouterProvider router={router} />, { router: false });
     await screen.getByRole("button", { name: "Memory", exact: true }).click();
+    await screen.getByText("Graph preview").click();
+    await expect.element(screen.getByText("Link list")).toBeVisible();
     await screen.getByRole("button", { name: "Graph", exact: true }).click();
     await screen.getByRole("button", { name: "Start", exact: true }).click();
-    await screen.getByRole("button", { name: "notes/end.md", exact: true }).click();
+    const node = screen.getByRole("button", { name: "notes/end.md", exact: true });
+    await expect.element(node).toBeVisible();
+    node.element().focus();
+    await userEvent.keyboard("{Enter}");
     await expect.element(screen.getByText("No links found")).toBeVisible();
     expect(memoryRpc).toHaveBeenCalledWith({ kind: "relations", path: "notes/end.md" });
+  });
+
+  it("#779/AC-1 retries the overview independently of pages", async () => {
+    using _setup = setupConnections({
+      bridge: { getLocalEnvironmentBootstraps: () => [], getLocalEnvironmentEnabled: () => false },
+    });
+    setupMemory();
+    let count = 0;
+    memoryRpc.mockImplementation(async (action) => {
+      if (action.kind === "pages")
+        return {
+          status: "hits",
+          hits: [{ path: "notes/example.md", title: "Example", revision: "1" }],
+        };
+      if (action.kind === "overview" && count++ > 0)
+        return { status: "overview", pages: 1, versions: 1, observations: 0, sessions: 0 };
+      return null;
+    });
+    const { MemoryWorkspace } = await import("../MemoryWorkspace");
+    await using screen = await render(<MemoryWorkspace />);
+    await expect.element(screen.getByText("Example")).toBeVisible();
+    await screen.getByRole("alert").getByRole("button", { name: "Retry" }).click();
+    await expect.element(screen.getByText("Page count")).toBeVisible();
+    expect(memoryRpc.mock.calls.filter(([a]) => a.kind === "pages")).toHaveLength(1);
+  });
+
+  it("#780/AC-1 shows activity stages and reviews a real proposal after a conflict", async () => {
+    using _setup = setupConnections({
+      bridge: { getLocalEnvironmentBootstraps: () => [], getLocalEnvironmentEnabled: () => false },
+    });
+    setupMemory();
+    let pending = true;
+    let conflict = true;
+    memoryRpc.mockImplementation(async (action) => {
+      switch (action.kind) {
+        case "retrieval":
+        case "delivery":
+          return {
+            status: "activity",
+            retention: "runtime",
+            source: "auto",
+            stage: action.kind === "delivery" ? "adapterAccepted" : "retrieval",
+            events:
+              action.kind === "delivery" ? [] : [{ lookupId: "lookup", at: 100, pageCount: 2 }],
+          };
+        case "suggestions":
+          return {
+            status: "suggestions",
+            retention: "runtime",
+            proposals: pending
+              ? [
+                  {
+                    path: "notes/test.md",
+                    body: "Confirm orbit",
+                    revision: "proposal",
+                    author: "synthetic",
+                  },
+                ]
+              : [],
+          };
+        case "review":
+          if (conflict) {
+            conflict = false;
+            return { status: "conflict" };
+          }
+          pending = false;
+          return { status: "saved", revision: "saved", path: "notes/test.md" };
+        default:
+          return { status: "unsupported" };
+      }
+    });
+    const { MemoryWorkspace } = await import("../MemoryWorkspace");
+    await using screen = await render(<MemoryWorkspace />);
+    const activity = screen.getByRole("button", { name: "Activity" });
+    await expect.element(activity).toBeEnabled();
+    await activity.click();
+    await expect.element(screen.getByText("Retrieved pages")).toBeVisible();
+    await expect.element(screen.getByText("No activity yet")).toBeVisible();
+    await screen.getByRole("button", { name: "Review" }).click();
+    await expect.element(screen.getByText("Confirm orbit")).toBeVisible();
+    const accept = screen.getByRole("button", { name: "Accept and save" });
+    await accept.click();
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await accept.click();
+    await expect.element(screen.getByText("No pending suggestions")).toBeVisible();
+    expect(memoryRpc).toHaveBeenCalledWith({
+      kind: "review",
+      decision: "accept",
+      revision: "proposal",
+    });
+  });
+
+  it("#779/AC-2 confirms the exact preview and saves a message only after review", async () => {
+    using _setup = setupConnections({
+      bridge: { getLocalEnvironmentBootstraps: () => [], getLocalEnvironmentEnabled: () => false },
+    });
+    setupMemory();
+    const { MemoryDialog } = await import("../MemoryWorkspace");
+    const close = vi.fn();
+    const saved = vi.fn();
+    const body = "# Title\nText";
+    const digest = "b".repeat(64);
+    memoryRpc
+      .mockResolvedValueOnce({
+        status: "preview",
+        path: "notes/test.md",
+        body,
+        digest,
+        duplicate: false,
+      })
+      .mockResolvedValueOnce({ status: "saved", path: "notes/test.md", revision: "done" });
+    await using screen = await render(
+      <MemoryDialog initial={{ mode: "import" }} request={memoryRpc} close={close} saved={saved} />,
+    );
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Content" }).fill(body);
+    await dialog.getByRole("button", { name: "Preview" }).click();
+    await dialog.getByRole("button", { name: "Import", exact: true }).click();
+    expect(memoryRpc).toHaveBeenCalledWith({ kind: "import", body, digest, confirmed: true });
+    await screen.rerender(
+      <MemoryDialog
+        key="message"
+        initial={{ mode: "create" }}
+        message="From chat"
+        projectName="Orbit"
+        request={memoryRpc}
+        close={close}
+        saved={saved}
+      />,
+    );
+    await expect.element(dialog.getByRole("textbox", { name: "Content" })).toHaveValue("From chat");
+    await dialog.getByRole("textbox", { name: "Title" }).fill("Flight");
+    expect(memoryRpc).toHaveBeenCalledTimes(2);
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    expect(memoryRpc).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "create", body: "# Flight\n\nFrom chat" }),
+    );
+  });
+
+  it("#779/AC-1 keeps a local comparison after rename despite partial history", async () => {
+    using _setup = setupConnections({
+      bridge: { getLocalEnvironmentBootstraps: () => [], getLocalEnvironmentEnabled: () => false },
+    });
+    setupMemory();
+    const { MemoryDialog } = await import("../MemoryWorkspace");
+    const current = {
+      status: "page",
+      title: "New",
+      revision: "2",
+      path: "notes/test.md",
+      origin: "manual",
+      author: null,
+      editor: null,
+      body: "# New\nLatest",
+    } as const;
+    memoryRpc.mockResolvedValueOnce({
+      status: "history",
+      path: current.path,
+      coverage: "matches",
+      versions: [],
+    });
+    await using _screen = await render(
+      <MemoryDialog
+        initial={{ mode: "read", page: current }}
+        previous={{ ...current, title: "Old", body: "# Old\nFirst", revision: "1" }}
+        request={memoryRpc}
+        close={vi.fn()}
+        saved={vi.fn()}
+      />,
+    );
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("Compare versions").click();
+    await expect.element(dialog.getByText("First")).toBeVisible();
+    await expect.element(dialog.getByText("Old")).toBeVisible();
+  });
+
+  it("#779/AC-2 ignores delayed pages after session replacement and revocation", async () => {
+    using _setup = setupConnections({
+      bridge: { getLocalEnvironmentBootstraps: () => [], getLocalEnvironmentEnabled: () => false },
+    });
+    setupMemory();
+    const delayed = Promise.withResolvers<OwnedMemoryResult>();
+    const started = Promise.withResolvers<void>();
+    let first = true;
+    memoryRpc.mockImplementation(async (action) => {
+      if (action.kind !== "pages") return null;
+      if (first) {
+        first = false;
+        started.resolve();
+        return delayed.promise;
+      }
+      return { status: "hits", hits: [] };
+    });
+    const { MemoryWorkspace } = await import("../MemoryWorkspace");
+    await using screen = await render(<MemoryWorkspace />);
+    await started.promise;
+    access.session = "replacement";
+    await screen.rerender(<MemoryWorkspace />);
+    await expect.element(screen.getByText("No pages found")).toBeVisible();
+    delayed.resolve({
+      status: "hits",
+      hits: [{ path: "notes/old.md", title: "Stale", revision: "1" }],
+    });
+    await delayed.promise;
+    await expect.element(screen.getByText("Stale")).not.toBeInTheDocument();
+    access.allowed = false;
+    await screen.rerender(<MemoryWorkspace />);
+    await expect.element(screen.getByText(/Memory requires write access/)).toBeVisible();
+    setupMemory();
   });
 
   it("is absent with the default settings, even when the desktop bridge exposes both states", async () => {
