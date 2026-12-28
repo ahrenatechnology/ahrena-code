@@ -55,31 +55,32 @@ const make = Effect.gen(function* () {
     `,
   });
 
-  // A head keeps the date it first had in the current budget. A row from before the latest reset
-  // counts for nothing, so reviewing its head again dates it anew.
-  const upsertRound = SqlSchema.void({
+  // Every save appends a verdict. A head keeps the date it first had in the current budget; a
+  // verdict from before the latest reset counts for nothing, so reviewing its head again dates it anew.
+  const appendVerdict = SqlSchema.void({
     Request: Schema.Struct({ ...Key.fields, ...RoundRow.fields }),
     execute: (row) => sql`
-      INSERT INTO argos_rounds (
+      INSERT INTO argos_round_verdicts (
         repository, branch, head_sha, verdict, findings_json, source, reviewed_at
       ) VALUES (
         ${row.repository}, ${row.branch}, ${row.headSha}, ${row.verdict}, ${row.findings},
-        ${row.source}, ${row.reviewedAt}
+        ${row.source},
+        COALESCE(
+          (
+            SELECT rounds.reviewed_at FROM argos_rounds AS rounds
+            WHERE rounds.repository = ${row.repository}
+              AND rounds.branch = ${row.branch}
+              AND rounds.head_sha = ${row.headSha}
+              AND NOT EXISTS (
+                SELECT 1 FROM argos_round_resets AS resets
+                WHERE resets.repository = rounds.repository
+                  AND resets.branch = rounds.branch
+                  AND resets.reset_at >= rounds.reviewed_at
+              )
+          ),
+          ${row.reviewedAt}
+        )
       )
-      ON CONFLICT (repository, branch, head_sha) DO UPDATE SET
-        verdict = excluded.verdict,
-        findings_json = excluded.findings_json,
-        source = excluded.source,
-        reviewed_at = CASE
-          WHEN EXISTS (
-            SELECT 1 FROM argos_round_resets AS resets
-            WHERE resets.repository = excluded.repository
-              AND resets.branch = excluded.branch
-              AND resets.reset_at >= argos_rounds.reviewed_at
-          )
-          THEN excluded.reviewed_at
-          ELSE argos_rounds.reviewed_at
-        END
     `,
   });
 
@@ -88,7 +89,7 @@ const make = Effect.gen(function* () {
     return record;
   });
   const write = ({ repository, branch }: BudgetKey, round: ArgosRound) =>
-    upsertRound({ repository, branch, ...round });
+    appendVerdict({ repository, branch, ...round });
 
   return ArgosRoundStore.of({
     // One transaction, so the rounds and the resets are of the same moment.
