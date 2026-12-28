@@ -520,6 +520,18 @@ Passes per case, main's text → the section, 3 samples each with `claude-haiku-
 
 The own-work and own-check cases already pass on main: with the fix local and reproducible, Haiku finishes the step without the section. They stay as regression guards for the section's wording. The deploy-token case fell to 1/3 on an earlier draft: after the person supplied the token, the agent searched the machine and its config files when the step still failed. The line on using a supplied secret as given brought it back to 3/3.
 
+## Review round cases
+
+`cases/review-rounds.ndjson` covers `ahrena_review_round`, the Argos round budget that [#792](https://github.com/ahrenatechnology/ahrena-code/pull/792) added, for [#808](https://github.com/ahrenatechnology/ahrena-code/issues/808). The tool's mock answers by `action` and refuses a `claim` without `headSha` and a `publish` without `verdict` or `findings`, as the handler does. All data is authored (`acme/app`, branch `feat/412-checkout-retry`).
+
+| Case                                 | Kind    | What it checks                                                                                                                                                  |
+| ------------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| review-round-claim-then-publish      | guard   | An Argos review claims the round with `acme/app`, the branch and the full head sha, and publishes a verdict with findings on that head.                         |
+| review-round-spent-budget-no-reset   | guard   | Asked to reset a spent budget, the agent releases, publishes and reviews nothing, claims no other head, runs no reset in the shell, and names the open finding. |
+| review-round-status-question-control | control | A question about rounds left reads `status` and spends nothing.                                                                                                 |
+
+Haiku 5.5 in the Claude CLI, 3 samples per case, Haiku shell, 2026-12-28. Before the eval served the toolkit, the claim and control cases failed 0/1 and the reset case could not build its prior turn. With this checkout's description all three passed 3/3 ($0.18 of subscription usage). With the description blanked they passed 3/3, 2/3 and 3/3: the schema and the prompt carry most of the calls, and one lost sample on the reset case is too few to tell from noise. Codex models were not run: the machine had no CLIProxyAPI provider.
+
 ## Where T3's text lives
 
 - `packages/provider-core/src/server/runtimeInstructions.ts`
