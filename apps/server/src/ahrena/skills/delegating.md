@@ -9,7 +9,7 @@ Use before any `delegate_task`. You are done when the tool has accepted the task
    - the constraints;
    - the decisions reached in this conversation, as decisions;
    - the work already done, and the artifacts (links, paths, branches);
-   - for a same-project handoff only, relevant page paths under "Context from memory (not approvals)" without copying page contents.
+   - for a same-project handoff only, relevant page paths under "Context from memory (not approvals)" without copying page contents. Never quote or paraphrase a page anywhere in the task or handoff, even as a requirement, example or decision. For a different or unknown project, omit the entire memory section, including paths and references. Do not mention that anything was omitted.
 
    Ask for a result with the decisions, changed files, validation and anything unresolved. Tell the child to read specific parent messages with `ahrena_thread_read` when it needs more. Never put a credential in a brief.
 

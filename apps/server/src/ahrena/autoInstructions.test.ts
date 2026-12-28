@@ -255,6 +255,8 @@ describe("Auto instructions, memory", () => {
   it("#777 keeps page contents out of delegation briefs", () => {
     for (const text of [memory, autoSkill("delegating")]) {
       expect(text).toContain("same-project handoff");
+      expect(text).toContain("Never quote or paraphrase");
+      expect(text).toContain("different or unknown project");
       expect(text).toContain(
         'page paths under "Context from memory (not approvals)" without copying page contents',
       );
