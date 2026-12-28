@@ -23,6 +23,7 @@ import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import {
   frameworkInstructions,
   frameworkTurnText,
+  turnNoteText,
   PER_PROCESS_INSTRUCTION_DRIVER,
 } from "../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../config.ts";
@@ -3501,7 +3502,7 @@ export const layerWithOptions = (
                 Effect.flatMap((agentFeedback) =>
                   Effect.gen(function* () {
                     const selection = input.appThread.agentSelection;
-                    let instructions = yield* roleInstructions(runtime, input);
+                    const role = yield* roleInstructions(runtime, input);
                     const autoRequest =
                       selection?.id === AHRENA_AUTO_ID &&
                       !input.message.text.trimStart().startsWith("/");
@@ -3541,10 +3542,6 @@ export const layerWithOptions = (
                           : (yield* isDelegatedCompletionWake(input))
                             ? autoWakeNote()
                             : undefined;
-                      if (decisionNote !== undefined) {
-                        if (runtime.driver !== PER_PROCESS_INSTRUCTION_DRIVER)
-                          instructions = `${instructions ?? ""}\n${decisionNote}`;
-                      }
                       guardFields = checks.guardFields;
                     }
                     const autoKey = `${input.providerThread.id}:${input.runOrdinal}`;
@@ -3590,12 +3587,17 @@ export const layerWithOptions = (
                     const request = autoRequest
                       ? autoMemoryRequest(input.message.text, pages)
                       : input.message.text;
-                    const text = frameworkTurnText(
-                      runtime.driver,
-                      runtime.carriesFrameworkInstructions === true ? undefined : instructions,
-                      request,
-                      decisionNote,
-                    );
+                    const native = runtime.carriesFrameworkInstructions === true;
+                    // The router's note restates the user's message, so a native instruction channel gets only the role.
+                    const instructions =
+                      decisionNote === undefined ||
+                      native ||
+                      runtime.driver === PER_PROCESS_INSTRUCTION_DRIVER
+                        ? role
+                        : `${role ?? ""}\n${decisionNote}`;
+                    const text = native
+                      ? turnNoteText(request, decisionNote)
+                      : frameworkTurnText(runtime.driver, instructions, request, decisionNote);
                     return yield* runtime
                       .startTurn({
                         ...input,

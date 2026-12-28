@@ -99,10 +99,13 @@ provider's own product, nor to show identical options where providers expose dif
 
 The selected agent's canonical instructions follow condition 2. The session manager resolves them
 once per turn (`frameworkInstructions` in `apps/server/src/ahrena/frameworkRuntime.ts`) and hands
-them to the adapter. Claude Code, Codex, OpenCode (system prompt on v1, session instructions entry
-on v2) and Muse (a separate instruction input item) carry them in their own instruction channel,
-which an adapter declares with `carriesFrameworkInstructions`. Every other adapter receives them
-bound to the turn text, because its protocol has no instruction channel that can change per turn.
+them to the adapter. Claude Code and Codex carry them in their own instruction channel, which
+`frameworkTurnText` in the same file recognises by driver name. OpenCode (system prompt on v1,
+session instructions entry on v2) and Muse (a separate instruction input item) carry them in their
+own instruction channel too, which those adapters declare with `carriesFrameworkInstructions`. On
+an Ahrena Auto turn, such a channel receives only the role: the router's decision note restates the
+user's message, so it stays in the turn text. Every other adapter receives the instructions bound to
+the turn text, because its protocol has no instruction channel that can change per turn.
 That is condition 3, and the evidence for each is:
 
 - **ACP agents** (the registry, Grok among them, and Kiro and fx): ACP's `session/prompt` carries

@@ -5917,3 +5917,133 @@ it.effect.each([
     );
   }),
 );
+
+/** The decision context Auto's router writes, which restates the user's message. */
+const ROUTER_RESTATEMENT = "Runtime consulted the task state for the restated request.";
+
+it.effect.each([
+  { name: "#794/AC-1 an adapter without its own channel keeps it in the turn text", native: false },
+  { name: "#794/AC-1 an adapter with its own channel keeps it out of that channel", native: true },
+])("keeps Auto's decision note in the turn text: $name", ({ native }) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+    const mcpConfigs = yield* Ref.make<
+      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+    >([]);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make(`auto-decision-note-${native}`);
+      const messageId = MessageId.make(`auto-decision-note-${native}-message`);
+      const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+      yield* eventSink.write({
+        events: [
+          {
+            ...created,
+            payload: { ...created.payload, agentSelection: DEFAULT_FRAMEWORK_AGENT },
+          },
+        ],
+      });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = makeProviderThread({
+        idAllocator,
+        threadId,
+        providerSessionId,
+        now,
+        nativeThreadId: `native-${threadId}`,
+      });
+      const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      yield* eventSink.write({
+        events: [
+          {
+            id: yield* idAllocator.allocate.event({ threadId }),
+            type: "run.created",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: runId,
+              threadId,
+              ordinal: 1,
+              providerInstanceId: modelSelection.instanceId,
+              modelSelection,
+              providerThreadId: providerThread.id,
+              userMessageId: messageId,
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "running",
+              requestedAt: now,
+              startedAt: now,
+              completedAt: null,
+              checkpointId: null,
+              contextHandoffId: null,
+              autoSpecialistInteraction: {
+                taskId: NodeId.make("accepted-task"),
+                kind: "status" as const,
+                runtimeDecision: {
+                  requestId: messageId,
+                  action: "answer" as const,
+                  context: ROUTER_RESTATEMENT,
+                },
+              },
+            },
+          },
+        ],
+      });
+      yield* runtime.startTurn({
+        appThread: yield* projections.getThread(threadId),
+        threadId,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+        rootNodeId: idAllocator.derive.rootNode({ runId }),
+        providerThread,
+        message: {
+          createdBy: "user",
+          creationSource: "web",
+          messageId,
+          text: "How is the task going?",
+          attachments: [],
+        },
+        modelSelection,
+        runtimePolicy,
+      });
+      const handed = (yield* Ref.get(started))[0]!;
+      if (native) {
+        assert.include(handed.frameworkInstructions ?? "", "You are Ahrena Auto");
+        assert.notInclude(handed.frameworkInstructions ?? "", ROUTER_RESTATEMENT);
+      }
+      assert.include(handed.message.text, ROUTER_RESTATEMENT);
+      assert.include(handed.message.text, "User request:\nHow is the task going?");
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          started,
+          mcpConfigs,
+          driver: ProviderDriverKind.make("opencode"),
+          carriesFrameworkInstructions: native,
+        }).pipe(
+          Layer.provideMerge(
+            ServerConfig.layerTest("/workspace", { prefix: "auto-decision-note-" }).pipe(
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
+        ),
+      ),
+    );
+  }),
+);

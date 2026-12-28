@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import {
   frameworkInstructions,
   frameworkTurnText,
+  turnNoteText,
   splitFrameworkContext,
 } from "./frameworkRuntime.ts";
 import {
@@ -277,6 +278,14 @@ it("delivers a per-turn routing note in the text only for the driver that reads 
     expect(frameworkTurnText(driver, undefined, "Reply to Ana", "Routing resolved.")).toBe(
       "Reply to Ana",
     );
+});
+
+it("#794/AC-1 binds a per-turn note ahead of the request for a model that holds the role", () => {
+  expect(turnNoteText("Reply to Ana", "Routing resolved.")).toBe(
+    "Routing resolved.\n\nUser request:\nReply to Ana",
+  );
+  expect(turnNoteText("Reply to Ana")).toBe("Reply to Ana");
+  expect(turnNoteText("/compact", "Routing resolved.")).toBe("/compact");
 });
 
 describe("the bundled framework installed for Codex", () => {
