@@ -20780,7 +20780,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         let requestedThreadSend = false;
         let requestedOperationalAction = false;
         const directAnswerContext =
-          "The runtime recorded a direct answer: no specialist work was accepted.";
+          "The runtime recorded a direct answer: no specialist work was accepted. Do the task yourself in this chat with your tools.";
         // Held follow-ups and runs a user started directly in the child keep it busy too.
         const autoChildBusy = Effect.fn("Orchestrator.autoChildBusy")(function* (
           child: OrchestrationV2AppThread,

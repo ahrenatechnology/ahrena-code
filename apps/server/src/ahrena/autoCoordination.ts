@@ -251,10 +251,10 @@ export function acceptedDelegationContext(
   topics: SplitTopics | null | undefined = null,
 ): string {
   if (!topics || topics.remaining.length === 0)
-    return `The runtime accepted delegation to ${agentId}. The specialist work is pending.
+    return `The runtime accepted delegation to ${agentId}. The specialist work is pending. Do not delegate this request again.
 ${chosenSpecialistContext(agentId)}
 ${autoSkill("delegating")}`;
-  return `The runtime accepted delegation of the topic on the block's first line to ${agentId}. That specialist work is pending.
+  return `The runtime accepted delegation of the topic on the block's first line to ${agentId}. That specialist work is pending. Do not delegate the topic on the block's first line again.
 ${chosenSpecialistContext(agentId)}
 ${autoSkill("delegating")}
 ${remainingTopicsContext(topics, "routed")}`;
@@ -267,10 +267,10 @@ function acceptedAdHocDelegationContext(
   const identity = "It is an ad hoc agent, not a specialist: never describe it as one.";
   const agent = adHocAgent(competence);
   if (!topics || topics.remaining.length === 0)
-    return `The runtime accepted delegation to ${agent}. That work is pending.
+    return `The runtime accepted delegation to ${agent}. That work is pending. Do not delegate this request again.
 ${identity}
 ${adHocWording(autoSkill("delegating"))}`;
-  return `The runtime accepted delegation of the topic on the block's first line to ${agent}. That work is pending.
+  return `The runtime accepted delegation of the topic on the block's first line to ${agent}. That work is pending. Do not delegate the topic on the block's first line again.
 ${identity}
 ${adHocWording(autoSkill("delegating"))}
 ${remainingTopicsContext(topics, "routed")}`;
@@ -299,10 +299,10 @@ export function acceptedAdHocFollowupContext(
   const identity = "It is an ad hoc agent, not a specialist: never describe it as one.";
   const child = `child ${childThreadId}, ${adHocAgent(competence)}`;
   if (!topics || topics.remaining.length === 0)
-    return `The runtime accepted this request in existing ${child}. Work remains pending.
+    return `The runtime accepted this request in existing ${child}. Work remains pending. Do not send it again.
 ${identity}
 ${adHocWording(autoSkill("following-up"))}`;
-  return `The runtime accepted the topic on the block's first line in existing ${child}. Work remains pending.
+  return `The runtime accepted the topic on the block's first line in existing ${child}. Work remains pending. Do not send the topic on the block's first line again.
 ${identity}
 ${adHocWording(autoSkill("following-up"))}
 ${remainingTopicsContext(topics, "routed")}`;
@@ -314,10 +314,10 @@ export function acceptedFollowupContext(
   topics: SplitTopics | null | undefined = null,
 ): string {
   if (!topics || topics.remaining.length === 0)
-    return `The runtime accepted this request in existing specialist ${agentId}, child ${childThreadId}. Work remains pending.
+    return `The runtime accepted this request in existing specialist ${agentId}, child ${childThreadId}. Work remains pending. Do not send it again.
 ${chosenSpecialistContext(agentId)}
 ${autoSkill("following-up")}`;
-  return `The runtime accepted the topic on the block's first line in existing specialist ${agentId}, child ${childThreadId}. Work remains pending.
+  return `The runtime accepted the topic on the block's first line in existing specialist ${agentId}, child ${childThreadId}. Work remains pending. Do not send the topic on the block's first line again.
 ${chosenSpecialistContext(agentId)}
 ${autoSkill("following-up")}
 ${remainingTopicsContext(topics, "routed")}`;

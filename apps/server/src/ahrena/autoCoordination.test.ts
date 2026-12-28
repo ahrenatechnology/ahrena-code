@@ -232,10 +232,10 @@ describe("Auto routing prompts", () => {
   it("#298/AC-2 refers to the topic on the block's first line where the runtime says it routed it", () => {
     const topics = { first: "F", remaining: ["A", "B"] };
     expect(acceptedDelegationContext("framework:apollo", topics)).toContain(
-      `The runtime accepted delegation of the topic on the block's first line to framework:apollo. That specialist work is pending.\n${chosenSpecialistContext("framework:apollo")}\n${autoSkill("delegating")}\nThe request held several independent topics`,
+      `The runtime accepted delegation of the topic on the block's first line to framework:apollo. That specialist work is pending. Do not delegate the topic on the block's first line again.\n${chosenSpecialistContext("framework:apollo")}\n${autoSkill("delegating")}\nThe request held several independent topics`,
     );
     expect(acceptedFollowupContext("framework:athena", "child-1", topics)).toContain(
-      `The runtime accepted the topic on the block's first line in existing specialist framework:athena, child child-1. Work remains pending.\n${chosenSpecialistContext("framework:athena")}\n${autoSkill("following-up")}\nThe request held several independent topics`,
+      `The runtime accepted the topic on the block's first line in existing specialist framework:athena, child child-1. Work remains pending. Do not send the topic on the block's first line again.\n${chosenSpecialistContext("framework:athena")}\n${autoSkill("following-up")}\nThe request held several independent topics`,
     );
   });
 
@@ -303,14 +303,14 @@ describe("Auto routing prompts", () => {
   });
 
   it("#298/AC-3 keeps Auto's turn context as before, plus the specialist card, when there are no remaining topics", () => {
-    const before = `The runtime accepted delegation to framework:apollo. The specialist work is pending.\n${chosenSpecialistContext("framework:apollo")}\n${autoSkill("delegating")}`;
+    const before = `The runtime accepted delegation to framework:apollo. The specialist work is pending. Do not delegate this request again.\n${chosenSpecialistContext("framework:apollo")}\n${autoSkill("delegating")}`;
     expect(acceptedDelegationContext("framework:apollo")).toBe(before);
     expect(acceptedDelegationContext("framework:apollo", null)).toBe(before);
   });
 
   it("#298/AC-3 keeps the follow-up context as before, plus the specialist card, when there are no remaining topics", () => {
     expect(acceptedFollowupContext("framework:athena", "child-1")).toBe(
-      `The runtime accepted this request in existing specialist framework:athena, child child-1. Work remains pending.\n${chosenSpecialistContext("framework:athena")}\n${autoSkill("following-up")}`,
+      `The runtime accepted this request in existing specialist framework:athena, child child-1. Work remains pending. Do not send it again.\n${chosenSpecialistContext("framework:athena")}\n${autoSkill("following-up")}`,
     );
   });
 

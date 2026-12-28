@@ -5284,7 +5284,7 @@ const approvingQuote = (threadId: string) =>
   });
 
 const DIRECT_ANSWER_CONTEXT =
-  "The runtime recorded a direct answer: no specialist work was accepted.";
+  "The runtime recorded a direct answer: no specialist work was accepted. Do the task yourself in this chat with your tools.";
 
 it.effect.each([
   "delegate",
