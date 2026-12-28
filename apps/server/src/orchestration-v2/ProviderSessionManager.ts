@@ -3587,7 +3587,8 @@ export const layerWithOptions = (
                     const request = autoRequest
                       ? autoMemoryRequest(input.message.text, pages)
                       : input.message.text;
-                    const native = runtime.carriesFrameworkInstructions === true;
+                    const native =
+                      runtime.carriesFrameworkInstructions === true || runtime.driver === "codex";
                     // The router's note restates the user's message, so a native instruction channel gets only the role.
                     const instructions =
                       decisionNote === undefined ||

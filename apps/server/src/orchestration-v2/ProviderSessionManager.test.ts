@@ -5922,9 +5922,25 @@ it.effect.each([
 const ROUTER_RESTATEMENT = "Runtime consulted the task state for the restated request.";
 
 it.effect.each([
-  { name: "#794/AC-1 an adapter without its own channel keeps it in the turn text", native: false },
-  { name: "#794/AC-1 an adapter with its own channel keeps it out of that channel", native: true },
-])("keeps Auto's decision note in the turn text: $name", ({ native }) =>
+  {
+    name: "#794/AC-1 an adapter without its own channel keeps it in the turn text",
+    driver: "opencode",
+    carries: false,
+    ownChannel: false,
+  },
+  {
+    name: "#794/AC-1 an adapter with its own channel keeps it out of that channel",
+    driver: "opencode",
+    carries: true,
+    ownChannel: true,
+  },
+  {
+    name: "#794/AC-1 Codex keeps it out of its own channel",
+    driver: "codex",
+    carries: false,
+    ownChannel: true,
+  },
+])("keeps Auto's decision note in the turn text: $name", ({ driver, carries, ownChannel }) =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
     const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
@@ -5937,8 +5953,8 @@ it.effect.each([
       const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const now = yield* DateTime.now;
-      const threadId = ThreadId.make(`auto-decision-note-${native}`);
-      const messageId = MessageId.make(`auto-decision-note-${native}-message`);
+      const threadId = ThreadId.make(`auto-decision-note-${driver}-${carries}`);
+      const messageId = MessageId.make(`auto-decision-note-${driver}-${carries}-message`);
       const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
       yield* eventSink.write({
         events: [
@@ -6022,7 +6038,7 @@ it.effect.each([
         runtimePolicy,
       });
       const handed = (yield* Ref.get(started))[0]!;
-      if (native) {
+      if (ownChannel) {
         assert.include(handed.frameworkInstructions ?? "", "You are Ahrena Auto");
         assert.notInclude(handed.frameworkInstructions ?? "", ROUTER_RESTATEMENT);
       }
@@ -6034,8 +6050,8 @@ it.effect.each([
           state,
           started,
           mcpConfigs,
-          driver: ProviderDriverKind.make("opencode"),
-          carriesFrameworkInstructions: native,
+          driver: ProviderDriverKind.make(driver),
+          carriesFrameworkInstructions: carries,
         }).pipe(
           Layer.provideMerge(
             ServerConfig.layerTest("/workspace", { prefix: "auto-decision-note-" }).pipe(
