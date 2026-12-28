@@ -199,7 +199,9 @@ describe("Auto routing prompts", () => {
       outside({ first: "Other", remaining: ["Something else entirely", "Another", "Third"] }),
     );
     expect(outside({ first: "F", remaining: ["A", "B"] })).toContain("ahrena_thread_send");
-    expect(outside({ first: "F", remaining: ["A", "B"] })).toContain("or answer it here.");
+    expect(outside({ first: "F", remaining: ["A", "B"] })).toContain(
+      "answer it here when Auto does it itself",
+    );
   });
 
   it("#298/AC-2 tells Auto each numbered entry is an independent deliverable and never the already-routed topic's task", () => {
@@ -213,7 +215,8 @@ describe("Auto routing prompts", () => {
     expect(context).not.toContain("received the first topic");
     expect(context).toContain("only when the topic refines that task's own deliverable");
     expect(context).toContain("delegate it as a new task");
-    expect(context).toContain("or answer it here.");
+    expect(context).toContain("answer it here when Auto does it itself");
+    expect(context).toContain("Route every topic so none is lost");
     expect(context).not.toContain("never two parallel tasks on the same files");
   });
 
@@ -241,11 +244,11 @@ describe("Auto routing prompts", () => {
 
   it("#298/AC-2 tells Auto the block is the router's reading and to compare it with the user's message, on every path", () => {
     const check =
-      "The block is the router's reading and can miss a deliverable: route in the same way any deliverable the user's own message asks for that is neither the topic on the block's first line nor a numbered entry in the block.";
+      "The block is the router's reading and can miss a deliverable: compare it with the user's own message, and route in the same way any deliverable the message asks for that is neither the topic on the block's first line nor a numbered entry in the block. Route every topic so none is lost.";
     const topics = { first: "F", remaining: ["A", "B"] };
     for (const { context: block } of labelledBlocks(topics)) {
       expect(block).toContain(check);
-      expect(block.trimEnd().endsWith(check)).toBe(true);
+      expect(block.trimEnd().endsWith("so none is lost.")).toBe(true);
       expect(block, "#866/AC-1 the prompt states the routing").not.toContain("routing criteria");
       expect(block).not.toContain("neither the first topic nor an entry below");
       expect(block, "#298/AC-2 opening does not claim the list is complete").not.toContain(
@@ -387,7 +390,7 @@ describe("Auto recovery prompt", () => {
 describe("autoDecisionNote", () => {
   it("builds the note Auto receives for a request the runtime already routed, byte for byte", () => {
     expect(autoDecisionNote("The runtime accepted delegation to framework:apollo.")).toBe(
-      "The runtime has already resolved routing for this request. Do not replay that accepted operation; accepted work can still be pending. This decision does not end the turn: carry out the rest of the request in this chat, reuse the existing child for related work, and delegate distinct work.\nThe runtime accepted delegation to framework:apollo.",
+      "The runtime has already resolved routing for this request. Do not replay that accepted operation. This initial decision does not end the user objective or forbid subsequent coordination: continue authorized next steps in this chat, reuse the existing child for related work, and delegate distinct work when needed. Accepted work can still be pending.\nThe runtime accepted delegation to framework:apollo.",
     );
   });
 
