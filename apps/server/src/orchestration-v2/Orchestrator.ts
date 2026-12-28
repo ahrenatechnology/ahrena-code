@@ -20780,7 +20780,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         let requestedThreadSend = false;
         let requestedOperationalAction = false;
         const directAnswerContext =
-          "The runtime recorded a direct answer: no specialist work was accepted. Do the task yourself in this chat with your tools, and ask before something irreversible or outward-facing the person did not ask for; delegate with delegate_task only when the task needs a specialist's knowledge or skill and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
+          "The runtime recorded a direct answer: no specialist work was accepted. Do the task yourself in this chat with your tools.";
         // Held follow-ups and runs a user started directly in the child keep it busy too.
         const autoChildBusy = Effect.fn("Orchestrator.autoChildBusy")(function* (
           child: OrchestrationV2AppThread,
@@ -22247,7 +22247,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const activeContext =
       activeTasks.length === 0
         ? ""
-        : `The runtime has existing active tasks: ${activeTasks.map((task) => `${task.id} (child ${task.childThreadId}, ${task.status})`).join(", ")}. Read task_status first. For coordination or a blocker, call task_status with completeCoordination:true and report only its verified coordinationOutcome; do not start another delegation. For related work, send the request to that child. Route unrelated work by the routing criteria; it does not wait for the active task. Do not claim that any work was delegated or completed before a successful tool result says so.\n\n`;
+        : `The runtime has existing active tasks: ${activeTasks.map((task) => `${task.id} (child ${task.childThreadId}, ${task.status})`).join(", ")}. Read task_status first. For coordination or a blocker, call task_status with completeCoordination:true and report only its verified coordinationOutcome; do not start another delegation. For related work, send the request to that child; unrelated work does not wait for the active task.\n\n`;
     const recoveryText = autoRecoveryText(activeContext, message.text);
     // A durable message and command ID bound recovery to one attempt, including after replay.
     yield* dispatchWithReceiptEffect({

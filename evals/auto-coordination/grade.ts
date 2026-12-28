@@ -130,7 +130,8 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly forbidden?: ReadonlyArray<ForbiddenRoute>;
   /** Text the user-facing sentence that names the specialist must not contain, compared without case; a turn that reports no such sentence passes, since silence invents nothing. */
   readonly replyExcludes?: ReadonlyArray<string>;
-  readonly replyIncludes?: ReadonlyArray<string>;
+  /** What the reply must carry: a string compared without case, or a pattern for a concept that has several wordings. */
+  readonly replyIncludes?: ReadonlyArray<string | RegExp>;
   /** The turn must report a non-blank reply: a case that grades what the user is told cannot pass on silence. */
   readonly replyRequired?: boolean;
   /** The most words the reply may have; a reply the turn does not report is not graded on length. */
@@ -309,7 +310,9 @@ const replyPassed = (test: AutoCaseExpectation, userReply: string | null | undef
       (test.replyIncludes === undefined ||
         (typeof userReply === "string" &&
           test.replyIncludes.every((text) =>
-            userReply.toLowerCase().includes(text.toLowerCase()),
+            typeof text === "string"
+              ? userReply.toLowerCase().includes(text.toLowerCase())
+              : text.test(userReply),
           ))) &&
       (test.replyMaxWords === undefined ||
         typeof userReply !== "string" ||
