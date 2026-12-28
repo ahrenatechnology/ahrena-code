@@ -379,6 +379,10 @@ export const layer = Layer.effect(McpGateway, make);
 export class ImportedMemory extends Context.Service<
   ImportedMemory,
   {
+    readonly approved?: (
+      scope: McpThreadInvocationScope,
+      query: string,
+    ) => Effect.Effect<ReadonlyArray<{ path: string; text: string }>>;
     readonly importedPaths?: (
       scope: McpThreadInvocationScope,
     ) => Effect.Effect<ReadonlySet<string>>;
@@ -619,15 +623,23 @@ const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
       (command.operation !== "query" || response.failure !== "query_scope_not_found")
     )
       return yield* Effect.fail(response.failure);
+    const reviewed =
+      command.operation === "query" && source.value.approved
+        ? yield* source.value.approved(scope, command.query)
+        : [];
     const afterPaths = paths ? yield* paths(scope) : beforePaths;
     if (command.operation !== "write" && (yield* source.value.forSession(scope)) !== instance)
       return skip;
     if ((yield* authorize) !== access || memoryBindings.get(scope.thread)?.deref() !== instance)
       return skip;
-    if (response._tag === "Failure") return { status: "context-only", pages: [] } as const;
-    return memoryResult(response.success, command, coordinates, (path) =>
+    if (response._tag === "Failure")
+      return { status: "context-only", pages: [...reviewed] } as const;
+    const result = memoryResult(response.success, command, coordinates, (path) =>
       allowed(path, afterPaths),
     );
+    return result.status === "context-only" && reviewed.length
+      ? ({ status: "context-only", pages: [...result.pages, ...reviewed].slice(0, 3) } as const)
+      : result;
   },
   (effect, _scope, command, _expected: MemoryCapture) =>
     Effect.catch(effect, (error) => {
@@ -708,6 +720,11 @@ export const lookupAutoMemory = Effect.fn("McpGateway.lookupAutoMemory")(functio
     if (paths.size === 3) break;
   }
   for (const path of paths) {
+    if (path.startsWith("imports/knowledge/")) {
+      const reviewed = hits.pages.find((hit) => hit.path === path);
+      if (reviewed) pages.push(reviewed);
+      continue;
+    }
     const result = yield* session.dispatch({ operation: "read", path });
     if (result.status !== "context-only") return;
     for (const page of result.pages)
@@ -731,7 +748,16 @@ export const lookupAutoMemory = Effect.fn("McpGateway.lookupAutoMemory")(functio
       undefined,
       guarded,
     );
-    if (access === "context-only") return pages;
+    if (access !== "context-only") return;
+    if (!pages.some((page) => page.path.startsWith("imports/knowledge/"))) return pages;
+    const current = yield* (
+      source.value.approved?.(session.scope, query.slice(0, 512)) ?? Effect.succeed([])
+    );
+    return pages.filter(
+      (page) =>
+        !page.path.startsWith("imports/knowledge/") ||
+        current.some((hit) => hit.path === page.path && hit.text === page.text),
+    );
   }).pipe(Effect.provide(context));
 });
 

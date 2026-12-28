@@ -8,8 +8,16 @@ import type { Instance, OwnedMemory } from "./OwnedMemory.ts";
 import { autoActivity } from "./autoMemory.ts";
 import { ownedMemoryScope } from "./ownedMemoryScope.ts";
 
+import { knowledge, knowledgeSources, type Selection } from "./knowledgeImport.ts";
 interface Service extends Pick<OwnedMemory["Service"], "getInstance"> {
-  readonly authorize: (projectId: ProjectId) => Effect.Effect<boolean>;
+  readonly authorize: (
+    projectId: ProjectId,
+    source?: Selection["source"],
+  ) => Effect.Effect<boolean>;
+  readonly knowledge?: (
+    projectId: ProjectId,
+    source: Selection["source"],
+  ) => Omit<Parameters<typeof knowledge>[0], "actor" | "allowed">;
   readonly actor: string;
 }
 const hash = (text: string) => NodeCrypto.hash("sha256", text, "hex");
@@ -445,6 +453,7 @@ function failure(action: Action, error: unknown): Effect.Effect<OwnedMemoryResul
       return Effect.succeed({ status: "missing" });
     case "page_not_found":
       return Effect.succeed({ status: "missing" });
+    case "stale":
     case "conflict":
       return Effect.succeed({ status: "conflict" });
     case "precondition_failed":
@@ -463,18 +472,41 @@ export const manageMemory = Effect.fn("OwnedMemory.manage")(function* (
     return { status: "denied" } as const;
   if ("path" in action && !visible(action.path)) return { status: "denied" } as const;
   const { projectId } = scope;
-  if (!(yield* service.authorize(projectId))) return { status: "denied" } as const;
+  const source = action.kind === "knowledge" ? action.selection.source : undefined;
+  if (!(yield* service.authorize(projectId, source))) return { status: "denied" } as const;
   const instance = Option.getOrUndefined(yield* service.getInstance);
   if (!instance) return yield* memoryUnavailable(action.kind, "runtime");
-  const allowed = Effect.gen(function* () {
+  const allowedFor = Effect.fn("OwnedMemory.allowedFor")(function* (target?: Selection["source"]) {
     return (
-      (yield* service.authorize(projectId)) &&
+      (yield* service.authorize(projectId, target)) &&
       Option.getOrUndefined(yield* service.getInstance) === instance
     );
   });
+  const allowed = allowedFor(source);
   const tools = scopedTools(instance, projectId, allowed);
-  const result = yield* execute(tools, action, hash(service.actor)).pipe(
-    Effect.catch((error) => failure(action, error)),
-  );
+  const factory = service.knowledge;
+  const operation: Effect.Effect<
+    OwnedMemoryResult,
+    | Effect.Error<ReturnType<typeof execute>>
+    | Effect.Error<ReturnType<typeof knowledge>>
+    | Schema.SchemaError
+  > =
+    action.kind === "knowledgeSources" && factory
+      ? knowledgeSources((target) => factory(projectId, target), allowedFor).pipe(
+          Effect.flatMap(validate),
+        )
+      : action.kind === "knowledge" && factory
+        ? knowledge(
+            {
+              ...factory(projectId, action.selection.source),
+              access: { forSource: (target) => factory(projectId, target), allowedFor },
+              actor: service.actor,
+              allowed,
+            },
+            action.selection,
+            action.command,
+          ).pipe(Effect.flatMap(validate))
+        : execute(tools, action, hash(service.actor));
+  const result = yield* operation.pipe(Effect.catch((error) => failure(action, error)));
   return (yield* allowed) ? result : ({ status: "denied" } as const);
 });

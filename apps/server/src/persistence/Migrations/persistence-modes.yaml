@@ -1,0 +1,42 @@
+database: sqlite 3
+migrations: apps/server/src/persistence/Migrations
+strategies:
+  unit_of_work: apps/server/src/persistence/KnowledgeImportStore.ts
+  tenancy:
+    strategy: none
+
+# A project belongs to one server environment. The project and origin keys
+# encode pairs so equal project IDs or equal fingerprints cannot cross scopes.
+# sql.withTransaction covers the revision check, next event and all evidence.
+# Decisions read the authorized queue and append in one transaction. A failed
+# batch rolls back its checkpoint. Source access always stays outside the lock.
+tables:
+  knowledge_import_events:
+    mode: append-only
+    history: none
+    refusal: trigger
+    projection: KnowledgeImportStore.progress
+    rebuild_test: ../KnowledgeImportStore.test.ts
+    indexes:
+      primary: latest revision for the project and origin
+  knowledge_import_evidence:
+    mode: append-only
+    history: none
+    refusal: trigger
+    projection: KnowledgeImportStore.pending
+    rebuild_test: ../KnowledgeImportStore.test.ts
+    indexes:
+      primary: review one proposal by id
+      knowledge_import_latest: latest claim for a reference under the current grant
+      knowledge_import_overlap: earliest eligible evidence for a project fingerprint
+  knowledge_import_decisions:
+    mode: append-only
+    history: none
+    refusal: trigger
+    projection: KnowledgeImportStore.history
+    rebuild_test: ../KnowledgeImportStore.test.ts
+    indexes:
+      primary: decision sequence
+      unique_evidence: one decision per evidence id
+      knowledge_import_reviewed: find decisions for a fingerprint under current grants
+      knowledge_import_audit: page through project decisions in reverse order

@@ -1520,6 +1520,7 @@ const layerMakeServer = Layer.unwrap(
       ),
       Layer.provideMerge(
         ServerMemory.layer.pipe(
+          Layer.provide(layerPersistence),
           Layer.provide(McpProviderSessions.layer),
           Layer.provide(ProjectionStoreV2.layer.pipe(Layer.provide(layerPersistence))),
         ),

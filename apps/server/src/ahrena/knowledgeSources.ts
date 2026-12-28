@@ -1,0 +1,338 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Fixed read-only CLI arguments and file handle identity checks.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
+import type { ProjectId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import { importClaudeMemory } from "./claudeMemoryImport.ts";
+import { digest, type Document } from "./knowledgeEvidence.ts";
+import type { Selection, Source } from "./knowledgeImport.ts";
+
+interface Context {
+  readonly root: string;
+  readonly projectId: ProjectId;
+  readonly bindings: string;
+  readonly projections?: ProjectionStoreV2["Service"];
+}
+const bindings = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        projectId: Schema.String,
+        root: Schema.String,
+        source: Schema.String,
+        account: Schema.NonEmptyString,
+        directory: Schema.NonEmptyString,
+      }),
+    ),
+  ),
+);
+const decodeAccount = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ login: Schema.String })),
+);
+const issues = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        number: Schema.Int,
+        title: Schema.String,
+        body: Schema.NullOr(Schema.String),
+        created_at: Schema.String,
+        user: Schema.NullOr(Schema.Struct({ login: Schema.String })),
+        pull_request: Schema.optionalKey(Schema.Unknown),
+      }),
+    ),
+  ),
+);
+const run = NodeUtil.promisify(NodeChildProcess.execFile);
+const unavailable = () => "unavailable" as const;
+const readBatch =
+  (read: (cursor: number) => Promise<{ documents: Document[]; complete: boolean }>) =>
+  (cursor: number) =>
+    Effect.tryPromise({ try: () => read(cursor), catch: unavailable });
+const local = (identity: string, read: Source["read"]): Source => ({
+  identity,
+  read,
+  account: null,
+  directory: null,
+});
+const batchSize = 10;
+async function git(root: string, cursor: number) {
+  const options = {
+    cwd: root,
+    timeout: 10000,
+    maxBuffer: 1024 * 1024,
+    env: {
+      PATH: process.env.PATH,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_OPTIONAL_LOCKS: "0",
+      GIT_NO_LAZY_FETCH: "1",
+    },
+  };
+  const args = ["--no-pager", "--no-replace-objects", "-c", "core.fsmonitor=false"];
+  if ((await run("git", [...args, "rev-parse", "--show-toplevel"], options)).stdout.trim() !== root)
+    throw new Error();
+  const { stdout } = await run(
+    "git",
+    [
+      ...args,
+      "log",
+      "--no-show-signature",
+      "--no-notes",
+      "--format=%H%x00%at%x00%an%x00%B",
+      "-z",
+      "--max-count=10",
+      "--skip=" + cursor,
+      "HEAD",
+      "--",
+    ],
+    options,
+  );
+  const parts = stdout.split("\0");
+  const documents: Document[] = [];
+  for (let i = 0; i + 3 < parts.length; i += 4) {
+    const [reference, time, author, text] = parts.slice(i, i + 4);
+    if (
+      !reference ||
+      !author ||
+      !time ||
+      text === undefined ||
+      !/^([a-f0-9]{40}|[a-f0-9]{64})$/u.test(reference)
+    )
+      throw new Error();
+    documents.push({ reference, author, text, occurredAt: Number(time) * 1000 });
+  }
+  return { documents, complete: documents.length < batchSize };
+}
+async function adr(root: string, cursor: number) {
+  const directory = NodePath.join(root, "docs", "adr");
+  if ((await NodeFSP.realpath(directory)) !== directory) throw new Error();
+  const names = (await NodeFSP.readdir(directory))
+    .filter((name) => /^[\w-]+\.md$/iu.test(name))
+    .sort();
+  const documents: Document[] = [];
+  for (const name of names.slice(cursor, cursor + batchSize)) {
+    const file = NodePath.join(directory, name);
+    const info = await NodeFSP.lstat(file);
+    if (
+      !info.isFile() ||
+      info.nlink !== 1 ||
+      info.size > 65536 ||
+      (await NodeFSP.realpath(file)) !== file
+    )
+      throw new Error();
+    const handle = await NodeFSP.open(
+      file,
+      NodeFSP.constants.O_RDONLY | NodeFSP.constants.O_NONBLOCK,
+    );
+    try {
+      const opened = await handle.stat();
+      if (
+        opened.dev !== info.dev ||
+        opened.ino !== info.ino ||
+        opened.nlink !== 1 ||
+        (await NodeFSP.realpath(file)) !== file
+      )
+        throw new Error();
+      const bytes = Buffer.alloc(info.size);
+      const { bytesRead } = await handle.read(bytes);
+      const text = bytes.toString("utf8", 0, bytesRead).replace(/^# +(.+)$/mu, "ADR: $1");
+      documents.push({
+        reference: name,
+        author: "unknown",
+        text,
+        occurredAt: Math.trunc(info.mtimeMs),
+      });
+    } finally {
+      await handle.close();
+    }
+  }
+  return { documents, complete: cursor + documents.length >= names.length };
+}
+
+export const resolveSource = Effect.fn("KnowledgeImport.resolve")(function* (
+  ctx: Context,
+  source: Selection["source"],
+) {
+  const { projectId, root, projections } = ctx;
+  if (source === "ahrena") {
+    if (!projections) return;
+    // Keep only thread IDs for the job. Reopening after cancellation rebuilds the same
+    // ordered keys regardless of activity, archival or the removal of other threads.
+    const index = yield* Effect.cached(
+      Effect.gen(function* () {
+        const snapshot = yield* projections.getShellSnapshot({ projectId });
+        const rows = [...snapshot.threads, ...snapshot.archivedThreads]
+          .filter((thread) => thread.projectId === projectId)
+          .map(({ id }) => ({ id, slot: Number.parseInt(digest(id).slice(0, 8), 16) }))
+          .sort((a, b) => a.slot - b.slot);
+        if (rows.some((row, i) => row.slot === rows[i - 1]?.slot))
+          return yield* Effect.fail(unavailable());
+        return rows;
+      }),
+    );
+    return local(
+      root,
+      Effect.fnUntraced(function* (cursor: number) {
+        // The durable cursor is a safe integer: 32 bits for the thread and 21 for
+        // the next timeline position. Reject collisions and overflow rather than skip data.
+        const stride = 2 ** 21;
+        const rows = yield* index;
+        const slot = Math.floor(cursor / stride);
+        const thread = rows.find((row) => row.slot >= slot);
+        if (!thread) return { documents: [], complete: true };
+        const start = thread.slot === slot ? cursor % stride : 0;
+        const nextThread = Math.min(Number.MAX_SAFE_INTEGER, (thread.slot + 1) * stride);
+        const current = yield* projections.findThread(thread.id);
+        if (!current || current.projectId !== projectId || current.deletedAt !== null)
+          return { documents: [], consumed: nextThread - cursor, complete: thread === rows.at(-1) };
+        const page = yield* projections.getTimelinePage(thread.id, {
+          view: "messages",
+          afterPosition: start - 1,
+          limit: 24,
+        });
+        const ids = page.items.flatMap(({ item, sourceThreadId, visibility }) =>
+          visibility === "local" &&
+          sourceThreadId === thread.id &&
+          (item.type === "user_message" || item.type === "assistant_message")
+            ? [item.messageId]
+            : [],
+        );
+        const messages = yield* projections.getMessagesById(thread.id, ids);
+        const latest = yield* projections.findThread(thread.id);
+        if (!latest || latest.projectId !== projectId || latest.deletedAt !== null)
+          return yield* Effect.fail(unavailable());
+        const documents = Array.from(messages.values())
+          .filter(
+            (m) =>
+              m.threadId === thread.id &&
+              m.role !== "system" &&
+              !m.workflowScript &&
+              !m.notification &&
+              !m.streaming &&
+              !m.senderThreadId &&
+              !m.linkedSender &&
+              !m.delegatedCompletion,
+          )
+          .map((m) => ({
+            reference: m.id,
+            occurredAt: DateTime.toEpochMillis(m.createdAt),
+            author: m.role,
+            text: m.text,
+          }));
+        const position = (page.items.at(-1)?.position ?? -1) + 1;
+        if (page.hasMore && (position <= start || position >= stride))
+          return yield* Effect.fail(unavailable());
+        const complete = !page.hasMore && thread === rows.at(-1);
+        const next = page.hasMore ? thread.slot * stride + position : nextThread;
+        return { documents, consumed: next - cursor, complete };
+      }, Effect.mapError(unavailable)),
+    );
+  }
+  return yield* Effect.tryPromise({
+    try: async (): Promise<Source | undefined> => {
+      if (!NodePath.isAbsolute(root) || (await NodeFSP.realpath(root)) !== root) return;
+      const info = await NodeFSP.stat(root);
+      const identity = digest(root, info.dev, info.ino);
+      if (source === "git")
+        return local(
+          identity,
+          readBatch((cursor) => git(root, cursor)),
+        );
+      if (source === "adr")
+        return local(
+          identity,
+          readBatch((cursor) => adr(root, cursor)),
+        );
+      const configured = bindings(ctx.bindings);
+      const candidates = configured.filter((b) => b.projectId === projectId && b.source === source);
+      const binding = candidates[0];
+      if (!binding || candidates.length !== 1 || binding.root !== root) return;
+      const { account, directory } = binding;
+      if (source === "github-issue" || source === "github-pr") {
+        if (
+          !/^[\w-]+\/[\w.-]+$/u.test(directory) ||
+          directory.endsWith("/..") ||
+          directory.endsWith("/.")
+        )
+          return;
+        const api = async (endpoint: string) =>
+          (
+            await run("gh", ["api", "--hostname", "github.com", endpoint], {
+              timeout: 10000,
+              maxBuffer: 1024 * 1024,
+            })
+          ).stdout;
+        return {
+          identity,
+          account,
+          directory,
+          read: readBatch(async (cursor) => {
+            const user = decodeAccount(await api("user"));
+            if (user.login !== account) throw new Error();
+            const rows = issues(
+              await api(
+                "repos/" +
+                  directory +
+                  "/" +
+                  (source === "github-pr" ? "pulls" : "issues") +
+                  "?state=all&sort=created&direction=asc&per_page=10&page=" +
+                  (1 + cursor / batchSize),
+              ),
+            );
+            return {
+              complete: rows.length < batchSize,
+              documents: rows.map((row) => ({
+                author: row.user?.login ?? "unknown",
+                reference: String(row.number),
+                occurredAt: Date.parse(row.created_at),
+                text:
+                  source === "github-issue" && row.pull_request
+                    ? ""
+                    : row.title + "\n" + (row.body ?? ""),
+              })),
+            };
+          }),
+        };
+      }
+      if (
+        !NodePath.isAbsolute(directory) ||
+        configured.filter((b) => b.directory === directory).length !== 1 ||
+        (await NodeFSP.realpath(directory)) !== directory
+      )
+        return;
+      const dir = await NodeFSP.lstat(directory);
+      if (!dir.isDirectory()) return;
+      return {
+        identity: digest(identity, dir.dev, dir.ino),
+        account,
+        directory,
+        read: readBatch(async (cursor) => {
+          const result = await importClaudeMemory(
+            { instanceId: digest(account), projectId },
+            directory,
+          );
+          if (!result.complete) throw new Error();
+          const entries = Array.from(result.entries.values());
+          const documents: Document[] = [];
+          for (const entry of entries.slice(cursor, cursor + batchSize)) {
+            const stat = await NodeFSP.lstat(entry.sourcePath);
+            documents.push({
+              reference: entry.sourcePath,
+              author: account,
+              occurredAt: Math.trunc(stat.mtimeMs),
+              text: entry.content,
+            });
+          }
+          return { documents, complete: cursor + documents.length >= entries.length };
+        }),
+      };
+    },
+    catch: unavailable,
+  }).pipe(Effect.orElseSucceed(() => undefined));
+});
