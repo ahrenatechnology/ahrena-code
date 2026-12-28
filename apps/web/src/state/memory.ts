@@ -22,7 +22,7 @@ import { useStableCallback } from "../hooks/useStableCallback";
 type MemoryOperation = OwnedMemoryRequest["action"]["kind"];
 type MemoryFailure = "timeout" | "exception" | "command" | "unavailable";
 
-export function reportMemoryFailure(operation: MemoryOperation, category: MemoryFailure) {
+export function reportMemoryFailure(operation: MemoryOperation, category: MemoryFailure): void {
   console.warn({ operation, category });
 }
 
@@ -30,7 +30,7 @@ export function memoryCommandValue(
   operation: MemoryOperation,
   result: AtomCommandResult<OwnedMemoryResult, unknown>,
   signal?: AbortSignal,
-) {
+): OwnedMemoryResult | null {
   // The deadline owns the diagnostic for an aborted command.
   if (result._tag === "Success") {
     if (result.value.status === "unavailable" && !signal?.aborted)
