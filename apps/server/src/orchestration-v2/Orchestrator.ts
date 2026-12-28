@@ -3,15 +3,17 @@ import { ServerConfig } from "../config.ts";
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
-  acceptedDelegationContext,
-  acceptedFollowupContext,
   allowsDelegation,
   AUTO_UNAPPLIED_PROPOSAL_CONTEXT,
   autoRecoveryText,
+  quotedCompetence,
   splitTopics,
   TOPIC_DELEGATION_HANDOFF,
   withRemainingTopics,
+  autoWorker,
+  type AutoWorker,
 } from "../ahrena/autoCoordination.ts";
+import { resolveDelegation } from "../ahrena/adHocDelegation.ts";
 import {
   autoInteractionAllowsCompletion,
   autoInteractionAnswer,
@@ -20,7 +22,10 @@ import {
   autoOffersUserFiles,
   autoRestrictedInstructions,
   autoHandoffTally,
+  autoTally,
+  countedAutoHandoff,
   activeSpecialistThread,
+  adHocTaskActive,
   specialistTaskActive,
   hasAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
@@ -37,12 +42,13 @@ import {
   PREPARATION_RETRY_OUTPUT_PREFIX,
 } from "./DelegationBirthRetry.ts";
 import {
-  delegatedTaskText,
-  taskPlacement,
-  isSameRoleDelegation,
-  SAME_ROLE_NEEDS_LANE,
-  titleDelegatedTask,
-} from "./delegatedTaskText.ts";
+  guardSelfDelegation,
+  opensRoundMode,
+  rolesOfThread,
+  ROUND_COMMAND,
+  roundChildren,
+} from "./selfDelegation.ts";
+import { delegatedTaskText, taskPlacement, titleDelegatedTask } from "./delegatedTaskText.ts";
 import { HandoffBuilder, handoffSummary } from "./ExplicitHandoff.ts";
 import {
   FRAMEWORK_AGENTS,
@@ -51,7 +57,11 @@ import {
   AHRENA_AUTO_MAX_HANDOFFS,
   type AutoSendDraft,
   supportsFrameworkAgents,
+  type AutoGuardHold,
+  type ProviderUserInputAnswers,
+  type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts";
+import { readAutoGuardHoldResponse, recordAutoGuardHold } from "../ahrena/autoGuardHold.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -4963,7 +4973,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projectId: command.projectId,
       ...(command.agentSelection === undefined
         ? {}
-        : { agentSelection: command.agentSelection, autoState: null }),
+        : { agentSelection: command.agentSelection, autoState: null, adHocAutoTally: null }),
       title: command.title,
       ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
       providerInstanceId: command.modelSelection.instanceId,
@@ -4997,6 +5007,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { taskRole: command.taskRole }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
+      ...(command.authorizedByMessageId === undefined
+        ? {}
+        : { authorizedByMessageId: command.authorizedByMessageId }),
       lineage: {
         parentThreadId: null,
         relationshipToParent: null,
@@ -6387,7 +6400,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
             ...(command.agentSelection === undefined
               ? {}
-              : { agentSelection: command.agentSelection, autoState: null }),
+              : { agentSelection: command.agentSelection, autoState: null, adHocAutoTally: null }),
+            ...(command.authorizedByMessageId === undefined
+              ? {}
+              : { authorizedByMessageId: command.authorizedByMessageId }),
             ...(command.handoffAction === undefined ? {} : { explicitHandoff }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
@@ -7653,6 +7669,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         transferId,
         targetThreadId: command.targetThreadId,
         ...(command.title === undefined ? {} : { title: command.title }),
+        ...(command.authorizedByMessageId === undefined
+          ? {}
+          : { authorizedByMessageId: command.authorizedByMessageId }),
         ...(command.sideChat ? { sideChat: true } : {}),
         ...(group === undefined ? {} : { group }),
         createdBy: command.createdBy,
@@ -8896,6 +8915,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    const openerThreadId = command.senderThreadId ?? projection.thread.lineage.parentThreadId;
+    if (
+      projection.thread.roleMode === undefined &&
+      ROUND_COMMAND.test(command.text) &&
+      opensRoundMode({
+        thread: projection.thread,
+        message: { ...command, id: command.messageId },
+        isOpening: projection.runs.length === 0,
+        openerRole:
+          command.createdBy === "agent" && openerThreadId !== null
+            ? (yield* rolesOfThread(openerThreadId, {
+                findThread,
+                getThreadRecords: projectionStore.getThreadRecords,
+              }).pipe(mapDispatchError(command))).has("athena")
+              ? "athena"
+              : undefined
+            : undefined,
+      })
+    ) {
+      const thread = { ...projection.thread, roleMode: "round" as const };
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: yield* DateTime.now,
+        payload: thread,
+      });
+      projection = { ...projection, thread };
+    }
     if (projection.thread.explicitHandoff?.status === "committed") {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -11888,14 +11938,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
 
-      if (
-        isSameRoleDelegation(parentProjection.thread.agentSelection, command.agentSelection) &&
-        !command.lane
-      )
+      const parentRecords = (
+        fields: Parameters<typeof projectionStore.getThreadRecords>[1],
+        options?: Parameters<typeof projectionStore.getThreadRecords>[2],
+      ) =>
+        projectionStore
+          .getThreadRecords(command.parentThreadId, fields, options)
+          .pipe(mapDispatchError(command));
+      const selfDelegation = yield* guardSelfDelegation({
+        caller: parentProjection.thread,
+        // A child that names no role runs its parent's.
+        target: command.agentSelection ?? parentProjection.thread.agentSelection,
+        task: command.task,
+        inheritedRoles: rolesOfThread(command.parentThreadId, {
+          findThread,
+          getThreadRecords: projectionStore.getThreadRecords,
+        }).pipe(mapDispatchError(command)),
+        // A run that already ended is no longer the operator's current turn.
+        turnMessage: isActiveRun(parentRun)
+          ? parentRecords(["messages"], { messageIds: [parentRun.userMessageId] }).pipe(
+              Effect.map((records) => records.messages[0]),
+            )
+          : Effect.undefined,
+        roundChildren: parentRecords(["subagents"]).pipe(
+          Effect.flatMap((records) => roundChildren({ tasks: records.subagents, findThread })),
+        ),
+      });
+      if (!selfDelegation.allowed)
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: SAME_ROLE_NEEDS_LANE,
+          cause: selfDelegation.reason,
         });
       if (command.lane) {
         const objective = command.lane.objective.trim().toLowerCase();
@@ -11931,7 +12004,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const auto = parentProjection.thread.agentSelection?.id === AHRENA_AUTO_ID;
       const role = FRAMEWORK_AGENTS.find((agent) => agent.id === command.agentSelection?.id);
-      let autoState = parentProjection.thread.autoState;
+      const delegation = resolveDelegation({ ...command, auto });
+      const noCanonicalFit = delegation.kind === "ad_hoc" ? command.noCanonicalFit : undefined;
+      const autoState = parentProjection.thread.autoState;
+      let counted: ReturnType<typeof countedAutoHandoff> = {};
       if (command.agentSelection && !supportsFrameworkAgents(targetAdapter.driver, true)) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -11940,19 +12016,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       if (auto) {
+        if (delegation.kind === "refused")
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: delegation.reason,
+          });
         const records = yield* projectionStore
           .getThreadRecords(command.parentThreadId, ["messages", "subagents"], {
             messageIds: [parentRun.userMessageId],
           })
           .pipe(mapDispatchError(command));
         const { sourceMessageId, handoffs } = autoHandoffTally(
-          autoState,
+          autoTally(parentProjection.thread),
           parentRun,
           records.messages[0],
         );
         if (
-          !role ||
-          !command.agentSelection ||
+          (command.agentSelection && !role) ||
           !command.handoff ||
           !modelSelectionsEqual(command.modelSelection, parentRun.modelSelection) ||
           handoffs >= AHRENA_AUTO_MAX_HANDOFFS
@@ -11961,24 +12042,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             commandId: command.commandId,
             commandType: command.type,
             cause:
-              "Ahrena Auto requires a canonical role and handoff, the same model/account, and at most eight handoffs per user request.",
+              "Ahrena Auto requires a canonical role or a noCanonicalFit decision, a handoff, the same model/account, and at most eight handoffs per user request.",
           });
         }
         const activeThreadId = yield* activeSpecialistThread({
           tasks: records.subagents,
           task: command.task,
-          agentId: command.agentSelection.id,
+          agentId: command.agentSelection?.id,
+          competence: noCanonicalFit?.competence,
           findThread,
         });
         if (activeThreadId !== undefined)
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: specialistTaskActive(activeThreadId),
+            cause: noCanonicalFit
+              ? adHocTaskActive(activeThreadId)
+              : specialistTaskActive(activeThreadId),
           });
         let coordinatorAgent =
           autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection;
-        if (!autoState?.coordinatorAgent) {
+        if (command.agentSelection && !autoState?.coordinatorAgent) {
           // Recover the original interlocutor for chats created before the coordinator was stored.
           for (const task of records.subagents.toSorted(
             (a, b) =>
@@ -11996,12 +12080,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }
           }
         }
-        autoState = {
-          coordinatorAgent,
-          activeAgent: command.agentSelection,
-          sourceMessageId,
-          handoffs: handoffs + 1,
-        };
+        counted = countedAutoHandoff(
+          parentProjection.thread,
+          { sourceMessageId, handoffs: handoffs + 1 },
+          command.agentSelection && coordinatorAgent
+            ? { coordinatorAgent, activeAgent: command.agentSelection }
+            : undefined,
+        );
       }
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const autoName = resolveAutoDisplayName(settings);
@@ -12023,6 +12108,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         task: command.task,
         parentThreadId: command.parentThreadId,
         agentSelection: command.agentSelection,
+        noCanonicalFit,
         handoff: command.handoff,
         lane: command.lane,
         placement: taskPlacement({
@@ -12071,9 +12157,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           now,
           createdBy: command.createdBy,
           creationSource: command.creationSource,
+          // A delegated child that names no role runs its parent's.
+          agentSelection: parentProjection.thread.agentSelection,
         }),
         ...(command.agentSelection ? { agentSelection: command.agentSelection } : {}),
+        ...(noCanonicalFit ? { agentSelection: null } : {}),
         autoState: null,
+        adHocAutoTally: null,
         explicitHandoff: null,
         ...(command.lane ? { taskLane: command.lane } : {}),
         ...(command.role === undefined ? {} : { taskRole: command.role }),
@@ -12092,6 +12182,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: command.modelSelection.instanceId,
         providerThreadId: null,
         childThreadId,
+        ...(noCanonicalFit ? { noCanonicalFit } : {}),
+        ...(selfDelegation.authorizedByMessageId === undefined
+          ? {}
+          : { authorizedByMessageId: selfDelegation.authorizedByMessageId }),
         ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
         nativeTaskRef: null,
         prompt: delegationTask,
@@ -12160,7 +12254,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           type: "thread.metadata-updated",
           threadId: command.parentThreadId,
           occurredAt: now,
-          payload: { ...parentProjection.thread, autoState, updatedAt: now },
+          payload: { ...parentProjection.thread, ...counted, updatedAt: now },
         });
         yield* emitEvent({
           type: "turn-item.updated",
@@ -12179,8 +12273,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ordinal: taskTurnItem.ordinal + 1,
             type: "system_notice",
             status: "completed",
-            title: `${autoName} · specialist selected`,
-            message: `${previousRole} → ${role!.name} · ${role!.role}. ${command.title ?? command.task}`,
+            title: `${autoName} · ${role ? "specialist" : "ad hoc agent"} selected`,
+            message: `${previousRole} → ${role ? `${role.name} · ${role.role}` : `ad hoc agent · ${quotedCompetence(noCanonicalFit!.competence)}`}. ${command.title ?? command.task}`,
             startedAt: now,
             completedAt: now,
             updatedAt: now,
@@ -12332,12 +12426,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.senderThreadId
     ) {
       const child = yield* projectionStore.getThread(command.threadId);
-      if (
-        child.lineage.relationshipToParent === "subagent" &&
-        child.lineage.parentThreadId === command.senderThreadId &&
+      const specialist =
         child.agentSelection &&
         child.agentSelection.id !== AHRENA_AUTO_ID &&
         FRAMEWORK_AGENTS.some((agent) => agent.id === child.agentSelection?.id)
+          ? child.agentSelection
+          : undefined;
+      if (
+        child.lineage.relationshipToParent === "subagent" &&
+        child.lineage.parentThreadId === command.senderThreadId &&
+        (specialist || !child.agentSelection)
       ) {
         const parent = yield* projectionStore.getThreadRecords(
           command.senderThreadId,
@@ -12347,7 +12445,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         );
         const owner = latestExecutedRun(parent.runs);
-        if (parent.thread.agentSelection?.id === AHRENA_AUTO_ID) {
+        const adHoc =
+          !child.agentSelection &&
+          parent.subagents.some(
+            (task) => task.childThreadId === child.id && task.noCanonicalFit !== undefined,
+          );
+        const autoFollowup =
+          parent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
+          (specialist !== undefined || adHoc);
+        if (autoFollowup) {
           const controls = yield* projectionStore.getThreadRecords(child.id, [
             "runs",
             "runtimeRequests",
@@ -12373,7 +12479,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         }
         if (
-          parent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
+          autoFollowup &&
           owner &&
           !modelSelectionsEqual(owner.modelSelection, child.modelSelection)
         )
@@ -12382,9 +12488,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             commandType: command.type,
             cause: "Ahrena Auto follow-ups must preserve the current model and provider account.",
           });
+        const tally = autoTally(parent.thread);
         if (
-          parent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
-          parent.thread.autoState &&
+          autoFollowup &&
+          tally &&
           owner &&
           modelSelectionsEqual(owner.modelSelection, child.modelSelection) &&
           parent.subagents.some(
@@ -12414,10 +12521,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt: message.createdAt,
             payload: {
               ...parent.thread,
-              autoState: {
-                ...parent.thread.autoState,
-                activeAgent: child.agentSelection,
-              },
+              ...(specialist ? { autoState: { ...tally, activeAgent: specialist } } : {}),
               updatedAt: message.createdAt,
             },
           });
@@ -12884,18 +12988,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       commandId: command.commandId,
     });
     const auto = parentProjection.thread.agentSelection?.id === AHRENA_AUTO_ID;
-    let autoState = parentProjection.thread.autoState;
+    let counted: ReturnType<typeof countedAutoHandoff> = {};
     if (auto && !followsUp) {
       const { messages } = yield* projectionStore
         .getThreadRecords(command.parentThreadId, ["messages"], {
           messageIds: [parentRun.userMessageId],
         })
         .pipe(mapDispatchError(command));
-      const { sourceMessageId, handoffs } = autoHandoffTally(autoState, parentRun, messages[0]);
+      const { sourceMessageId, handoffs } = autoHandoffTally(
+        autoTally(parentProjection.thread),
+        parentRun,
+        messages[0],
+      );
+      const delegation = resolveDelegation({ ...command, auto });
+      if (delegation.kind === "refused") {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: delegation.reason,
+        });
+      }
       // A linked machine may drop an agent's own mode from the options, so only these two bind.
       if (
-        command.agentSelection === undefined ||
-        !FRAMEWORK_AGENTS.some((agent) => agent.id === command.agentSelection?.id) ||
+        (command.agentSelection !== undefined &&
+          !FRAMEWORK_AGENTS.some((agent) => agent.id === command.agentSelection?.id)) ||
         command.modelSelection.instanceId !== parentRun.modelSelection.instanceId ||
         command.modelSelection.model !== parentRun.modelSelection.model ||
         handoffs >= AHRENA_AUTO_MAX_HANDOFFS
@@ -12904,29 +13020,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           commandType: command.type,
           cause:
-            "Ahrena Auto requires a canonical role, the same model/account, and at most eight handoffs per user request.",
+            "Ahrena Auto requires a canonical role or a noCanonicalFit decision, the same model/account, and at most eight handoffs per user request.",
         });
       }
       const activeThreadId = yield* activeSpecialistThread({
         tasks: parentProjection.subagents,
         task: command.task,
-        agentId: command.agentSelection.id,
+        agentId: command.agentSelection?.id,
+        competence: command.noCanonicalFit?.competence,
         findThread,
       });
       if (activeThreadId !== undefined) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: specialistTaskActive(activeThreadId),
+          cause: command.noCanonicalFit
+            ? adHocTaskActive(activeThreadId)
+            : specialistTaskActive(activeThreadId),
         });
       }
-      autoState = {
-        coordinatorAgent:
-          autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection,
-        activeAgent: command.agentSelection,
-        sourceMessageId,
-        handoffs: handoffs + 1,
-      };
+      const { autoState } = parentProjection.thread;
+      counted = countedAutoHandoff(
+        parentProjection.thread,
+        { sourceMessageId, handoffs: handoffs + 1 },
+        command.agentSelection
+          ? {
+              coordinatorAgent:
+                autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection,
+              activeAgent: command.agentSelection,
+            }
+          : undefined,
+      );
     }
     const taskTitle = subagentThreadTitle({
       prompt: command.task,
@@ -12960,7 +13084,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           type: "thread.metadata-updated",
           threadId: command.parentThreadId,
           occurredAt: now,
-          payload: { ...parentProjection.thread, autoState, updatedAt: now },
+          payload: { ...parentProjection.thread, ...counted, updatedAt: now },
         });
       }
     }
@@ -13001,6 +13125,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         childThreadId: null,
         remoteChild: command.remoteChild,
         ...(command.agentSelection === undefined ? {} : { agentSelection: command.agentSelection }),
+        ...(command.authorizedByMessageId === undefined
+          ? {}
+          : { authorizedByMessageId: command.authorizedByMessageId }),
+        ...(auto && command.noCanonicalFit ? { noCanonicalFit: command.noCanonicalFit } : {}),
         nativeTaskRef: null,
         prompt: command.task,
         title: command.title ?? null,
@@ -14193,6 +14321,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Provider session ${providerSessionId} was not found.`,
         });
       }
+      const heldCall = runtimeRequest.autoGuardHold;
+      const dismissed = command.decision === "decline" || command.decision === "cancel";
+      // An agent can answer questions, but only the person's click can approve a held call.
+      if (heldCall !== undefined && !dismissed && command.createdBy !== "user") {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Only the person can answer this card.",
+        });
+      }
       let answers = command.answers;
       if (runtimeRequest.kind === "user_input" && answers !== undefined) {
         const decoded = yield* decodeUserInputAnswers(answers).pipe(mapDispatchError(command));
@@ -14332,12 +14470,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         for (const question of approvalTurnItem.questions) {
           const answer = answers?.[question.id];
           if (!isMessageQuestionAnswer(answer)) continue;
-          replies.push(`${question.question}\n${formatQuestionReplyText(question, answer)}`);
+          const reply = formatQuestionReplyText(question, answer);
+          // A held call's question quotes what the model wrote, which is not the person's words.
+          replies.push(heldCall === undefined ? `${question.question}\n${reply}` : reply);
         }
       }
 
       const now = yield* DateTime.now;
-      const resolvedRequest = {
+      let resolvedRequest: OrchestrationV2RuntimeRequest = {
         ...runtimeRequest,
         status: "resolved" as const,
         resolvedAt: now,
@@ -14429,6 +14569,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         });
       }
+      const answeredHold =
+        heldCall === undefined || dismissed
+          ? undefined
+          : yield* recordAutoGuardAnswer(
+              { command, runId: requestNode?.runId ?? null, heldCall, answers },
+              events,
+            );
+      if (answeredHold !== undefined) {
+        resolvedRequest = { ...resolvedRequest, autoGuardHold: answeredHold };
+      }
       yield* emitEvent({
         type: "runtime-request.updated",
         threadId: command.threadId,
@@ -14479,6 +14629,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           occurredAt: now,
           payload: {
             ...approvalTurnItem,
+            ...(approvalTurnItem.type === "user_input_request" && answeredHold !== undefined
+              ? { autoGuardHold: answeredHold }
+              : {}),
             ...(approvalTurnItem.type === "user_input_request" && answers !== undefined
               ? {
                   questionAnswer: {
@@ -14583,6 +14736,52 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
     },
   );
+
+  /** The person's click on a held call's card, recorded on the run it holds: Do it approves that one call. */
+  const recordAutoGuardAnswer = Effect.fn("Orchestrator.recordAutoGuardAnswer")(function* (
+    click: {
+      readonly command: Extract<
+        OrchestrationV2Command,
+        { readonly type: "runtime-request.respond" }
+      >;
+      readonly runId: RunId | null;
+      readonly heldCall: AutoGuardHold;
+      readonly answers: ProviderUserInputAnswers | undefined;
+    },
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { command, runId, heldCall, answers } = click;
+    const refused = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    const response = readAutoGuardHoldResponse(answers);
+    if (response === undefined) return yield* refused("Choose an answer before sending.");
+    const records =
+      runId === null
+        ? undefined
+        : yield* projectionStore
+            .getThreadRecords(command.threadId, ["runs"], { runIds: [runId] })
+            .pipe(mapDispatchError(command));
+    const run = records?.runs[0];
+    const previous = run?.autoSpecialistInteraction;
+    if (run === undefined || previous?.runtimeDecision?.action !== "answer")
+      return yield* refused("This card's request is no longer running.");
+    const hold: AutoGuardHold = { ...heldCall, answer: response.answer };
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "run.auto-interaction-recorded",
+      threadId: command.threadId,
+      runId: run.id,
+      occurredAt: yield* DateTime.now,
+      payload: { runId: run.id, interaction: recordAutoGuardHold(previous, hold) },
+    });
+    return hold;
+  });
 
   /**
    * Respond resolves the request before delivery, and a failed delivery cannot
@@ -20542,24 +20741,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : projection.subagents.find((item) => item.id === command.proposal.taskId);
         const taskChild =
           task?.childThreadId == null ? undefined : yield* findThread(task.childThreadId);
-        // A task is usable only when it is this thread's own framework specialist; anything
-        // else never gets acted on, and the proposal degrades to coordination below.
         const taskAgent = FRAMEWORK_AGENTS.find(
           (agent) => agent.id === taskChild?.agentSelection?.id,
         );
-        const specialist =
+        const worker = taskAgent
+          ? autoWorker({ agentSelection: { id: taskAgent.id, revision: FRAMEWORK_REVISION } })
+          : task?.noCanonicalFit && !taskChild?.agentSelection
+            ? autoWorker({
+                noCanonicalFit: task.noCanonicalFit,
+                role: taskChild?.taskRole ?? "general",
+              })
+            : undefined;
+        const target =
           task &&
           task.origin === "app_owned" &&
           taskChild &&
-          taskAgent &&
+          worker &&
           taskChild.lineage.parentThreadId === command.threadId &&
           (command.proposal.action !== "continue" || taskChild.id === command.childThreadId)
-            ? { task, child: taskChild, agent: taskAgent }
+            ? { task, child: taskChild, worker }
             : undefined;
+        const worded = (text: string) => (target ? target.worker.worded(text) : text);
         const topics = splitTopics(command.proposal.topics);
         const childGone =
-          specialist !== undefined &&
-          (specialist.child.deletedAt !== null || specialist.child.archivedAt !== null);
+          target !== undefined &&
+          (target.child.deletedAt !== null || target.child.archivedAt !== null);
         const userFilesOffer = {
           userFiles: yield* autoTurnOffersUserFiles(run.modelSelection.instanceId),
         };
@@ -20595,9 +20801,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
         // Delegating the first topic only: the remaining topics stay in the coordinator's context.
         const parentNodeId = run.rootNodeId;
-        const delegateTo = Effect.fn("Orchestrator.autoDelegateTo")(function* (
-          agentSelection: NonNullable<typeof command.proposal.agentSelection>,
-        ) {
+        const delegateTo = Effect.fn("Orchestrator.autoDelegateTo")(function* (chosen: AutoWorker) {
           yield* dispatchDelegatedTaskRequest(
             {
               type: "delegated_task.request",
@@ -20610,7 +20814,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 message.text.trim() ||
                 "Review the attached material and clarify the requested work.",
               handoff: topics ? TOPIC_DELEGATION_HANDOFF : command.proposal.handoff,
-              agentSelection,
+              ...chosen.delegation,
               modelSelection: run.modelSelection,
               runtimeMode: projection.thread.runtimeMode,
               interactionMode: projection.thread.interactionMode,
@@ -20626,13 +20830,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               taskId: idAllocator.derive.delegatedTaskNode({ commandId: command.commandId }),
               kind: "handoff" as const,
             },
-            context: acceptedDelegationContext(agentSelection.id, topics),
+            context: chosen.delegatedContext(topics),
           };
         });
         // The parent sees why a follow-up the child cannot take was not delivered.
         const followupNotice = Effect.fn("Orchestrator.autoFollowupNotice")(function* (
-          child: OrchestrationV2AppThread,
-          agent: (typeof FRAMEWORK_AGENTS)[number],
+          { child, worker }: NonNullable<typeof target>,
           reason: string,
           outcome: string,
         ) {
@@ -20664,38 +20867,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "system_notice",
               status: "completed",
               title: "Follow-up not delivered",
-              message: `The request could not be sent to ${agent.id} (child ${child.id}): ${reason.replace(/[.!?\s]+$/, "")}. ${outcome}`,
+              message: `The request could not be sent to ${worker.label} (child ${child.id}): ${reason.replace(/[.!?\s]+$/, "")}. ${outcome}`,
               startedAt: now,
               completedAt: now,
               updatedAt: now,
             },
           });
         });
-        // A request the child cannot take becomes a new task for the same specialist, when the
-        // current message allows delegating.
         const redelegateWithNotice = Effect.fn("Orchestrator.autoRedelegateWithNotice")(function* (
-          child: OrchestrationV2AppThread,
-          agent: (typeof FRAMEWORK_AGENTS)[number],
+          chosen: NonNullable<typeof target>,
           reason: string,
         ) {
-          const delegated = yield* delegateTo({ id: agent.id, revision: FRAMEWORK_REVISION });
-          yield* followupNotice(child, agent, reason, "It was delegated as a new task.");
+          const delegated = yield* delegateTo(chosen.worker);
+          yield* followupNotice(chosen, reason, "It was delegated as a new task.");
           return delegated;
         });
         // The coordinator answers in chat, with the finished task's result as reference.
         const answerHere = Effect.fn("Orchestrator.autoAnswerHere")(function* (
-          { task, child, agent }: NonNullable<typeof specialist>,
+          { task, child, worker }: NonNullable<typeof target>,
           note: string | null,
         ) {
           const reference =
             task.result === null
               ? ""
-              : `\nSpecialist task, for reference: ${yield* encodeAutoCoordinationContext({
-                  taskId: task.id,
-                  childThreadId: child.id,
-                  specialist: agent.id,
-                  result: task.result.slice(0, 4000),
-                }).pipe(mapDispatchError(command))}`;
+              : `\n${worker.referenceName} task, for reference: ${yield* encodeAutoCoordinationContext(
+                  {
+                    taskId: task.id,
+                    childThreadId: child.id,
+                    ...worker.subject,
+                    result: task.result.slice(0, 4000),
+                  },
+                ).pipe(mapDispatchError(command))}`;
           return {
             interaction: {
               taskId: parentNodeId,
@@ -20710,30 +20912,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           };
         });
         const answerWithNotice = Effect.fn("Orchestrator.autoAnswerWithNotice")(function* (
-          chosen: NonNullable<typeof specialist>,
+          chosen: NonNullable<typeof target>,
           reason: string,
         ) {
-          yield* followupNotice(
-            chosen.child,
-            chosen.agent,
-            reason,
-            "Auto answers here instead of delegating.",
-          );
+          yield* followupNotice(chosen, reason, "Auto answers here instead of delegating.");
           return yield* answerHere(
             chosen,
-            "The follow-up to its specialist was not delivered: do not resend it with ahrena_thread_send.",
+            worded(
+              "The follow-up to its specialist was not delivered: do not resend it with ahrena_thread_send.",
+            ),
           );
         });
         // A follow-up the child cannot take becomes a new task when the message allows delegating,
         // and otherwise an answer in chat.
         const rerouteFollowup = Effect.fn("Orchestrator.autoRerouteFollowup")(function* (
-          chosen: NonNullable<typeof specialist>,
+          chosen: NonNullable<typeof target>,
           reason: string,
         ) {
           if (allowsDelegation(message.text, projection.subagents))
             return {
               action: "delegate" as const,
-              ...(yield* redelegateWithNotice(chosen.child, chosen.agent, reason)),
+              ...(yield* redelegateWithNotice(chosen, reason)),
             };
           return { action: "answer" as const, ...(yield* answerWithNotice(chosen, reason)) };
         });
@@ -20801,38 +21000,46 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             topics,
             "resolved",
           );
-        } else if (action === "delegate" && command.proposal.agentSelection) {
+        } else if (
+          action === "delegate" &&
+          (command.proposal.agentSelection || command.proposal.noCanonicalFit)
+        ) {
           if (command.childThreadId !== null)
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,
               cause: "Auto delegation requires a canonical specialist proposal.",
             });
-          ({ interaction, context } = yield* delegateTo(command.proposal.agentSelection));
-        } else if (specialist && action === "continue" && childGone) {
+          const { agentSelection, noCanonicalFit } = command.proposal;
+          ({ interaction, context } = yield* delegateTo(
+            autoWorker(
+              agentSelection
+                ? { agentSelection }
+                : { noCanonicalFit: noCanonicalFit!, role: "general" },
+            ),
+          ));
+        } else if (target && action === "continue" && childGone) {
           // A deleted or archived child takes no work. A settled one is not gone: a message reopens it.
           const reason =
-            specialist.child.deletedAt !== null
-              ? "its thread was deleted"
-              : "its thread was archived";
-          ({ action, interaction, context } = yield* rerouteFollowup(specialist, reason));
+            target.child.deletedAt !== null ? "its thread was deleted" : "its thread was archived";
+          ({ action, interaction, context } = yield* rerouteFollowup(target, reason));
         } else if (
-          specialist &&
+          target &&
           command.proposal.action === "consult" &&
-          specialist.task.status === "completed" &&
-          specialist.task.result !== null &&
+          target.task.status === "completed" &&
+          target.task.result !== null &&
           run.restartContinuationOfRunId === undefined &&
-          !(yield* autoChildBusy(specialist.child))
+          !(yield* autoChildBusy(target.child))
         ) {
           // A finished task holds no pending work, so the coordinator answers and may act on it.
           // Status, not result: after a restart this must not read as accepted specialist work.
           action = "answer";
           ({ interaction, context } = yield* answerHere(
-            specialist,
-            childGone ? GONE_CHILD_NOTE : null,
+            target,
+            childGone ? worded(GONE_CHILD_NOTE) : null,
           ));
-        } else if (specialist) {
-          const { task, child, agent } = specialist;
+        } else if (target) {
+          const { task, child, worker } = target;
           let permissionBlocked = false;
           let modesDiffer = false;
           if (action === "continue") {
@@ -20901,12 +21108,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             if (refusalReason === undefined) {
               yield* recordSubagentFollowup(followup, events).pipe(mapDispatchError(command));
               interaction = { taskId: task.id, kind: "followup" };
-              context = acceptedFollowupContext(agent.id, child.id, topics);
+              context = worker.followupContext(child.id, topics);
             } else {
-              ({ action, interaction, context } = yield* rerouteFollowup(
-                specialist,
-                refusalReason,
-              ));
+              ({ action, interaction, context } = yield* rerouteFollowup(target, refusalReason));
             }
           } else {
             interaction = {
@@ -20919,38 +21123,41 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               action,
               taskId: task.id,
               childThreadId: child.id,
-              specialist: child.agentSelection!.id,
+              ...worker.subject,
               status: task.status,
               result: task.result?.slice(0, 4000) ?? null,
               workAccepted: false,
               workPending: action === "blocked",
-              instruction: childGone
-                ? topics
-                  ? restricted.coordinationChildGoneTopics
-                  : restricted.coordinationChildGone
-                : modesDiffer
+              instruction: worded(
+                childGone
                   ? topics
-                    ? modesDifferTexts.topicsInstruction
-                    : modesDifferTexts.instruction
-                  : !topics
-                    ? action === "blocked"
-                      ? restricted.coordinationHeldNoAction
-                      : restricted.coordinationNoAction
-                    : action === "blocked"
-                      ? restricted.coordinationHeldTopicsNoAction
-                      : restricted.coordinationTopicsNoAction,
+                    ? restricted.coordinationChildGoneTopics
+                    : restricted.coordinationChildGone
+                  : modesDiffer
+                    ? topics
+                      ? modesDifferTexts.topicsInstruction
+                      : modesDifferTexts.instruction
+                    : !topics
+                      ? action === "blocked"
+                        ? restricted.coordinationHeldNoAction
+                        : restricted.coordinationNoAction
+                      : action === "blocked"
+                        ? restricted.coordinationHeldTopicsNoAction
+                        : restricted.coordinationTopicsNoAction,
+              ),
               ...(permissionBlocked
                 ? {
-                    blocker:
+                    blocker: worded(
                       "The specialist has a pending or refused runtime request. No follow-up was sent.",
+                    ),
                   }
                 : {}),
               ...(modesDiffer
                 ? {
-                    blocker: AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
+                    blocker: worded(AUTO_COORDINATION_MODES_DIFFER_BLOCKER),
                   }
                 : {}),
-              ...(childGone ? { blocker: GONE_CHILD_NOTE } : {}),
+              ...(childGone ? { blocker: worded(GONE_CHILD_NOTE) } : {}),
             }).pipe(mapDispatchError(command));
             context = withRemainingTopics(
               coordination,
@@ -21013,20 +21220,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : yield* projectionStore.getThread(task.childThreadId).pipe(mapDispatchError(command));
         if (
           projection.thread.agentSelection?.id !== AHRENA_AUTO_ID ||
-          !projection.thread.autoState ||
+          !autoTally(projection.thread) ||
           !run ||
           !isActiveRun(run) ||
           !task ||
           task.origin !== "app_owned" ||
-          !child?.agentSelection ||
-          !FRAMEWORK_AGENTS.some((agent) => agent.id === child.agentSelection?.id) ||
+          !child ||
+          (task.noCanonicalFit === undefined &&
+            !FRAMEWORK_AGENTS.some((agent) => agent.id === child.agentSelection?.id)) ||
           child.lineage.parentThreadId !== command.threadId
         )
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
             cause:
-              "Auto observations require an active parent run and its canonical specialist task.",
+              "Auto observations require an active parent run and its specialist or ad hoc task.",
           });
         if (yield* stopReachedRun(command, command.threadId, run.id))
           return yield* new OrchestratorDispatchError({
@@ -21063,6 +21271,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ),
               answer: autoInteractionAnswer(run.autoSpecialistInteraction, run.userMessageId),
               localEnvironmentId,
+              linkedEnvironmentIds: yield* PeerLinks.readLinkedEnvironmentIds(sql),
             })
           )
             return yield* new OrchestratorDispatchError({
@@ -21998,7 +22207,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) ||
       message === undefined ||
       message.delegatedCompletion !== undefined ||
-      (projection.thread.autoState?.sourceMessageId === run.userMessageId &&
+      (autoTally(projection.thread)?.sourceMessageId === run.userMessageId &&
         projection.runs.find((candidate) => candidate.id === run.id)?.autoSpecialistInteraction
           ?.workPending !== true) ||
       autoInteractionAllowsCompletion(

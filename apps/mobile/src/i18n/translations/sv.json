@@ -2612,6 +2612,7 @@
   "06d3ece653f15dc6": "Dokumentation",
   "df46d80683a60ebe": ["Ange koden ", ["code"], " på inloggningssidan."],
   "667cfc8bcb7590ba": "Öppna inloggningssidan",
+  "21ed11c81a6d836a": "Kopiera inloggningslänk",
   "f40361cc4c7c3dbf": "Tillåt och visa inloggningslänken",
   "19c9f7874920b6af": "Terminalsvar",
   "589f0207741dde84": "Skicka svar",
@@ -3789,6 +3790,7 @@
     ["usage"],
     " medan den här datorn är överbelastad. Att stoppa den hjälper resten."
   ],
+  "3dfea5720723bed0": "Det gick inte att återuppta tråden.",
   "3d6039f3e56f6448": "Väntar på värdens status",
   "3b9a568cd929340c": [
     [
@@ -4775,6 +4777,33 @@
   "b1b6544a2908aef6": "Ärenden",
   "883cb1fd1467ce6f": "Användning",
   "b43641ed4dc3539a": "Arbetsflöden",
+  "a875ca0320fde4a2": "ChatGPT-konto",
+  "b611b8e928857dcf": "Logga in med ditt ChatGPT-konto",
+  "36f4d3cf53a44a83": "Byt konto med ChatGPT",
+  "a7998ebf931da699": "Annat ChatGPT-konto",
+  "d3fe158e3b38d793": "Logga in med ett annat ChatGPT-konto",
+  "433cdea565c4e015": "Byt till ett annat ChatGPT-konto",
+  "ae8369471150d117": "Logga in med en API-nyckel",
+  "8bb82d931601eb12": "Byt konto med en API-nyckel",
+  "9cb69f98e629df16": "Claude-prenumeration",
+  "1efd32586b91bf5d": "Logga in med din Claude-prenumeration",
+  "1299e5e66598fd5f": "Byt konto med en Claude-prenumeration",
+  "40cc96cd32ae8d1d": "Anthropic Console",
+  "1254fd345da59374": "Logga in med Anthropic Console",
+  "4e9769ce916bc695": "Byt konto med Anthropic Console",
+  "4b5c5d3580308d43": "Enkel inloggning",
+  "e4b414a0dd49341a": "Logga in med enkel inloggning",
+  "406214821657d816": "Byt konto med enkel inloggning",
+  "cb86ccac662a6e74": "ChatGPT nekade inloggning med enhetskod för det här kontot. Aktivera inloggning med enhetskod i säkerhetsinställningarna för ChatGPT och försök igen.",
+  "d10bba0932d837cb": [
+    "ChatGPT nekade inloggning med enhetskod för det här kontot. Logga in med ",
+    ["method"],
+    " i stället, eller aktivera inloggning med enhetskod i säkerhetsinställningarna för ChatGPT."
+  ],
+  "2a5148717b8d6446": ["Använd ", ["method"]],
+  "293ec61af661ef32": "ChatGPT nekade inloggning med enhetskod för det här kontot. Logga in med en API-nyckel i stället, eller aktivera inloggning med enhetskod i säkerhetsinställningarna för ChatGPT.",
+  "bf39449557e29fba": "Använd API-nyckel",
+  "f729e786a960284c": "ChatGPT nekade inloggning med enhetskod för det här kontot. Använd det andra inloggningsalternativet som visas här eller aktivera inloggning med enhetskod i säkerhetsinställningarna för ChatGPT.",
   "a4656c0da1840e7b": [
     ["names"],
     " kräver ",
@@ -8217,6 +8246,55 @@
   "dd07bcf545851ad4": "Kunde inte skicka feedback till OpenAI",
   "b194c0c461e28712": ["Feedback skickad till OpenAI.\n\nTråd-ID: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Kunde inte skicka feedback till OpenAI.\n\n", ["errorMessage"]],
+  "93dc9cb609f6b3c3": "En tidigare Ahrena Code-session håller fortfarande den här konversationen.",
+  "dcf66252d3296e5f": "Använd Återuppta här för att fortsätta i den här sessionen när den andra har avslutats.",
+  "d5ab468494d4c9a9": "Du kan fortsätta här när den sessionen har avslutats.",
+  "83512cec194074c3": [
+    "En tidigare Ahrena Code-session håller fortfarande den här konversationen, sedan omkring ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "En extern klient, ChatGPT:s skrivbordsapp, håller den här konversationen.",
+  "f035561e7631cb42": [
+    "En extern klient, ChatGPT:s skrivbordsapp, har hållit den här konversationen sedan ungefär ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "En extern klient, Codex-appen, håller den här konversationen.",
+  "11b9f2f7e2f022ae": [
+    "En extern klient, Codex-appen, har hållit den här konversationen sedan ungefär ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "En extern klient, Codex CLI, håller den här konversationen.",
+  "ddd5212b19d5a50f": [
+    "En extern klient, Codex CLI, har hållit den här konversationen sedan ungefär ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "En extern klient, ett redigerartillägg, håller den här konversationen.",
+  "a29f6a0115797a69": [
+    "En extern klient, ett redigerartillägg, har hållit den här konversationen sedan ungefär ",
+    ["time"],
+    "."
+  ],
+  "c855d0e59c93085b": "En annan Codex-process håller den här konversationen.",
+  "6136cd1a4367ef85": [
+    "En annan Codex-process har hållit den här konversationen sedan omkring ",
+    ["time"],
+    "."
+  ],
+  "c9fa874acaf14d89": "Ahrena Code har fortfarande den här konversationen öppen",
+  "c61217fe891cce63": "Avsluta ChatGPT-appen",
+  "cdab65ebc34e6fd0": "Avsluta Codex-appen",
+  "a9580b14aef0a353": "Stäng Codex CLI",
+  "695403d6ea9fc54e": "Stäng redigerartillägget",
+  "ed8c26ac332149fc": "Stäng den andra Codex-klienten",
+  "c8a2dfd04711551a": ["Process ", ["name"], "."],
+  "d99510b078ef97a6": ["Process ", ["name"], " (pid ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Process med pid ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Att bara avsluta dess motor hjälper inte, eftersom appen startar den igen.",
+  "11f259fdf40f66ce": "Återuppta här",
   "7c3356f5c9b20257": "<1 min",
   "99176868269d7231": "Mer",
   "9d8419ae066f8832": "Ändra ordning",
@@ -12267,6 +12345,7 @@
   "0f76020eb2fe072e": ["Logga in på ", ["provider"]],
   "6807a49afa0a3a1a": "Logga in med",
   "ee2a86b9e8fc959c": ["Anslut till ", ["provider"]],
+  "d1ed830af3585884": "Det gick inte att kopiera inloggningslänken.",
   "f40cc9d7837350f8": "Döljer kontots e-postadress",
   "0adc7b8dee7ac46e": "Visar kontots e-postadress",
   "16bc6f6dc21e6167": "Välj en ansluten miljö.",

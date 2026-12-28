@@ -1,4 +1,9 @@
-import type { DesktopSsmConnectionView, DesktopSsmState } from "@t3tools/contracts";
+import type {
+  DesktopAwsState,
+  DesktopSsmConnectionView,
+  DesktopSsmMachineView,
+  DesktopSsmState,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-i18n";
 import { m } from "../../i18n/messages.ts";
@@ -39,8 +44,12 @@ type TrayView = Pick<
   DesktopSsmConnectionView,
   "state" | "since" | "ports" | "lastError" | "job"
 > & {
+  /** `null` for a machine no AWS session is linked to. */
+  readonly cloud: DesktopSsmMachineView["cloud"];
   readonly label: string;
   readonly tunnel: DesktopSsmConnectionView["tunnel"];
+  /** A machine's own port, the only one that speaks for it; absent for a saved connection. */
+  readonly ownPort?: number | null;
 };
 
 const progress = (view: TrayView): string | null => {
@@ -76,21 +85,42 @@ const status = (view: TrayView, now: number): string => {
   return m(msg("No connection"));
 };
 
-const reason = (view: TrayView, now: number): string | null => {
+/** The card's rule: the session's cached end once passed, else the passed time the drop names. */
+const expiredLogin = (
+  view: TrayView,
+  sessions: DesktopAwsState["sessions"],
+  now: number,
+): string => {
+  // The link drops a passed end while the AWS state still reads the session as valid.
+  const session = sessions.find((candidate) => candidate.id === view.cloud?.sessionId);
+  const cachedEnd = session === undefined ? view.cloud?.expiresAt : session.expiresAt;
+  const at = [cachedEnd, view.lastError?.session?.expiredAt].find(
+    (iso): iso is string => iso != null && epoch(iso) <= now,
+  );
+  return at === undefined
+    ? m(msg("AWS login expired"))
+    : m(msg`AWS login expired at ${{ time: clock(at) }}`);
+};
+
+const reason = (
+  view: TrayView,
+  sessions: DesktopAwsState["sessions"],
+  now: number,
+): string | null => {
   const error = view.lastError;
   if (view.tunnel?.stopFailed === true) return m(msg("The tunnel did not stop in time"));
   if (view.state === "up") {
-    const silent = view.ports.some((port) => port.probe === "unanswered");
+    const silent = view.ports.some(
+      (port) =>
+        port.probe === "unanswered" &&
+        (view.ownPort === undefined || port.localPort === view.ownPort),
+    );
     return silent ? m(msg("Tunnel up, the far side is not answering")) : null;
   }
   if (error === null || view.state === "stopped") return null;
   switch (error.reason) {
-    case "sso-expired": {
-      const expiresAt = error.session?.expiredAt ?? null;
-      return expiresAt === null
-        ? m(msg("Tunnel down: SSO expired"))
-        : m(msg`Tunnel down: SSO expired ${{ span: span(now - epoch(expiresAt)) }} ago`);
-    }
+    case "sso-expired":
+      return expiredLogin(view, sessions, now);
     case "port-busy":
       return error.holder === null
         ? m(msg("Port busy on this Mac"))
@@ -103,6 +133,8 @@ const reason = (view: TrayView, now: number): string | null => {
       return m(msg("Tunnel down: host unknown in ~/.ssh/config"));
     case "key-refused":
       return m(msg("Tunnel down: SSH key refused"));
+    case "proxy-command-failed":
+      return m(msg("Tunnel down: the SSH ProxyCommand failed"));
     case "exit-code":
       return error.exitCode === null
         ? m(msg("Tunnel down: the start command did not finish"))
@@ -114,14 +146,18 @@ const reason = (view: TrayView, now: number): string | null => {
  * One disabled line per connection and machine and, when it has a reason, one more beneath it. The
  * tray only reads: starting or stopping a tunnel needs the window.
  */
-export const ssmTrayLines = (state: DesktopSsmState, now: number): SsmTrayLine[] => {
+export const ssmTrayLines = (
+  state: DesktopSsmState,
+  now: number,
+  sessions: DesktopAwsState["sessions"] = [],
+): SsmTrayLine[] => {
   if (state.status === "disabled") return [];
   const views: ReadonlyArray<TrayView> = [
     ...state.connections.map((view) => ({ ...view, label: view.config.label })),
-    ...(state.machines ?? []).map((view) => ({ ...view, tunnel: null })),
+    ...(state.machines ?? []).map((view) => ({ ...view, tunnel: null, ownPort: view.port })),
   ];
   return views.slice(0, 20).flatMap((view) => {
-    const why = reason(view, now);
+    const why = reason(view, sessions, now);
     const head: SsmTrayLine = {
       label: `${short(view.label)}: ${status(view, now)}`,
       enabled: false,

@@ -568,6 +568,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
   html_export: tool(["Export", "Exporting", "Exported", "an HTML page to a file"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
   ahrena_feedback: tool(["Write", "Writing", "Wrote", "Ahrena Code feedback"], "feedback"),
+  ahrena_review_round: tool(
+    ["Update", "Updating", "Updated", "the Argos rounds"],
+    "review-pr",
+    "pull-request",
+  ),
   tool_search: tool(["Search", "Searching", "Searched", "Ahrena Code tools"], "tool-search"),
 } satisfies Record<string, T3McpToolDefinition>;
 

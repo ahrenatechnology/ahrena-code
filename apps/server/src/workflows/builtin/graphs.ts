@@ -16,10 +16,22 @@ const when = (condition: string, ...steps: ReadonlyArray<Part>): Part => ({
 /** A node that ends the run when `condition` holds. */
 const stopWhen = (condition: string): Part => when(condition, { kind: "stop", name: condition });
 
-/** The review of one commit: the route to its lenses, then each lens beside the others. */
+/**
+ * The review of one commit: its comparison with the last verdict's, a round of the budget, the
+ * route, each lens, and the verdict.
+ */
 const review = (at: string): ReadonlyArray<Part> => [
-  agent(`${at}/route`),
-  { repeat: "por lente", parallel: true, steps: [agent(`${at}/lens/{}`)] },
+  { kind: "step", name: `${at}/compare` },
+  when(
+    "o código mudou desde o último veredito",
+    { kind: "step", name: `${at}/claim` },
+    when(
+      "há rodada no orçamento e o commit não tem veredito",
+      agent(`${at}/route`),
+      { repeat: "por lente", parallel: true, steps: [agent(`${at}/lens/{}`)] },
+      { kind: "step", name: `${at}/record` },
+    ),
+  ),
 ];
 
 const noScreenChanges = when(
@@ -29,7 +41,7 @@ const noScreenChanges = when(
 );
 
 const escalation = (name: string) =>
-  when("terceira rodada sem aprovação", ask(name), {
+  when("sem rodada ou sem tentativa para aprovar", ask(name), {
     kind: "stop",
     name: "Revisão sem aprovação",
   });
@@ -43,9 +55,6 @@ const question = (name: string) =>
 
 /** Build one layer, check and review it until a commit passes, and open its pull request. */
 const layer = (kinds: ReadonlyArray<LayerKind>): ReadonlyArray<Part> => [
-  ...(kinds.includes("oltp") || kinds.includes("schema")
-    ? [when("camada oltp ou schema", agent("{}/persistence"))]
-    : []),
   agent("{}/build"),
   {
     repeat: "até 3 rodadas",
@@ -83,6 +92,7 @@ const restack: ReadonlyArray<Part> = [
   stopWhen("O restack parou"),
   agent("{}/restack/check/1"),
   when("o check passou", ...review("{}/restack/review/1")),
+  escalation("{}/restack/escalation"),
   when("há um veredito", agent("{}/restack/publish")),
   stopWhen("O commit restackeado não foi aprovado"),
 ];
@@ -108,8 +118,8 @@ export const buildGraph = (name: string, kinds: ReadonlyArray<LayerKind>): Workf
     stack(kinds),
   ]);
 
-export const deliverIssueGraph = (kinds: ReadonlyArray<LayerKind>): WorkflowGraph =>
-  drawGraph("deliver-issue", [
+export const developIssueGraph = (kinds: ReadonlyArray<LayerKind>): WorkflowGraph =>
+  drawGraph("develop-issue", [
     agent("issue"),
     agent("plan"),
     {

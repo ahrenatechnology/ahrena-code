@@ -108,7 +108,7 @@ const forkPreviewScript = (id) =>
       .split(/^ {0,11}\S/m)[0]
       .replace(/^ {12}/gm, ""),
   );
-const consume = forkPreviewScript("consume");
+const authorize = forkPreviewScript("authorize");
 const pin = forkPreviewScript("pin");
 const forkPreviewEnvironment = /^ {10}ENVIRONMENT: (\S+)$/m.exec(forkPreview.request)[1];
 
@@ -118,11 +118,30 @@ test("a fork preview is requested by a job that reads no secrets and checks out 
   assert.ok(!runsProjectCode(request), "request runs project code");
   assert.match(request, /^ {6}sha: \$\{\{ steps\.pin\.outputs\.sha \}\}$/m);
   const pinStep = steps(request).find((step) => step.startsWith("id: pin\n"));
-  assert.match(pinStep, /^ {8}if: steps\.consume\.outputs\.consumed == 'true'$/m);
+  assert.match(
+    request,
+    /^ {4}if: github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\) \|\| startsWith\(github\.ref, 'refs\/tags\/mobile-preview-fork\/'\)$/m,
+  );
+  assert.match(
+    pinStep,
+    /^ {8}if: steps\.authorize\.outputs\.authorized == 'true' && startsWith\(github\.ref, 'refs\/tags\/mobile-preview-fork\/'\)$/m,
+  );
+});
+
+test("no workflow uses pull_request_target, which GitHub blocks on this public repository (#725)", () => {
+  const { readdirSync } = require("node:fs");
+  const dir = join(__dirname, "..", "workflows");
+  for (const file of readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
+    // Any form: a block key, `on: pull_request_target` or a list entry. Comments may name it.
+    const triggers = readFileSync(join(dir, file), "utf8")
+      .split(/^jobs:\n/m)[0]
+      .replace(/#.*$/gm, "");
+    assert.doesNotMatch(triggers, /\bpull_request_target\b/, file);
+  }
 });
 
 test("every fork preview job that reads a secret or runs the PR's code waits in the environment and builds the requested commit", () => {
-  const { request: _request, comment, ...gated } = forkPreview;
+  const { request: _request, isolate, comment, "release-ref": release, ...gated } = forkPreview;
   assert.deepEqual(Object.keys(gated), ["preview", "android-build", "ios-build"]);
   for (const [name, block] of Object.entries(gated)) {
     assert.match(block, /^ {4}needs: (?:request|\[request, preview\])$/m, name);
@@ -137,11 +156,21 @@ test("every fork preview job that reads a secret or runs the PR's code waits in 
     assert.match(jobSteps[0], /^name: Confirm the PR is still open\n/, name);
     assert.ok(jobSteps.findIndex((step) => /secrets\.|actions\/checkout/.test(step)) > 0, name);
   }
-  assert.match(gated.preview, /^ {4}if: needs\.request\.outputs\.sha != ''$/m);
+  assert.match(
+    gated.preview,
+    /^ {4}if: needs\.request\.outputs\.sha != '' && startsWith\(github\.ref, 'refs\/tags\/mobile-preview-fork\/'\)$/m,
+  );
   assert.doesNotMatch(comment, /secrets\.|^ +ref: |github\.event\.pull_request\.head/m);
+  for (const [name, block] of Object.entries({ isolate, release })) {
+    assert.doesNotMatch(block, /secrets\.|actions\/checkout|^ {4}environment:/m, name);
+    assert.ok(!runsProjectCode(block), `${name} runs project code`);
+  }
 });
 
-async function runPin(environment, sha = "a".repeat(40)) {
+async function runPin(environment, sha = "a".repeat(40), onMain = "behind") {
+  process.env.DEFAULT_BRANCH = "main";
+  process.env.PR_NUMBER = "7";
+  process.env.HEAD_SHA = sha;
   const outputs = {};
   const written = { comments: [], summary: "", failed: "" };
   await pin(
@@ -152,13 +181,23 @@ async function runPin(environment, sha = "a".repeat(40)) {
         if (!environment) throw Object.assign(new Error("missing"), { status: 404 });
         return { data: environment };
       },
-      rest: { issues: { createComment: async ({ body }) => written.comments.push(body) } },
+      rest: {
+        issues: { createComment: async ({ body }) => written.comments.push(body) },
+        repos: {
+          async compareCommitsWithBasehead({ basehead }) {
+            assert.equal(basehead, `main...${"d".repeat(40)}`);
+            return { data: { status: onMain } };
+          },
+        },
+      },
     },
     {
       repo: { owner: "example", repo: "app" },
       serverUrl: "https://github.example",
       runId: 99,
-      payload: { sender: { login: "labeler" }, pull_request: { number: 7, head: { sha } } },
+      actor: "github-actions[bot]",
+      ref: "refs/tags/mobile-preview-fork/98-1",
+      sha: "d".repeat(40),
     },
     {
       setFailed: (message) => (written.failed = message),
@@ -188,7 +227,7 @@ test("a fork preview request names the commit where the reviewer reads it", asyn
   // Quoted, or YAML would end the title at the " #".
   assert.match(
     read("workflows/mobile-eas-preview-fork.yml"),
-    /^run-name: "\$\{\{ .*format\('Mobile preview of #\{0\} at \{1\}', github\.event\.pull_request\.number, github\.event\.pull_request\.head\.sha\) \|\| '' \}\}"$/m,
+    /^run-name: "\$\{\{ format\('Mobile preview of #\{0\} at \{1\}', inputs\.pr_number, inputs\.head_sha\) \}\}"$/m,
   );
 });
 
@@ -211,42 +250,67 @@ test("a fork preview request builds nothing unless the environment has required 
   );
   assert.deepEqual([noCommit.outputs, noCommit.comments], [{}, []]);
   assert.match(noCommit.failed, /no head commit/);
+  for (const status of ["ahead", "diverged"]) {
+    const offMain = await runPin(
+      { protection_rules: [{ type: "required_reviewers", reviewers: [{ type: "User" }] }] },
+      "a".repeat(40),
+      status,
+    );
+    assert.deepEqual([offMain.outputs, offMain.comments], [{}, []]);
+    assert.match(offMain.failed, /not a commit of main/);
+  }
 });
 
-async function runConsume(permission, removeStatus, removed = []) {
+const FORK_SHA = "b".repeat(40);
+const forkPull = (overrides = {}) => ({
+  number: 7,
+  state: "open",
+  head: { sha: FORK_SHA, repo: { full_name: "someone/app" } },
+  ...overrides,
+});
+
+async function runAuthorize({
+  permission = "write",
+  pull = forkPull(),
+  number = "7",
+  sha = FORK_SHA,
+  actor = "labeler",
+  ref = "refs/heads/main",
+} = {}) {
+  process.env.ISOLATED_REF_PREFIX = "refs/tags/mobile-preview-fork/";
+  process.env.PR_NUMBER = number;
+  process.env.HEAD_SHA = sha;
   const outputs = {};
-  await consume(
+  let failed = "";
+  await authorize(
     {
       rest: {
         repos: {
           async getCollaboratorPermissionLevel({ username }) {
-            assert.equal(username, "labeler");
-            if (permission === undefined) throw Object.assign(new Error("denied"), { status: 403 });
+            assert.equal(username, actor);
             return { data: { permission } };
           },
         },
-        issues: {
-          async removeLabel(params) {
-            if (removeStatus) throw Object.assign(new Error("gone"), { status: removeStatus });
-            removed.push(params.name);
+        pulls: {
+          async get({ pull_number }) {
+            assert.equal(pull_number, 7);
+            return { data: pull };
           },
         },
       },
     },
+    { repo: { owner: "example", repo: "app" }, actor, ref },
     {
-      repo: { owner: "example", repo: "app" },
-      payload: {
-        sender: { login: "labeler" },
-        label: { name: "deploy" },
-        pull_request: { number: 7 },
-      },
+      info() {},
+      warning() {},
+      setFailed: (message) => (failed = message),
+      setOutput: (name, value) => (outputs[name] = value),
     },
-    { info() {}, warning() {}, setOutput: (name, value) => (outputs[name] = value) },
   );
-  return { outputs, removed };
+  return { outputs, failed };
 }
 
-for (const [permission, consumed] of [
+for (const [permission, authorized] of [
   ["admin", "true"],
   ["maintain", "true"],
   ["write", "true"],
@@ -254,13 +318,146 @@ for (const [permission, consumed] of [
   ["read", "false"],
   ["none", "false"],
 ]) {
-  test(`a fork preview label from ${permission} access is removed and ${consumed === "true" ? "builds" : "builds nothing"}`, async () => {
-    assert.deepEqual(await runConsume(permission), {
-      outputs: { consumed },
-      removed: ["deploy"],
-    });
+  test(`a fork preview requested with ${permission} access ${authorized === "true" ? "builds" : "builds nothing"}`, async () => {
+    const { outputs } = await runAuthorize({ permission });
+    assert.equal(outputs.authorized, authorized);
+    assert.equal(outputs.pr_number, authorized === "true" ? "7" : undefined);
   });
 }
+
+test("#830 on the isolated tag, only the isolate job's dispatch skips the access check", async () => {
+  const tag = "refs/tags/mobile-preview-fork/98-1";
+  const fromIsolate = await runAuthorize({
+    actor: "github-actions[bot]",
+    ref: tag,
+    permission: "none",
+  });
+  assert.equal(fromIsolate.outputs.authorized, "true");
+  for (const ref of ["refs/heads/main", "refs/heads/other", "refs/tags/v1.0.0"]) {
+    const { outputs } = await runAuthorize({
+      actor: "github-actions[bot]",
+      ref,
+      permission: "none",
+    });
+    assert.equal(outputs.authorized, "false", ref);
+  }
+  const person = await runAuthorize({ actor: "reader", ref: tag, permission: "read" });
+  assert.equal(person.outputs.authorized, "false");
+  const stale = await runAuthorize({
+    actor: "github-actions[bot]",
+    ref: tag,
+    pull: forkPull({ head: { sha: "c".repeat(40), repo: { full_name: "someone/app" } } }),
+  });
+  assert.equal(stale.outputs.authorized, "false");
+});
+
+test("#830 the request on main tags main's commit under the isolated prefix and dispatches the build there", async () => {
+  const { isolate } = forkPreview;
+  assert.match(
+    isolate,
+    /^ {4}if: needs\.request\.outputs\.authorized == 'true' && github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)$/m,
+  );
+  assert.match(isolate, /^ {4}permissions:\n {6}contents: write\n {6}actions: write\n {4}steps:/m);
+  const script = steps(isolate)[0]
+    .split(/^ {10}script: \|\n/m)[1]
+    .replace(/^ {12}/gm, "");
+  const run = new (Object.getPrototypeOf(async () => {}).constructor)(
+    "github",
+    "context",
+    "core",
+    script,
+  );
+  assert.equal(/^ {10}ISOLATED_REF_PREFIX: (\S+)$/m.exec(isolate)[1], ISOLATED_REF_PREFIX);
+  process.env.ISOLATED_REF_PREFIX = ISOLATED_REF_PREFIX;
+  process.env.PR_NUMBER = "7";
+  process.env.HEAD_SHA = FORK_SHA;
+  const calls = [];
+  await run(
+    {
+      rest: { git: { createRef: async (params) => calls.push(["tag", params]) } },
+      request: async (route, params) => {
+        calls.push(["dispatch", route, params]);
+        return { data: undefined };
+      },
+    },
+    { repo: { owner: "example", repo: "app" }, runId: 98, runAttempt: 1, sha: "d".repeat(40) },
+    {
+      summary: {
+        addRaw() {
+          return this;
+        },
+        async write() {},
+      },
+    },
+  );
+  const ref = `${ISOLATED_REF_PREFIX}98-1`;
+  assert.deepEqual(calls, [
+    ["tag", { owner: "example", repo: "app", ref, sha: "d".repeat(40) }],
+    [
+      "dispatch",
+      "POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches",
+      {
+        owner: "example",
+        repo: "app",
+        workflow_id: "mobile-eas-preview-fork.yml",
+        ref,
+        inputs: { pr_number: "7", head_sha: FORK_SHA },
+      },
+    ],
+  ]);
+  const deleted = [];
+  await assert.rejects(
+    run(
+      {
+        rest: {
+          git: {
+            createRef: async () => {},
+            deleteRef: async ({ ref: gone }) => deleted.push(gone),
+          },
+        },
+        request: async () => {
+          throw new Error("dispatch refused");
+        },
+      },
+      { repo: { owner: "example", repo: "app" }, runId: 98, runAttempt: 2, sha: "d".repeat(40) },
+      {
+        summary: {
+          addRaw() {
+            return this;
+          },
+          async write() {},
+        },
+      },
+    ),
+    /dispatch refused/,
+  );
+  assert.deepEqual(deleted, ["tags/mobile-preview-fork/98-2"]);
+  assert.match(
+    forkPreview["release-ref"],
+    /^ {4}if: always\(\) && startsWith\(github\.ref, 'refs\/tags\/mobile-preview-fork\/'\)$/m,
+  );
+});
+
+test("a fork preview request builds nothing for a closed, same-repo or moved PR, or a malformed commit", async () => {
+  for (const pull of [
+    forkPull({ state: "closed" }),
+    forkPull({ head: { sha: FORK_SHA, repo: { full_name: "example/app" } } }),
+    forkPull({ head: { sha: "c".repeat(40), repo: { full_name: "someone/app" } } }),
+  ]) {
+    const { outputs } = await runAuthorize({ pull });
+    assert.deepEqual(outputs, { authorized: "false" });
+  }
+  for (const [number, sha] of [
+    ["7", "main"],
+    ["7", FORK_SHA.slice(0, 7)],
+    ["0", FORK_SHA],
+    ["x", FORK_SHA],
+  ]) {
+    const { outputs, failed } = await runAuthorize({ number, sha });
+    assert.deepEqual(outputs, { authorized: "false" });
+    assert.match(failed, /40-character head commit/);
+  }
+});
 
 test("a version override rewrites only the app version", () => {
   const config = read("../apps/mobile/app.config.ts");
@@ -469,4 +666,125 @@ test("#696 builds Windows ARM64 from pinned source in an isolated job", () => {
   assert.doesNotMatch(build, /secrets\.|environment:|contents: write/);
   assert.match(releaseJobs.desktop, /needs.memory-arm.outputs.digest/);
   assert.match(releaseJobs["memory-smoke"], /windows-11-arm/);
+});
+
+// A run's cache token can write entries under the run's own ref, and runs on
+// main restore main's entries. So code from a fork never runs on a ref that can be
+// main: only on a tag under this prefix, which no trusted run restores from.
+const ISOLATED_REF_PREFIX = "refs/tags/mobile-preview-fork/";
+
+function triggers(text) {
+  const head = text.split(/^jobs:\n/m)[0].replace(/#.*$/gm, "");
+  const inline = /^on: (.+)$/m.exec(head)?.[1];
+  if (inline) return inline.replace(/[[\]\s]/g, "").split(",");
+  const block = /^on:\n((?:(?: {2}.*)?\n)+)/m.exec(head)?.[1] ?? "";
+  return Array.from(block.matchAll(/^ {2}([a-z_]+):/gm), (match) => match[1]);
+}
+
+test("#830 every job that runs fork code runs only on an isolated tag, never on a ref that can be main", () => {
+  const { readdirSync } = require("node:fs");
+  const dir = join(__dirname, "..", "workflows");
+  let checked = 0;
+  for (const file of readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
+    const text = readFileSync(join(dir, file), "utf8");
+    // A pull_request run writes caches under refs/pull/N/merge only.
+    if (triggers(text).every((name) => name === "pull_request")) continue;
+    for (const [name, block] of Object.entries(jobs(`workflows/${file}`))) {
+      const forkCode =
+        /^ +allow-unsafe-pr-checkout: true$|refs\/pull\/|gh pr checkout|^ +repository: \$\{\{/m;
+      if (!forkCode.test(block)) continue;
+      checked += 1;
+      const condition = /^ {4}if: (.+)$/m.exec(block)?.[1] ?? "";
+      // One of the terms ANDed together must be the guard itself, so no `!`,
+      // `||` or wrapping can turn it around.
+      assert.doesNotMatch(
+        condition,
+        /\|\||\$\{\{/,
+        `${file} ${name}: write the condition as plain && terms`,
+      );
+      assert.ok(
+        condition.split(" && ").includes(`startsWith(github.ref, '${ISOLATED_REF_PREFIX}')`),
+        `${file} ${name} runs fork code on a run whose ref can be main, so it can write main's caches`,
+      );
+      // Sticky disks are shared across refs, so the tag does not isolate them.
+      assert.doesNotMatch(
+        block,
+        /useblacksmith\/stickydisk/,
+        `${file} ${name} mounts a sticky disk`,
+      );
+      for (const step of steps(block).filter((step) => step.includes("eas-local-build"))) {
+        assert.match(step, /^ +cache: "false"$/m, `${file} ${name} builds with a cache`);
+      }
+    }
+  }
+  assert.ok(checked >= 3, "the fork preview's build jobs are checked");
+});
+
+// Expo scopes a token by account, not by project, so fork code holds only a token
+// of a separate Expo account and every EAS command it runs targets that account's
+// project, never the shared one trusted previews reuse.
+const FORK_EXPO_SECRET = "EXPO_FORK_PREVIEW_TOKEN";
+const runsForkCode = (block) =>
+  /^ +allow-unsafe-pr-checkout: true$|refs\/pull\/|gh pr checkout|^ +repository: \$\{\{/m.test(
+    block,
+  );
+
+test("#833 a job that runs fork code holds no Expo token of the shared preview project", () => {
+  const { readdirSync } = require("node:fs");
+  const dir = join(__dirname, "..", "workflows");
+  let checked = 0;
+  for (const file of readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
+    for (const [name, block] of Object.entries(jobs(`workflows/${file}`))) {
+      if (!runsForkCode(block)) continue;
+      checked += 1;
+      const secrets = new Set(Array.from(block.matchAll(/secrets\.(\w+)/g), (match) => match[1]));
+      assert.deepEqual(
+        [...secrets].filter((secret) => secret !== FORK_EXPO_SECRET),
+        [],
+        `${file} ${name} runs fork code with a secret other than ${FORK_EXPO_SECRET}`,
+      );
+      assert.doesNotMatch(block, /^ +secrets: inherit$/m, `${file} ${name} inherits secrets`);
+      if (!secrets.has(FORK_EXPO_SECRET)) continue;
+      // Job-level, so no step, script or action of the PR runs EAS against the shared project.
+      const jobEnv = /^ {4}env:\n((?: {6}.+\n)+)/m.exec(block)?.[1] ?? "";
+      assert.match(
+        jobEnv,
+        /^ {6}AHRENA_CODE_EAS_PROJECT_ID: \$\{\{ vars\.EXPO_FORK_PREVIEW_PROJECT_ID \}\}$/m,
+        `${file} ${name} targets the fork preview project`,
+      );
+      assert.match(
+        jobEnv,
+        /^ {6}AHRENA_CODE_EAS_OWNER: \$\{\{ vars\.EXPO_FORK_PREVIEW_OWNER \}\}$/m,
+        `${file} ${name} targets the fork preview account`,
+      );
+    }
+  }
+  assert.ok(checked >= 3, "the fork preview's build jobs are checked");
+  assert.doesNotMatch(read("workflows/mobile-eas-preview-fork.yml"), /EXPO_PREVIEW_TOKEN/);
+});
+
+test("#833 the app config moves its EAS project, update URL and owner together, and keeps the shared project by default", () => {
+  const config = read("../apps/mobile/app.config.ts");
+  assert.match(config, /^const SHARED_EAS_PROJECT_ID = "d763fcb8-d37c-41ea-a773-b54a0ab4a454";$/m);
+  assert.match(
+    config,
+    /^const easProjectId =\n {2}brandEnvironmentValue\(repoEnv, "AHRENA_CODE_EAS_PROJECT_ID"\) \|\| SHARED_EAS_PROJECT_ID;$/m,
+  );
+  assert.match(config, /^ {4}url: `https:\/\/u\.expo\.dev\/\$\{easProjectId\}`,$/m);
+  assert.match(config, /^ {6}projectId: easProjectId,$/m);
+  assert.match(
+    config,
+    /^ {2}owner: brandEnvironmentValue\(repoEnv, "AHRENA_CODE_EAS_OWNER"\) \|\| "pingdotgg",$/m,
+  );
+  assert.equal(config.match(/d763fcb8-d37c-41ea-a773-b54a0ab4a454/g).length, 1);
+});
+
+test("#833 a fork preview reuses no client of the shared project, whose clients cannot load its updates", () => {
+  const { preview, comment } = forkPreview;
+  assert.doesNotMatch(preview, /mobile-(?:android|ios)-preview-build\/|accounts\/pingdotgg/);
+  assert.match(preview, /^ {6}project_id: \$\{\{ vars\.EXPO_FORK_PREVIEW_PROJECT_ID \}\}$/m);
+  assert.match(
+    comment,
+    /^ {10}AHRENA_CODE_EAS_PROJECT_ID: \$\{\{ needs\.preview\.outputs\.project_id \}\}$/m,
+  );
 });

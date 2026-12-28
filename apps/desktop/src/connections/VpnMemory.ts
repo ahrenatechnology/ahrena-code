@@ -10,6 +10,8 @@ import type { VpnStoredDocument } from "./VpnProfileStore.ts";
 /** The running session: at most one, because the helper runs one engine at a time. */
 export interface VpnSessionRecord {
   readonly profileId: string;
+  /** Found already running, not started by `connect` in this run: it is never given a secret. */
+  readonly reattached: boolean;
   /** Tunnel addresses before the engine started, so the new one can be told apart. */
   readonly before: ReadonlySet<string>;
   /** A prompt that was answered; reset when the helper stops asking. */
@@ -36,6 +38,8 @@ export interface VpnMemory {
    * Cleared only when a stop gets `ok` or `not_running` from the helper. A refused `start` marks nothing.
    */
   engineMayRun: string | null;
+  /** A live engine found after a restart with no profile to show it on: any Connect or Disconnect stops it. */
+  strayEngine: boolean;
   helper: DesktopVpnHelperStatus;
   importRefusal: DesktopVpnImportRefusal | null;
   problem: DesktopVpnProblem | null;
@@ -48,6 +52,7 @@ export const makeMemory = (): VpnMemory => ({
   connections: new Map(),
   session: null,
   engineMayRun: null,
+  strayEngine: false,
   helper: "unknown",
   importRefusal: null,
   problem: null,

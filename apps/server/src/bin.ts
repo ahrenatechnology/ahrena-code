@@ -79,6 +79,9 @@ if (
     // Single executables host the launcher here; other builds run it with `node -e`.
     const { run } = await import("@effect/platform-node-shared/NodeChildProcessProxy");
     run();
+  } else if (process.argv[2] === "__agent-push-guard") {
+    const { runAgentPushGuard } = await import("./orchestration-v2/agentPushGuardCli.ts");
+    await runAgentPushGuard(process.argv[3] ?? "");
   } else {
     const { runCliCommand } = await loadCliMain();
     await runCliCommand();

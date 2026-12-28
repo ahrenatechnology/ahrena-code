@@ -1154,7 +1154,7 @@ const BUILT_IN_NAMES = [
   "build-frontend",
   "build-backend",
   "build-data",
-  "deliver-issue",
+  "develop-issue",
   "review-change",
 ];
 
@@ -1211,7 +1211,8 @@ it.effect("#656/AC-3 a built-in is neither saved over nor deleted", () =>
     const { fileSystem, at, runtime } = yield* setup({ builtIn: builtInWorkflows });
     yield* Effect.gen(function* () {
       const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
-      for (const name of BUILT_IN_NAMES) {
+      // The name a built-in had before is still its own.
+      for (const name of [...BUILT_IN_NAMES, "deliver-issue"]) {
         const saved = yield* definitions.save(`${name}.ts`, named(name));
         assert.isFalse(saved.changed, name);
         assert.include(saved.problems[0]?.message ?? "", "ships with the server");
@@ -1222,6 +1223,26 @@ it.effect("#656/AC-3 a built-in is neither saved over nor deleted", () =>
       assert.deepStrictEqual(
         (yield* definitions.read).builtIn?.map(({ name }) => name),
         BUILT_IN_NAMES,
+      );
+    }).pipe(Effect.provide(runtime), Effect.scoped);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("#704/AC-1 the screen is given the built-in develop-issue as Desenvolver issue", () =>
+  Effect.gen(function* () {
+    const { runtime } = yield* setup({ builtIn: builtInWorkflows });
+    yield* Effect.gen(function* () {
+      const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      const { builtIn } = yield* definitions.read;
+      assert.deepStrictEqual(
+        Object.fromEntries(builtIn?.map(({ name, label }) => [name, label]) ?? []),
+        {
+          "build-frontend": "Construir frontend",
+          "build-backend": "Construir backend",
+          "build-data": "Construir dados",
+          "develop-issue": "Desenvolver issue",
+          "review-change": "Revisar mudança",
+        },
       );
     }).pipe(Effect.provide(runtime), Effect.scoped);
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),

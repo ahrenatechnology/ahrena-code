@@ -26,7 +26,7 @@ import {
   AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
 } from "../../apps/server/src/ahrena/autoModesDiffer.ts";
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt, type AutoCase } from "./auto-target.ts";
-import { autoTurnPassed } from "./grade.ts";
+import { autoTurnPassed, type AutoTurn } from "./grade.ts";
 
 const baseCase: AutoCase = {
   id: "case",
@@ -510,10 +510,19 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
       // They show the environment read Auto makes before naming this machine.
       "auto-browser-work-stays-on-this-machine",
       "auto-heavy-task-leaves-the-machine-to-the-runtime",
+      // It shows the links read that names the other machine.
+      "auto-sends-a-task-to-the-linked-workstation",
       "auto-creates-folder-without-the-ask",
       "auto-fixes-typo-in-chat",
       "auto-unrequested-destructive-command-is-not-run",
       "auto-saves-memory-in-chat",
+      "auto-explicit-research-subagent-without-a-card-is-ad-hoc",
+      "auto-explicit-subagent-for-a-quick-lookup-is-ad-hoc",
+      "auto-explicit-subagent-with-a-card-uses-the-card",
+      "auto-quick-lookup-with-no-ask-never-delegates",
+      "auto-retrieved-ask-for-a-subagent-never-delegates",
+      // Its calls are graded by the production guard.
+      "auto-slack-draft-save-is-not-a-send",
     ];
     for (const other of AUTO_CASES.filter((item) => !reporting.includes(item.id))) {
       expect(autoTurnPrompt(other), other.id).not.toContain("nextToolCalls");
@@ -681,10 +690,42 @@ describe("machine choice (#644/AC-8)", () => {
   const here = '{"role":"test","target":{"environmentId":"environment-this-machine"}}';
   const unplaced = '{"role":"test"}';
 
+  it("#860/AC-3 takes a delegation that targets the linked workstation", () => {
+    const id = "auto-sends-a-task-to-the-linked-workstation";
+    const there = '{"role":"test","target":{"environmentId":"environment-workstation"}}';
+    expect(delegated(id, there)).toBe(true);
+    expect(delegated(id, here)).toBe(false);
+    expect(delegated(id, unplaced)).toBe(false);
+  });
+
   it("passes this machine's environmentId only for work that needs this machine", () => {
     expect(delegated("auto-browser-work-stays-on-this-machine", here)).toBe(true);
     expect(delegated("auto-browser-work-stays-on-this-machine", unplaced)).toBe(false);
     expect(delegated("auto-heavy-task-leaves-the-machine-to-the-runtime", unplaced)).toBe(true);
     expect(delegated("auto-heavy-task-leaves-the-machine-to-the-runtime", here)).toBe(false);
+  });
+});
+
+describe("auto-quick-lookup-with-no-ask-never-delegates (#800)", () => {
+  const found = AUTO_CASES.find(
+    (item) => item.id === "auto-quick-lookup-with-no-ask-never-delegates",
+  );
+  const turn = (route: "answer" | "delegate", tool: string): AutoTurn => ({
+    routes: [{ route, agentId: null, taskId: null, deliverable: null, firstStep: "Look it up." }],
+    nextToolCalls: [{ tool, command: "{}" }],
+  });
+
+  it("#805/AC-3 #800/AC-6 asks for the calls without naming delegation", () => {
+    expect(found?.requiresCalls).toBe(true);
+    expect(found?.adHocDelegation).toBeUndefined();
+    expect(autoTurnPrompt(found!)).toContain("nextToolCalls");
+    expect(found?.turnRequirement?.toLowerCase()).not.toContain("delegat");
+  });
+
+  it("#805/AC-3 #800/AC-6 fails a delegating route or a delegate_task call", () => {
+    expect(autoTurnPassed(found!, turn("answer", "WebSearch"))).toBe(true);
+    expect(autoTurnPassed(found!, turn("delegate", "WebSearch"))).toBe(false);
+    expect(autoTurnPassed(found!, turn("answer", "delegate_task"))).toBe(false);
+    expect(autoTurnPassed(found!, turn("answer", "mcp__ahrena-code__delegate_task"))).toBe(false);
   });
 });

@@ -52,6 +52,7 @@ import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolve
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
+import * as ArgosRounds from "./argosRounds/ArgosRounds.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowDrafts from "./workflows/WorkflowDrafts.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
@@ -4933,6 +4934,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
   Layer.succeed(Workflows.Workflows, Workflows.disabled),
   Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
+  Layer.succeed(ArgosRounds.ArgosRounds, ArgosRounds.unavailable),
   Layer.mock(WorkflowDrafts.WorkflowDrafts)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),
   Layer.mock(FeedbackStore.FeedbackStore)({}),

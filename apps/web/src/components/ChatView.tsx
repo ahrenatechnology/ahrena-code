@@ -46,6 +46,9 @@ import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
+import { formatDayAwareTimestamp } from "../timestampFormat";
+import { useThreadInUseRetry } from "./chat/useThreadInUseRetry";
+import { deriveThreadInUse, isThreadInUse } from "@t3tools/client-runtime/state/thread-in-use";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
@@ -332,6 +335,7 @@ import { chatGitStatusAtom, NO_CHAT_GIT_STATUS_ATOM, vcsEnvironment } from "../s
 import {
   type EnvironmentPresentation,
   useEnvironment,
+  useEnvironmentHttpBaseUrl,
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
   usePrimaryEnvironment,
@@ -482,6 +486,7 @@ import {
   type EnvironmentUnavailableState,
   useSystemComposerBanners,
 } from "./chat/useSystemComposerBanners";
+import { useThreadReconnect } from "./chat/useThreadReconnect";
 import { useDraftHeroLayoutTransition } from "./chat/useDraftHeroLayoutTransition";
 import { useLocalDispatchState } from "./chat/useLocalDispatchState";
 import { draftFanoutSelectionsAtom, draftSendState } from "./chat/chatViewSend";
@@ -1273,6 +1278,14 @@ export default function ChatView(props: ChatViewProps) {
   const [, setThreadErrorBannerDismissTick] = useState(0);
   const threadErrorIsServerRuntimeError =
     localServerError === null && visibleThreadError === serverRuntime?.lastError;
+  const threadInUse =
+    serverProjection !== null && threadErrorIsServerRuntimeError
+      ? deriveThreadInUse(serverProjection, serverRuntime, canOperateThread)
+      : null;
+  const retryThreadInUse = useThreadInUseRetry(
+    serverThread ?? undefined,
+    threadInUse?.retry ?? null,
+  );
   const defaultRuntimeMode = resolveProjectSettings(settings, activeThread?.projectId ?? null)
     .settings.defaultRuntimeMode;
   const runtimeMode =
@@ -1703,6 +1716,18 @@ export default function ChatView(props: ChatViewProps) {
     hasMultipleRegisteredEnvironments: environments.length > 1,
     automaticEnvironment,
     autoUpdateEnvironments,
+  });
+  const serverThreadReconnectEnvironmentId = serverThread?.environmentId ?? null;
+  const serverThreadReconnectHttpBaseUrl = useEnvironmentHttpBaseUrl(
+    serverThreadReconnectEnvironmentId,
+  );
+  const threadReconnectItems = useThreadReconnect({
+    environmentId: serverThreadReconnectEnvironmentId,
+    threadId: serverThread?.id ?? null,
+    rows: serverVisibleTurnItems,
+    httpBaseUrl: serverThreadReconnectHttpBaseUrl,
+    runtimeMode,
+    canOperate: canOperateThread,
   });
   const providerInstanceEntries = providerInstanceEntriesFor(
     providerStatuses,
@@ -3086,6 +3111,7 @@ export default function ChatView(props: ChatViewProps) {
     !nativeResumeCompactionDismissed &&
     !compactDisabled &&
     !hasHeldQueuedRuns &&
+    !isThreadInUse(serverRuntime) &&
     multipleModelSelections === null
       ? resumeCompactionAvailableAtMs({
           provider: selectedProvider,
@@ -3258,6 +3284,7 @@ export default function ChatView(props: ChatViewProps) {
         ...freshSessionItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
+        ...threadReconnectItems,
         ...handoffItems,
       ];
     }
@@ -3271,6 +3298,7 @@ export default function ChatView(props: ChatViewProps) {
       ...freshSessionItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
+      ...threadReconnectItems,
       ...handoffItems,
       branchMismatchBannerItem(
         {
@@ -4254,6 +4282,23 @@ export default function ChatView(props: ChatViewProps) {
                 threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null
               }
               threadErrorBannerKey={threadErrorBannerKey}
+              threadInUse={
+                threadInUse === null
+                  ? null
+                  : {
+                      holder: threadInUse.holder,
+                      since: threadInUse.holder?.since
+                        ? formatDayAwareTimestamp(
+                            threadInUse.holder.since,
+                            timestampFormat,
+                            undefined,
+                            undefined,
+                            messages,
+                          )
+                        : null,
+                      onRetry: retryThreadInUse,
+                    }
+              }
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />

@@ -55,6 +55,31 @@ export function createReadAloudWarmup(
   };
 }
 
+export type AssistantReply = {
+  readonly id: string;
+  readonly text: string;
+  readonly streaming: boolean;
+};
+
+/** The reply that finished between two views of a thread's assistant replies, oldest first. */
+export function newlyFinishedReply(
+  previous: ReadonlyArray<AssistantReply> | null,
+  current: ReadonlyArray<AssistantReply>,
+): AssistantReply | null {
+  if (!previous) return null;
+  const unfinished = (reply: AssistantReply) => reply.streaming || !reply.text.trim();
+  // An unseen reply ahead of a seen one is earlier history loading, not a new reply.
+  let followedBySeen = false;
+  for (let index = current.length - 1; index >= 0; index--) {
+    const reply = current[index]!;
+    const seen = previous.findLast((candidate) => candidate.id === reply.id);
+    if (unfinished(reply)) followedBySeen ||= seen !== undefined;
+    else if (seen) return unfinished(seen) ? reply : null;
+    else return followedBySeen ? null : reply;
+  }
+  return null;
+}
+
 /** A word as UTF-16 offsets in the text a playback speaks. */
 export type SpokenWord = { readonly start: number; readonly end: number };
 

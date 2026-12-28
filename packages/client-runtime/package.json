@@ -168,6 +168,14 @@
       "types": "./src/linkRequest.ts",
       "default": "./src/linkRequest.ts"
     },
+    "./provider-auth-method-label": {
+      "types": "./src/providerAuthMethodLabel.ts",
+      "default": "./src/providerAuthMethodLabel.ts"
+    },
+    "./provider-sign-in-recovery": {
+      "types": "./src/providerSignInRecovery.ts",
+      "default": "./src/providerSignInRecovery.ts"
+    },
     "./scheduled-task-destination": {
       "types": "./src/scheduledTaskDestination.ts",
       "default": "./src/scheduledTaskDestination.ts"
@@ -247,6 +255,10 @@
     "./rpc": {
       "types": "./src/rpc/index.ts",
       "default": "./src/rpc/index.ts"
+    },
+    "./state/thread-in-use": {
+      "types": "./src/state/threadInUse.ts",
+      "default": "./src/state/threadInUse.ts"
     },
     "./state/resume-thread": {
       "types": "./src/state/resumeThread.ts",

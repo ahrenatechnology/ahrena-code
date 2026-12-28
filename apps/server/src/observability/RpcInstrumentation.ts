@@ -144,6 +144,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.workflowsDraftDefinition]: "workflows",
   [WS_METHODS.workflowsDeleteDefinition]: "workflows",
   [WS_METHODS.workflowsGraph]: "workflows",
+  [WS_METHODS.argosRoundsReset]: "workflows",
   [WS_METHODS.scheduledTasksSubscribe]: "scheduledTasks",
   [WS_METHODS.agentActionsList]: "agentActions",
   [WS_METHODS.agentActionsApply]: "agentActions",

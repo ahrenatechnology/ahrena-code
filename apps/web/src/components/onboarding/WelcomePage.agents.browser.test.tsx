@@ -523,6 +523,29 @@ it("offers the server's other sign-in methods and a terminal, and restarts with 
   expect(state.startProviderAuth.mock.calls[1]![0].input.methodId).toBe("console");
 });
 
+it("#827/AC-1 words the other sign-in methods itself, instead of the server's names", async () => {
+  setup([agent("claudeAgent", "Claude Code", signedOut), agent("codex", "Codex")]);
+  signInsStartWith({
+    claudeAgent: {
+      ...claudeBrowser(true),
+      methods: [
+        { id: "claudeai", name: "Server plan phrase", description: null, type: "agent" },
+        { id: "sso", name: "Server SSO phrase", description: null, type: "agent" },
+        { id: "custom", name: "Company login", description: null, type: "agent" },
+      ],
+    },
+  });
+  await using _screen = await mountWelcome();
+
+  await click("Set up Claude Code");
+  await vi.waitFor(() => expect(pageText()).toContain("Sign in at claude.ai"));
+  await click("Other ways to sign in");
+
+  button("Single sign-on");
+  button("Company login");
+  expect(pageText()).not.toContain("Server SSO phrase");
+});
+
 it("stops a sign-in that was still starting when setup is cancelled", async () => {
   setup([agent("claudeAgent", "Claude Code", signedOut), agent("codex", "Codex")]);
   const started = Promise.withResolvers<unknown>();

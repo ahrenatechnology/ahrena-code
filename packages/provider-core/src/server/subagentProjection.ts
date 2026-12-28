@@ -135,18 +135,27 @@ export function makeSubagentChildThread(input: {
   readonly now: DateTime.Utc;
   readonly createdBy: OrchestrationV2Actor;
   readonly creationSource: OrchestrationV2CreationSource;
+  /**
+   * The role the child runs as, never the parent's by default. Storage writes an absent one as null,
+   * so an ad hoc child is told apart by `noCanonicalFit`, not by null.
+   */
+  readonly agentSelection?: OrchestrationV2AppThread["agentSelection"];
 }): OrchestrationV2AppThread {
   // The remote parent delegated the parent thread, not its subagents.
   // Nor does a subagent take part in its parent's move, or join its group.
   const {
     delegatedFrom: _delegatedFrom,
     taskRole: _taskRole,
+    roleMode: _roleMode,
+    authorizedByMessageId: _authorizedByMessageId,
     handoff: _handoff,
     group: _group,
+    agentSelection: _agentSelection,
     ...inherited
   } = input.parentThread;
   return {
     ...inherited,
+    ...(input.agentSelection === undefined ? {} : { agentSelection: input.agentSelection }),
     createdBy: input.createdBy,
     creationSource: input.creationSource,
     id: input.childThreadId,

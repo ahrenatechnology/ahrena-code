@@ -3,6 +3,7 @@ import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 import {
   CommandId,
   AHRENA_AUTO_ID,
+  isRoundModeThread,
   COMPATIBLE_FRAMEWORK_REVISIONS,
   ProviderDriverKind,
   type RunId,
@@ -27,7 +28,6 @@ import {
   type OrchestratorMcpCreateThreadsInput,
   type OrchestratorMcpCreateThreadsResult,
   type OrchestratorMcpCreatedThread,
-  type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegateTaskResult,
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
@@ -118,6 +118,7 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
@@ -174,11 +175,19 @@ import {
   readableDelegatedTaskId,
   threadNotFound,
   validateThreadWaitTimeoutMs,
+  unavailable,
 } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import { resolveDelegation } from "../ahrena/adHocDelegation.ts";
+import {
+  guardSelfDelegation,
+  rolesOfThread,
+  roundChildren,
+} from "../orchestration-v2/selfDelegation.ts";
+import { autoTally } from "../ahrena/autoOutcome.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -232,7 +241,7 @@ export interface OrchestratorMcpServiceShape {
   ) => Effect.Effect<OrchestratorMcpCapabilitiesResult, OrchestratorMcpFailure>;
   readonly delegateTask: (
     scope: McpInvocationScope,
-    input: OrchestratorMcpDelegateTaskInput,
+    input: RemoteDelegation.DelegateTaskInput,
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
   readonly taskStatus: (
     scope: McpInvocationScope,
@@ -1610,6 +1619,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
@@ -1622,6 +1632,28 @@ const make = Effect.gen(function* () {
   // A task in a linked environment is counted against Auto's handoff limit only after it has
   // launched there, so one thread's Auto delegations take turns from the check to the record.
   const autoHandoffLocks = yield* KeyedLock.make<ThreadId>();
+
+  // A competence names work done in one project, so only that project's own thread reads it:
+  // not a client with no thread, and not a thread a peer link started.
+  const repeatedAdHocCompetences = (
+    caller: OrchestrationV2ThreadProjection["thread"] | undefined,
+  ) =>
+    caller === undefined || caller.linkOrigin !== undefined
+      ? Effect.succeed([])
+      : projectionStore.listRepeatedAdHocCompetences(caller.projectId).pipe(
+          Effect.map((repeated) =>
+            repeated.map(({ competence, count, lastUsedAt }) => ({
+              competence,
+              uses: count,
+              lastUsedAt: DateTime.formatIso(lastUsedAt),
+            })),
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning("orchestrator_capabilities left out the ad hoc competences.", {
+              errorTag: error._tag,
+            }).pipe(Effect.as([])),
+          ),
+        );
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -2440,9 +2472,10 @@ const make = Effect.gen(function* () {
     let coordinationOutcome: OrchestratorMcpDelegateTaskResult["coordinationOutcome"];
     if (
       parentRecords.thread.agentSelection?.id === AHRENA_AUTO_ID &&
-      parentRecords.thread.autoState &&
-      childControls.thread.agentSelection &&
-      childControls.thread.agentSelection.id !== AHRENA_AUTO_ID
+      autoTally(parentRecords.thread) &&
+      (childControls.thread.agentSelection
+        ? childControls.thread.agentSelection.id !== AHRENA_AUTO_ID
+        : task.noCanonicalFit !== undefined)
     ) {
       const autoParent = yield* loadCallerRecords(scope.thread.threadId, ["runs"]);
       const observingRun = ThreadManagementService.latestActiveRun({
@@ -3366,6 +3399,7 @@ const make = Effect.gen(function* () {
         cwd,
       );
       const inherited = parent?.thread.modelSelection;
+      const adHocCompetences = yield* repeatedAdHocCompetences(parent?.thread);
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       return {
@@ -3428,6 +3462,7 @@ const make = Effect.gen(function* () {
             constraints: [...constraints],
           };
         }),
+        ...(adHocCompetences.length === 0 ? {} : { adHocCompetences }),
         features: {
           appOwnedSubagents: true,
           asyncPolling: true,
@@ -3438,6 +3473,7 @@ const make = Effect.gen(function* () {
           scheduledTasks: true,
           maxBatchThreads: 20,
           canonicalRoleRevisions: COMPATIBLE_FRAMEWORK_REVISIONS,
+          recordsSelfDelegationOrder: true,
         },
       };
     }),
@@ -3466,11 +3502,12 @@ const make = Effect.gen(function* () {
           "Ahrena Auto may only pick the machine and project (target.environmentId and target.projectId). Omit the other target fields.",
         );
       }
-      if (auto && (!input.agentSelection || !input.handoff)) {
-        return yield* failure(
-          "invalid_request",
-          "Ahrena Auto requires agentSelection and handoff.",
-        );
+      const delegationChoice = resolveDelegation({ ...input, auto });
+      if (delegationChoice.kind === "refused") {
+        return yield* failure("invalid_request", delegationChoice.reason);
+      }
+      if (auto && !input.handoff) {
+        return yield* failure("invalid_request", "Ahrena Auto requires a handoff.");
       }
       const placement =
         input.target === undefined && isHeavyTaskRole(input.role)
@@ -3480,8 +3517,11 @@ const make = Effect.gen(function* () {
               fallback: undefined,
             };
       const { environmentId } = placement;
+      // A round parent's remote calls for one issue wait on each other, as Auto's do.
       const holdingHandoff = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        auto ? autoHandoffLocks.withLock(scope.thread.threadId, effect) : effect;
+        auto || isRoundModeThread(parent.thread)
+          ? autoHandoffLocks.withLock(scope.thread.threadId, effect)
+          : effect;
       if (environmentId !== undefined) {
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const delegation = remoteDelegation.delegate(scope, {
@@ -3547,6 +3587,33 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      // The orchestrator holds the same guard; asking here answers before any checkout work.
+      if (!isRetryOfAcceptedDelegation) {
+        const decision = yield* guardSelfDelegation({
+          caller: parent.thread,
+          target: input.agentSelection ?? parent.thread.agentSelection,
+          task: input.task,
+          inheritedRoles: rolesOfThread(parent.thread.id, {
+            findThread: threadManagement.getThreadShell,
+            getThreadRecords: threadManagement.getThreadRecords,
+          }).pipe(Effect.mapError(unavailable)),
+          turnMessage: ThreadManagementService.latestActiveRun(parent)
+            ? loadThreadRecords(parent.thread.id, ["messages"], {
+                messageIds: [parentRun.userMessageId],
+              }).pipe(Effect.map((records) => records.messages[0]))
+            : Effect.undefined,
+          roundChildren: loadThreadRecords(parent.thread.id, ["subagents"]).pipe(
+            Effect.flatMap((records) =>
+              roundChildren({
+                tasks: records.subagents,
+                findThread: (threadId) =>
+                  loadThreadRecords(threadId, []).pipe(Effect.map(({ thread }) => thread)),
+              }),
+            ),
+          ),
+        });
+        if (!decision.allowed) return yield* failure("invalid_request", decision.reason);
+      }
       const target = yield* resolveTargetRechecking({
         parent,
         target: auto ? undefined : input.target,
@@ -3687,6 +3754,7 @@ const make = Effect.gen(function* () {
               ...(input.role === undefined ? {} : { role: input.role }),
               ...(input.lane ? { lane: input.lane } : {}),
               ...(input.agentSelection ? { agentSelection: input.agentSelection } : {}),
+              ...(auto && input.noCanonicalFit ? { noCanonicalFit: input.noCanonicalFit } : {}),
               ...(input.handoff ? { handoff: input.handoff } : {}),
               ...(placement.fallback === undefined ? {} : { fallback: placement.fallback }),
               title,
@@ -4750,4 +4818,5 @@ export const layer: Layer.Layer<
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
+  | ProjectionStore.ProjectionStoreV2
 > = Layer.effect(OrchestratorMcpService, make);

@@ -1,15 +1,23 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { FRAMEWORK_REVISION } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
+import { ArgosRoundStore } from "../../argosRounds/ArgosRoundStore.ts";
+import { inMemoryRoundStore } from "../../argosRounds/ArgosRoundStore.testkit.ts";
+import * as ArgosRounds from "../../argosRounds/ArgosRounds.ts";
 import WorkflowsMigration from "../../persistence/Migrations/110_Workflows.ts";
 import WorkflowSkippedRunsMigration from "../../persistence/Migrations/113_WorkflowSkippedRuns.ts";
 import WorkflowRunTagsMigration from "../../persistence/Migrations/115_WorkflowRunTags.ts";
@@ -25,6 +33,7 @@ import { WorkflowAgents } from "../WorkflowAgents.ts";
 import * as WorkflowEngine from "../WorkflowEngine.ts";
 import { unavailable, WorkflowForge } from "../WorkflowForge.ts";
 import * as Workflows from "../Workflows.ts";
+import { compareVersions } from "./changeVersions.ts";
 import { builtInWorkflows } from "./definitions.ts";
 
 const sha = (commit: number) => commit.toString(16).padStart(40, "0");
@@ -49,15 +58,23 @@ interface Turn {
   readonly commit: number;
 }
 
+const changed = {
+  repository: "me/app",
+  branch: "feat/7",
+  worktreePath: "/tmp/w",
+  baseSha: sha(0),
+  writable: true,
+};
+
 /** A capable agent for every step: it commits on a build and a fix, and reports the head it sees. */
 const capable = ({ step, commit }: Turn): Schema.Json => {
   const headSha = sha(commit);
   if (step === "scope") return { worktreePath: "/tmp/w", context: "Given a user" };
   if (step === "issue") return { url: issue(9), title: "Exportar pedidos" };
   if (step === "issues") return { issues: [issue(1), issue(2)] };
-  if (step.endsWith("/persistence")) return { applies: true, design: "append-only" };
   if (/\/(build|fix\/\d)$/.test(step)) {
-    return { branch: `feat/${step.split("/")[0]}`, headSha, summary: "feito" };
+    const branch = `feat/${step.split("/")[0]}`;
+    return { repository: "me/app", branch, headSha, summary: "feito" };
   }
   if (step.includes("/check/")) return { command: "make check", exitCode: 0, headSha };
   if (step.endsWith("/restack")) return { restacked: true, headSha, reason: "" };
@@ -73,7 +90,7 @@ const capable = ({ step, commit }: Turn): Schema.Json => {
     };
   }
   if (step.startsWith("change/")) {
-    return { worktreePath: "/tmp/w", baseSha: sha(0), headSha, writable: true };
+    return { ...changed, headSha };
   }
   if (step.startsWith("publish/")) return { headSha };
   if (step.startsWith("fix/")) return { headSha, pushed: true };
@@ -122,6 +139,16 @@ const play = Effect.fnUntraced(function* (
     readonly answers?: Answers;
     /** The CI the forge lists, beside the verdict status; `none` for no CI at all. */
     readonly checks?: (steps: ReadonlyArray<string>) => "success" | "failure" | "none";
+    /** The budget's rows, shared by the runs given the same one. */
+    readonly rounds?: ArgosRoundStore["Service"];
+    /** The budget itself, for a test that asks it what it still holds after the run. */
+    readonly budget?: ArgosRounds.ArgosRounds["Service"];
+    /** Steps whose agent turn ends in failure. */
+    readonly fails?: (step: string) => boolean;
+    /** What else happens while a step's agent is at work. */
+    readonly during?: (step: string) => Effect.Effect<void>;
+    /** The run is cancelled once this step's agent is at work, which never ends by itself. */
+    readonly cancelAt?: string;
   } = {},
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -145,27 +172,40 @@ const play = Effect.fnUntraced(function* (
   /** Every agent step and answered question, in the order they came. */
   const steps: Array<string> = [];
   const prompts = new Map<string, string>();
+  /** The framework agent each step's thread was launched with. */
+  const launched = new Map<string, unknown>();
   const outputs = new Map<string, Schema.Json>();
   let commit = 0;
+  const atWork = yield* Deferred.make<void>();
+  const stepOf = new Map<string, string>();
   const agents = WorkflowAgents.of({
     start: (turn) =>
       Effect.sync(() => {
         const { step } = turn.origin;
+        stepOf.set(turn.key, step);
         if (!outputs.has(turn.key)) {
           steps.push(step);
           prompts.set(step, turn.prompt);
+          if (turn.launch?.agent !== undefined) launched.set(step, turn.launch.agent);
           if (/(\/build|fix\/\d|\/restack)$/.test(step)) commit++;
           outputs.set(turn.key, options.says?.({ step, commit }) ?? capable({ step, commit }));
         }
         return { threadId: turn.thread ?? turn.key, turnId: turn.key };
       }),
     result: (turn) =>
-      Effect.sync(() => ({
-        ending: "completed" as const,
-        detail: "",
-        reply: "",
-        output: outputs.get(turn.turnId) ?? null,
-      })),
+      Effect.suspend(() => {
+        const step = stepOf.get(turn.turnId) ?? "";
+        const during = options.during?.(step) ?? Effect.void;
+        const ended = {
+          ending: options.fails?.(step) ? ("failed" as const) : ("completed" as const),
+          detail: "",
+          reply: "",
+          output: outputs.get(turn.turnId) ?? null,
+        };
+        return step === options.cancelAt
+          ? Effect.andThen(Deferred.succeed(atWork, undefined), Effect.never)
+          : Effect.as(during, ended);
+      }),
     interrupt: () => Effect.succeed("ended" as const),
   });
   const forge = WorkflowForge.of({
@@ -197,6 +237,13 @@ const play = Effect.fnUntraced(function* (
   const engine = WorkflowEngine.layer(builtInWorkflows).pipe(
     Layer.provide(Layer.succeed(WorkflowAgents, agents)),
     Layer.provide(Layer.succeed(WorkflowForge, forge)),
+    Layer.provide(
+      options.budget === undefined
+        ? ArgosRounds.layer.pipe(
+            Layer.provide(Layer.succeed(ArgosRoundStore, options.rounds ?? inMemoryRoundStore())),
+          )
+        : Layer.succeed(ArgosRounds.ArgosRounds, options.budget),
+    ),
     Layer.provide(database),
     Layer.provide(NodeCrypto.layer),
   );
@@ -204,6 +251,10 @@ const play = Effect.fnUntraced(function* (
     const workflows = yield* Workflows.Workflows;
     const { runId } = yield* workflows.start(workflow, input, { idempotencyKey: "one" });
     const answered = new Set<string>();
+    if (options.cancelAt !== undefined) {
+      yield* Deferred.await(atWork);
+      yield* workflows.cancel(runId);
+    }
     while (true) {
       const run = yield* workflows.waitFor(
         runId,
@@ -217,8 +268,8 @@ const play = Effect.fnUntraced(function* (
             !answered.has(now.detail)),
       );
       if (run.endedAt !== null || run.status === "paused" || run.detail === null) {
-        assertDrawn(workflow, (yield* workflows.get(runId)).steps);
-        return { run, steps, prompts };
+        assertDrawn(run.workflow, (yield* workflows.get(runId)).steps);
+        return { run, steps, prompts, launched };
       }
       const name = run.detail;
       const answer = answers[name];
@@ -276,7 +327,6 @@ flow("#605/AC-1 build-backend runs the layers asked for in the framework's order
     assert.deepStrictEqual(steps, [
       "scope",
       ...clean("1-domain"),
-      "2-oltp/persistence",
       ...clean("2-oltp"),
       ...clean("3-api"),
     ]);
@@ -300,7 +350,6 @@ flow("#605/AC-1 build-data runs the layers asked for in the framework's order", 
     assert.strictEqual(run.status, "completed", run.detail ?? "");
     assert.deepStrictEqual(steps, [
       "scope",
-      "1-schema/persistence",
       ...clean("1-schema"),
       ...clean("2-medallion"),
       ...clean("3-expectations"),
@@ -489,26 +538,32 @@ flow("#605/AC-3 a check, a review or a pull request of another commit approves n
   }),
 );
 
-const plan = (...planned: ReadonlyArray<string | null>) => ({
+const unit = (at: number, layers: ReadonlyArray<string>) => ({
+  title: `Unidade ${at}`,
+  scope: "orders",
+  layers,
+  candidates: layers.length === 0 ? ["domain", "typescript"] : [],
+  recommendation: layers.length === 0 ? "domain" : "",
+  verification: "os testes passam",
+  files: ["src/orders.ts"],
+});
+const plan = (...units: ReadonlyArray<ReturnType<typeof unit>>) => ({
   worktreePath: "/tmp/w",
   context: "the orders component",
-  layers: planned.map((layer, at) => ({
-    title: `Camada ${at + 1}`,
-    scope: "orders",
-    layer,
-    candidates: layer === null ? ["domain", "typescript"] : [],
-    recommendation: layer === null ? "domain" : "",
-  })),
+  units,
 });
+/** A plan of one-layer units; `null` is one the route table does not decide. */
 const planned =
   (...names: ReadonlyArray<string | null>) =>
   ({ step }: Turn) =>
-    step === "plan" ? plan(...names) : undefined;
+    step === "plan"
+      ? plan(...names.map((name, at) => unit(at + 1, name === null ? [] : [name])))
+      : undefined;
 
-flow("#657/AC-1 deliver-issue lands an approved, green stack bottom first with no merge ask", () =>
+flow("#657/AC-1 develop-issue lands an approved, green stack bottom first with no merge ask", () =>
   Effect.gen(function* () {
     const { run, steps } = yield* play(
-      "deliver-issue",
+      "develop-issue",
       { project: "app", request: "exportar pedidos" },
       {
         // The plan names the API below the domain, which the framework's order puts right.
@@ -534,10 +589,10 @@ flow("#657/AC-1 deliver-issue lands an approved, green stack bottom first with n
   }),
 );
 
-flow("#605/AC-1 deliver-issue asks for no plan approval when one layer answers the issue", () =>
+flow("#605/AC-1 develop-issue asks for no plan approval when one layer answers the issue", () =>
   Effect.gen(function* () {
     const { run, steps } = yield* play(
-      "deliver-issue",
+      "develop-issue",
       { project: "app", request: issue(9) },
       { says: planned("typescript") },
     );
@@ -547,12 +602,12 @@ flow("#605/AC-1 deliver-issue asks for no plan approval when one layer answers t
 );
 
 flow(
-  "#657/AC-3 deliver-issue builds nothing unconfirmed and merges nothing that is not green",
+  "#657/AC-3 develop-issue builds nothing unconfirmed and merges nothing that is not green",
   () =>
     Effect.gen(function* () {
       const input = { project: "app", request: "exportar pedidos" };
       const says = planned("domain", "api");
-      const unplanned = yield* play("deliver-issue", input, {
+      const unplanned = yield* play("develop-issue", input, {
         says,
         answers: { "plan-approval": "withdraw" },
       });
@@ -563,14 +618,14 @@ flow(
         ["failure", "os checks não passaram"],
         ["none", "nenhum check rodou"],
       ] as const) {
-        const gated = yield* play("deliver-issue", input, { says, answers, checks: () => ci });
+        const gated = yield* play("develop-issue", input, { says, answers, checks: () => ci });
         assert.strictEqual(gated.run.status, "stopped", ci);
         assert.include(gated.run.detail ?? "", why);
         assert.strictEqual(opened(gated.steps).length, 2);
         assert.notInclude(gated.steps, "land/1");
       }
       // A merge that did not go in, on a conflict or a moved head, holds the rest.
-      const conflicted = yield* play("deliver-issue", input, {
+      const conflicted = yield* play("develop-issue", input, {
         says: (turn) =>
           turn.step === "land/1"
             ? { merged: false, headSha: sha(1), reason: "conflito com a base" }
@@ -637,7 +692,7 @@ const deliver = { project: "app", request: "exportar pedidos" };
 
 flow("#657/AC-1 an opened layer has its approval published before it is merged", () =>
   Effect.gen(function* () {
-    const { steps, prompts } = yield* play("deliver-issue", deliver, {
+    const { steps, prompts } = yield* play("develop-issue", deliver, {
       says: planned("typescript"),
     });
     assert.deepStrictEqual(
@@ -651,7 +706,7 @@ flow("#657/AC-1 an opened layer has its approval published before it is merged",
     assert.include(brief, "The verdict is decided: approve");
     assert.include(brief, sha(1));
     assert.include(brief, "do not land it");
-    const moved = yield* play("deliver-issue", deliver, {
+    const moved = yield* play("develop-issue", deliver, {
       says: (turn) =>
         turn.step === "1-typescript/publish" ? { headSha: sha(99) } : planned("typescript")(turn),
     });
@@ -663,7 +718,7 @@ flow("#657/AC-1 an opened layer has its approval published before it is merged",
 flow("#657/AC-2 a restacked layer is checked and reviewed again, then merges with no ask", () =>
   Effect.gen(function* () {
     const says = planned("domain", "api");
-    const landed = yield* play("deliver-issue", deliver, { says, answers: landing });
+    const landed = yield* play("develop-issue", deliver, { says, answers: landing });
     assert.strictEqual(landed.run.status, "completed", landed.run.detail ?? "");
     assert.deepStrictEqual(
       landed.steps.filter((step) => step.startsWith("? ")),
@@ -692,7 +747,7 @@ flow("#657/AC-2 a restacked layer is checked and reviewed again, then merges wit
       ],
     ];
     for (const [at, reply] of stops) {
-      const stopped = yield* play("deliver-issue", deliver, {
+      const stopped = yield* play("develop-issue", deliver, {
         says: (turn) => (turn.step === at ? reply(turn) : says(turn)),
         answers: landing,
       });
@@ -704,7 +759,7 @@ flow("#657/AC-2 a restacked layer is checked and reviewed again, then merges wit
 
 flow("#605/AC-4 a retargeted layer with no CI run is not merged, whatever its verdict status", () =>
   Effect.gen(function* () {
-    const { run, steps } = yield* play("deliver-issue", deliver, {
+    const { run, steps } = yield* play("develop-issue", deliver, {
       says: planned("domain", "api"),
       answers: landing,
       checks: (ran) => (ran.includes("2-api/restack") ? "none" : "success"),
@@ -732,7 +787,7 @@ flow("#605/AC-3 a wireframe built alone may leave its end-to-end skeleton red", 
 
 flow("#605/AC-3 in a mixed stack the skeleton is green from the last frontend layer up", () =>
   Effect.gen(function* () {
-    const { prompts } = yield* play("deliver-issue", deliver, {
+    const { prompts } = yield* play("develop-issue", deliver, {
       says: (turn) =>
         turn.step === "issues"
           ? { issues: [1, 2, 3, 4].map(issue) }
@@ -754,7 +809,7 @@ flow("#605/AC-4 review-change runs nothing from an external fork's checkout", ()
     const fork = yield* play("review-change", pullRequest, {
       says: ({ step, commit }) => {
         if (step === "change/1") {
-          return { worktreePath: "/tmp/w", baseSha: sha(0), headSha: sha(commit), writable: false };
+          return { ...changed, headSha: sha(commit), writable: false };
         }
         return step.startsWith("review/1/lens/")
           ? { headSha: sha(commit), findings: [finding("blocking")] }
@@ -808,11 +863,11 @@ const tours: ReadonlyArray<
   ["build-backend", { project: "app", layers: layers("oltp") }, lensesSay("blocking", 3)],
   ["build-data", { project: "app", layers: layers("schema") }, lensesSay("unchecked", 1)],
   ["build-data", { project: "app", layers: layers("schema") }, lensesSay("blocking", 3)],
-  ["deliver-issue", deliver, planned("api", null)],
-  ["deliver-issue", deliver, planned("state")],
-  ["deliver-issue", deliver, planned("wireframe")],
-  ["deliver-issue", deliver, (turn) => planned("oltp")(turn) ?? lensesSay("unchecked", 1)(turn)],
-  ["deliver-issue", deliver, (turn) => planned("oltp")(turn) ?? lensesSay("blocking", 3)(turn)],
+  ["develop-issue", deliver, planned("api", null)],
+  ["develop-issue", deliver, planned("state")],
+  ["develop-issue", deliver, planned("wireframe")],
+  ["develop-issue", deliver, (turn) => planned("oltp")(turn) ?? lensesSay("unchecked", 1)(turn)],
+  ["develop-issue", deliver, (turn) => planned("oltp")(turn) ?? lensesSay("blocking", 3)(turn)],
   ["review-change", pullRequest, lensesSay("unchecked", 1)],
   ["review-change", pullRequest, lensesSay("blocking", 3)],
 ];
@@ -831,6 +886,12 @@ flow("#656/AC-2 every step a graph draws is one some run takes", () =>
       );
       yield* play(workflow, input, { says, answers });
     }
+    // Only a budget another path already drew on refuses a restacked commit.
+    yield* play("develop-issue", deliver, {
+      rounds: yield* reviewedElsewhere("feat/2-api", 91, 92),
+      says: planned("domain", "api"),
+      answers: { ...everyAnswer, "2-api/restack/escalation": { choice: "Descartar" } },
+    });
     for (const built of builtInWorkflows) {
       const drawn = (built.graph?.nodes ?? [])
         .filter((node) => node.kind !== "trigger" && node.kind !== "stop")
@@ -841,5 +902,518 @@ flow("#656/AC-2 every step a graph draws is one some run takes", () =>
       );
       assert.deepStrictEqual(missed, [], built.name);
     }
+  }),
+);
+
+const agentOf = (id: string) => ({ id, revision: FRAMEWORK_REVISION });
+const BACKEND_AGENT = "ahrena-engineering-backend:apollo";
+const agentsOfBuilds = (launched: ReadonlyMap<string, unknown>) =>
+  Object.fromEntries([...launched].filter(([step]) => step.endsWith("/build")));
+const approvals = { "1-wireframe/approval": { choice: "Aprovar" } };
+
+flow("#704/AC-2 each layer is built by the agent that owns it", () =>
+  Effect.gen(function* () {
+    const built = (workflow: string, ...names: ReadonlyArray<string>) =>
+      Effect.map(
+        play(workflow, { project: "app", layers: layers(...names) }, { answers: approvals }),
+        ({ launched }) => agentsOfBuilds(launched),
+      );
+    const iris = agentOf("ahrena-engineering-frontend:iris");
+    assert.deepStrictEqual(
+      yield* built("build-frontend", "wireframe", "components", "state", "contract"),
+      {
+        "1-wireframe/build": agentOf("ahrena-engineering-frontend:daedalus"),
+        "2-components/build": iris,
+        "3-state/build": iris,
+        "4-contract/build": iris,
+      },
+    );
+    const apollo = agentOf(BACKEND_AGENT);
+    assert.deepStrictEqual(yield* built("build-backend", "domain", "use-cases", "oltp", "api"), {
+      "1-domain/build": apollo,
+      "2-use-cases/build": apollo,
+      "3-oltp/build": agentOf("ahrena-engineering-database:chronos"),
+      "4-api/build": apollo,
+    });
+    const clio = agentOf("ahrena-engineering-data:clio");
+    assert.deepStrictEqual(
+      yield* built("build-data", "schema", "medallion", "expectations", "marts"),
+      {
+        "1-schema/build": clio,
+        "2-medallion/build": clio,
+        "3-expectations/build": clio,
+        "4-marts/build": clio,
+      },
+    );
+    for (const language of ["python", "typescript", "go", "rust"]) {
+      const { launched } = yield* play("develop-issue", deliver, { says: planned(language) });
+      assert.deepStrictEqual(launched.get(`1-${language}/build`), apollo, language);
+    }
+  }),
+);
+
+flow("#704/AC-5 a builder is launched as its agent and no brief casts a role", () =>
+  Effect.gen(function* () {
+    const { launched, prompts } = yield* play("review-change", pullRequest, {
+      says: lensesSay("blocking", 1),
+    });
+    assert.deepStrictEqual(launched.get("fix/1"), agentOf("ahrena-engineering-quality:erodos"));
+    const built = yield* play("develop-issue", deliver, { says: planned("domain") });
+    assert.deepStrictEqual(built.launched.get("1-domain/build"), agentOf(BACKEND_AGENT));
+    for (const prompt of [...prompts.values(), ...built.prompts.values()]) {
+      assert.notMatch(prompt, /\bact\s+as\b/i);
+    }
+  }),
+);
+
+const developed = (...units: ReadonlyArray<ReturnType<typeof unit>>) =>
+  play("develop-issue", deliver, {
+    says: ({ step }) =>
+      step === "plan"
+        ? plan(...units)
+        : step === "issues"
+          ? { issues: [1, 2].map(issue) }
+          : undefined,
+    answers: landing,
+  });
+
+flow("#704/AC-1 starting deliver-issue runs develop-issue", () =>
+  Effect.gen(function* () {
+    const old = yield* play("deliver-issue", deliver, { says: planned("typescript") });
+    const renamed = yield* play("develop-issue", deliver, { says: planned("typescript") });
+    assert.strictEqual(old.run.status, "completed", old.run.detail ?? "");
+    assert.strictEqual(old.run.workflow, "develop-issue");
+    assert.strictEqual(old.run.title, "Desenvolver #9: Exportar pedidos");
+    assert.deepStrictEqual(old.steps, renamed.steps);
+  }),
+);
+
+flow("#704/AC-3 a unit that mixes clades stops the run before anything is built", () =>
+  Effect.gen(function* () {
+    const { run, steps } = yield* developed(unit(1, ["domain"]), unit(2, ["api", "components"]));
+    assert.strictEqual(run.status, "stopped");
+    assert.include(run.detail ?? "", "Unidade 2");
+    assert.include(run.detail ?? "", "mistura clados: backend, frontend");
+    assert.deepStrictEqual(steps, ["issue", "plan"]);
+  }),
+);
+
+flow("#704/AC-3 a unit with no verification stops the run before anything is built", () =>
+  Effect.gen(function* () {
+    const { run, steps } = yield* developed({ ...unit(1, ["domain"]), verification: " " });
+    assert.strictEqual(run.status, "stopped");
+    assert.include(run.detail ?? "", "como verificar");
+    assert.deepStrictEqual(steps, ["issue", "plan"]);
+  }),
+);
+
+flow("#704/AC-3 a wireframe shares a unit with no other layer", () =>
+  Effect.gen(function* () {
+    const { run, steps } = yield* developed(unit(1, ["wireframe", "components"]));
+    assert.strictEqual(run.status, "stopped");
+    assert.include(run.detail ?? "", "wireframe");
+    assert.deepStrictEqual(steps, ["issue", "plan"]);
+  }),
+);
+
+flow("#704/AC-4 a unit is one build, briefed with the skills of its layers and files", () =>
+  Effect.gen(function* () {
+    const { run, prompts } = yield* developed({
+      ...unit(1, ["api", "domain"]),
+      files: ["src/a.ts", "src/b.py"],
+      verification: "o cenário de exportação passa",
+    });
+    assert.strictEqual(run.status, "completed", run.detail ?? "");
+    const brief = prompts.get("1-domain+api/build") ?? "";
+    for (const expected of [
+      "domain, api",
+      "`ahrena-engineering-backend:building-backend-inside-out`",
+      "`ahrena-engineering-typescript:writing-typescript`",
+      "`ahrena-engineering-python:writing-python`",
+      "o cenário de exportação passa",
+    ]) {
+      assert.include(brief, expected);
+    }
+    assert.notInclude(brief, "writing-go");
+  }),
+);
+
+/** A budget on which `heads` were already reviewed by another path, all with open findings. */
+const reviewedElsewhere = (branch: string, ...heads: ReadonlyArray<number>) => {
+  const store = inMemoryRoundStore();
+  const seeded = Effect.forEach(heads, (head, at) =>
+    store.saveRound(
+      { repository: "me/app", branch },
+      {
+        headSha: sha(head),
+        verdict: "request-changes",
+        findings: [{ ...finding("blocking"), severity: "blocking", line: head }],
+        source: "claude-code",
+        reviewedAt: `1969-12-31T00:00:0${at}.000Z`,
+      },
+    ),
+  );
+  return Effect.as(seeded, store);
+};
+
+flow("#704/AC-8 a fourth head is refused and escalated with the open findings", () =>
+  Effect.gen(function* () {
+    const layer = yield* play(
+      "build-backend",
+      { project: "app", layers: layers("domain") },
+      {
+        rounds: yield* reviewedElsewhere("feat/1-domain", 91, 92, 93),
+        answers: { "1-domain/escalation": { choice: "Replanejar" } },
+      },
+    );
+    assert.strictEqual(layer.run.status, "stopped");
+    assert.deepStrictEqual(layer.steps, [
+      "scope",
+      "1-domain/build",
+      "1-domain/check/1",
+      "? 1-domain/escalation",
+    ]);
+    const change = yield* play("review-change", pullRequest, {
+      rounds: yield* reviewedElsewhere("feat/7", 91, 92, 93),
+      answers: { escalation: { choice: "Descartar" } },
+    });
+    assert.strictEqual(change.run.status, "stopped");
+    assert.deepStrictEqual(change.steps, ["change/1", "? escalation"]);
+  }),
+);
+
+/** A budget with one round left on `feat/7`, which the run under test claims. */
+const lastRound = Effect.gen(function* () {
+  const store = yield* reviewedElsewhere("feat/7", 91, 92);
+  return yield* ArgosRounds.ArgosRounds.pipe(
+    Effect.provide(ArgosRounds.layer.pipe(Layer.provide(Layer.succeed(ArgosRoundStore, store)))),
+  );
+});
+const another = {
+  repository: "me/app",
+  branch: "feat/7",
+  headSha: sha(93),
+  source: "codex",
+};
+const inLens = "review/1/lens/ahrena-engineering-quality:reviewing-diffs";
+
+/** Another path gets the last round, and not because the run's claim had expired. */
+const assertRoundFree = Effect.fnUntraced(function* (budget: ArgosRounds.ArgosRounds["Service"]) {
+  assert.isBelow(yield* Clock.currentTimeMillis, 60 * 60 * 1000);
+  assert.deepStrictEqual(yield* budget.claim(another), { granted: true, round: 3 });
+});
+
+flow("#704/AC-8 a run cancelled after its claim gives the round back", () =>
+  Effect.gen(function* () {
+    const budget = yield* lastRound;
+    const { run, steps } = yield* play("review-change", pullRequest, { budget, cancelAt: inLens });
+    assert.strictEqual(run.status, "cancelled", run.detail ?? "");
+    assert.include(steps, inLens);
+    yield* assertRoundFree(budget);
+  }),
+);
+
+flow("#704/AC-8 a run that fails after its claim gives the round back", () =>
+  Effect.gen(function* () {
+    const budget = yield* lastRound;
+    const { run } = yield* play("review-change", pullRequest, {
+      budget,
+      fails: (step) => step === inLens,
+    });
+    assert.strictEqual(run.status, "paused", run.detail ?? "");
+    yield* assertRoundFree(budget);
+  }),
+);
+
+flow("#704/AC-8 a run waiting on its review keeps its round", () =>
+  Effect.gen(function* () {
+    const budget = yield* lastRound;
+    const whileWaiting: Array<boolean> = [];
+    const { run } = yield* play("review-change", pullRequest, {
+      budget,
+      during: (step) =>
+        step === inLens
+          ? budget.claim(another).pipe(
+              Effect.tap((grant) => Effect.sync(() => whileWaiting.push(grant.granted))),
+              Effect.orDie,
+            )
+          : Effect.void,
+    });
+    assert.strictEqual(run.status, "completed", run.detail ?? "");
+    assert.deepStrictEqual(whileWaiting, [false]);
+  }),
+);
+
+flow("#704/AC-8 a head already reviewed spends no second round", () =>
+  Effect.gen(function* () {
+    const rounds = yield* reviewedElsewhere("feat/7", 91, 92, 0);
+    const { run, steps, prompts } = yield* play("review-change", pullRequest, {
+      rounds,
+      answers: { escalation: { choice: "Descartar" } },
+    });
+    assert.strictEqual(run.status, "stopped", run.detail ?? "");
+    assert.deepStrictEqual(steps.slice(0, 2), ["change/1", "publish/1"]);
+    assert.include(prompts.get("publish/1") ?? "", "request-changes");
+    const record = yield* rounds.load({ repository: "me/app", branch: "feat/7" });
+    assert.strictEqual(record.rounds.length, 3);
+  }),
+);
+
+flow("#834/AC-3 review-change reuses the verdict of a head already judged and runs no lens", () =>
+  Effect.gen(function* () {
+    const rounds = inMemoryRoundStore();
+    yield* rounds.saveRound(
+      { repository: "me/app", branch: "feat/7" },
+      {
+        headSha: sha(0),
+        verdict: "approve",
+        findings: [],
+        source: "claude-code",
+        reviewedAt: "1969-12-31T00:00:00.000Z",
+      },
+    );
+    const { run, steps, prompts } = yield* play("review-change", pullRequest, { rounds });
+    assert.strictEqual(run.status, "completed", run.detail ?? "");
+    assert.deepStrictEqual(steps, ["change/1", "publish/1"]);
+    assert.include(prompts.get("publish/1") ?? "", "The verdict is decided: approve");
+    assert.deepStrictEqual(run.result, { verdict: "approve", headSha: sha(0), rounds: 1 });
+    const record = yield* rounds.load({ repository: "me/app", branch: "feat/7" });
+    assert.strictEqual(record.rounds.length, 1);
+  }),
+);
+
+/** A repository where one change was reviewed, then moved onto its base in several ways. */
+const versionsOfAChange = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ahrena-versions-" });
+  const identity = ["-c", "user.name=test", "-c", "user.email=test@localhost"];
+  const git = (...args: ReadonlyArray<string>) =>
+    Effect.map(
+      spawner.string(
+        ChildProcess.make("git", [...identity, "-c", "commit.gpgsign=false", ...args], {
+          cwd: directory,
+        }),
+      ),
+      (out) => out.trim(),
+    );
+  const write = (file: string, text: string) =>
+    fileSystem.writeFileString(path.join(directory, file), text);
+  const commit = Effect.fnUntraced(function* (message: string) {
+    yield* git("add", "-A");
+    yield* git("commit", "--quiet", "-m", message);
+    return yield* git("rev-parse", "HEAD");
+  });
+  yield* git("init", "--quiet", "-b", "main");
+  yield* write("a.ts", "one\n");
+  const base = yield* commit("base");
+  yield* git("checkout", "--quiet", "-b", "feat/7");
+  yield* write("a.ts", "one\ntwo\n");
+  const reviewed = yield* commit("add two");
+  // The base moves on a file the change does not touch.
+  yield* git("checkout", "--quiet", "main");
+  yield* write("c.ts", "c\n");
+  const moved = yield* commit("add c");
+  yield* git("checkout", "--quiet", "-b", "rebased", reviewed);
+  yield* git("rebase", "--quiet", "main");
+  const rebased = yield* git("rev-parse", "HEAD");
+  yield* git("checkout", "--quiet", "-b", "merged", reviewed);
+  yield* git("merge", "--quiet", "--no-edit", "main");
+  const merged = yield* git("rev-parse", "HEAD");
+  // The base moves on the change's own line, and the conflict is resolved with other code.
+  yield* git("checkout", "--quiet", "-b", "conflicting", base);
+  yield* write("a.ts", "ONE\n");
+  const conflicting = yield* commit("shout one");
+  yield* write("a.ts", "ONE\ntwo, resolved\n");
+  const resolved = yield* commit("add two");
+  // A binary file, which a text diff prints no hunk for, changes along with the move.
+  yield* git("checkout", "--quiet", "-b", "binary", base);
+  yield* write("tool.bin", "\u0000\u0001good");
+  const reviewedBinary = yield* commit("add a tool");
+  yield* git("checkout", "--quiet", "-b", "binary-swapped", moved);
+  yield* write("tool.bin", "\u0000\u0001EVIL!!");
+  const swappedBinary = yield* commit("add a tool");
+  // A submodule `.gitmodules` tells git to ignore, whose pointer alone moves with the base.
+  const point = Effect.fnUntraced(function* (at: string, message: string) {
+    yield* git("update-index", "--add", "--cacheinfo", `160000,${at},sub`);
+    yield* git("commit", "--quiet", "-m", message);
+    return yield* git("rev-parse", "HEAD");
+  });
+  yield* git("checkout", "--quiet", "-b", "submodule", base);
+  yield* write(".gitmodules", '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n');
+  yield* git("add", ".gitmodules");
+  const submoduleBase = yield* point(base, "add sub");
+  const reviewedSubmodule = yield* point(reviewed, "move sub");
+  yield* git("checkout", "--quiet", "-b", "submodule-moved", submoduleBase);
+  yield* write("e.ts", "e\n");
+  yield* git("add", "e.ts");
+  yield* git("commit", "--quiet", "-m", "add e");
+  const submoduleMoved = yield* git("rev-parse", "HEAD");
+  const swappedSubmodule = yield* point(moved, "move sub");
+  return {
+    reviewedSubmodule,
+    submoduleMoved,
+    swappedSubmodule,
+    directory,
+    base,
+    reviewed,
+    moved,
+    rebased,
+    merged,
+    conflicting,
+    resolved,
+    reviewedBinary,
+    swappedBinary,
+  };
+}).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
+
+/** A budget whose last verdict is the one on `reviewed`, after the `earlier` heads. */
+const judgedAt = Effect.fnUntraced(function* (reviewed: string, ...earlier: ReadonlyArray<number>) {
+  const rounds = yield* reviewedElsewhere("feat/7", ...earlier);
+  yield* rounds.saveRound(
+    { repository: "me/app", branch: "feat/7" },
+    {
+      headSha: reviewed,
+      verdict: "approve",
+      findings: [{ ...finding("deferrable"), severity: "deferrable" }],
+      source: "claude-code",
+      reviewedAt: "1969-12-31T00:00:09.000Z",
+    },
+  );
+  return rounds;
+});
+
+/** A pull request now at `headSha` on `baseSha`, in `worktreePath`. */
+const pullRequestAt =
+  (worktreePath: string, baseSha: string, headSha: string) =>
+  ({ step }: Turn): Schema.Json | undefined => {
+    if (step.startsWith("change/")) return { ...changed, worktreePath, baseSha, headSha };
+    if (step.startsWith("publish/")) return { headSha };
+    if (step.endsWith("/route")) return { headSha, lenses: [] };
+    if (step.includes("/lens/")) return { headSha, findings: [] };
+    return undefined;
+  };
+
+flow("#834/AC-1 a head that only synced with main gets the last verdict and spends no round", () =>
+  Effect.gen(function* () {
+    const repository = yield* versionsOfAChange;
+    for (const synced of [repository.rebased, repository.merged]) {
+      // Its round was the budget's last, so a new head could not be reviewed.
+      const rounds = yield* judgedAt(repository.reviewed, 91, 92);
+      const { run, steps, prompts } = yield* play("review-change", pullRequest, {
+        rounds,
+        says: pullRequestAt(repository.directory, repository.moved, synced),
+      });
+      assert.strictEqual(run.status, "completed", run.detail ?? "");
+      assert.deepStrictEqual(steps, ["change/1", "publish/1"]);
+      const published = prompts.get("publish/1") ?? "";
+      assert.include(published, `at ${synced} `);
+      assert.include(published, "The verdict is decided: approve");
+      assert.include(published, "deferrable");
+      assert.deepStrictEqual(run.result, { verdict: "approve", headSha: synced, rounds: 1 });
+      const record = yield* rounds.load({ repository: "me/app", branch: "feat/7" });
+      assert.notInclude(
+        record.rounds.map((round) => round.headSha),
+        synced,
+      );
+      assert.strictEqual(record.rounds.length, 3);
+    }
+    // Code a conflict resolution changed, or a binary that changed, is no sync: the lenses read
+    // the head whole, and no interdiff narrows their brief.
+    for (const [reviewed, moved, head] of [
+      [repository.reviewed, repository.conflicting, repository.resolved],
+      [repository.reviewedBinary, repository.moved, repository.swappedBinary],
+      [repository.reviewedSubmodule, repository.submoduleMoved, repository.swappedSubmodule],
+    ] as const) {
+      const whole = yield* play("review-change", pullRequest, {
+        rounds: yield* judgedAt(reviewed),
+        says: pullRequestAt(repository.directory, moved, head),
+      });
+      assert.strictEqual(whole.run.status, "completed", whole.run.detail ?? "");
+      assert.include(whole.steps, "review/1/lens/ahrena-engineering-quality:reviewing-diffs");
+      const route = whole.prompts.get("review/1/route") ?? "";
+      assert.notInclude(route, "range-diff", head);
+      assert.notInclude(route, "two, resolved", head);
+    }
+    // A base written as an option reaches no git command: the head is compared with nothing.
+    for (const base of ["--independent", "-c", "main..feat"]) {
+      const compared = yield* compareVersions(
+        repository.directory,
+        base,
+        repository.reviewed,
+        repository.rebased,
+      );
+      assert.deepStrictEqual(compared, { kind: "other" }, base);
+    }
+  }),
+);
+
+flow("#704/AC-8 review-change and develop spend one budget on a branch", () =>
+  Effect.gen(function* () {
+    const rounds = inMemoryRoundStore();
+    yield* play("build-backend", { project: "app", layers: layers("domain") }, { rounds });
+    const onBranch = ({ step, commit }: Turn) =>
+      step.startsWith("change/")
+        ? { ...changed, branch: "feat/1-domain", headSha: sha(commit + 10) }
+        : step.includes("/lens/")
+          ? { headSha: sha(commit + 10), findings: [finding("blocking")] }
+          : step.endsWith("/route")
+            ? { headSha: sha(commit + 10), lenses: [] }
+            : step.startsWith("publish/")
+              ? { headSha: sha(commit + 10) }
+              : step.startsWith("fix/")
+                ? { headSha: sha(commit + 11), pushed: true }
+                : undefined;
+    const { run, steps } = yield* play("review-change", pullRequest, {
+      rounds,
+      says: onBranch,
+      answers: { escalation: { choice: "Descartar" } },
+    });
+    assert.strictEqual(run.status, "stopped");
+    const record = yield* rounds.load({ repository: "me/app", branch: "feat/1-domain" });
+    assert.deepStrictEqual(
+      record.rounds.map((round) => round.source),
+      ["workflow", "workflow", "workflow"],
+    );
+    // One round went to the layer's build, so the pull request got two.
+    assert.strictEqual(steps.filter((step) => step.startsWith("publish/")).length, 2);
+  }),
+);
+
+flow("#704/AC-8 a builder that never commits is not reviewed for ever", () =>
+  Effect.gen(function* () {
+    const { run, steps } = yield* play(
+      "build-backend",
+      { project: "app", layers: layers("domain") },
+      {
+        says: ({ step }) =>
+          step.startsWith("1-domain/fix/")
+            ? { repository: "me/app", branch: "feat/1-domain", headSha: sha(1), summary: "nada" }
+            : step.includes("/check/")
+              ? { command: "make check", exitCode: 0, headSha: sha(1) }
+              : step.includes("/lens/")
+                ? { headSha: sha(1), findings: [finding("blocking")] }
+                : step.endsWith("/route")
+                  ? { headSha: sha(1), lenses: ["ahrena-engineering-security:secrets"] }
+                  : undefined,
+        answers: { "1-domain/escalation": { choice: "Replanejar" } },
+      },
+    );
+    assert.strictEqual(run.status, "stopped");
+    assert.strictEqual(steps.at(-1), "? 1-domain/escalation");
+  }),
+);
+
+flow("#704/AC-8 a restacked commit with no round left goes to a person", () =>
+  Effect.gen(function* () {
+    const { run, steps } = yield* play("develop-issue", deliver, {
+      rounds: yield* reviewedElsewhere("feat/2-api", 91, 92),
+      says: planned("domain", "api"),
+      answers: { ...landing, "2-api/restack/escalation": { choice: "Descartar" } },
+    });
+    assert.strictEqual(run.status, "stopped");
+    assert.strictEqual(steps.at(-1), "? 2-api/restack/escalation");
+    assert.notInclude(steps, "land/2");
   }),
 );

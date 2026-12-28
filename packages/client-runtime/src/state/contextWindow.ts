@@ -1,4 +1,5 @@
 import {
+  PROVIDER_THREAD_IN_USE_FAILURE_CODE,
   resolveIdleCompaction,
   type ModelSelection,
   type OrchestrationV2ProviderTurn,
@@ -13,6 +14,10 @@ import {
   COMPACTION_SUGGESTION_MIN_TOKENS,
   isClaudeResumeCompactionQuestion,
 } from "@t3tools/shared/claudeCompaction";
+import {
+  latestExecutedRun,
+  latestRootProviderFailure,
+} from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 
 import { resolvePendingHandoff } from "../handoff.ts";
@@ -326,6 +331,7 @@ export function compactBeforeSendTokens(input: {
     | "runtimeRequests"
     | "runs"
     | "attempts"
+    | "turnItems"
     | "visibleTurnItems"
   >;
   readonly visibleTurnItems: ReadonlyArray<{ readonly item: ThreadStructureTurnItem }>;
@@ -344,6 +350,9 @@ export function compactBeforeSendTokens(input: {
   if (
     provider === undefined ||
     !input.threadIdle ||
+    // A /compact sent ahead of the message would fail to start too, and report the same error twice.
+    latestRootProviderFailure(latestExecutedRun(projection.runs), projection.turnItems)?.code ===
+      PROVIDER_THREAD_IN_USE_FAILURE_CODE ||
     COMPACT_COMMAND_PATTERN.test(input.text) ||
     resolveIdleCompaction(input.settings, provider.instanceId) === "off" ||
     !provider.slashCommands.some((command) => command.name === "compact") ||

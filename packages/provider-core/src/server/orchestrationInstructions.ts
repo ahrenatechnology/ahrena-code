@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Pure synchronous hashing of prompt blocks; no runtime dependency.
 import * as NodeCrypto from "node:crypto";
 
-import type { ProviderInteractionMode } from "@t3tools/contracts";
+import { AHRENA_AUTO_ID, type ProviderInteractionMode } from "@t3tools/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
 // In the evals only an OpenAI model (GPT-6 Luna) edited files when asked to restyle Ahrena Code, so
@@ -17,14 +17,32 @@ const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`ahren
 export interface T3CodeOrchestrationOptions {
   readonly themeRouting?: boolean;
   readonly widgetRouting?: boolean;
+  /** Set only by a provider whose native spawn is refused before it starts. */
+  readonly nativeSpawnGuarded?: boolean;
 }
+
+// Only the Claude adapter offers its `Agent` to a role. Every other provider is told to use
+// `delegate_task`, Claude over ACP included, whose refusal cannot tell the agent why.
+const GUARDED_SPAWN_RULE =
+  " With an Ahrena role, start subagents only with `Agent` or `delegate_task`; never `Workflow`, even when asked, because its agents are not guarded.";
+export const UNGUARDED_SPAWN_RULE =
+  " With an Ahrena role, never start a subagent with a native tool or `Workflow`, even when asked: use `delegate_task`.";
+
+/** Whether the thread runs an Ahrena role, which Auto, a router, is not. */
+export const holdsAhrenaRole = (thread: {
+  readonly agentSelection?: { readonly id: string } | null | undefined;
+}): boolean => thread.agentSelection != null && thread.agentSelection.id !== AHRENA_AUTO_ID;
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
   nativeSubagents = true,
   frameworkRole = false,
   automaticDelegation = false,
-  { themeRouting = false, widgetRouting = false }: T3CodeOrchestrationOptions = {},
+  {
+    themeRouting = false,
+    widgetRouting = false,
+    nativeSpawnGuarded = false,
+  }: T3CodeOrchestrationOptions = {},
 ): ReadonlyArray<string> => [
   `## Ahrena Code orchestration
 
@@ -32,23 +50,24 @@ ${automaticDelegation ? "Ahrena Auto is a coordinator, never the working special
 
 - ${
     nativeSubagents && !automaticDelegation
-      ? `Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (\`isolation:"worktree"\`), or \`delegate_task\` by name. Background agent: \`delegate_task\`, never a background \`Agent\`.`
-      : `Use \`delegate_task\` for subagents, including when the child uses your provider and model. Set \`isolation:"worktree"\` for a separate checkout.`
+      ? `Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (\`isolation:"worktree"\`), or \`delegate_task\` by name. Background agent: \`delegate_task\`, never a background \`Agent\`.${nativeSpawnGuarded ? GUARDED_SPAWN_RULE : UNGUARDED_SPAWN_RULE}`
+      : `Use \`delegate_task\` for subagents, including when the child uses your provider and model. Set \`isolation:"worktree"\` for a separate checkout.${frameworkRole && !nativeSpawnGuarded ? UNGUARDED_SPAWN_RULE : ""}`
   } Workflow only when asked.
-- Continue the current task in this thread. Never delegate to yourself just to reduce context or continue it. A distinct lane may use the same agent without extra approval: supply \`lane\` with its own objective, reason and expectedOutcome and return results to the parent. Continuation handoffs are initiated only by an explicit builder request or the app button; never initiate or forge one through tools.
+- Continue the current task in this thread. Never delegate just to reduce context or continue it. A thread with an Ahrena role never delegates to its own role, \`lane\` or not, unless the user asks for a new one in this turn or a \`/round-tl\` Athena starts one \`mode: issue\` child per issue. With no Ahrena role, you may start a same-agent child with a distinct \`lane\` (objective, reason, expectedOutcome) that returns results here. Continuation handoffs start only from an explicit builder request or the app button; never start or forge one through tools.
 - Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in \`task\`.
-- Start a new \`delegate_task\` by default for reviews and re-checks. Include the original brief, prior findings and objections.
-- If the user wants to keep working with a reviewer, continue the delegate's thread with \`ahrena_thread_send\` even after the review ends. For native reviewers, use the provider's follow-up tool if available.
-- Give reviewers in separate worktrees a commit they can access or a patch. Before asking a remote reviewer to check unpushed work, run \`git diff --binary\` locally against their base. Include relevant new files and uncommitted edits, then paste the complete patch into the initial task or follow-up.
-- ${frameworkRole ? "Follow the selected framework role for who implements fixes and reviews; do not assume a coordinator is an implementer." : "Fix small review findings yourself; start no delegate for them."} If the user asks for fewer delegates or none, use \`task_cancel\` to stop the extras without replacing them.
+- Reviews and re-checks: a new \`delegate_task\` by default. Include the brief, prior findings and objections.
+- If the user wants to keep working with a reviewer, continue its thread with \`ahrena_thread_send\`, even after the review ends. Native reviewers: the provider's follow-up tool, if any.
+- Give reviewers in other worktrees a reachable commit or a patch. For unpushed work, run \`git diff --binary\` against their base, with new files and uncommitted edits, and paste the whole patch into the task or follow-up.
+- ${frameworkRole ? "Follow the selected framework role for who implements fixes and reviews; do not assume a coordinator is an implementer." : "Fix small review findings yourself; start no delegate for them."} If the user asks for fewer delegates or none, \`task_cancel\` the extras, without replacing them.
 - Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with \`task_cancel\`, never \`ahrena_thread_interrupt\` on a \`childThreadId\`.
 - As a subagent or child, do the work yourself. Start no subagents unless your task says to.`,
   `- \`ahrena_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`. Honor a requested base. Otherwise independent work uses the default branch as \`remote/branch\` with \`startFromOrigin:true\`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.
-- Given a thread id, \`ahrena_thread_read\` it before you answer about it. Asked to settle a thread, this one too: \`ahrena_thread_organize\`.
+- Given a thread id, \`ahrena_thread_read\` it before answering about it. Asked to settle a thread, this one too: \`ahrena_thread_organize\`.
 - Another machine: \`ahrena_environment_links\` lists linked ones. Pass its \`environmentId\` and that machine's \`threadId\` to Ahrena tools. Continuing this thread there: \`ahrena_thread_handoff\`, not a delegate.
 - Unlinked ("delegate this to my vps"): \`ahrena_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat.
-- In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
-- A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
+- In your reply, name a thread by its \`link\` verbatim, never a plain title or bare id.
+- A login password, token, PIN, pairing code or sudo password only the user can give: \`request_secret\`, not chat or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; it takes stdin, so pass other input as a file argument. Asked only to schedule: \`schedule_task\`, don't run its prompt.
+- An expired AWS/SSO login or dropped tunnel is not a secret: never \`request_secret\`. The thread shows a reconnect card; wait for its message, then go on.
 - Adding or changing an MCP server for Ahrena Code's agents: \`ahrena_mcp_server_update\`, never settings.json.
 ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
     // Leading with the tool makes a harness that reads its description peek at Ahrena's theme before a project edit.
@@ -69,6 +88,12 @@ ${t3CodeOrchestrationSections(true, false, false, options).join("\n\n")}
 `;
 
 export const AHRENA_CODE_ORCHESTRATION_INSTRUCTIONS = t3CodeOrchestrationInstructions();
+
+// A role thread on an unguarded provider is offered no native subagent at all.
+const ROLE_ORCHESTRATION_INSTRUCTIONS = `
+
+${t3CodeOrchestrationSections(false, true).join("\n\n")}
+`;
 
 export const AHRENA_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 
@@ -122,6 +147,7 @@ export interface T3AcpInstructionState {
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
+  readonly hasAhrenaRole?: boolean;
 }
 
 /** ACP lacks system/developer fields; inject context on first prompt and tool/mode changes. */
@@ -137,7 +163,8 @@ export function t3AcpPromptWithInstructions(input: {
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
     input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
-    input.previousState.toolExposure === input.state.toolExposure
+    input.previousState.toolExposure === input.state.toolExposure &&
+    input.previousState.hasAhrenaRole === input.state.hasAhrenaRole
   ) {
     return input.prompt;
   }
@@ -149,7 +176,10 @@ export function t3AcpPromptWithInstructions(input: {
       ? [
           ...(input.state.hasBrowserTools ? [AHRENA_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
           ...(input.state.hasDeviceTools ? [AHRENA_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
-          AHRENA_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
+          (input.state.hasAhrenaRole
+            ? ROLE_ORCHESTRATION_INSTRUCTIONS
+            : AHRENA_CODE_ORCHESTRATION_INSTRUCTIONS
+          ).trim(),
           ...(input.state.toolExposure === "deferred-proxy"
             ? [AHRENA_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS]
             : []),
@@ -222,8 +252,12 @@ export function stripSentT3PromptInstructions(
   return envelope[1] ?? envelope[2] ?? "";
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>
-  AHRENA_CODE_ORCHESTRATION_INSTRUCTIONS +
+const orchestrationInstructions = (
+  hasDeviceTools: boolean,
+  hasBrowserTools: boolean,
+  hasAhrenaRole: boolean,
+) =>
+  (hasAhrenaRole ? ROLE_ORCHESTRATION_INSTRUCTIONS : AHRENA_CODE_ORCHESTRATION_INSTRUCTIONS) +
   (hasBrowserTools ? `\n${AHRENA_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
   (hasDeviceTools ? `\n${AHRENA_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
 
@@ -243,6 +277,7 @@ export function t3OrchestrationPrompt(input: {
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
+  readonly hasAhrenaRole?: boolean;
 }): string {
   if (!input.hasT3Mcp) return input.prompt;
   const instructions = [
@@ -255,7 +290,13 @@ export function t3OrchestrationPrompt(input: {
             ? AHRENA_CODE_DEVICE_TOOL_INSTRUCTIONS
             : undefined,
         ]
-      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools)]),
+      : [
+          orchestrationInstructions(
+            input.hasDeviceTools,
+            input.hasBrowserTools,
+            input.hasAhrenaRole === true,
+          ),
+        ]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
@@ -267,6 +308,9 @@ export function t3OrchestrationSystemPrompt(
   hasT3Mcp: boolean,
   hasDeviceTools: boolean,
   hasBrowserTools: boolean,
+  hasAhrenaRole = false,
 ): string | undefined {
-  return hasT3Mcp ? orchestrationInstructions(hasDeviceTools, hasBrowserTools) : undefined;
+  return hasT3Mcp
+    ? orchestrationInstructions(hasDeviceTools, hasBrowserTools, hasAhrenaRole)
+    : undefined;
 }

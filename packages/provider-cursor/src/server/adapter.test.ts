@@ -16,6 +16,8 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  ATHENA_FRAMEWORK_AGENT,
+  type OrchestrationV2AppThread,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -1143,6 +1145,21 @@ describe("CursorAdapter", () => {
     }).pipe(Effect.scoped, Effect.provide(CURSOR_TEST_LAYER)),
   );
 
+  // A Cursor Task is reported after the child started, so no guard reads it.
+  it.effect("#818/AC-8 records no role for a Cursor spawn, even one of type athena", () =>
+    Effect.gen(function* () {
+      const { events, childThreadId } = yield* runCursorTaskTurn([], [], {
+        subagentType: "athena",
+        thread: ATHENA_FRAMEWORK_AGENT,
+      });
+      const child = events.find(
+        (event) => event.type === "app_thread.created" && event.appThread.id === childThreadId,
+      );
+      assert.equal(child?.type, "app_thread.created");
+      if (child?.type === "app_thread.created") assert.isUndefined(child.appThread.agentSelection);
+    }).pipe(Effect.scoped, Effect.provide(CURSOR_TEST_LAYER)),
+  );
+
   it.effect("streams Cursor Task updates into the child thread before the task completes", () =>
     Effect.gen(function* () {
       const { events, childThreadId } = yield* runCursorTaskTurn(
@@ -2012,11 +2029,18 @@ const liveCursorEnv = Effect.fn("CursorTest.liveEnv")(function* (prefix: string)
 const runCursorTaskTurn = Effect.fn("CursorTest.runTaskTurn")(function* (
   taskUpdates: ReadonlyArray<CursorTaskUpdate>,
   conversationSteps: ReadonlyArray<unknown>,
+  role?: {
+    readonly subagentType: string;
+    readonly thread: OrchestrationV2AppThread["agentSelection"];
+  },
 ) {
   const args = {
     description: "Explore",
     prompt: "Read package.json.",
-    subagentType: { kind: "unspecified" as const },
+    subagentType:
+      role === undefined
+        ? { kind: "unspecified" as const }
+        : { kind: "custom" as const, name: role.subagentType },
     agentId: "cursor-task-agent",
     mode: "unspecified" as const,
   };
@@ -2049,6 +2073,7 @@ const runCursorTaskTurn = Effect.fn("CursorTest.runTaskTurn")(function* (
       };
     }),
   });
+  if (role !== undefined) Object.assign(thread.appThread, { agentSelection: role.thread });
   const { terminal } = yield* thread.turn("Spawn a subagent.");
   assert.equal(terminal.status, "completed");
   const childThreadId = harness.subagents().at(-1)?.childThreadId;

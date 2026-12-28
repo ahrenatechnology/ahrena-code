@@ -1,3 +1,4 @@
+import { TextGenerationError } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import {
@@ -19,8 +20,11 @@ const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+:[^\s/@]+@/gi, "<redacted>@"],
 ];
 
+const AUTO_ROUTING_UNSUPPORTED = "This provider cannot route in Auto; choose another model.";
+
 const isPreviouslyRejected = Schema.is(OrchestratorCommandPreviouslyRejectedError);
 const isDispatchError = Schema.is(OrchestratorDispatchError);
+const isTextGenerationError = Schema.is(TextGenerationError);
 
 /** Bounds an orchestrator rejection reason for display and removes anything that looks like a credential. */
 export function boundedRejectionReason(reason: string): string {
@@ -42,6 +46,13 @@ export function boundedRejectionReason(reason: string): string {
  */
 export function definitiveStartRejectionReason(error: unknown): string | undefined {
   if (isPreviouslyRejected(error)) return boundedRejectionReason(error.detail);
+  // Of generation failures only a routing the provider cannot do is definitive; others may pass.
+  if (
+    isTextGenerationError(error) &&
+    error.operation === "generateAutoCoordination" &&
+    error.unsupported === true
+  )
+    return AUTO_ROUTING_UNSUPPORTED;
   if (isDispatchError(error) && typeof error.cause === "string") {
     return boundedRejectionReason(error.cause);
   }

@@ -8,6 +8,7 @@ import {
   NodeId,
   RuntimeRequestId,
   OrchestratorMcpCapabilitiesResult,
+  type NoCanonicalFit,
   OrchestratorMcpFailure,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpTaskCancelResult,
@@ -48,16 +49,18 @@ import {
 } from "../mcp/delegatedTaskModes.ts";
 import {
   activeSpecialistThread,
+  adHocTaskActive,
   autoHandoffTally,
+  autoTally,
   specialistTaskActive,
 } from "../ahrena/autoOutcome.ts";
 import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
+import { delegatedTaskText, taskPlacement } from "../orchestration-v2/delegatedTaskText.ts";
 import {
-  delegatedTaskText,
-  taskPlacement,
-  isSameRoleDelegation,
-  SAME_ROLE_NEEDS_LANE,
-} from "../orchestration-v2/delegatedTaskText.ts";
+  guardSelfDelegation,
+  rolesOfThread,
+  roundChildren,
+} from "../orchestration-v2/selfDelegation.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -111,12 +114,17 @@ export const remoteDelegateCommandId = (scope: ThreadScope, key: string): Comman
  * like a local one, without a child thread, and a follower completes it when
  * the thread there ends, so the parent wakes as it would for a local child.
  */
+/** `delegate_task` as the server takes it: the tool's schema does not carry the decision yet. */
+export type DelegateTaskInput = OrchestratorMcpDelegateTaskInput & {
+  readonly noCanonicalFit?: NoCanonicalFit | undefined;
+};
+
 export class RemoteDelegation extends Context.Service<
   RemoteDelegation,
   {
     readonly delegate: (
       scope: ThreadScope,
-      input: OrchestratorMcpDelegateTaskInput & {
+      input: DelegateTaskInput & {
         // Checked by the caller: the thread there is named for the work, never for this parent.
         readonly title: string;
         readonly target: NonNullable<OrchestratorMcpDelegateTaskInput["target"]> & {
@@ -335,20 +343,61 @@ const make = Effect.gen(function* () {
       }
       const parentNodeId = parentRun.rootNodeId;
       const { target } = input;
-      // The child runs the role the caller names, else its parent's, as a task here does.
-      // A parent's own role needs a lane, which the thread there has no field for.
-      // The ancestry and running-sibling lane checks do not span environments.
-      if (isSameRoleDelegation(parent.thread.agentSelection, input.agentSelection) && !input.lane) {
-        return yield* new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message: SAME_ROLE_NEEDS_LANE,
-        });
-      }
       // One key for the launch there and the record here, so a retry finds both.
       // Both are scoped to the provider session, as every key a caller passes is:
       // the forwarder scopes the launch's, and the record's names it.
       const key = input.clientRequestId ?? (yield* random.uuidV4());
       const commandId = remoteDelegateCommandId(scope, key);
+      // The child runs the role the caller names, else its parent's, as a task here does.
+      // The ancestry and running-sibling lane checks do not span environments.
+      // A retry of an accepted delegation was already allowed, in a turn that may be over.
+      const selfDelegation = (yield* threads.hasReceipt(commandId))
+        ? undefined
+        : yield* guardSelfDelegation({
+            caller: parent.thread,
+            target: input.agentSelection ?? parent.thread.agentSelection,
+            task: input.task,
+            inheritedRoles: rolesOfThread(parent.thread.id, {
+              findThread: threads.getThreadShell,
+              getThreadRecords: threads.getThreadRecords,
+            }),
+            turnMessage: threads
+              .getThreadRecords(scope.thread.threadId, ["messages"], {
+                messageIds: [parentRun.userMessageId],
+              })
+              .pipe(Effect.map((records) => records.messages[0])),
+            roundChildren: threads.getThreadRecords(scope.thread.threadId, ["subagents"]).pipe(
+              Effect.flatMap((records) =>
+                roundChildren({
+                  tasks: records.subagents,
+                  findThread: (threadId) =>
+                    threads.getThreadRecords(threadId, []).pipe(Effect.map(({ thread }) => thread)),
+                }),
+              ),
+            ),
+          }).pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("remote-delegation.self-delegation-read-failed", {
+                parentThreadId: scope.thread.threadId,
+                errorTag: cause._tag,
+              }).pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    new OrchestratorMcpFailure({
+                      code: "orchestration_error",
+                      message: "Unable to read the delegated tasks.",
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          );
+      if (selfDelegation?.allowed === false) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: selfDelegation.reason,
+        });
+      }
       const auto = parent.thread.agentSelection?.id === AHRENA_AUTO_ID;
       // The record below enforces the limit too, but only after a thread exists there.
       if (auto && !(yield* threads.hasReceipt(commandId))) {
@@ -371,7 +420,7 @@ const make = Effect.gen(function* () {
                 }),
             ),
           );
-        const { handoffs } = autoHandoffTally(parent.thread.autoState, parentRun, messages[0]);
+        const { handoffs } = autoHandoffTally(autoTally(parent.thread), parentRun, messages[0]);
         if (handoffs >= AHRENA_AUTO_MAX_HANDOFFS) {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
@@ -379,11 +428,12 @@ const make = Effect.gen(function* () {
           });
         }
         const activeThreadId =
-          input.agentSelection &&
+          (input.agentSelection || input.noCanonicalFit) &&
           (yield* activeSpecialistThread({
             tasks: subagents,
             task: taskPrompt(input),
-            agentId: input.agentSelection.id,
+            agentId: input.agentSelection?.id,
+            competence: input.noCanonicalFit?.competence,
             findThread: (threadId) =>
               threads.getThreadRecords(threadId, []).pipe(
                 Effect.map(({ thread }) => thread),
@@ -406,7 +456,9 @@ const make = Effect.gen(function* () {
         if (activeThreadId !== undefined) {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
-            message: specialistTaskActive(activeThreadId),
+            message: input.noCanonicalFit
+              ? adHocTaskActive(activeThreadId)
+              : specialistTaskActive(activeThreadId),
           });
         }
       }
@@ -415,6 +467,7 @@ const make = Effect.gen(function* () {
           ? undefined
           : (parent.thread.agentSelection ?? undefined);
       const agentSelection = input.agentSelection ?? inheritedRole;
+      const noCanonicalFit = auto ? input.noCanonicalFit : undefined;
       const link = yield* links.get(target.environmentId).pipe(
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
@@ -495,6 +548,7 @@ const make = Effect.gen(function* () {
         task: taskPrompt(input),
         parentThreadId: parent.thread.id,
         agentSelection,
+        noCanonicalFit,
         handoff: input.handoff,
         lane: input.lane,
         parentInOtherEnvironment: true,
@@ -578,6 +632,10 @@ const make = Effect.gen(function* () {
           remoteChild,
           completionWake: input.mode === "wait" ? "settled_only" : "always",
           ...(input.agentSelection === undefined ? {} : { agentSelection: input.agentSelection }),
+          ...(selfDelegation?.authorizedByMessageId === undefined
+            ? {}
+            : { authorizedByMessageId: selfDelegation.authorizedByMessageId }),
+          ...(noCanonicalFit === undefined ? {} : { noCanonicalFit }),
         })
         .pipe(
           // The cause goes to the log; the caller learns only that recording failed.

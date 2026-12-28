@@ -1,6 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the fake plugin is a real executable and its processes are real
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -9,6 +8,8 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Fiber from "effect/Fiber";
+
+import { makeExecutableTempDir } from "@t3tools/shared/testing/executableTempDir";
 
 import { runTunnelProcess } from "./SsmTunnelProcess.ts";
 
@@ -51,7 +52,7 @@ const decodeRecord = Schema.decodeUnknownSync(RecordSchema);
 const withPlugin = <A, E, R>(use: (plugin: string, record: string) => Effect.Effect<A, E, R>) =>
   Effect.acquireUseRelease(
     Effect.sync(() => {
-      const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ssm-fake-"));
+      const directory = makeExecutableTempDir("ssm-fake-");
       const plugin = NodePath.join(directory, "session-manager-plugin");
       NodeFS.writeFileSync(plugin, FAKE_PLUGIN, { mode: 0o755 });
       return { directory, plugin, record: NodePath.join(directory, "record.json") };

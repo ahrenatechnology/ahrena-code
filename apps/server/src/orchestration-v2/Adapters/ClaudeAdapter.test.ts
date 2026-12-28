@@ -49,6 +49,8 @@ import {
   RunId,
   ThreadId,
   DEFAULT_FRAMEWORK_AGENT,
+  ATHENA_FRAMEWORK_AGENT,
+  FRAMEWORK_REVISION,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -97,6 +99,7 @@ import { TerminalToolkit } from "../../mcp/toolkits/terminal/tools.ts";
 import { HomeWidgetToolkit } from "../../mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
+import { ArgosRoundsToolkit } from "../../mcp/toolkits/argosRounds/tools.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../mcp/toolkits/feedback/tools.ts";
@@ -136,6 +139,7 @@ import {
 } from "./claudePreparedCompaction.ts";
 import { executableTempRoot } from "../../testUtils/executableTempRoot.ts";
 import { AUTO_GUARD_REFUSED_KIND } from "../../ahrena/autoOutcome.ts";
+import { AUTO_GUARD_HOLD_QUESTION_ID, autoGuardHoldQuestion } from "../../ahrena/autoGuardHold.ts";
 
 const layerAdapterTest = AdapterHarness.testLayer();
 
@@ -1285,6 +1289,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
   // Every toolkit the server registers, by folder. A new toolkit folder fails here until it joins the list.
   const ahrenaToolkits = () => {
     const toolkits = {
+      argosRounds: ArgosRoundsToolkit,
       attachment: AttachmentToolkit,
       device: DeviceToolkit,
       environment: EnvironmentToolkit,
@@ -2037,7 +2042,10 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           assert.lengthOf(gate, 1);
           assert.equal(gate[0]?.onFailure, "block");
           // The other hooks keep the SDK's default, so a failing one does not block unrelated tools.
-          for (const other of (opened.hooks?.PreToolUse ?? []).filter((m) => !gate.includes(m))) {
+          // The spawn guard blocks too, on spawns alone.
+          for (const other of (opened.hooks?.PreToolUse ?? []).filter(
+            (m) => !gate.includes(m) && m.matcher !== "Agent|Task",
+          )) {
             assert.isUndefined(other.onFailure);
           }
         }).pipe(Effect.provide(layerAdapterTest)),
@@ -2047,7 +2055,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       Effect.gen(function* () {
         const opened = yield* openTurn({ runtimeMode: "full-access" });
         for (const matcher of opened.hooks?.PreToolUse ?? []) {
-          assert.isUndefined(matcher.onFailure);
+          if (matcher.matcher !== "Agent|Task") assert.isUndefined(matcher.onFailure);
         }
       }).pipe(Effect.provide(layerAdapterTest)),
     );
@@ -6528,6 +6536,162 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each(["Agent", "Task"])(
+    "#818/AC-8 #818/AC-7 refuses a %s spawn the turn's guard refuses, before it starts",
+    (toolName) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const asked: unknown[] = [];
+        const input = yield* h.buildTurnInput("Deliver it.");
+        yield* h.harness.session.startTurn({
+          ...input,
+          nativeSpawnGuard: async (spawn) => {
+            asked.push(spawn);
+            return spawn.agentType === "general-purpose"
+              ? { allowed: true }
+              : { allowed: false, reason: "self-delegation: refused" };
+          },
+        });
+        const [matcher] = (h.claude.latestOptions()!.hooks?.PreToolUse ?? []).filter(
+          (entry) => entry.matcher === "Agent|Task",
+        );
+        assert.equal(matcher?.onFailure, "block");
+        const spawn = (agentType: string, caller: object = {}) =>
+          Effect.promise((signal) =>
+            matcher!.hooks[0]!(
+              {
+                ...caller,
+                hook_event_name: "PreToolUse",
+                tool_name: toolName,
+                tool_input: { subagent_type: agentType, prompt: "Plan it" },
+                tool_use_id: "toolu_spawn",
+                session_id: NATIVE_SESSION,
+                transcript_path: "/transcript.jsonl",
+                cwd: "/workspace",
+              },
+              "toolu_spawn",
+              { signal },
+            ),
+          );
+        assert.deepEqual(yield* spawn("athena"), {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: "self-delegation: refused",
+          },
+        });
+        assert.deepEqual(
+          yield* spawn("general-purpose", { agent_id: "a1", agent_type: "athena" }),
+          {},
+        );
+        assert.deepEqual(asked, [
+          { agentType: "athena", task: "Plan it" },
+          { agentType: "general-purpose", task: "Plan it", callerAgentType: "athena" },
+        ]);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each([
+    ["a role thread", ATHENA_FRAMEWORK_AGENT, undefined, ["Workflow"]],
+    ["an Auto thread", DEFAULT_FRAMEWORK_AGENT, undefined, []],
+    ["a thread with no role", undefined, undefined, []],
+    ["a role-less thread a role thread opened", undefined, true, ["Workflow"]],
+  ] as const)(
+    "#818/AC-8 refuses Workflow, whose agents no hook guards, to %s only",
+    ([, agentSelection, inheritsAhrenaRole, refused]) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const input = yield* h.buildTurnInput(
+          "Deliver it.",
+          agentSelection === undefined ? {} : { appThread: { agentSelection } },
+        );
+        yield* h.harness.session.startTurn({
+          ...input,
+          ...(inheritsAhrenaRole === undefined ? {} : { inheritsAhrenaRole }),
+        });
+        assert.deepEqual(h.claude.latestOptions()!.disallowedTools ?? [], [...refused]);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#818/AC-8 reopens a live query to refuse Workflow once a role thread sends", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.harness.session.startTurn(yield* h.buildTurnInput("Hello."));
+      yield* h.claude.emitAll([F.result({ result: "Hi" })]);
+      yield* h.awaitTerminal(1);
+      const sent = yield* h.buildTurnInput("Deliver it.");
+      yield* h.harness.session.startTurn({ ...sent, inheritsAhrenaRole: true });
+      assert.deepEqual(h.claude.latestOptions()!.disallowedTools ?? [], ["Workflow"]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#818/AC-8 keeps the guarded process while its background work outlasts the send", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const sent = yield* h.buildTurnInput("Run the slow build.");
+      yield* h.harness.session.startTurn({ ...sent, inheritsAhrenaRole: true });
+      const guarded = h.claude.latestOptions();
+      yield* h.claude.emitAndWait(wakeTaskStarted);
+      yield* h.finishTurn();
+
+      yield* h.startTurn("Thanks.");
+
+      assert.strictEqual(h.claude.latestOptions(), guarded);
+      assert.lengthOf(h.claude.offers(), 2);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "#818/AC-8 #818/AC-3 stores the order's id and the named agent on the native child",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const input = yield* h.buildTurnInput("Start another athena.");
+        const order = input.message.messageId;
+        yield* h.harness.session.startTurn({
+          ...input,
+          nativeSpawnGuard: async () => ({
+            allowed: true,
+            authorizedByMessageId: order,
+            agentSelection: ATHENA_FRAMEWORK_AGENT,
+          }),
+        });
+        const toolInput = { subagent_type: "athena", prompt: "Plan it" };
+        const [matcher] = (h.claude.latestOptions()!.hooks?.PreToolUse ?? []).filter(
+          (entry) => entry.matcher === "Agent|Task",
+        );
+        yield* Effect.promise((signal) =>
+          matcher!.hooks[0]!(
+            {
+              hook_event_name: "PreToolUse",
+              tool_name: "Agent",
+              tool_input: toolInput,
+              tool_use_id: "toolu_ordered",
+            } as never,
+            "toolu_ordered",
+            { signal },
+          ),
+        );
+        yield* h.claude.emitAll([
+          F.assistantToolUse({ id: "toolu_ordered", name: "Agent", input: toolInput }),
+          F.taskStarted({ taskId: "task-ordered", toolUseId: "toolu_ordered", prompt: "Plan it" }),
+          F.taskNotification({ taskId: "task-ordered", status: "completed" }),
+          F.result({ result: "Done" }),
+        ]);
+        yield* h.awaitTerminal(1);
+        const children = h.harness.subagents();
+        assert.isNotEmpty(children);
+        for (const child of children) {
+          assert.equal(child.authorizedByMessageId, order);
+          assert.deepEqual(child.agentSelection, ATHENA_FRAMEWORK_AGENT);
+        }
+        const created = h.harness.eventsOf("app_thread.created");
+        assert.isNotEmpty(created);
+        for (const event of created)
+          assert.deepEqual(event.appThread.agentSelection, ATHENA_FRAMEWORK_AGENT);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("#694/AC-2 marks only a call the Auto guard refused as refused before it ran", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness();
@@ -6609,6 +6773,59 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       yield* h.claude.emitAll([...failedCall("toolu_unsettled"), F.result({ result: "Done" })]);
       yield* h.awaitTerminal(2);
       assert.isUndefined(kindOf("toolu_unsettled"));
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#845/AC-1 a held call opens a question card and the hook waits for its answer", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const input = yield* h.buildTurnInput("Create the profile.", {
+        appThread: { agentSelection: DEFAULT_FRAMEWORK_AGENT },
+      });
+      const asked: Array<unknown> = [];
+      const hold = {
+        toolName: "Bash",
+        toolInput: { command: "aws configure set region x --profile coris" },
+        fingerprint: "abc",
+        kind: "action" as const,
+        description: "Run the command:\naws configure set region x --profile coris",
+      };
+      yield* h.harness.session.startTurn({
+        ...input,
+        autoAnswerGuard: async (_toolName, _toolInput, askPerson) => {
+          asked.push(await askPerson!(hold));
+          return null;
+        },
+      });
+      const [matcher] = (h.claude.latestOptions()!.hooks?.PreToolUse ?? []).filter(
+        (found) => found.matcher === undefined,
+      );
+      const verdict = yield* Effect.promise((signal) =>
+        matcher!.hooks[0]!(
+          {
+            hook_event_name: "PreToolUse",
+            tool_name: "Bash",
+            tool_input: hold.toolInput,
+            tool_use_id: "toolu_held",
+          } as never,
+          "toolu_held",
+          { signal },
+        ),
+      ).pipe(Effect.forkScoped);
+      const request = yield* h.harness.awaitRequest((found) => found.kind === "user_input");
+      const held = { ...hold, nativeItemId: "toolu_held" };
+      assert.deepEqual(request.autoGuardHold, held);
+      // The SDK gives a hook a minute by default, too short for a person to answer.
+      assert.isAtLeast(matcher!.timeout ?? 0, 60 * 60);
+      const answers = { [AUTO_GUARD_HOLD_QUESTION_ID]: "do-it" };
+      yield* h.runtime.respondToRuntimeRequest({ requestId: request.id, answers });
+      assert.deepEqual(yield* Fiber.join(verdict), {});
+      assert.deepEqual(asked, [{ nativeItemId: "toolu_held", answers }]);
+      const [item] = h.harness
+        .turnItems()
+        .flatMap((found) => (found.type === "user_input_request" ? [found] : []));
+      assert.deepEqual(item?.autoGuardHold, held);
+      assert.deepEqual(item?.questions, [autoGuardHoldQuestion(held)]);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -11999,3 +12216,24 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
     );
   });
 });
+
+/** A sentence only Apollo's pinned source carries, so the role is its own instructions. */
+const APOLLO_BODY = "You are the backend executor. You take one backend plan and write it yourself";
+
+it.effect("#704/AC-9 Claude Code is given the selected agent's canonical instructions", () =>
+  Effect.gen(function* () {
+    const h = yield* makeClaudeHarness();
+    yield* h.startTurn("Build the plan.", {
+      appThread: {
+        agentSelection: {
+          id: "ahrena-engineering-backend:apollo",
+          revision: FRAMEWORK_REVISION,
+        },
+      },
+    });
+    const { append } = h.claude.latestOptions()!.systemPrompt as { readonly append: string };
+    assert.include(append, `## Active Ahrena role: apollo`);
+    assert.include(append, FRAMEWORK_REVISION);
+    assert.include(append, APOLLO_BODY);
+  }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+);

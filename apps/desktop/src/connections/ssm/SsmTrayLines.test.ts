@@ -39,11 +39,15 @@ const view = (patch: Partial<DesktopSsmConnectionView>): DesktopSsmConnectionVie
     ...patch,
   }) as DesktopSsmConnectionView;
 
+const idle = (...views: DesktopSsmConnectionView[]): DesktopSsmState => ({
+  status: "idle",
+  connections: views,
+  problem: null,
+  storeUnreadable: false,
+});
+
 const lines = (...views: DesktopSsmConnectionView[]) =>
-  ssmTrayLines(
-    { status: "idle", connections: views, problem: null, storeUnreadable: false },
-    NOW,
-  ).map((line) => line.label);
+  ssmTrayLines(idle(...views), NOW).map((line) => line.label);
 
 it("#444/AC-4 formats spans and holder names", () => {
   assert.equal(span(30_000), "less than 1 min");
@@ -109,7 +113,7 @@ it("#444/AC-4 names the reason beneath a tunnel that is down", () => {
         cloud: { sessionId: "s1", state: "expired", expiresAt: ago(14) },
       }),
     ),
-    ["Database: No connection", "  Tunnel down: SSO expired 14 min ago"],
+    ["Database: No connection", `  AWS login expired at ${clockOf(ago(14))}`],
   );
   assert.deepEqual(
     lines(
@@ -174,33 +178,92 @@ it("#445/AC-2 a tunnel on an expired session reads as down with the expiry, the 
         lastError: expired,
       }),
     ),
-    [`Database: No connection since ${clockOf(ago(1))}`, "  Tunnel down: SSO expired 5 min ago"],
+    [
+      `Database: No connection since ${clockOf(ago(1))}`,
+      `  AWS login expired at ${clockOf(ago(5))}`,
+    ],
   );
 });
 
-it("#445/AC-2 a drop whose session names no time, or whose reason came from the run's record, says no time", () => {
-  assert.equal(
+it.each([
+  {
+    title: "the cached end that has passed, for a reason from the run's record",
+    expiresAt: ago(14),
+    expiredAt: null,
+    line: `  AWS login expired at ${clockOf(ago(14))}`,
+  },
+  {
+    title: "the drop's time while the cached end is still ahead",
+    expiresAt: ago(-60),
+    expiredAt: ago(5),
+    line: `  AWS login expired at ${clockOf(ago(5))}`,
+  },
+  {
+    title: "no time when none has passed",
+    expiresAt: ago(-60),
+    expiredAt: ago(-30),
+    line: "  AWS login expired",
+  },
+  {
+    title: "no time when none is known",
+    expiresAt: null,
+    expiredAt: null,
+    line: "  AWS login expired",
+  },
+  {
+    title: "the session's cached end although the link reads valid with no time",
+    state: "valid" as const,
+    expiresAt: null,
+    cachedEnd: ago(14),
+    expiredAt: null,
+    line: `  AWS login expired at ${clockOf(ago(14))}`,
+  },
+])(
+  "#771/AC-4 an expired login says $title",
+  ({ state = "expired" as const, expiresAt, cachedEnd, expiredAt, line }) => {
+    const shown = view({
+      lastError: {
+        reason: "sso-expired",
+        at: ago(1),
+        exitCode: 255,
+        holder: null,
+        session: expiredAt === null ? null : { sessionId: "s1", expiredAt },
+      },
+      cloud: { sessionId: "s1", state, expiresAt },
+    });
+    const sessions =
+      cachedEnd === undefined
+        ? []
+        : [
+            {
+              id: "s1",
+              setup: { startUrl: "https://acme.awsapps.com/start", region: "us-east-1" },
+              status: "valid" as const,
+              expiresAt: cachedEnd,
+              profiles: [],
+              activeProfile: null,
+              problem: null,
+            },
+          ];
+    assert.equal(ssmTrayLines(idle(shown), NOW, sessions)[1]?.label, line);
+  },
+);
+
+it("#771/AC-2 names a ProxyCommand failure on its own line, without the output lines", () => {
+  assert.deepEqual(
     lines(
       view({
         lastError: {
-          reason: "sso-expired",
+          reason: "proxy-command-failed",
           at: ago(1),
-          exitCode: null,
+          exitCode: 255,
           holder: null,
-          session: { sessionId: "s1", expiredAt: null },
+          session: null,
+          outputTail: ["closed by <host>"],
         },
       }),
-    )[1],
-    "  Tunnel down: SSO expired",
-  );
-  assert.equal(
-    lines(
-      view({
-        lastError: { reason: "sso-expired", at: ago(1), exitCode: 1, holder: null, session: null },
-        cloud: { sessionId: "s1", state: "expired", expiresAt: ago(14) },
-      }),
-    )[1],
-    "  Tunnel down: SSO expired",
+    ),
+    ["Database: No connection", "  Tunnel down: the SSH ProxyCommand failed"],
   );
 });
 
@@ -276,5 +339,32 @@ it("#520/AC-2 lists machines after the connections with the Console's wording", 
       "lab: No connection",
       "  Tunnel down: SSM agent of lab is offline",
     ],
+  );
+});
+
+it("#771/AC-1 an up machine whose other forwarded port is silent gets no reason", () => {
+  const port = {
+    localPort: 14720,
+    remotePort: 4720,
+    label: null,
+    probe: "responding",
+    holder: null,
+  } as const;
+  const state: DesktopSsmState = {
+    status: "idle",
+    connections: [],
+    machines: [
+      machineView({
+        state: "up",
+        since: ago(5),
+        ports: [port, { ...port, localPort: 18080, probe: "unanswered" }],
+      }),
+    ],
+    problem: null,
+    storeUnreadable: false,
+  };
+  assert.deepEqual(
+    ssmTrayLines(state, NOW).map((line) => line.label),
+    ["Workstation: Tunnel up for 5 min · 2 ports"],
   );
 });

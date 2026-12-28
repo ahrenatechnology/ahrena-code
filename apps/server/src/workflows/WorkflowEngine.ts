@@ -60,6 +60,7 @@ import {
   type WorkflowDefinition,
 } from "./workflow.ts";
 import { issueReference, noteFor, stepReferences, subjectSet } from "./runReferences.ts";
+import * as ArgosRounds from "../argosRounds/ArgosRounds.ts";
 import { forStep, KeyValues, layerKeyValues, EngineLink, layerEngineLink } from "./stepServices.ts";
 import { WorkflowAgents } from "./WorkflowAgents.ts";
 import { answerProblem, settleTurn, TurnEnd, TurnWatch } from "./workflowAgent.ts";
@@ -133,6 +134,10 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   const store = yield* WorkflowStore.WorkflowStore;
   const keyValues = yield* KeyValues;
   const link = yield* EngineLink;
+  const rounds = Option.getOrElse(
+    yield* Effect.serviceOption(ArgosRounds.ArgosRounds),
+    () => ArgosRounds.unavailable,
+  );
   const trackers = Option.getOrElse(yield* Effect.serviceOption(WorkflowForge), () => unavailable);
   const messages = yield* Effect.serviceOption(MessageStorage.MessageStorage);
   const sharding = yield* Effect.serviceOption(Sharding.Sharding);
@@ -351,7 +356,12 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   });
 
   const start: Workflows["Service"]["start"] = Effect.fn("Workflows.start")(
-    function* (name, input, options) {
+    function* (requested, input, options) {
+      const name =
+        latest(requested) === undefined
+          ? (registered.find(([candidate]) => candidate.aliases?.includes(requested))?.[0].name ??
+            requested)
+          : requested;
       // A parent written against one version of a child must not get another one's payload.
       const found =
         options.version === undefined
@@ -933,7 +943,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
             }),
           ),
         ),
-        Effect.provideContext(forStep(store, keyValues, link, forge, row.run_id, END_STEP)),
+        Effect.provideContext(forStep(store, keyValues, link, forge, rounds, row.run_id, END_STEP)),
         // The sweep that runs it reads the engine's BigInts; the cleanup's own code must not.
         Effect.provideService(SqlClient.SafeIntegers, false),
         Effect.matchCauseEffect({
@@ -1472,6 +1482,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         Effect.gen(function* () {
           if (!(yield* store.runEnded(runId, "cancelled", reason ?? null, null))) return false;
           if (engine !== undefined) yield* withEngine(engine.interrupt(runId));
+          yield* rounds.releaseRun(runId);
           yield* ended(runId);
           yield* placesFreed;
           return true;

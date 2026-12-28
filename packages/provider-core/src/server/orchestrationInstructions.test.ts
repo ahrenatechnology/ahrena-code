@@ -1,6 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 
+import { AHRENA_AUTO_ID, ATHENA_FRAMEWORK_AGENT } from "@t3tools/contracts";
+
 import {
+  holdsAhrenaRole,
   SENT_PROMPT_BLOCK_HASH_LIMIT,
   stripSentT3PromptInstructions,
   t3PromptBlockHash,
@@ -231,4 +234,64 @@ it("leaves Auto's routing to its own criteria without changing compatibility ins
     t3CodeOrchestrationSections().join("\n"),
     "Ordinary coding tasks need no Ahrena tools",
   );
+});
+
+describe("native spawns of a role thread", () => {
+  const state = {
+    interactionMode: "default",
+    hasT3Mcp: true,
+    hasDeviceTools: false,
+    hasBrowserTools: false,
+  } as const;
+  const unguarded =
+    "With an Ahrena role, never start a subagent with a native tool or `Workflow`, even when asked: use `delegate_task`.";
+
+  it("#818/AC-8 sends an ACP, Cursor or OpenCode role thread to delegate_task only", () => {
+    const texts = [
+      t3AcpPromptWithInstructions({ prompt: "Go.", state: { ...state, hasAhrenaRole: true } }),
+      t3OrchestrationPrompt({
+        prompt: "Go.",
+        hasT3Mcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+        orchestrationDelivered: false,
+        deviceInstructionsDelivered: false,
+        browserInstructionsDelivered: false,
+        hasAhrenaRole: true,
+      }),
+      t3OrchestrationSystemPrompt(true, false, false, true) ?? "",
+    ];
+    for (const text of texts) {
+      assert.include(text, unguarded);
+      assert.notInclude(text, "use your native tool");
+    }
+  });
+
+  it("#818/AC-8 sends the instructions again when an ACP thread takes a role", () => {
+    const text = t3AcpPromptWithInstructions({
+      prompt: "Go.",
+      state: { ...state, hasAhrenaRole: true },
+      previousState: state,
+    });
+    assert.include(text, unguarded);
+  });
+
+  it("#818/AC-8 #818/AC-6 counts neither Auto nor a thread with no role as holding one", () => {
+    assert.isTrue(holdsAhrenaRole({ agentSelection: { id: ATHENA_FRAMEWORK_AGENT.id } }));
+    assert.isFalse(holdsAhrenaRole({ agentSelection: { id: AHRENA_AUTO_ID } }));
+    assert.isFalse(holdsAhrenaRole({ agentSelection: null }));
+    assert.include(t3AcpPromptWithInstructions({ prompt: "Go.", state }), "use your native tool");
+  });
+
+  // A Workflow script picks its agents' types as it runs, so no guard reads them before they start.
+  it("#818/AC-8 keeps a Claude role thread off Workflow, even when the user asks for one", () => {
+    const claude = t3CodeOrchestrationSections(true, true, false, {
+      nativeSpawnGuarded: true,
+    }).join("\n");
+    assert.include(
+      claude,
+      "With an Ahrena role, start subagents only with `Agent` or `delegate_task`; never `Workflow`, even when asked, because its agents are not guarded.",
+    );
+    assert.notInclude(claude, unguarded);
+  });
 });

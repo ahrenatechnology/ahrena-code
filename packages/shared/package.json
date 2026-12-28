@@ -29,6 +29,10 @@
       "import": "./src/pullRequestAnchor.ts"
     },
     "./pullRequestArtifact": "./src/pullRequestArtifact.ts",
+    "./connectionFailure": {
+      "types": "./src/connectionFailure.ts",
+      "import": "./src/connectionFailure.ts"
+    },
     "./changedFileKind": {
       "types": "./src/changedFileKind.ts",
       "import": "./src/changedFileKind.ts"
@@ -500,6 +504,10 @@
     "./testing/gitRepositoryEnv": {
       "types": "./src/testing/gitRepositoryEnv.ts",
       "import": "./src/testing/gitRepositoryEnv.ts"
+    },
+    "./testing/executableTempDir": {
+      "types": "./src/testing/executableTempDir.ts",
+      "import": "./src/testing/executableTempDir.ts"
     },
     "./testing/longTempDir": {
       "types": "./src/testing/longTempDir.ts",

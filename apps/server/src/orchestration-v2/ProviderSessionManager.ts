@@ -1,6 +1,8 @@
 import { instanceClaudeConfigDirs } from "../ahrena/readRoots.ts";
 import { autoMemoryRequest, confirmAutoDelivery } from "../ahrena/autoMemory.ts";
+import type { AutoSpentApprovals } from "../ahrena/autoGuardHold.ts";
 import {
+  autoTally,
   autoAnswerGuardFor,
   autoOffersUserFiles,
   autoInteractionAllowsCompletion,
@@ -25,6 +27,8 @@ import {
 } from "../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../config.ts";
 import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -127,7 +131,10 @@ import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
 } from "@t3tools/provider-core/server/subagentProjection";
+import { holdsAhrenaRole } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { makeNativeSpawnGuard } from "./nativeSpawnGuard.ts";
+import { rolesOfThread } from "./selfDelegation.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
@@ -587,8 +594,13 @@ export const layerWithOptions = (
       const localEnvironmentId = Option.isSome(environmentIdentity)
         ? yield* environmentIdentity.value.getEnvironmentId
         : undefined;
-      // Send approvals already used, by request: a resumed turn builds a new guard for the same one.
-      const spentSendApprovals = new Set<string>();
+      const database = yield* Effect.serviceOption(SqlClient.SqlClient);
+      // Read at each use: links come and go while the server runs.
+      const linkedEnvironmentIds = Option.isSome(database)
+        ? PeerLinks.readLinkedEnvironmentIds(database.value)
+        : Effect.succeed<ReadonlyArray<string>>([]);
+      // Approvals already used, by request: a resumed turn builds a new guard for the same one.
+      const spentApprovals: AutoSpentApprovals = new Set<string>();
       const autoRuns = new Map<
         string,
         {
@@ -746,6 +758,45 @@ export const layerWithOptions = (
             ),
           ),
         );
+      const nativeSpawnGuardFor = (
+        threadId: ThreadId,
+      ): ProviderAdapter.NativeSubagentSpawnGuard => {
+        const guard = makeNativeSpawnGuard(projectionStore, threadId);
+        return (spawn) => runPromise(guard(spawn));
+      };
+      // Read here, where the openers are in reach, for the adapter that withholds unguarded tools.
+      const inheritedRoleFields = Effect.fn("ProviderSessionManager.inheritedRoleFields")(
+        function* (
+          runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+          input: Pick<
+            ProviderAdapter.ProviderAdapterTurnInput,
+            "appThread" | "threadId" | "runId" | "providerThread"
+          >,
+        ) {
+          if (holdsAhrenaRole(input.appThread)) return {};
+          const roles = yield* rolesOfThread(input.threadId, projectionStore).pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("orchestration-v2.driver-session.inherited-role-unread", {
+                threadId: input.threadId,
+                runId: input.runId,
+                errorTag: error._tag,
+              }),
+            ),
+            Effect.mapError(
+              () =>
+                new ProviderAdapter.ProviderAdapterTurnStartError({
+                  driver: runtime.driver,
+                  threadId: input.threadId,
+                  providerThreadId: input.providerThread.id,
+                  runId: input.runId,
+                  refusedBeforePrompt: true,
+                  cause: "Unable to check which role this thread acts for.",
+                }),
+            ),
+          );
+          return roles.size > 0 ? { inheritsAhrenaRole: true as const } : {};
+        },
+      );
       // The guard fields of one Auto turn, refused here when its decision needs an enforced guard.
       const autoTurnChecks = Effect.fn("ProviderSessionManager.autoTurnChecks")(function* (
         runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
@@ -777,10 +828,26 @@ export const layerWithOptions = (
           attachmentsDir,
           scratchRoot,
           { userFiles: autoOffersUserFiles(runtime.driver) },
-          spentSendApprovals,
+          spentApprovals,
           isOwnThreadOf(input.threadId),
           claudeConfigDirs,
           localEnvironmentId,
+          () =>
+            runPromise(
+              projectionStore.getRun(input.threadId, input.runId).pipe(
+                Effect.map((current) => current?.autoSpecialistInteraction),
+                // Unread, the card approves nothing.
+                Effect.catch((error) =>
+                  Effect.logWarning("orchestration-v2.auto-hold-read-failed", {
+                    operation: "readAutoGuardAnswer",
+                    threadId: input.threadId,
+                    runId: input.runId,
+                    errorTag: error._tag,
+                  }).pipe(Effect.as(undefined)),
+                ),
+              ),
+            ),
+          yield* linkedEnvironmentIds,
         );
         if (answerGuard !== undefined && runtime.enforcesAutoAnswerGuard !== true)
           return yield* refused(AUTO_ANSWER_GUARD_UNENFORCED);
@@ -3491,6 +3558,8 @@ export const layerWithOptions = (
                         ...input,
                         agentFeedback,
                         ...guardFields?.(pages),
+                        ...(yield* inheritedRoleFields(runtime, input)),
+                        nativeSpawnGuard: nativeSpawnGuardFor(input.threadId),
                         ...(instructions === undefined
                           ? {}
                           : { frameworkInstructions: instructions }),
@@ -3544,6 +3613,8 @@ export const layerWithOptions = (
                       return yield* runtime.resumeTurn!({
                         ...input,
                         ...autoWeb,
+                        ...(yield* inheritedRoleFields(runtime, input)),
+                        nativeSpawnGuard: nativeSpawnGuardFor(input.threadId),
                       }).pipe(
                         Effect.onError(() =>
                           Effect.sync(() => {
@@ -3572,9 +3643,10 @@ export const layerWithOptions = (
                               )).guardFields(),
                             }
                           : input;
-                      return yield* runtime.compactThread!(turn).pipe(
-                        turnMetrics("compact", input.modelSelection.model),
-                      );
+                      const inherited = yield* inheritedRoleFields(runtime, input);
+                      return yield* runtime.compactThread!(
+                        inherited.inheritsAhrenaRole ? { ...turn, ...inherited } : turn,
+                      ).pipe(turnMetrics("compact", input.modelSelection.model));
                     }),
                   ),
               }),
@@ -3894,6 +3966,7 @@ export const layerWithOptions = (
                 let sendDraft: AutoSendDraft | undefined;
                 let answer: ReturnType<typeof autoInteractionAnswer>;
                 if (auto && event.status === "completed") {
+                  const linkedIds = yield* linkedEnvironmentIds;
                   const accepted = yield* Effect.gen(function* () {
                     const thread = yield* projectionStore.getThread(auto.threadId);
                     if (thread.agentSelection?.id !== AHRENA_AUTO_ID) return true;
@@ -3927,13 +4000,14 @@ export const layerWithOptions = (
                           sendDraft,
                           answer,
                           localEnvironmentId,
+                          linkedEnvironmentIds: linkedIds,
                         })
                       )
                         return false;
                     }
                     if (interaction?.workPending === true)
                       return autoInteractionAllowsCompletion(interaction);
-                    if (thread.autoState?.sourceMessageId === auto.messageId) return true;
+                    if (autoTally(thread)?.sourceMessageId === auto.messageId) return true;
                     if (autoInteractionAllowsCompletion(interaction)) return true;
                     if (records.messages.some((message) => message.delegatedCompletion != null))
                       return true;
@@ -3950,7 +4024,7 @@ export const layerWithOptions = (
                       if (source === undefined) return false;
                       if (source.autoSpecialistInteraction?.workPending === true) return false;
                       if (
-                        source.userMessageId === thread.autoState?.sourceMessageId ||
+                        source.userMessageId === autoTally(thread)?.sourceMessageId ||
                         autoInteractionAllowsCompletion(source.autoSpecialistInteraction, false)
                       )
                         return true;
@@ -3991,6 +4065,7 @@ export const layerWithOptions = (
                             sendDraft,
                             answer,
                             localEnvironmentId,
+                            linkedEnvironmentIds: linkedIds,
                           }),
                         ),
                         Effect.orElseSucceed(() => false),

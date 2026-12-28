@@ -1,0 +1,47 @@
+name: Argos verdict on merge group
+
+# A merge-queue entry only puts current main under a reviewed head, so the
+# verdict Argos set on that head is carried to the queue's commit (#836).
+# Inert until the main ruleset requires the merge queue.
+on:
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+jobs:
+  carry:
+    name: Carry Argos verdict
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+      statuses: write
+    steps:
+      # Metadata only: never check out or execute a pull request's code here.
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            const repo = context.repo;
+            const group = context.payload.merge_group;
+            const publish = (state, description) =>
+              github.rest.repos.createCommitStatus({ ...repo, sha: group.head_sha, state, context: 'argos/verdict', description });
+            const match = /^(?:refs\/heads\/)?gh-readonly-queue\/.+\/pr-(\d+)-[0-9a-f]{40}$/.exec(group.head_ref ?? '');
+            if (!match) {
+              await publish('failure', 'Merge group ref names no pull request');
+              core.setFailed('Merge group ref names no pull request');
+              return;
+            }
+            const number = Number(match[1]);
+            const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
+            const { data: combined } = await github.rest.repos.getCombinedStatusForRef({ ...repo, ref: pr.head.sha, per_page: 100 });
+            const verdict = combined.statuses.find((status) => status.context === 'argos/verdict');
+            const short = pr.head.sha.slice(0, 7);
+            if (verdict?.state === 'success') {
+              await publish('success', `Carried from #${number} at ${short}`);
+              core.info(`#${number}: argos/verdict success carried from ${short}`);
+              return;
+            }
+            await publish('failure', `#${number} at ${short} has no Argos approval`);
+            core.setFailed(`#${number}: argos/verdict on ${short} is ${verdict?.state ?? 'missing'}`);

@@ -2742,6 +2742,7 @@
   "06d3ece653f15dc6": "Dokumentacja",
   "df46d80683a60ebe": ["Enter code ", ["code"], " on the sign-in page."],
   "667cfc8bcb7590ba": "Otwórz stronę logowania",
+  "21ed11c81a6d836a": "Kopiuj link logowania",
   "f40361cc4c7c3dbf": "Allow and show the sign-in link",
   "19c9f7874920b6af": "Odpowiedź terminala",
   "589f0207741dde84": "Wyślij odpowiedź",
@@ -3939,6 +3940,7 @@
     ["usage"],
     ", gdy ta maszyna jest przeciążona. Zatrzymanie go pomoże pozostałym."
   ],
+  "3dfea5720723bed0": "Nie udało się wznowić wątku.",
   "3d6039f3e56f6448": "Oczekiwanie na stan hosta",
   "3b9a568cd929340c": [
     [
@@ -4965,6 +4967,33 @@
   "b1b6544a2908aef6": "Zgłoszenia",
   "883cb1fd1467ce6f": "Użycie",
   "b43641ed4dc3539a": "Workflowy",
+  "a875ca0320fde4a2": "Konto ChatGPT",
+  "b611b8e928857dcf": "Zaloguj się na swoje konto ChatGPT",
+  "36f4d3cf53a44a83": "Zmień konto przez ChatGPT",
+  "a7998ebf931da699": "Inne konto ChatGPT",
+  "d3fe158e3b38d793": "Zaloguj się na inne konto ChatGPT",
+  "433cdea565c4e015": "Przełącz na inne konto ChatGPT",
+  "ae8369471150d117": "Zaloguj się kluczem API",
+  "8bb82d931601eb12": "Zmień konto, używając klucza API",
+  "9cb69f98e629df16": "Subskrypcja Claude",
+  "1efd32586b91bf5d": "Zaloguj się przez subskrypcję Claude",
+  "1299e5e66598fd5f": "Zmień konto, używając subskrypcji Claude",
+  "40cc96cd32ae8d1d": "Anthropic Console",
+  "1254fd345da59374": "Zaloguj się przez Anthropic Console",
+  "4e9769ce916bc695": "Zmień konto przez Anthropic Console",
+  "4b5c5d3580308d43": "Logowanie jednokrotne",
+  "e4b414a0dd49341a": "Zaloguj się przez logowanie jednokrotne",
+  "406214821657d816": "Zmień konto przez logowanie jednokrotne",
+  "cb86ccac662a6e74": "ChatGPT odrzucił logowanie kodem urządzenia dla tego konta. Włącz logowanie kodem urządzenia w ustawieniach zabezpieczeń ChatGPT i spróbuj ponownie.",
+  "d10bba0932d837cb": [
+    "ChatGPT odrzucił logowanie kodem urządzenia dla tego konta. Zaloguj się za pomocą ",
+    ["method"],
+    " lub włącz logowanie kodem urządzenia w ustawieniach zabezpieczeń ChatGPT."
+  ],
+  "2a5148717b8d6446": ["Użyj: ", ["method"]],
+  "293ec61af661ef32": "ChatGPT odrzucił logowanie kodem urządzenia dla tego konta. Zaloguj się za pomocą klucza API lub włącz logowanie kodem urządzenia w ustawieniach zabezpieczeń ChatGPT.",
+  "bf39449557e29fba": "Użyj klucza API",
+  "f729e786a960284c": "ChatGPT odrzucił logowanie kodem urządzenia dla tego konta. Użyj drugiej dostępnej tutaj opcji logowania lub włącz logowanie kodem urządzenia w ustawieniach zabezpieczeń ChatGPT.",
   "a4656c0da1840e7b": [
     "Używanie ",
     ["names"],
@@ -9068,6 +9097,51 @@
     "`"
   ],
   "a1dbcb6bfbe48af8": ["Nie udało się wysłać informacji zwrotnej do OpenAI.\n\n", ["errorMessage"]],
+  "93dc9cb609f6b3c3": "Wcześniejsza sesja Ahrena Code nadal zajmuje tę rozmowę.",
+  "dcf66252d3296e5f": "Użyj opcji Wznów tutaj, aby kontynuować w tej sesji, gdy tamta się zakończy.",
+  "d5ab468494d4c9a9": "Możesz kontynuować tutaj, gdy tamta sesja się zakończy.",
+  "83512cec194074c3": [
+    "Wcześniejsza sesja Ahrena Code nadal zajmuje tę rozmowę, mniej więcej od ",
+    ["time"],
+    "."
+  ],
+  "6eb68aff95fd6672": "Zewnętrzny klient, aplikacja ChatGPT na komputer, zajmuje tę rozmowę.",
+  "f035561e7631cb42": [
+    "Zewnętrzny klient, aplikacja ChatGPT na komputer, zajmuje tę rozmowę mniej więcej od: ",
+    ["time"],
+    "."
+  ],
+  "0c5d573c5b11b013": "Zewnętrzny klient, aplikacja Codex, zajmuje tę rozmowę.",
+  "11b9f2f7e2f022ae": [
+    "Zewnętrzny klient, aplikacja Codex, zajmuje tę rozmowę mniej więcej od: ",
+    ["time"],
+    "."
+  ],
+  "70079c7b0a0ab1d3": "Zewnętrzny klient, Codex CLI, zajmuje tę rozmowę.",
+  "ddd5212b19d5a50f": [
+    "Zewnętrzny klient, Codex CLI, zajmuje tę rozmowę mniej więcej od: ",
+    ["time"],
+    "."
+  ],
+  "bc87c93256eb3105": "Zewnętrzny klient, rozszerzenie edytora, zajmuje tę rozmowę.",
+  "a29f6a0115797a69": [
+    "Zewnętrzny klient, rozszerzenie edytora, zajmuje tę rozmowę mniej więcej od: ",
+    ["time"],
+    "."
+  ],
+  "c855d0e59c93085b": "Inny proces Codex zajmuje tę rozmowę.",
+  "6136cd1a4367ef85": ["Inny proces Codex zajmuje tę rozmowę mniej więcej od ", ["time"], "."],
+  "c9fa874acaf14d89": "Ahrena Code nadal ma otwartą tę rozmowę",
+  "c61217fe891cce63": "Zamknij aplikację ChatGPT",
+  "cdab65ebc34e6fd0": "Zamknij aplikację Codex",
+  "a9580b14aef0a353": "Zamknij Codex CLI",
+  "695403d6ea9fc54e": "Zamknij rozszerzenie edytora",
+  "ed8c26ac332149fc": "Zamknij drugiego klienta Codex",
+  "c8a2dfd04711551a": ["Proces ", ["name"], "."],
+  "d99510b078ef97a6": ["Proces ", ["name"], " (pid ", ["pid"], ")."],
+  "68ef4a37fc2a31e6": ["Proces o pid ", ["pid"], "."],
+  "5bdd070f4fd0fa5e": "Zakończenie samego silnika nie pomoże, bo aplikacja uruchomi go ponownie.",
+  "11f259fdf40f66ce": "Wznów tutaj",
   "7c3356f5c9b20257": "<1 min",
   "99176868269d7231": "Więcej",
   "9d8419ae066f8832": "Zmień kolejność",
@@ -13418,6 +13492,7 @@
   "0f76020eb2fe072e": ["Zaloguj się do ", ["provider"]],
   "6807a49afa0a3a1a": "Zaloguj się przez",
   "ee2a86b9e8fc959c": ["Połącz z ", ["provider"]],
+  "d1ed830af3585884": "Nie udało się skopiować linku logowania.",
   "f40cc9d7837350f8": "Ukrywa adres e-mail konta",
   "0adc7b8dee7ac46e": "Odsłania adres e-mail konta",
   "16bc6f6dc21e6167": "Wybierz połączone środowisko.",

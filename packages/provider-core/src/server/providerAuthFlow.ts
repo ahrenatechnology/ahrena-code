@@ -76,6 +76,14 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
       ? (options.describeFailure?.(error.value) ?? error.value.detail)
       : "Sign-in failed. Start again.";
   };
+  const failureReason = (cause: Cause.Cause<ProviderSetupError>) => {
+    const error = Cause.findErrorOption(cause);
+    if (Option.isNone(error) || !isSetupError(error.value) || !error.value.reason) return {};
+    const { reason, alternativeMethodId } = error.value;
+    return {
+      failure: { reason, ...(alternativeMethodId ? { alternativeMethodId } : {}) },
+    };
+  };
   const scope = yield* Scope.Scope;
   const random = yield* SecureRandom.SecureRandom;
   const lock = yield* Semaphore.make(1);
@@ -369,6 +377,7 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
                       message: Exit.isSuccess(result)
                         ? "Sign-in complete."
                         : failureMessage(result.cause),
+                      ...(Exit.isSuccess(result) ? {} : failureReason(result.cause)),
                     });
                     active = undefined;
                     operation = "idle";

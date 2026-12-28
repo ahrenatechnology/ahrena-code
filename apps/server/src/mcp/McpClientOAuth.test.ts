@@ -37,6 +37,9 @@ const oauthServer = (
     readonly discovery?: "standard" | "oidc-appended" | "challenge";
     /** Metadata past the size Ahrena reads. */
     readonly oversizedMetadata?: boolean;
+    readonly scopesSupported?: ReadonlyArray<string>;
+    /** The `scope` the challenge to an unauthenticated request names. */
+    readonly challengeScope?: string;
   } = {},
 ) =>
   Effect.acquireRelease(
@@ -47,6 +50,7 @@ const oauthServer = (
           readonly url: string;
           readonly grants: Array<string>;
           readonly tokenRequests: Array<TokenRequest>;
+          readonly registrations: Array<Record<string, unknown>>;
           /** What the next refresh answers; a normal grant when unset. */
           refresh: { readonly status: number; readonly body: unknown } | undefined;
           /** A refresh with a set answer says it arrived, and sends it once released. */
@@ -56,6 +60,7 @@ const oauthServer = (
           const discovery = options.discovery ?? "standard";
           const grants: Array<string> = [];
           const tokenRequests: Array<TokenRequest> = [];
+          const registrations: Array<Record<string, unknown>> = [];
           const server = NodeHttp.createServer((request, response) => {
             let body = "";
             request.on("data", (chunk) => (body += chunk));
@@ -71,6 +76,9 @@ const oauthServer = (
               const resourceDocument = {
                 resource: `${base}/mcp`,
                 authorization_servers: [options.authorizationServer ?? issuer],
+                ...(options.scopesSupported === undefined
+                  ? {}
+                  : { scopes_supported: options.scopesSupported }),
               };
               if (path.startsWith("/.well-known/oauth-protected-resource")) {
                 return discovery === "challenge" ? json(404, {}) : json(200, resourceDocument);
@@ -79,6 +87,12 @@ const oauthServer = (
               if (discovery === "challenge" && path === "/mcp" && request.method === "GET") {
                 response.writeHead(401, {
                   "www-authenticate": `Bearer resource_metadata="${base}/prm"`,
+                });
+                return response.end();
+              }
+              if (options.challengeScope !== undefined && path === "/mcp") {
+                response.writeHead(401, {
+                  "www-authenticate": `Bearer error="invalid_token", error_description="Authentication required", resource_metadata="${base}/.well-known/oauth-protected-resource/mcp", scope="${options.challengeScope}"`,
                 });
                 return response.end();
               }
@@ -101,7 +115,10 @@ const oauthServer = (
                     : {}),
                 });
               }
-              if (path === "/register") return json(201, { client_id: "registered" });
+              if (path === "/register") {
+                registrations.push(JSON.parse(body) as Record<string, unknown>);
+                return json(201, { client_id: "registered" });
+              }
               if (path === "/token") {
                 const form = new URLSearchParams(body);
                 grants.push(form.get("grant_type") ?? "");
@@ -132,6 +149,7 @@ const oauthServer = (
             url: "",
             grants,
             tokenRequests,
+            registrations,
             refresh: undefined as { readonly status: number; readonly body: unknown } | undefined,
             held: undefined as
               | { readonly arrived: () => void; readonly release: Promise<void> }
@@ -526,5 +544,82 @@ it.effect("authenticates a confidential client with Basic when the server lists 
     assert.deepStrictEqual(mock.tokenRequests, [
       { grant: "authorization_code", basic: true, secretInBody: false },
     ]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+const publicServer = (name: string, url: string): ResolvedMcpServer => ({
+  name,
+  transport: { type: "http", url, headers: [] },
+});
+
+it.effect(
+  "#902/AC-1 requests and registers the challenge's scope, a subset of the resource's",
+  () =>
+    Effect.gen(function* () {
+      const mock = yield* oauthServer({
+        scopesSupported: ["mcp", "openid", "profile", "email", "offline_access"],
+        challengeScope: "mcp",
+      });
+      const server = publicServer("scoped", mock.url);
+      const oauth = yield* McpClientOAuth.McpClientOAuth;
+      const { authorizationUrl } = yield* oauth.start(server);
+      assert.strictEqual(new URL(authorizationUrl).searchParams.get("scope"), "mcp");
+      assert.strictEqual(mock.registrations[0]?.scope, "mcp");
+      yield* oauth.complete(server, approve(authorizationUrl).toString());
+      assert.strictEqual(yield* oauth.status(server), "signedIn");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("#902/AC-1 requests the resource's scopes when the challenge names none", () =>
+  Effect.gen(function* () {
+    const mock = yield* oauthServer({ scopesSupported: ["read", "write"] });
+    const server = publicServer("listed", mock.url);
+    const oauth = yield* McpClientOAuth.McpClientOAuth;
+    const { authorizationUrl } = yield* oauth.start(server);
+    assert.strictEqual(new URL(authorizationUrl).searchParams.get("scope"), "read write");
+    assert.strictEqual(mock.registrations[0]?.scope, "read write");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("#902/AC-2 asks for no scope when the server advertises none", () =>
+  Effect.gen(function* () {
+    const mock = yield* oauthServer();
+    const server = publicServer("unscoped", mock.url);
+    const oauth = yield* McpClientOAuth.McpClientOAuth;
+    const { authorizationUrl } = yield* oauth.start(server);
+    assert.isFalse(new URL(authorizationUrl).searchParams.has("scope"));
+    assert.notProperty(mock.registrations[0], "scope");
+    yield* oauth.complete(server, approve(authorizationUrl).toString());
+    assert.strictEqual(yield* oauth.status(server), "signedIn");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("#902/AC-3 shows the server's error and a cleaned description from the callback", () =>
+  Effect.gen(function* () {
+    const mock = yield* oauthServer();
+    const server = publicServer("refusing", mock.url);
+    const oauth = yield* McpClientOAuth.McpClientOAuth;
+    const refusedWith = (params: Record<string, string>) =>
+      Effect.gen(function* () {
+        const callback = approve((yield* oauth.start(server)).authorizationUrl);
+        callback.searchParams.delete("code");
+        for (const [name, value] of Object.entries(params)) callback.searchParams.set(name, value);
+        return (yield* Effect.flip(oauth.complete(server, callback.toString()))).detail;
+      });
+
+    const detail = yield* refusedWith({
+      error: "invalid_scope",
+      error_description: `Invalid scopes:\u0007 openid\n\t profile ${"x".repeat(400)}`,
+    });
+    assert.include(detail, "refused the sign-in: invalid_scope");
+    assert.include(detail, "Invalid scopes: openid profile x");
+    assert.notMatch(detail, /[\u0000-\u001f\u007f]/);
+    assert.isBelow(detail.length, 300);
+
+    // An error outside the OAuth code charset is not echoed.
+    const odd = yield* refusedWith({ error: "<b>no</b>", error_description: "nope" });
+    assert.include(odd, "didn't finish the sign-in");
+    assert.notInclude(odd, "<b>");
+    assert.include(yield* refusedWith({ error: "access_denied" }), "was declined");
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

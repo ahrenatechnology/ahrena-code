@@ -1,4 +1,6 @@
 import {
+  type AutoApprovedCall,
+  type AutoGuardHold,
   type AutoSendDraft,
   ProviderDriverKind,
   type OrchestrationV2AppThread,
@@ -6,9 +8,12 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   type ThreadId,
+  type FrameworkAutoState,
+  type FrameworkAutoTally,
 } from "@t3tools/contracts";
 import type {
   AutoAnswerVerdict,
+  AutoHoldAsk,
   AutoToolObserver,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import { isT3McpServerName, resolveAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
@@ -45,20 +50,35 @@ import {
   RANDOM_RUN_LENGTH,
   TOKEN_PREFIX,
 } from "../sensitiveText.ts";
+import { competenceKey } from "./adHocDelegation.ts";
+import {
+  type AutoSpentApprovals,
+  makeAutoGuardHold,
+  settleAutoGuardHold,
+  spendWithdrawnAutoApproval,
+  takeAutoApproval,
+} from "./autoGuardHold.ts";
 
 export const specialistTaskActive = (threadId: ThreadId): string =>
   `This specialist task is already active in ${threadId}. Continue it or reuse its original clientRequestId.`;
 
+export const adHocTaskActive = (threadId: ThreadId): string =>
+  `This ad hoc task is already active in ${threadId}. Continue it or reuse its original clientRequestId.`;
+
 const taskBody = (text: string): string => text.split(HANDOFF_HEADING)[0]!.trim();
 
-/** The thread, here or in a linked environment, where this specialist already works on this task. */
+/**
+ * The thread, here or in a linked environment, where this specialist, or an ad hoc child for this
+ * competence, already works on this task.
+ */
 export const activeSpecialistThread = Effect.fn("autoOutcome.activeSpecialistThread")(function* <
   E,
   R,
 >(input: {
   readonly tasks: OrchestrationV2ThreadProjection["subagents"];
   readonly task: string;
-  readonly agentId: string;
+  readonly agentId?: string | undefined;
+  readonly competence?: string | undefined;
   readonly findThread: (
     threadId: ThreadId,
   ) => Effect.Effect<Pick<OrchestrationV2AppThread, "agentSelection"> | null | undefined, E, R>;
@@ -68,6 +88,14 @@ export const activeSpecialistThread = Effect.fn("autoOutcome.activeSpecialistThr
     if (task.origin !== "app_owned" || threadId === undefined) continue;
     if (!["running", "pending", "waiting"].includes(task.status)) continue;
     if (taskBody(task.prompt) !== taskBody(input.task)) continue;
+    if (input.competence !== undefined) {
+      if (
+        task.noCanonicalFit !== undefined &&
+        competenceKey(task.noCanonicalFit.competence) === competenceKey(input.competence)
+      )
+        return threadId;
+      continue;
+    }
     const agent =
       task.childThreadId === null
         ? task.agentSelection
@@ -77,9 +105,27 @@ export const activeSpecialistThread = Effect.fn("autoOutcome.activeSpecialistThr
   return undefined;
 });
 
+type AutoThread = Pick<OrchestrationV2AppThread, "autoState" | "adHocAutoTally">;
+
+export function autoTally(thread: AutoThread): FrameworkAutoTally | undefined {
+  return thread.autoState ?? thread.adHocAutoTally ?? undefined;
+}
+
+/** The thread fields that record a handoff. An ad hoc child names no agent. */
+export function countedAutoHandoff(
+  thread: AutoThread,
+  tally: FrameworkAutoTally,
+  chosen: Pick<FrameworkAutoState, "activeAgent" | "coordinatorAgent"> | undefined,
+): AutoThread {
+  if (chosen) return { autoState: { ...chosen, ...tally } };
+  return thread.autoState
+    ? { autoState: { ...thread.autoState, ...tally } }
+    : { adHocAutoTally: tally };
+}
+
 /** The person's message an Auto run answers, and the handoffs already made for it. */
 export function autoHandoffTally(
-  autoState: OrchestrationV2ThreadProjection["thread"]["autoState"],
+  autoState: FrameworkAutoTally | null | undefined,
   run: OrchestrationV2Run,
   message: OrchestrationV2ThreadProjection["messages"][number] | undefined,
 ): { readonly sourceMessageId: OrchestrationV2Run["userMessageId"]; readonly handoffs: number } {
@@ -138,15 +184,26 @@ export function autoInteractionApprovedDraft(
   return decision.sendDraft?.text.trim() ? decision.sendDraft : undefined;
 }
 
+/** What a direct answer's decision tells the post-turn check. */
+export interface AutoAnswerFacts {
+  readonly requestedOperationalAction: boolean;
+  /** The calls the person approved on a card, by provider item id. */
+  readonly approvedItemIds?: ReadonlyArray<string>;
+}
+
 /** What the decision for this request records when it is a direct answer; else undefined. */
 export function autoInteractionAnswer(
   interaction: OrchestrationV2Run["autoSpecialistInteraction"],
   requestId: string,
-): { readonly requestedOperationalAction: boolean } | undefined {
+): AutoAnswerFacts | undefined {
   const decision = interaction?.runtimeDecision;
-  return decision?.requestId === requestId && decision.action === "answer"
-    ? { requestedOperationalAction: decision.requestedOperationalAction === true }
-    : undefined;
+  if (decision?.requestId !== requestId || decision.action !== "answer") return undefined;
+  return {
+    requestedOperationalAction: decision.requestedOperationalAction === true,
+    ...(decision.approvedItemIds === undefined
+      ? {}
+      : { approvedItemIds: decision.approvedItemIds }),
+  };
 }
 
 export const AUTO_COORDINATION_ACTION_TYPES = [
@@ -182,7 +239,14 @@ export interface AutoSpecialistActionOptions extends ReadOnlyShellOptions {
   readonly answer?: ReturnType<typeof autoInteractionAnswer>;
   /** This machine's environment id; a direct answer may name it. */
   readonly localEnvironmentId?: string | undefined;
+  /** The user's other linked environments; a direct answer may delegate to one and read it. */
+  readonly linkedEnvironmentIds?: ReadonlyArray<string> | undefined;
 }
+
+type AnswerEnvironments = Pick<
+  AutoSpecialistActionOptions,
+  "localEnvironmentId" | "linkedEnvironmentIds"
+>;
 
 // Files one answer turn may create. The guard refuses the next create, and a run that records more
 // than this many created files is specialist work.
@@ -300,6 +364,8 @@ export function isAutoSpecialistAction(
 ): boolean {
   if (item.toolNonExecutionKind === AUTO_GUARD_REFUSED_KIND) return false;
   if (item.nativeItemRef === null) return false;
+  const { nativeId } = item.nativeItemRef;
+  if (nativeId !== null && options.answer?.approvedItemIds?.includes(nativeId)) return false;
   if (item.type === "file_search") return options.claudeConfigDirs === null;
   const { answer } = options;
   if (item.type === "command_execution") {
@@ -347,7 +413,7 @@ export function isAutoSpecialistAction(
   if (
     answer !== undefined &&
     resolveAhrenaMcpToolName(item.toolName) !== null &&
-    namesOtherEnvironment(item.input, options.localEnvironmentId)
+    namesRefusedEnvironment(item.toolName, item.input, options)
   )
     return true;
   if (refusedConnectorCall(connectorName, item.input) === false) return false;
@@ -857,14 +923,78 @@ const OUTBOUND_VERBS = new Set(["send", "reply", "post", "comment"]);
 const MESSAGE_NOUNS = new Set(["message", "messages", "email", "emails", "mail", "dm", "chat"]);
 const DELIVERY_VERBS = new Set(["send", "sends", "schedule", "post"]);
 
-function isOutboundMessageTool(toolName: string): boolean {
-  if (!toolName.startsWith("mcp__") || resolveAhrenaMcpToolName(toolName) !== null) return false;
+// A connector tool's name without the server words in front of it; empty for any other tool.
+function connectorTokens(toolName: string): ReadonlyArray<string> {
+  if (!toolName.startsWith("mcp__") || resolveAhrenaMcpToolName(toolName) !== null) return [];
   const [, server = "", ...tool] = toolName.split("__");
-  if (isT3McpServerName(server)) return false;
+  if (isT3McpServerName(server)) return [];
   const serverTokens = new Set(nameTokens(server));
   const toolTokens = nameTokens(tool.join("__"));
   const firstOwn = toolTokens.findIndex((token) => !serverTokens.has(token));
-  const [verb, ...rest] = firstOwn === -1 ? [] : toolTokens.slice(firstOwn);
+  return firstOwn === -1 ? [] : toolTokens.slice(firstOwn);
+}
+
+const DRAFT_SAVE_VERBS = new Set(["create", "save", "update"]);
+// `send_message_draft` and `post_message_draft` name the message a draft is kept for.
+const DRAFT_SEND_VERBS = new Set(["send", "post"]);
+const isDraftWord = (word: string | undefined): boolean => word === "draft" || word === "drafts";
+const DRAFT_KINDS = new Set(["message", "email", "mail", "dm", "chat"]);
+// Slack's `slack_send_message_draft` is called with the channel and the text (its schema is not in
+// this repository to check), so any key that names a draft, an id or a ts points at a stored one.
+const DRAFT_ID_KEY = /^(?:id|ts)$|draft/i;
+// Only Slack is known to save through `send_message_draft`; any other leading word may send.
+const DRAFT_SERVICES = new Set(["slack"]);
+// Verbs that, in a dispatcher's `operation` or `action`, ask for a delivery.
+const SENDING_VERBS = new Set([...DELIVERY_VERBS, "deliver", "forward", "publish", "reply"]);
+
+// Arguments that make a draft-named tool deliver: a sending `operation` or `action`, or a send or
+// schedule flag or time.
+function asksToSend(toolInput: unknown): boolean {
+  return Object.entries(recordOf(toolInput)).some(([key, value]) => {
+    if (key === "operation" || key === "action")
+      return typeof value === "string" && nameTokens(value).some((word) => SENDING_VERBS.has(word));
+    const words = nameTokens(key);
+    if (!words.some((word) => word === "send" || word === "schedule")) return false;
+    return value === true || value === "true" || (words.includes("at") && Boolean(value));
+  });
+}
+
+// A connector tool named like a draft, called with arguments that send it.
+const sendsFromDraft = (toolName: string, toolInput: unknown): boolean =>
+  isDraftWord(connectorTokens(toolName).at(-1)) && asksToSend(toolInput);
+
+// A connector call that stores a draft and delivers nothing: its arguments ask for no send, and its
+// name ends in `draft` and names no verb, or ends in creating, saving or updating one. Slack's
+// `send_message_draft` saves too, but only with the text and no stored draft; `send_draft` and
+// `publish_draft` are not saves.
+function savesDraft(toolName: string, toolInput: unknown): boolean {
+  const words = connectorTokens(toolName);
+  if (!isDraftWord(words.at(-1)) || asksToSend(toolInput)) return false;
+  const before = words.slice(0, -1);
+  if (before.every((word) => DRAFT_KINDS.has(word))) return true;
+  const at = before.findLastIndex(
+    (word) => DRAFT_SAVE_VERBS.has(word) || DRAFT_SEND_VERBS.has(word),
+  );
+  const leading = before.slice(0, at);
+  if (at === -1 || leading.some((word) => WRITE_FORMS.has(word) || CONJUNCTIONS.has(word)))
+    return false;
+  const after = before.slice(at + 1);
+  if (!DRAFT_SEND_VERBS.has(before[at] ?? ""))
+    return after.every((word) => DRAFT_KINDS.has(word) || word === "reply" || word === "forward");
+  const entries = Object.entries(recordOf(toolInput));
+  return (
+    leading.length <= 1 &&
+    leading.every((word) => DRAFT_SERVICES.has(word)) &&
+    after.length === 1 &&
+    after.every((word) => DRAFT_KINDS.has(word)) &&
+    !entries.some(([key]) => DRAFT_ID_KEY.test(key)) &&
+    entries.some(([key, value]) => SEND_BODY_KEYS.has(key) && typeof value === "string")
+  );
+}
+
+function isOutboundMessageTool(toolName: string, toolInput: unknown): boolean {
+  if (savesDraft(toolName, toolInput)) return false;
+  const [verb, ...rest] = connectorTokens(toolName);
   if (verb === undefined || !OUTBOUND_VERBS.has(verb) || hasWriteVerb(rest)) return false;
   return (verb !== "send" && verb !== "post") || rest.some((token) => MESSAGE_NOUNS.has(token));
 }
@@ -872,9 +1002,10 @@ function isOutboundMessageTool(toolName: string): boolean {
 function isOutboundMessageCall(toolName: string, toolInput: unknown): boolean {
   if (resolveAhrenaMcpToolName(toolName) === "tool_call") {
     const target = relayedTool(toolInput);
-    return typeof target === "string" && isOutboundMessageTool(target);
+    const args = recordOf(toolInput).arguments;
+    return typeof target === "string" && isOutboundMessageTool(target, args);
   }
-  return isOutboundMessageTool(toolName);
+  return isOutboundMessageTool(toolName, toolInput);
 }
 
 const SEND_ADDRESSING_KEYS: ReadonlySet<string> = new Set([
@@ -986,6 +1117,47 @@ const namesOtherEnvironment = (value: unknown, localId: string | undefined): boo
       : namesOtherEnvironment(inner, localId),
   );
 
+// Delegating to a linked environment and reading it, or a thread there, is how work reaches it.
+// This drops the id those calls name, directly or through `tool_call`, so any other id the call
+// holds is still judged.
+function withoutLinkedTarget(
+  toolName: string,
+  toolInput: unknown,
+  linkedIds: ReadonlyArray<string>,
+): unknown {
+  const fields = recordOf(toolInput);
+  const isLinked = (id: unknown) => typeof id === "string" && linkedIds.includes(id);
+  switch (resolveAhrenaMcpToolName(toolName)) {
+    case "tool_call": {
+      const relayed = relayedTool(toolInput);
+      return typeof relayed === "string"
+        ? { ...fields, arguments: withoutLinkedTarget(relayed, fields.arguments, linkedIds) }
+        : toolInput;
+    }
+    case "delegate_task": {
+      const { environmentId, ...target } = recordOf(fields.target);
+      return isLinked(environmentId) ? { ...fields, target } : toolInput;
+    }
+    case "ahrena_environment_read":
+    case "ahrena_thread_read": {
+      const { environmentId, ...rest } = fields;
+      return isLinked(environmentId) ? rest : toolInput;
+    }
+    default:
+      return toolInput;
+  }
+}
+
+const namesRefusedEnvironment = (
+  toolName: string,
+  toolInput: unknown,
+  { localEnvironmentId, linkedEnvironmentIds = [] }: AnswerEnvironments,
+): boolean =>
+  namesOtherEnvironment(
+    withoutLinkedTarget(toolName, toolInput, linkedEnvironmentIds),
+    localEnvironmentId,
+  );
+
 // Where a delivery verb speaks to someone: the message nouns and the services that carry them.
 const DELIVERY_NOUNS = new Set([
   ...MESSAGE_NOUNS,
@@ -1024,16 +1196,15 @@ function judgeBuiltin(toolName: string, toolInput: unknown, shell: AnswerShellOp
 }
 
 // `tool_call` relays another tool by name, so the target and its arguments are judged.
-function judgeAnswerCall(
+export function judgeAnswerCall(
   toolName: string,
   toolInput: unknown,
-  shell: AnswerShellOptions & { readonly localEnvironmentId?: string | undefined },
+  shell: AnswerShellOptions & AnswerEnvironments,
 ): AnswerCall {
   const ahrena = resolveAhrenaMcpToolName(toolName);
   if (ahrena === null && !toolName.startsWith("mcp__"))
     return judgeBuiltin(toolName, toolInput, shell);
-  if (ahrena !== null && namesOtherEnvironment(toolInput, shell.localEnvironmentId))
-    return "environment";
+  if (ahrena !== null && namesRefusedEnvironment(toolName, toolInput, shell)) return "environment";
   if (ahrena === "tool_call") {
     const target = relayedTool(toolInput);
     // Only a connector's tool or one of Ahrena's can be relayed; any other name is unread.
@@ -1042,7 +1213,11 @@ function judgeAnswerCall(
       ? judgeAnswerCall(target, recordOf(toolInput).arguments, shell)
       : "needs-ask";
   }
-  if (isOutboundMessageTool(toolName)) return "message";
+  // A draft stays with the user, but it is still a change in their account. `savesDraft` is false
+  // when the arguments ask for a send, and such a call on a draft-named tool is a message.
+  if (savesDraft(toolName, toolInput)) return "needs-ask";
+  if (sendsFromDraft(toolName, toolInput) || isOutboundMessageTool(toolName, toolInput))
+    return "message";
   if (!isRefusedUnderAnswer(toolName)) return "allowed";
   // A dispatcher names what it runs in `operation`.
   const { operation } = recordOf(toolInput);
@@ -1060,11 +1235,24 @@ function judgedName(toolName: string, driver: ProviderDriverKind): string {
   return `mcp__${toolName.replace(".", "__")}`;
 }
 
+// What a relayed call runs, which is what a card must describe.
+function shownCall(toolName: string, toolInput: unknown) {
+  if (resolveAhrenaMcpToolName(toolName) !== "tool_call") return { toolName, toolInput };
+  const target = relayedTool(toolInput);
+  return typeof target === "string"
+    ? { toolName: target, toolInput: recordOf(toolInput).arguments }
+    : { toolName, toolInput };
+}
+
 // Why an answer-guarded turn will not start on a provider that cannot refuse a call before it runs.
 export const AUTO_ANSWER_GUARD_UNENFORCED =
   "This provider cannot hold Auto to a lookup, so the turn was not started. Use a provider that can, or delegate the work.";
 
-export type AutoAnswerGuard = (toolName: string, toolInput: unknown) => Promise<AutoAnswerVerdict>;
+export type AutoAnswerGuard = (
+  toolName: string,
+  toolInput: unknown,
+  askPerson?: AutoHoldAsk,
+) => Promise<AutoAnswerVerdict>;
 
 // The fields of an `ahrena_thread_send`, direct or relayed through `tool_call`; null for any other call.
 function threadSendFields(toolName: string, toolInput: unknown): Record<string, unknown> | null {
@@ -1176,7 +1364,7 @@ function makeUserFileWriteCheck(
 export interface AutoApprovedSendOffer {
   readonly sendDraft: AutoSendDraft | undefined;
   /** The approvals already used, so one approval sends once across the guards of a request. */
-  readonly spent: Set<string>;
+  readonly spent: AutoSpentApprovals;
   readonly requestId: string;
 }
 
@@ -1198,8 +1386,15 @@ export function makeAutoAnswerGuard(
     Partial<AutoApprovedSendOffer> &
     Partial<AutoRequestedSendOffer> & {
       readonly requestedOperationalAction?: boolean;
-      readonly localEnvironmentId?: string | undefined;
-    } = {},
+      /** The call the person approved on a card; it passes once. */
+      readonly approvedCall?: AutoApprovedCall | undefined;
+      /** Told of each refusal a card may lift, before the refusal returns. */
+      readonly onHold?: ((hold: AutoGuardHold) => void) | undefined;
+      /** The run's recorded decision and card, read after a card is answered. */
+      readonly readInteraction?:
+        | (() => Promise<OrchestrationV2Run["autoSpecialistInteraction"]>)
+        | undefined;
+    } & AnswerEnvironments = {},
 ): AutoAnswerGuard {
   const {
     sendDraft,
@@ -1208,9 +1403,13 @@ export function makeAutoAnswerGuard(
     isOwnThread,
     requestedOperationalAction = false,
     localEnvironmentId,
+    approvedCall,
+    onHold,
+    readInteraction,
+    linkedEnvironmentIds,
     ...writeRoots
   } = options;
-  const shell = { ...writeRoots, cwd, localEnvironmentId };
+  const shell = { ...writeRoots, cwd, localEnvironmentId, linkedEnvironmentIds };
   const checkExport = makeUserFileWriteCheck(cwd, writeRoots);
   const refusals = {
     "needs-ask": AUTO_ANSWER_REFUSAL,
@@ -1218,7 +1417,45 @@ export function makeAutoAnswerGuard(
     agent: AUTO_ANSWER_AGENT_REFUSAL,
     environment: AUTO_ANSWER_ENVIRONMENT_REFUSAL,
   };
-  return async (toolName, toolInput) => {
+  let asking: Promise<unknown> = Promise.resolve();
+  // The refusal of a call the person may still approve, or null once their approval is taken.
+  const hold = async (
+    kind: AutoGuardHold["kind"],
+    refusal: string,
+    toolName: string,
+    toolInput: unknown,
+    askPerson: AutoHoldAsk | undefined,
+  ): Promise<string | null> => {
+    const held = { toolName, toolInput };
+    const described = makeAutoGuardHold(held, kind, shownCall(toolName, toolInput));
+    // No card, no approval: a fingerprint alone never lifts a call that could not have been held.
+    if (described === undefined) return refusal;
+    if (takeAutoApproval(approvedCall, held, spent, requestId)) return null;
+    onHold?.(described);
+    if (askPerson === undefined || readInteraction === undefined) return refusal;
+    // One card at a time: the run records one card's answer.
+    const answered = asking.then(async () => {
+      const asked = await askPerson(described);
+      if (asked === undefined) return refusal;
+      if ("withdrawn" in asked) {
+        const card = { fingerprint: described.fingerprint, nativeItemId: asked.nativeItemId };
+        spendWithdrawnAutoApproval(card, spent, requestId);
+        return refusal;
+      }
+      const interaction = await readInteraction();
+      return settleAutoGuardHold({
+        hold: described,
+        refusal,
+        interaction,
+        asked,
+        spent,
+        requestId,
+      });
+    });
+    asking = answered.catch(() => undefined);
+    return answered;
+  };
+  return async (toolName, toolInput, askPerson) => {
     if (privateCall(toolName, toolInput, shell)) return AUTO_ANSWER_REFUSAL;
     const call = judgeAnswerCall(toolName, toolInput, shell);
     if (isOutboundMessageCall(toolName, toolInput) && call !== "environment") {
@@ -1229,14 +1466,20 @@ export function makeAutoAnswerGuard(
       spent.add(requestId);
       return send;
     }
-    if (call !== "allowed" && isRefusedAnswer(call, requestedOperationalAction))
-      return refusals[call];
+    if (call !== "allowed" && isRefusedAnswer(call, requestedOperationalAction)) {
+      if (call === "message" || call === "environment") return refusals[call];
+      const kind = call === "agent" ? "agent" : "action";
+      const refusal = await hold(kind, refusals[call], toolName, toolInput, askPerson);
+      if (refusal !== null) return refusal;
+    }
     const send = threadSendFields(toolName, toolInput);
     if (send !== null) {
       const allowed =
         (await sendsTo(send, isChildTask)) ||
         (isOwnThread !== undefined && (await sendsTo(send, isOwnThread)));
-      return allowed ? null : AUTO_ANSWER_THREAD_REFUSAL;
+      return allowed
+        ? null
+        : hold("thread", AUTO_ANSWER_THREAD_REFUSAL, toolName, toolInput, askPerson);
     }
     if (exportFields(toolName, toolInput) === null) return null;
     const verdict = checkExport(toolName, toolInput);
@@ -1304,10 +1547,12 @@ export function autoAnswerGuardFor(
   attachmentsDir?: string,
   scratchRoot?: string,
   offer: Partial<AutoUserFilesOffer> = {},
-  spent?: Set<string>,
+  spent?: AutoSpentApprovals,
   isOwnThread?: (threadId: string) => Promise<boolean>,
   claudeConfigDirs?: ReadonlyArray<string> | null,
   localEnvironmentId?: string,
+  readInteraction?: () => Promise<OrchestrationV2Run["autoSpecialistInteraction"]>,
+  linkedEnvironmentIds?: ReadonlyArray<string>,
 ): AutoAnswerGuard | undefined {
   if (!autoRunCarriesGuard(interaction, requestId, offer)) return undefined;
   const writeRoots = { attachmentsDir, scratchRoot, claudeConfigDirs };
@@ -1321,6 +1566,9 @@ export function autoAnswerGuardFor(
           interaction.runtimeDecision.requestedThreadSend === true ? isOwnThread : undefined,
         ...(spent === undefined ? {} : { spent }),
         localEnvironmentId,
+        approvedCall: interaction.runtimeDecision.approvedCall,
+        readInteraction,
+        linkedEnvironmentIds,
       })
     : makeAutoRestrictedWriteGuard(cwd, writeRoots);
 }
@@ -1676,10 +1924,10 @@ export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarri
   };
 
   return {
-    guard: (inner) => async (toolName, toolInput) => {
+    guard: (inner) => async (toolName, toolInput, askPerson) => {
       if (inner === undefined && privateCall(toolName, toolInput, options))
         return AUTO_ANSWER_REFUSAL;
-      const verdict = inner === undefined ? null : await inner(toolName, toolInput);
+      const verdict = inner === undefined ? null : await inner(toolName, toolInput, askPerson);
       if (typeof verdict === "string") return verdict;
       const input = verdict?.updatedInput ?? toolInput;
       const judged = await judge(toolName, input);

@@ -6,8 +6,11 @@ on:
     types: [completed]
   pull_request_review:
     types: [submitted, dismissed]
-  pull_request_target:
-    types: [labeled, unlabeled, ready_for_review]
+  # No pull_request_target (#725): this repository is public, and GitHub blocks
+  # that trigger on public repositories unless an Actions policy allows it, so
+  # declaring it failed every run at startup. We keep GitHub's protection
+  # instead. A label or ready_for_review change is picked up by the next CI or
+  # review run, which re-reads every open PR from the API.
 
 permissions:
   contents: write
@@ -25,7 +28,7 @@ jobs:
     timeout-minutes: 5
     steps:
       # Metadata only: never check out or execute a pull request's code here.
-      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
             const repo = context.repo;
@@ -36,6 +39,10 @@ jobs:
               const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...repo, username });
               return ['admin', 'maintain', 'write'].includes(data.permission);
             };
+            // With a merge queue on main, a ready PR enters the queue (#836);
+            // until the ruleset requires it, the PR is merged directly.
+            const { repository } = await github.graphql('query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: "main") { id } } }', { owner: repo.owner, name: repo.repo });
+            const queued = Boolean(repository.mergeQueue);
             for (const candidate of pulls) {
               const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: candidate.number });
               const hold = (why) => core.info(`#${pr.number}: held — ${why}`);
@@ -77,6 +84,20 @@ jobs:
               const checks = await github.paginate(github.rest.checks.listForRef, { ...repo, ref: head });
               const gate = checks.filter(check => check.name === 'Check' && check.app?.id === 15368).sort((a, b) => b.id - a.id)[0];
               if (gate?.status !== 'completed' || gate.conclusion !== 'success') { hold('CI Check has not passed'); continue; }
+              if (queued) {
+                // The queue re-tests the PR on current main and enforces the
+                // ruleset itself, so a PR behind main is enqueued, not held.
+                if (['dirty', 'draft', 'unknown'].includes(pr.mergeable_state)) { hold(`GitHub reports the PR as ${pr.mergeable_state}`); continue; }
+                const { node } = await github.graphql('query($id: ID!) { node(id: $id) { ... on PullRequest { isInMergeQueue } } }', { id: pr.node_id });
+                if (node.isInMergeQueue) { core.info(`#${pr.number}: already in the merge queue`); continue; }
+                try {
+                  await github.graphql('mutation($id: ID!, $head: GitObjectID!) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head }) { mergeQueueEntry { position } } }', { id: pr.node_id, head });
+                } catch (error) {
+                  hold(`GitHub refused to enqueue: ${error.errors?.[0]?.message ?? 'unknown reason'}`); continue;
+                }
+                core.info(`Enqueued #${pr.number} at ${head}`);
+                continue;
+              }
               if (pr.mergeable_state !== 'clean') { hold('GitHub merge requirements are not satisfied'); continue; }
               const { data: result } = await github.rest.pulls.merge({ ...repo, pull_number: pr.number, sha: head, merge_method: 'squash' });
               if (!result.merged) throw new Error(`GitHub refused merge of #${pr.number}`);

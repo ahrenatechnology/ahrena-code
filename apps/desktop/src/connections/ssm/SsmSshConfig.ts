@@ -92,6 +92,12 @@ export const forwardOf = (value: string): ForwardResult => {
   return { ok: true, localPort: listen.port, remotePort: target.port };
 };
 
+/** The host a `LocalForward` sends to, when it is not this machine; null for any other value. */
+export const remoteTargetOf = (value: string): string | null => {
+  const host = splitEndpoint(value.split(/\s+/)[1] ?? "")?.host?.replace(/^\[(.*)\]$/, "$1");
+  return host === undefined || host === "::1" || LOCAL_NAMES.has(host) ? null : host;
+};
+
 const expandHome = (value: string, home: string): string | null => {
   if (value.startsWith("/")) return value;
   if (value === "~") return home;

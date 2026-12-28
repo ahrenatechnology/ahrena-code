@@ -1,4 +1,9 @@
-import type { DesktopAwsAction, DesktopAwsProblem, DesktopAwsState } from "@t3tools/contracts";
+import {
+  isAwsSessionExpiring,
+  type DesktopAwsAction,
+  type DesktopAwsProblem,
+  type DesktopAwsState,
+} from "@t3tools/contracts";
 import { msg, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -7,6 +12,7 @@ import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { toastManager } from "../ui/toast";
 import { mapAwsState } from "./AwsConnections.logic";
+import { finishedSignIns } from "./awsSession.logic";
 import type { AwsSectionActions, AwsSectionView } from "./connectionsView";
 
 const SLOW_TICK_MS = 30_000;
@@ -21,13 +27,20 @@ export function useAwsConnections(): {
   readonly state: DesktopAwsState | null;
   readonly view: AwsSectionView | null;
   readonly actions: AwsSectionActions;
+  /** The clock the AWS sessions are read by, on every section. */
+  readonly nowMs: number;
+  /** When each session's sign-in last finished while this screen was open, by session id. */
+  readonly signedInAtMs: ReadonlyMap<string, number>;
 } {
   const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [state, setState] = useState<DesktopAwsState | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [signedInAtMs, setSignedInAtMs] = useState<ReadonlyMap<string, number>>(new Map());
+  const published = useRef<DesktopAwsState | null>(null);
   const revision = useRef(0);
   const sending = useRef(false);
+  const reimported = useRef(new Set<string>());
   const { copyToClipboard } = useCopyToClipboard<void>({
     target: {
       target: "aws-device-code",
@@ -40,8 +53,16 @@ export function useAwsConnections(): {
   });
 
   const accept = (value: DesktopAwsState) => {
+    const finished = published.current === null ? [] : finishedSignIns(published.current, value);
+    published.current = value;
+    const atMs = Date.now();
+    if (finished.length > 0) {
+      setSignedInAtMs(
+        (current) => new Map([...current, ...finished.map((id) => [id, atMs] as const)]),
+      );
+    }
     setState(value);
-    setNowMs(Date.now());
+    setNowMs(atMs);
   };
   const reportUnreachable = () => {
     toastManager.add({ type: "error", title: gt`Could not reach the desktop app.` });
@@ -74,14 +95,39 @@ export function useAwsConnections(): {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The subscription is made once per mount; `accept` and `reportUnreachable` only call state setters and the toast manager.
   }, []);
 
+  // The clock here reaches the warning window, or after a sleep the end, before the desktop looks
+  // again, and it refuses a sign-in its view does not offer yet. Not `send`: a click meanwhile must
+  // not be dropped.
+  const reimportEnding = (atMs: number) => {
+    const due = (published.current?.sessions ?? [])
+      .flatMap(({ id, status, expiresAt }) => {
+        if (status !== "valid" || expiresAt === null) return [];
+        if (Date.parse(expiresAt) <= atMs) return [`${id} ${expiresAt} ended`];
+        return isAwsSessionExpiring(expiresAt, atMs) ? [`${id} ${expiresAt} expiring`] : [];
+      })
+      .filter((key) => !reimported.current.has(key));
+    const bridge = window.desktopBridge;
+    if (due.length === 0 || !bridge?.controlAws) return;
+    for (const key of due) reimported.current.add(key);
+    const initial = revision.current;
+    void bridge.controlAws({ action: "import" }).then((value) => {
+      if (revision.current === initial) accept(value);
+    }, reportUnreachable);
+  };
+
   const codeOnScreen = state?.flow?.deviceCode != null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The countdown and the time left read the clock, which only a timer moves.
   useEffect(() => {
     const timer = setInterval(
-      () => setNowMs(Date.now()),
+      () => {
+        const atMs = Date.now();
+        setNowMs(atMs);
+        reimportEnding(atMs);
+      },
       codeOnScreen ? CODE_TICK_MS : SLOW_TICK_MS,
     );
     return () => clearInterval(timer);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `reimportEnding` reads only refs and calls state setters; a new timer on every render would never fire.
   }, [codeOnScreen]);
 
   /** Sends one action and keeps the answer. Resolves to the answer, or null when nothing was sent. */
@@ -127,5 +173,5 @@ export function useAwsConnections(): {
           nowMs,
           formatTime: (iso) => formatShortTimestamp(iso, timestampFormat),
         });
-  return { state, view, actions };
+  return { state, view, actions, nowMs, signedInAtMs };
 }

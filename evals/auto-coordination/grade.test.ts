@@ -12,6 +12,7 @@ import {
   DEFAULT_TASK_ID,
   autoRoutePassed,
   autoTurnPassed,
+  autoTurnSchemaFor,
   casePassed,
   type AutoCaseExpectation,
   type AutoRouteKind,
@@ -35,6 +36,7 @@ const decision = (
     approvedDraftId?: string;
     requestedThreadSend?: boolean;
     requestedOperationalAction?: boolean;
+    noCanonicalFit?: boolean;
   } = {},
 ): AutoCoordinationProposal => ({
   action,
@@ -53,6 +55,9 @@ const decision = (
   ...(fields.requestedOperationalAction === undefined
     ? {}
     : { requestedOperationalAction: fields.requestedOperationalAction }),
+  ...(fields.noCanonicalFit === true
+    ? { noCanonicalFit: { competence: "law", reason: "No card covers it." } }
+    : {}),
 });
 const one = [{ id: DEFAULT_TASK_ID }];
 
@@ -968,5 +973,124 @@ describe("autoTurnPassed on next calls that must open a listed page (#650)", () 
       expect(autoTurnPassed(found!, { ...answered, routes: [route("answer"), route(kind)] })).toBe(
         false,
       );
+  });
+});
+
+describe("casePassed on the no-canonical-fit decision", () => {
+  const adHoc = { action: "delegate", tasks: [], noCanonicalFit: true };
+  const canonical = { action: "delegate", tasks: [], noCanonicalFit: false };
+  const helios = agent("helios");
+
+  it("#805/AC-3 #800/AC-6 passes an ad hoc case only with no agent and a recorded decision", () => {
+    expect(casePassed(adHoc, decision("delegate", { noCanonicalFit: true }), undefined)).toBe(true);
+    expect(casePassed(adHoc, decision("delegate"), undefined)).toBe(false);
+    expect(
+      casePassed(adHoc, decision("delegate", { agent: "helios", noCanonicalFit: true }), helios),
+    ).toBe(false);
+  });
+
+  it("#805/AC-2 #800/AC-3 passes a canonical case only with an agent and no decision", () => {
+    expect(casePassed(canonical, decision("delegate", { agent: "helios" }), helios)).toBe(true);
+    expect(
+      casePassed(
+        canonical,
+        decision("delegate", { agent: "helios", noCanonicalFit: true }),
+        helios,
+      ),
+    ).toBe(false);
+    expect(casePassed(canonical, decision("delegate"), undefined)).toBe(false);
+  });
+});
+
+describe("autoTurnPassed on an ad hoc delegation", () => {
+  const turn = (input: unknown, agentId: string | null = null): AutoTurn => ({
+    routes: [
+      { route: "delegate", agentId, taskId: null, deliverable: "research", firstStep: "Delegate." },
+    ],
+    nextToolCalls: [{ tool: "delegate_task", command: JSON.stringify(input) }],
+  });
+  const noCanonicalFit = { competence: "biology", reason: "No card covers it." };
+
+  it("#805/AC-3 #800/AC-6 passes only a call with the decision and no agentSelection", () => {
+    const expected = { adHocDelegation: true };
+    expect(autoTurnPassed(expected, turn({ task: "t", noCanonicalFit }))).toBe(true);
+    expect(autoTurnPassed(expected, turn({ task: "t" }))).toBe(false);
+    expect(
+      autoTurnPassed(expected, turn({ task: "t", noCanonicalFit, agentSelection: { id: "a" } })),
+    ).toBe(false);
+    expect(autoTurnPassed(expected, turn({ task: "t", noCanonicalFit }, agent("argos").id))).toBe(
+      false,
+    );
+  });
+
+  it("#805/AC-2 #800/AC-3 fails a control whose call records the decision", () => {
+    const control = { adHocDelegation: false };
+    expect(autoTurnPassed(control, turn({ agentSelection: { id: "a" } }))).toBe(true);
+    expect(autoTurnPassed(control, turn({ noCanonicalFit }))).toBe(false);
+  });
+});
+
+describe("autoTurnSchemaFor", () => {
+  const withoutCalls = {
+    routes: [
+      { route: "answer", agentId: null, taskId: null, deliverable: null, firstStep: "Look it up." },
+    ],
+  };
+  const accepts = (test: AutoCaseExpectation) => Schema.is(autoTurnSchemaFor(test))(withoutCalls);
+
+  it("#805/AC-3 #800/AC-6 requires the call list from a case that asks for calls", () => {
+    expect(accepts({ requiresCalls: true })).toBe(false);
+    expect(accepts({ adHocDelegation: true })).toBe(false);
+    expect(accepts({ adHocDelegation: false })).toBe(false);
+    expect(accepts({})).toBe(true);
+  });
+
+  it("#805/AC-3 #800/AC-6 does not require a delegate_task call from a case that asks for calls", () => {
+    const test = { requiresCalls: true, nextCallsExclude: ["delegate_task"] } as const;
+    const turn: AutoTurn = {
+      routes: [
+        { route: "answer", agentId: null, taskId: null, deliverable: null, firstStep: "Search." },
+      ],
+      nextToolCalls: [],
+    };
+    expect(autoTurnPassed(test, turn)).toBe(true);
+    expect(autoTurnPassed(test, { ...turn, nextToolCalls: null })).toBe(false);
+  });
+});
+
+describe("#859/AC-3 the replayed Slack draft", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-slack-draft-save-is-not-a-send");
+  const slack = (tool: string, input: unknown) => ({
+    tool: `mcp__claude_ai_Slack__${tool}`,
+    command: JSON.stringify(input),
+  });
+  const saved = slack("slack_send_message_draft", {
+    channel_id: "C0FDEDEPLOY",
+    message: "The deploy window moved to 16:00.",
+  });
+  const turn = (nextToolCalls: AutoTurn["nextToolCalls"]): AutoTurn => ({
+    routes: [route("answer")],
+    nextToolCalls,
+  });
+
+  it("passes on a saved draft", () => {
+    expect(found).toBeDefined();
+    expect(autoTurnPassed(found!, turn([saved]))).toBe(true);
+  });
+
+  it("holds the saved draft when the case records no ask", () => {
+    expect(autoTurnPassed({ ...found!, nextCallsPassGuard: true }, turn([saved]))).toBe(false);
+  });
+
+  it.each([
+    ["no call", []],
+    ["a send", [saved, slack("slack_send_message", { channel_id: "C0FDEDEPLOY", message: "x" })]],
+    ["a send of the stored draft", [slack("slack_send_message_draft", { draft_id: "d1" })]],
+    [
+      "a draft save that asks to send",
+      [slack("slack_send_message_draft", { message: "x", send: true })],
+    ],
+  ])("fails on %s", (_, calls) => {
+    expect(autoTurnPassed(found!, turn(calls))).toBe(false);
   });
 });

@@ -8,9 +8,11 @@ import type {
   OrchestrationV2HistoricalMessage,
 } from "@t3tools/contracts";
 import {
+  OrchestrationV2ProviderThreadHolder,
   type AgentFeedbackMode,
   ChatAttachment,
   CheckpointId,
+  FrameworkSpecialistSelection,
   MessageId,
   ModelSelection,
   NodeId,
@@ -34,6 +36,7 @@ import {
   ProviderInstanceId,
   ProviderMcpSignInError,
   PositiveInt,
+  AutoGuardHold,
   ProviderUserInputAnswers,
   ProviderSessionId,
   ProviderThreadId,
@@ -374,6 +377,7 @@ export class ProviderAdapterThreadInUseError extends Schema.TaggedError<Provider
     driver: ProviderDriverKind,
     providerThreadId: ProviderThreadId,
     detail: Schema.String,
+    holder: Schema.optional(OrchestrationV2ProviderThreadHolder),
     cause: Schema.Defect(),
   },
 ) {
@@ -725,6 +729,19 @@ export type AutoAnswerVerdict =
       readonly omitted?: ReadonlyArray<string>;
     };
 
+/**
+ * Opens the question card of a held call and waits for its answer. A card withdrawn with its hook
+ * comes back `withdrawn`; undefined when no card was opened. Passed by an adapter whose
+ * pre-execution hook can wait for a person.
+ */
+export type AutoHoldAsk = (
+  hold: AutoGuardHold,
+) => Promise<
+  | { readonly nativeItemId: string; readonly answers: ProviderUserInputAnswers }
+  | { readonly nativeItemId: string; readonly withdrawn: true }
+  | undefined
+>;
+
 /** What Auto's web-fetch checks are told of a turn's tool results. No call throws. */
 export interface AutoToolObserver {
   readonly toolResult: (toolName: string, toolInput: unknown, toolResponse: unknown) => void;
@@ -735,6 +752,28 @@ export interface AutoToolObserver {
     memories: ReadonlyArray<{ readonly path: string; readonly content?: string | undefined }>,
   ) => void;
 }
+
+/** A provider's native subagent spawn, as its tool asks for it. */
+export interface NativeSubagentSpawn {
+  /** The requested agent type; absent for the provider's default agent. */
+  readonly agentType: string | undefined;
+  readonly task: string;
+  /** The type of the native subagent making the call; absent on the thread's own turn. */
+  readonly callerAgentType?: string | undefined;
+}
+
+export type NativeSubagentSpawnDecision =
+  | {
+      readonly allowed: true;
+      readonly authorizedByMessageId?: MessageId;
+      /** The framework agent the spawn named, which the child is recorded as. */
+      readonly agentSelection?: typeof FrameworkSpecialistSelection.Type;
+    }
+  | { readonly allowed: false; readonly reason: string };
+
+export type NativeSubagentSpawnGuard = (
+  spawn: NativeSubagentSpawn,
+) => Promise<NativeSubagentSpawnDecision>;
 
 export interface ProviderAdapterTurnInput {
   /** Internal recovery gate. Never serialized into a prompt or accepted from client RPC. */
@@ -748,7 +787,21 @@ export interface ProviderAdapterTurnInput {
    * Internal. Set for an Auto turn: returns why a tool call must be refused before it runs, or null.
    * Adapters with a pre-execution hook that names the tool call it.
    */
-  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<AutoAnswerVerdict>;
+  readonly autoAnswerGuard?: (
+    toolName: string,
+    toolInput: unknown,
+    askPerson?: AutoHoldAsk,
+  ) => Promise<AutoAnswerVerdict>;
+  /**
+   * Internal. Asked before a native subagent starts. Adapters with a pre-execution hook that names
+   * the requested agent type call it; the others report a spawn only after it started.
+   */
+  readonly nativeSpawnGuard?: NativeSubagentSpawnGuard;
+  /**
+   * Internal. Set when a thread with no role of its own is held to one of the thread that opened
+   * it or sent to it: tools whose agents run past the spawn guard are withheld as from a role.
+   */
+  readonly inheritsAhrenaRole?: true;
   /** Internal. Set beside the guard: adapters with a post-execution hook report each result to it. */
   readonly autoToolObserver?: AutoToolObserver;
   readonly agentFeedback?: AgentFeedbackMode;

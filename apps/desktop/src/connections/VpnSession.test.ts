@@ -120,7 +120,7 @@ describe("VpnSession answer", () => {
       yield* fixture.session.answer(answerWith({ password: "key-passphrase-for-test" }));
       assert.equal(fixture.requests.at(-1)?.type, "answer");
       assert.equal(phaseOf(fixture), "connecting");
-      assert.equal(fixture.saved.length, 0);
+      assert.isNull(fixture.saved.at(-1)?.profiles[0]?.secrets);
     }),
   );
 
@@ -130,7 +130,8 @@ describe("VpnSession answer", () => {
       yield* waitingFor(fixture, asking("dynamic_challenge", "Enter the code"));
       yield* fixture.session.answer(answerWith({ challengeResponse: "123456" }));
       assert.equal(fixture.requests.at(-1)?.type, "answer");
-      assert.equal(fixture.saved.length, 0);
+      assert.isNull(fixture.saved.at(-1)?.profiles[0]?.secrets);
+      assert.equal(JSON.stringify(fixture.saved).includes("123456"), false);
     }),
   );
 
@@ -869,6 +870,177 @@ describe("VpnSession dropped links", () => {
         phase: "error",
         reason: "engine_exited",
       });
+    }),
+  );
+});
+
+describe("VpnSession after the app restarts", () => {
+  const TUNNEL = "172.16.100.40";
+  const up = { ...idleReport, state: "connected" } as const;
+  const two = (activeProfileId?: string) => ({
+    profiles: [
+      storedProfile({ hostsConfirmedAt: CONFIRMED }),
+      storedProfile({ id: "bravo", name: "bravo", hostsConfirmedAt: CONFIRMED }),
+    ],
+    ...(activeProfileId === undefined ? {} : { activeProfileId }),
+  });
+
+  it.effect(
+    "records the profile whose engine started, and forgets it once the stop is confirmed",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+        yield* fixture.session.connect("atlas");
+        assert.equal(fixture.saved.at(-1)?.activeProfileId, "atlas");
+        yield* fixture.session.disconnect("atlas");
+        fixture.helper.report = idleReport;
+        yield* fixture.session.refresh;
+        assert.isUndefined(fixture.saved.at(-1)?.activeProfileId);
+      }),
+  );
+
+  it.effect("#899/AC-1 shows the live session as connected on the profile that started it", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: two("bravo"),
+        addresses: new Set([TUNNEL]),
+      });
+      fixture.helper.report = up;
+      yield* fixture.session.refresh;
+      const connection = fixture.session.connectionOf("bravo");
+      assert.equal(connection.phase, "connected");
+      assert.equal(connection.phase === "connected" ? connection.ip : "", TUNNEL);
+      assert.equal(fixture.session.connectionOf("atlas").phase, "disconnected");
+      assert.equal(fixture.memory.session?.profileId, "bravo");
+    }),
+  );
+
+  it.effect("treats a live session nobody recorded as stray, even with a single profile", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        addresses: new Set([TUNNEL]),
+      });
+      fixture.helper.report = up;
+      yield* fixture.session.refresh;
+      assert.equal(phaseOf(fixture), "disconnected");
+      assert.isNull(fixture.memory.session);
+      assert.isTrue(fixture.memory.strayEngine);
+      yield* fixture.session.disconnect("atlas");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.problem);
+    }),
+  );
+
+  const reattachable = { profiles: [STORED], activeProfileId: "atlas" };
+
+  it.effect("stops a re-attached session that asks for an account, and never answers it", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: reattachable });
+      fixture.helper.report = asking("auth", null);
+      yield* fixture.session.refresh;
+      assert.deepStrictEqual(
+        fixture.requests.map((request) => request.type),
+        ["status", "stop"],
+      );
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "unknown",
+      });
+      assert.isNull(fixture.memory.session);
+    }),
+  );
+
+  it.effect("stops a re-attached session that awaits the browser, and starts no sign-in", () =>
+    Effect.gen(function* () {
+      let signIns = 0;
+      const fixture = yield* makeSessionFixture({
+        storedDocument: reattachable,
+        federated: {
+          run: () =>
+            Effect.suspend(() => {
+              signIns += 1;
+              return Effect.fail(new VpnFederatedSignInError({ reason: "unavailable" }));
+            }),
+        },
+      });
+      fixture.helper.report = federatedAsk();
+      yield* fixture.session.refresh;
+      yield* settle;
+      assert.equal(signIns, 0);
+      assert.deepStrictEqual(
+        fixture.requests.map((request) => request.type),
+        ["status", "stop"],
+      );
+      assert.equal(phaseOf(fixture), "error");
+    }),
+  );
+
+  it.effect("shows no address when more than one tunnel could be the session's", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: two("bravo"),
+        addresses: new Set([TUNNEL, "10.8.0.2"]),
+      });
+      fixture.helper.report = up;
+      yield* fixture.session.refresh;
+      const connection = fixture.session.connectionOf("bravo");
+      assert.equal(connection.phase === "connected" ? connection.ip : "", null);
+    }),
+  );
+
+  it.effect("#899/AC-2 Disconnect stops the re-attached session through the helper", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: two("bravo") });
+      fixture.helper.report = up;
+      yield* fixture.session.refresh;
+      yield* fixture.session.disconnect("bravo");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.problem);
+      assert.equal(fixture.session.connectionOf("bravo").phase, "disconnecting");
+      fixture.helper.report = idleReport;
+      yield* fixture.session.refresh;
+      assert.equal(fixture.session.connectionOf("bravo").phase, "disconnected");
+      assert.isNull(fixture.memory.session);
+    }),
+  );
+
+  it.effect("lets any profile's Disconnect stop a live session whose profile is unknown", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: two() });
+      fixture.helper.report = up;
+      yield* fixture.session.refresh;
+      assert.equal(fixture.session.connectionOf("atlas").phase, "disconnected");
+      assert.equal(fixture.session.connectionOf("bravo").phase, "disconnected");
+      yield* fixture.session.disconnect("atlas");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.problem);
+    }),
+  );
+
+  it.effect("#899/AC-3 changes nothing when the helper runs no engine or cannot be reached", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: two("bravo") });
+      yield* fixture.session.refresh;
+      fixture.helper.unreachable = true;
+      yield* fixture.session.refresh;
+      assert.equal(fixture.session.connectionOf("bravo").phase, "disconnected");
+      assert.isNull(fixture.memory.session);
+      assert.equal(stopsSent(fixture).length, 0);
+    }),
+  );
+
+  it.effect("#899/AC-3 keeps the error of an engine that did not start", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      fixture.helper.errorOn = { start: "engine_unavailable" };
+      yield* fixture.session.connect("atlas");
+      yield* fixture.session.refresh;
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "engine_unavailable",
+      });
+      assert.isNull(fixture.memory.session);
     }),
   );
 });

@@ -250,8 +250,6 @@ const scripted = Story.make({
   name: "provider-turn-start-errors",
   providers: { codex: { scriptOpenSession: true, scriptResumeThread: true } },
 });
-const retryDelays = [100, 200, 400, 800].map(Duration.millis);
-
 const openError = (requiresSignIn = false) =>
   Story.fail(
     Provider.openSession,
@@ -321,10 +319,13 @@ describe("Regressions: Provider turn startup", () => {
       Story.when(Thread.send(thread, "Continue here")),
       Story.call(Provider.openSession, { threadId: thread }),
       Story.succeed(Provider.openSession),
+      // A thread in use is retried once, one second later, and never by the outbox.
       held,
-      ...retryDelays.map((delay) => [Story.advance(delay), ...held]),
+      Story.advance("1 second"),
+      held,
       Story.runs(thread, ["completed", "failed"]),
       Story.projection(thread, ({ contextHandoffs, providerThreads, turnItems }) => {
+        assert.equal(turnItems.filter((item) => item.type === "error").length, 1);
         assert.deepEqual(
           providerThreads.map((item) => item.nativeThreadRef?.nativeId),
           [`native:codex:${thread}`],

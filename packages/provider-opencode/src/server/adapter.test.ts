@@ -18,6 +18,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type ProviderOptionSelection,
+  ATHENA_FRAMEWORK_AGENT,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -926,6 +927,26 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           ["/workspace"],
         );
       }),
+  );
+
+  // The launch is reported after the child started, so no guard reads it.
+  it.effect("#818/AC-8 records no role for an OpenCode spawn, even one of type athena", () =>
+    Effect.gen(function* () {
+      const { harness, thread, push } = yield* openHarness({ suffix: "role-spawn" });
+      Object.assign(thread.appThread, { agentSelection: ATHENA_FRAMEWORK_AGENT });
+      yield* thread.startTurn("Plan it");
+      yield* push(
+        ev.tool("call-athena", "task", {
+          status: "running",
+          input: { description: "Plan", prompt: "Plan it", subagent_type: "athena" },
+          title: "Plan",
+          metadata: { parentSessionId: "root", sessionId: "ses_athena" },
+          time: { start: 3 },
+        }),
+      );
+      const created = yield* harness.awaitEventOf("app_thread.created");
+      assert.isUndefined(created.appThread.agentSelection);
+    }),
   );
 
   it.effect("applies runtime policy changes to legacy and active subagent sessions", () =>

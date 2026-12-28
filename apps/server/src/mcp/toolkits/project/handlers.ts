@@ -56,6 +56,7 @@ import {
 } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { forwardedWithOrder, guardCallerSelfDelegation } from "../../callerSelfDelegation.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import { checkWorkflowStepTitle } from "../../../orchestration-v2/childSessionTitle.ts";
@@ -471,6 +472,18 @@ const launchesThread = McpToolAccess.startsThreads(
                 }),
               ),
             );
+      // A replayed launch was allowed when it first ran, in a turn that may be over.
+      // A link's caller has no thread here; its own server asked, and names the order. A local
+      // thread a link started also has a `linkOrigin`, and is asked like any other.
+      const authorizedByMessageId =
+        scope.client?.linked === true
+          ? input.authorizedByMessageId
+          : replaying
+            ? undefined
+            : yield* guardCallerSelfDelegation({
+                agentSelection: input.agentSelection,
+                task: input.message,
+              });
       // A replayed launch already holds its pull request, which may have merged since.
       const reviewPullRequest =
         input.reviewPullRequest === undefined || replaying
@@ -702,6 +715,7 @@ const launchesThread = McpToolAccess.startsThreads(
         // The role changes the thread's instructions only: modes, tools and the link's fence
         // are resolved above and below without it, for every caller.
         ...(input.agentSelection === undefined ? {} : { agentSelection: input.agentSelection }),
+        ...(authorizedByMessageId === undefined ? {} : { authorizedByMessageId }),
         runtimeMode: startedRuntimeMode,
         interactionMode,
         // A worker gets its caller's tools as they are now; later changes stay with the caller.
@@ -827,7 +841,21 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
 
   ahrena_thread_launch: McpToolAccess.afterForwarding(
     // A server that predates canonical roles would drop the role and start the thread without it.
-    McpToolAccess.beforeForwarding(launchesThread, requireRemoteCanonicalRolesFor),
+    McpToolAccess.beforeForwarding(launchesThread, (params, forwarding, scope, environmentId) =>
+      Effect.gen(function* () {
+        const authorizedByMessageId = yield* guardCallerSelfDelegation({
+          agentSelection: params.agentSelection,
+          task: params.message,
+        });
+        const features = yield* requireRemoteCanonicalRolesFor(
+          params,
+          forwarding,
+          scope,
+          environmentId,
+        );
+        return forwardedWithOrder(params, authorizedByMessageId, features);
+      }),
+    ),
     (input, environmentId, launched) =>
       Effect.gen(function* () {
         const { scope, threads, caller } = yield* loadCaller();

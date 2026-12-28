@@ -72,7 +72,7 @@ export function WorkflowStartForm({
               </T>
             </DialogTitle>
             <DialogDescription>
-              {form === "deliver-issue" ? (
+              {form === "develop-issue" ? (
                 <T>
                   A plan with more than one layer waits for your approval. It merges what review
                   approves and checks pass.
@@ -104,7 +104,7 @@ export function WorkflowStartForm({
                   </SelectPopup>
                 </Select>
               </div>
-              {form === "deliver-issue" ? (
+              {form === "develop-issue" ? (
                 <>
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="workflow-start-request">

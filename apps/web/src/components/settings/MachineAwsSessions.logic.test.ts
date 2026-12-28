@@ -146,7 +146,7 @@ describe("buildMachineAwsView rows", () => {
       ],
       [],
     ]);
-    expect(rows.map((entry) => entry.expiresAtTime)).toEqual(["t(22:02)", "t(09:15)", "t(09:15)"]);
+    expect(rows.map((entry) => entry.time?.atTime)).toEqual(["t(22:02)", "t(09:15)", "t(09:15)"]);
   });
 
   it("leaves out the environment the desktop hosts and a session the machine reports no expiry for", () => {
@@ -156,7 +156,7 @@ describe("buildMachineAwsView rows", () => {
     });
 
     expect(view.entries).toHaveLength(1);
-    expect(sessionsOf(view.entries)[0]?.expiresAtTime).toBeNull();
+    expect(sessionsOf(view.entries)[0]?.time).toBeNull();
   });
 
   it("draws no Mac rows without a desktop", () => {
@@ -312,5 +312,35 @@ describe("buildMachineAwsView sign-in", () => {
         )[0]?.outcome,
     );
     expect(problems).toEqual(["failed", "failed", "timed-out", null, null]);
+  });
+});
+
+describe("#810/AC-1 the word and time of a row", () => {
+  const PAST = "2026-12-19T09:15:00.000Z";
+  const rows = (input: Partial<MachineAwsViewInput>) =>
+    sessionsOf(build(input).entries).map(({ state, time }) => ({ state, time: time?.phrase }));
+
+  it("T3 reads a valid session whose time has passed as expired, on any machine", () => {
+    expect(
+      rows({
+        local: macState({ sessions: [macEntry({ expiresAt: PAST })] }),
+        environments: [
+          environment({}, connector({ sessions: [session({ state: "valid", expiresAt: PAST })] })),
+        ],
+      }),
+    ).toEqual([
+      { state: "expired", time: "expired" },
+      { state: "expired", time: "expired" },
+    ]);
+  });
+
+  it("T12 reads this Mac's row as the card does after a run said the login expired", () => {
+    expect(
+      rows({
+        local: macState(),
+        environments: [],
+        loginFailures: new Map([["acme", NOW - 1_000]]),
+      }),
+    ).toEqual([{ state: "expired", time: "last-known" }]);
   });
 });

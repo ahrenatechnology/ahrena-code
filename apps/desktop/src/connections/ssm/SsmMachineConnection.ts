@@ -1,15 +1,22 @@
 import type {
-  DesktopSsmCloudState,
   DesktopSsmConnectionState,
   DesktopSsmError,
   DesktopSsmJob,
   DesktopSsmMachineSource,
   DesktopSsmMachineView,
+  DesktopSsmPortView,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import type { CloudLookup, Failure, Memo } from "./SsmConnectionState.ts";
+import {
+  failureError,
+  needsLogin,
+  type CloudLookup,
+  type Failure,
+  type Memo,
+} from "./SsmConnectionState.ts";
 import type { SsmPortOutcome } from "./SsmPortProbe.ts";
+import type { SshForward } from "./SsmSshDetect.ts";
 
 export interface MachineDeriveInput {
   readonly machine: {
@@ -17,6 +24,10 @@ export interface MachineDeriveInput {
     readonly label: string;
     readonly source: DesktopSsmMachineSource;
     readonly port: number | null;
+    /** What the ssh config forwards that port to on the far side; null when it does not say. */
+    readonly remotePort: number | null;
+    /** Every forward of the machine's ssh host, its own port's included. */
+    readonly forwards: ReadonlyArray<SshForward>;
     readonly hasStop: boolean;
     readonly sourceUnreadable: boolean;
   };
@@ -26,19 +37,14 @@ export interface MachineDeriveInput {
   readonly failure: Failure | null;
   /** What a probe of the machine's port found, or null when it has no port or was not probed. */
   readonly probe: SsmPortOutcome | null;
+  /** What probes of the other forwarded ports found. They report only: no state comes of them. */
+  readonly forwardProbes: ReadonlyMap<number, SsmPortOutcome>;
   /** A machine without a port is believed up after a successful start, until a stop or a failure. */
   readonly assumedUp: boolean;
   readonly cloud: CloudLookup | null;
   readonly now: number;
   readonly memo: Memo | null;
 }
-
-const RELOGIN_STATES: ReadonlyArray<DesktopSsmCloudState> = [
-  "expired",
-  "expiring",
-  "never",
-  "unknown",
-];
 
 const reachable = (i: MachineDeriveInput): boolean =>
   i.machine.port === null ? i.assumedUp : i.probe?.probe === "responding";
@@ -82,14 +88,34 @@ function errorOf(
   if (i.probe?.probe === "unanswered") {
     return { reason: "core-not-answering", at, exitCode: null, holder: null, session: null };
   }
-  if (i.failure === null) return null;
-  return {
-    reason: i.failure.reason,
-    at: i.failure.at,
-    exitCode: i.failure.exitCode,
-    holder: null,
-    session: null,
-  };
+  return i.failure === null ? null : failureError(i.failure, null);
+}
+
+/** The contract's bound on a machine's ports. */
+const MAX_PORTS = 64;
+
+const portView = (localPort: number, remotePort: number, outcome: SsmPortOutcome | null) => ({
+  localPort,
+  remotePort,
+  label: null,
+  probe: outcome?.probe ?? "outside",
+  holder: outcome?.holder ?? null,
+});
+
+/** The machine's own port first, which a reader takes the reason's port from, then the others. */
+function portsOf(i: MachineDeriveInput): ReadonlyArray<DesktopSsmPortView> {
+  const { port, remotePort, forwards } = i.machine;
+  const own = port === null ? [] : [portView(port, remotePort ?? port, i.probe)];
+  const others = forwards
+    .filter((forward) => forward.localPort !== port)
+    .map((forward) =>
+      portView(
+        forward.localPort,
+        forward.remotePort,
+        i.forwardProbes.get(forward.localPort) ?? null,
+      ),
+    );
+  return [...own, ...others].slice(0, MAX_PORTS);
 }
 
 export function deriveMachine(i: MachineDeriveInput): {
@@ -101,38 +127,22 @@ export function deriveMachine(i: MachineDeriveInput): {
   const since = sinceOf(i, state, nowIso);
   const down = state === "down" || state === "failing";
   const idle = !i.jobAlive;
-  const { port } = i.machine;
+  const lastError = down ? errorOf(i, since, nowIso) : null;
   const view: DesktopSsmMachineView = {
     id: i.machine.id,
     label: i.machine.label,
     source: i.machine.source,
-    port,
+    port: i.machine.port,
     state,
     since,
-    ports:
-      port === null
-        ? []
-        : [
-            {
-              localPort: port,
-              remotePort: port,
-              label: null,
-              probe: i.probe?.probe ?? "outside",
-              holder: i.probe?.holder ?? null,
-            },
-          ],
+    ports: portsOf(i),
     cloud: i.cloud === null ? null : { ...i.cloud.cloud },
-    lastError: down ? errorOf(i, since, nowIso) : null,
+    lastError,
     actions: {
       start: idle && state !== "up",
       stop: idle && i.machine.hasStop && state === "up",
       reconnect: idle && state !== "stopped",
-      loginAndStart:
-        idle &&
-        state !== "up" &&
-        i.cloud !== null &&
-        i.cloud.loginPossible &&
-        RELOGIN_STATES.includes(i.cloud.cloud.state),
+      loginAndStart: idle && state !== "up" && i.cloud !== null && needsLogin(i.cloud, lastError),
     },
     job: i.job === null ? null : { ...i.job, steps: [...i.job.steps] },
     sourceUnreadable: i.machine.sourceUnreadable,

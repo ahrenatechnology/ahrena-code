@@ -189,6 +189,7 @@ function captureRootRunTermination(input: {
   readonly startTurn?: ProviderAdapter.ProviderAdapterSessionRuntime["startTurn"];
   readonly interruptTurn?: ProviderAdapter.ProviderAdapterSessionRuntime["interruptTurn"];
   readonly messageText?: string;
+  readonly cancelsRefusedCompaction?: boolean;
   readonly initialProviderTurnId?: ProviderTurnId | null;
   readonly onStartFailure?: (
     error: RunExecutionService.RunExecutionServiceV2Error,
@@ -389,6 +390,7 @@ function captureRootRunTermination(input: {
               ),
             }),
           startTurn: input.startTurn ?? (() => Effect.void),
+          compactThread: input.startTurn,
           interruptTurn: input.interruptTurn ?? (() => Effect.void),
           hasPendingBackgroundWorkForThread: input.hasPendingBackgroundWorkForThread,
         } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime,
@@ -421,6 +423,9 @@ function captureRootRunTermination(input: {
         } as OrchestrationV2RunAttempt,
         attemptId: ids.attemptId,
         providerTurnOrdinal: 1,
+        ...(input.cancelsRefusedCompaction === undefined
+          ? {}
+          : { cancelsRefusedCompaction: input.cancelsRefusedCompaction }),
         ...(input.baseline === undefined ? {} : { baseline: input.baseline }),
         shouldFinalizeRun: input.shouldFinalizeRun,
         loadUnsettledWork,
@@ -948,6 +953,38 @@ function streamedMessageEvent(input: {
     },
   } as ProviderAdapter.ProviderAdapterEvent;
 }
+
+it.effect.each([true, false])(
+  "#813/AC-3 reports a turn start refused as in use once, none for an automatic compaction=%s",
+  (automatic) =>
+    Effect.gen(function* () {
+      const refused = new ProviderAdapter.ProviderAdapterTurnStartError({
+        driver,
+        threadId: ThreadId.make("thread"),
+        providerThreadId: ProviderThreadId.make("provider-thread"),
+        runId: RunId.make("run"),
+        cause: new ProviderAdapter.ProviderAdapterThreadInUseError({
+          driver,
+          providerThreadId: ProviderThreadId.make("provider-thread"),
+          detail: "This conversation is open in another Codex client.",
+          cause: "thread already has an active writer",
+        }),
+      });
+      const result = yield* captureRootRunTermination({
+        key: `thread-in-use-start:${automatic}`,
+        messageText: "/compact",
+        cancelsRefusedCompaction: automatic,
+        shouldFinalizeRun: () => Effect.succeed(true),
+        startTurn: () => Effect.fail(refused),
+        events: () => Stream.never,
+      });
+      assert.deepEqual(
+        result.written.map((item) => `${item.type}:${item.status}`),
+        [automatic ? "compaction:cancelled" : "error:failed"],
+      );
+      assert.include(result.observed, automatic ? "run:completed" : "run:failed");
+    }),
+);
 
 it.effect.each([
   {

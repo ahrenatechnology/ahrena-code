@@ -338,6 +338,15 @@ export const docReaderTests = (files: ReadonlyArray<string>) =>
     ? ["apps/server/src/cloud/ConnectReachability.test.ts"]
     : [];
 
+/** Server tests that read files other than the ones beside them, such as the manageable settings in @t3tools/contracts, so no changed file selects them. */
+export const crossFileTests = (affected: ReadonlyArray<string>): ReadonlyArray<string> =>
+  affected.includes("ahrena-code")
+    ? [
+        "apps/server/src/provider/AgentContextBudget.test.ts",
+        "apps/server/src/policy/ManagedPolicy.test.ts",
+      ]
+    : [];
+
 const checkChanged = Effect.fn("checkChanged")(function* (input: {
   readonly ref: Option.Option<string>;
   readonly concurrency: Option.Option<number>;
@@ -531,9 +540,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     }
   }
   for (const test of docReaderTests(files)) tests.add(test);
-  // It reads files other than the ones beside it, so no changed file selects it.
-  if (affected.includes("ahrena-code"))
-    tests.add("apps/server/src/provider/AgentContextBudget.test.ts");
+  for (const test of crossFileTests(affected)) tests.add(test);
   const { vitestTests, nodeTests } = splitTests(tests, platform);
 
   // React Compiler coverage compiles every client source file, so run only the
