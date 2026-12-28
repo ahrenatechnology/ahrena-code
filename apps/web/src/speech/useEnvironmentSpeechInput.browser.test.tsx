@@ -1,3 +1,4 @@
+import "~/index.css";
 import { useLayoutEffect } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -18,7 +19,8 @@ import {
 import { act, render, stubGlobal } from "../../test/render";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
-import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
+import { createBrowserPcmCapture } from "./browserPcmCapture";
+import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
 import {
   chooseAudioDestination,
@@ -65,6 +67,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../components/sidebar/mainAppLocation", () => ({
+  useNavigateToMainApp: () => vi.fn(),
   useCloseAppModal: () => () => Promise.resolve(),
 }));
 vi.mock("../state/session", () => ({
@@ -202,8 +205,10 @@ vi.mock("./browserVoiceInput", () => ({
   createAppleSpeechVoiceInputPlatform: (
     input: Omit<Parameters<typeof createBrowserVoiceInputPlatform>[0], "prepared">,
   ) => mockPlatform("apple-speech", input),
-  createBrowserVoiceInputPlatform: (input: Parameters<typeof createBrowserVoiceInputPlatform>[0]) =>
-    mockPlatform(input.prepared.environmentId, input),
+  createBrowserVoiceInputPlatform: vi.fn(
+    (input: Parameters<typeof createBrowserVoiceInputPlatform>[0]) =>
+      mockPlatform(input.prepared.environmentId, input),
+  ),
 }));
 
 function mockPlatform(
@@ -815,4 +820,99 @@ it("keeps a raw recording in its thread draft while a question prompt takes the 
   } finally {
     localStorage.removeItem(key);
   }
+});
+
+const memorySearch = vi.hoisted(() => vi.fn());
+vi.mock("../state/entities", () => ({ useThreadShell: () => null }));
+vi.mock("../state/memory", () => ({
+  useMemoryProjects: () => [
+    { environmentId: THREAD_ENV, id: "orbit", title: "Orbit", label: "Synthetic" },
+  ],
+  useMemory: () => ({ allowed: true, connected: true, session: "test", request: memorySearch }),
+  reportMemoryFailure: vi.fn(),
+}));
+
+it("#780/AC-2 captures synthetic PCM, discards cancellation and searches only after review", async () => {
+  setup({ destination: "env-a" });
+  memorySearch
+    .mockReset()
+    .mockImplementation(async ({ kind }) =>
+      kind === "overview"
+        ? { status: "overview", pages: 0, versions: 0, sessions: 0, observations: 0 }
+        : { status: "hits", hits: [] },
+    );
+  const { MemoryWorkspace } = await import("../components/MemoryWorkspace");
+  const context = new AudioContext();
+  await using _cleanup = { [Symbol.asyncDispose]: () => context.close() };
+  const tone = context.createOscillator();
+  const tracks: MediaStreamTrack[] = [];
+  using microphone = vi
+    .spyOn(navigator.mediaDevices, "getUserMedia")
+    .mockImplementation(async () => {
+      const sink = context.createMediaStreamDestination();
+      tone.connect(sink);
+      tracks.push(...sink.stream.getAudioTracks());
+      return sink.stream;
+    });
+  tone.start();
+  const transcribe = vi.fn(async (uri: string) => {
+    const pcm = new Float32Array(await (await fetch(uri)).arrayBuffer());
+    expect(pcm.some((sample) => Math.abs(sample) > 0.01)).toBe(true);
+    return "synthetic orbit";
+  });
+  using revoke = vi.spyOn(URL, "revokeObjectURL");
+  let signal = Promise.withResolvers<void>();
+  await vi.mocked(createBrowserVoiceInputPlatform).withImplementation(
+    (input) =>
+      createBrowserPcmCapture(
+        {
+          getMicrophoneId: () => "",
+          onError: input.onError,
+          onLevel: (level) => {
+            if (level > 0) signal.resolve();
+            input.onLevel(level);
+          },
+        },
+        async () => ({ locale: "en", transcribe }),
+      ),
+    async () => {
+      await using screen = await render(<MemoryWorkspace />);
+      const dialog = page.getByRole("dialog");
+      const begin = async () => {
+        signal = Promise.withResolvers<void>();
+        await screen.getByRole("button", { name: "Dictate search" }).click();
+        await context.resume();
+        await dialog.getByRole("button", { name: "Start voice input" }).click();
+        await expect
+          .element(dialog.getByRole("button", { name: "Stop voice input" }))
+          .toBeVisible();
+        await signal.promise;
+      };
+      await begin();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect.element(dialog).not.toBeInTheDocument();
+      expect(tracks[0]?.readyState).toBe("ended");
+      expect(transcribe).not.toHaveBeenCalled();
+      await begin();
+      await dialog.getByRole("button", { name: "Stop voice input" }).click();
+      const transcript = dialog.getByRole("textbox", { name: "Transcript" });
+      await expect.element(transcript).toHaveValue("synthetic orbit");
+      expect(microphone).toHaveBeenCalledTimes(2);
+      expect(tracks[1]?.readyState).toBe("ended");
+      expect(transcribe).toHaveBeenCalledTimes(1);
+      expect(revoke).toHaveBeenCalledWith(transcribe.mock.calls[0]?.[0]);
+      await transcript.fill("confirmed orbit");
+      expect(memorySearch).not.toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "search" }),
+        expect.anything(),
+      );
+      await dialog.getByRole("button", { name: "Use transcript" }).click();
+      await expect.element(screen.getByRole("searchbox")).toHaveValue("confirmed orbit");
+      await expect.element(screen.getByText("No pages found")).toBeVisible();
+      expect(memorySearch).toHaveBeenCalledWith(
+        { kind: "search", query: "confirmed orbit" },
+        expect.any(AbortSignal),
+      );
+    },
+  );
 });
