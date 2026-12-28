@@ -35,9 +35,60 @@ const scope = Schema.Union([
     agentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
   }),
 ]);
+const category = Schema.Literals([
+  "decision",
+  "architecture",
+  "correction",
+  "preference",
+  "lesson",
+]);
+const binding = TrimmedNonEmptyString.check(Schema.isMaxLength(4096));
+export const knowledgeSourceNames = [
+  "ahrena",
+  "git",
+  "adr",
+  "github-issue",
+  "github-pr",
+  "claude",
+  "codex",
+] as const;
+const knowledgeSelection = Schema.Struct({
+  source: Schema.Literals(knowledgeSourceNames),
+  from: NonNegativeInt,
+  to: NonNegativeInt,
+  provider: Schema.Literal("local"),
+  destination: Schema.Literal("project"),
+  categories: Schema.Array(category).check(Schema.isMinLength(1), Schema.isMaxLength(5)),
+});
+export const KnowledgeAction = Schema.Struct({
+  kind: Schema.Literal("knowledge"),
+  selection: knowledgeSelection,
+  command: Schema.Union([
+    Schema.Struct({ kind: Schema.Literals(["preview", "cancel", "resume"]) }),
+    Schema.Struct({
+      kind: Schema.Literal("start"),
+      confirmed: Schema.Literal(true),
+      digest,
+      account: Schema.optionalKey(binding),
+      directory: Schema.optionalKey(binding),
+      activate: Schema.optionalKey(Schema.Literal(true)),
+    }),
+    Schema.Struct({ kind: Schema.Literal("status"), afterId: Schema.optionalKey(NonNegativeInt) }),
+    Schema.Struct({ kind: Schema.Literal("revoke"), grantId: revision }),
+    Schema.Struct({
+      kind: Schema.Literal("review"),
+      id: NonNegativeInt,
+      decision: Schema.Literals(["accept", "reject"]),
+      edit: Schema.optionalKey(title),
+    }),
+  ]),
+});
+export type KnowledgeAction = typeof KnowledgeAction.Type;
 export const OwnedMemoryRequest = Schema.Struct({
   scope,
   action: Schema.Union([
+    KnowledgeAction,
+    Schema.Struct({ kind: Schema.Literal("knowledgeSources") }),
     Schema.Struct({ kind: Schema.Literal("maintenance"), dryRun: Schema.Boolean }),
     Schema.Struct({ kind: Schema.Literal("pages") }),
     Schema.Struct({
@@ -82,6 +133,46 @@ export const OwnedMemoryRequest = Schema.Struct({
 });
 export type OwnedMemoryRequest = typeof OwnedMemoryRequest.Type;
 export const OwnedMemoryResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("knowledgeSources"),
+    sources: Schema.Array(
+      Schema.Struct({
+        selection: knowledgeSelection,
+        grantId: revision,
+        generation: NonNegativeInt,
+        phase: Schema.Literals(["running", "failed", "cancelled", "complete"]),
+        cursor: NonNegativeInt,
+        batch: NonNegativeInt,
+      }),
+    ).check(Schema.isMaxLength(knowledgeSourceNames.length)),
+  }),
+  Schema.Struct({
+    status: Schema.Literal("knowledgePreview"),
+    digest,
+    account: Schema.NullOr(binding),
+    directory: Schema.NullOr(binding),
+  }),
+  Schema.Struct({
+    status: Schema.Literal("knowledgeProgress"),
+    grantId: revision,
+    generation: NonNegativeInt,
+    phase: Schema.Literals(["running", "failed", "cancelled", "complete", "revoked"]),
+    cursor: NonNegativeInt,
+    batch: NonNegativeInt,
+    nextAfterId: Schema.optionalKey(NonNegativeInt),
+    pending: Schema.Array(
+      Schema.Struct({
+        id: NonNegativeInt,
+        reference: digest,
+        fingerprint: digest,
+        author: digest,
+        occurredAt: NonNegativeInt,
+        summary: title,
+        category,
+        relation: Schema.Literals(["current", "conflict", "superseded"]),
+      }),
+    ).check(Schema.isMaxLength(100)),
+  }),
   Schema.Struct({
     status: Schema.Literal("maintenance"),
     dryRun: Schema.Boolean,

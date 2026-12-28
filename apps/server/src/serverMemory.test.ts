@@ -250,3 +250,30 @@ it.effect("#430/AC-8 never imports legacy Claude notes on shared dispatch", () =
     expect(calls).toEqual(["memory_read_page", "memory_read_page"]);
   }).pipe(Effect.provide(Layer.merge(services(calls), NodeFileSystem.layer)), Effect.scoped);
 });
+
+it.effect(
+  "#786/AC-4 #786/AC-5 Auto rechecks approved imports at delivery and preserves ordinary pages",
+  () =>
+    Effect.gen(function* () {
+      const { scope, bind } = yield* fixture();
+      yield* bind;
+      const imported = yield* ImportedMemory;
+      const page = {
+        path: "imports/knowledge/" + "a".repeat(64) + ".md",
+        text: "Reviewed fixture",
+      };
+      let active = true;
+      const layer = { ...imported, approved: () => Effect.sync(() => (active ? [page] : [])) };
+      yield* Effect.gen(function* () {
+        const deliver = yield* lookupAutoMemory(
+          scope.thread.threadId,
+          scope.thread.providerSessionId,
+          "fixture",
+        );
+        assert.isDefined(deliver);
+        expect(yield* deliver).toContainEqual(page);
+        active = false;
+        expect(yield* deliver).toEqual([{ path: "learnings/test.md", text: "fixture" }]);
+      }).pipe(Effect.provideService(ImportedMemory, layer));
+    }).pipe(Effect.provide(services([]))),
+);

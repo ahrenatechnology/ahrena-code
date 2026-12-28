@@ -1,3 +1,5 @@
+import * as Sqlite from "../persistence/Sqlite.ts";
+import * as Store from "../persistence/KnowledgeImportStore.ts";
 import { it } from "@effect/vitest";
 import { expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
@@ -310,4 +312,110 @@ it.effect("#780/AC-1 shows a new project as empty without seeding memory", () =>
       ).toMatchObject({ status: "unavailable" });
     }
   }),
+);
+it.effect(
+  "#786/AC-1 #786/AC-5 #697/AC-9 another session recovers only active project grants without reading documents",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* Store.make;
+      let reads = 0;
+      let environmentId = "env";
+      let available = false;
+      const resolved: string[] = [];
+      const service = {
+        ...fixture(() => Effect.die("unexpected tool")),
+        knowledge: (projectId: ProjectId, source: string) => ({
+          projectId,
+          environmentId,
+          store,
+          launch: (job: Effect.Effect<void>) => job,
+          resolve: Effect.sync(() => {
+            resolved.push(source);
+            return source === "git"
+              ? {
+                  identity: "repo",
+                  account: null,
+                  directory: null,
+                  read: () =>
+                    Effect.suspend(() => {
+                      reads++;
+                      return available
+                        ? Effect.succeed({ documents: [], complete: true })
+                        : Effect.fail("unavailable" as const);
+                    }),
+                }
+              : undefined;
+          }),
+        }),
+      };
+      const selection = {
+        source: "git",
+        from: 5,
+        to: 20,
+        categories: ["lesson", "decision"],
+        provider: "local",
+        destination: "project",
+      } as const;
+      const list = (id = projectId) =>
+        manageMemory(
+          { ...service, actor: "another" },
+          { scope: { ...scope, projectId: id }, action: { kind: "knowledgeSources" } },
+        );
+      const empty = { status: "knowledgeSources", sources: [] };
+      expect(yield* list()).toEqual(empty);
+      const action = { kind: "knowledge", selection } as const;
+      const preview = yield* manageMemory(service, {
+        scope,
+        action: { ...action, command: { kind: "preview" } },
+      });
+      if (preview.status !== "knowledgePreview") return expect.fail();
+      expect(reads).toBe(0);
+      yield* manageMemory(service, {
+        scope,
+        action: { ...action, command: { kind: "start", digest: preview.digest, confirmed: true } },
+      });
+      const grants = yield* list();
+      if (grants.status !== "knowledgeSources" || !grants.sources[0]) return expect.fail();
+      const { grantId } = grants.sources[0];
+      expect(grants).toEqual({
+        status: "knowledgeSources",
+        sources: [{ selection, grantId, generation: 1, phase: "failed", cursor: 0, batch: 0 }],
+      });
+      const partial = (canRead: (source: string) => boolean) =>
+        manageMemory(
+          {
+            ...service,
+            authorize: (_id: ProjectId, source?: string) =>
+              Effect.sync(() => !source || source === "ahrena" || canRead(source)),
+          },
+          { scope, action: { kind: "knowledgeSources" } },
+        );
+      resolved.length = 0;
+      expect(yield* partial(() => false)).toEqual(empty);
+      expect(resolved).toEqual(["ahrena"]);
+      resolved.length = 0;
+      expect(yield* partial((source) => source === "git" || source === "adr")).toEqual(grants);
+      expect(resolved).toEqual(["ahrena", "git", "adr"]);
+      let permitted = true;
+      expect(
+        yield* partial((source) => {
+          if (source === "adr") permitted = false;
+          return permitted && source === "git";
+        }),
+      ).toEqual(empty);
+      expect(yield* list(ProjectId.make("other"))).toEqual(empty);
+      environmentId = "other";
+      expect(yield* list()).toEqual(empty);
+      environmentId = "env";
+      expect(reads).toBe(1);
+      available = true;
+      yield* manageMemory(service, { scope, action: { ...action, command: { kind: "resume" } } });
+      expect(yield* list()).toMatchObject({ sources: [{ phase: "complete", generation: 1 }] });
+      yield* manageMemory(service, {
+        scope,
+        action: { ...action, command: { kind: "revoke", grantId } },
+      });
+      expect(yield* list()).toEqual(empty);
+      expect(reads).toBe(2);
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

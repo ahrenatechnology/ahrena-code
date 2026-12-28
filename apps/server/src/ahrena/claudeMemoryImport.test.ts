@@ -271,3 +271,11 @@ it("#697/AC-9 keeps linked notes across reference rewrites and rejects failed re
   );
   NodeAssert.ok(failed.failures[0]?.correlationId);
 });
+
+it("#697/AC-10 skips linked Markdown transcripts before reading their contents", async (ctx) => {
+  const { root, index } = await fixture(ctx.onTestFinished);
+  await NodeFS.promises.writeFile(index, "- [History](transcript.md)");
+  await NodeFS.promises.writeFile(NodePath.join(root, "transcript.md"), "Decision: synthetic");
+  const result = await importClaudeMemory(owner, root);
+  NodeAssert.deepEqual([...result.entries.keys()], [index]);
+});

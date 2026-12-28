@@ -1,0 +1,346 @@
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
+import * as Effect from "effect/Effect";
+import { knowledgeSourceNames, type KnowledgeAction } from "@t3tools/contracts";
+import type { make, ImportScope } from "../persistence/KnowledgeImportStore.ts";
+import { digest, extract, safeClaim, type Document } from "./knowledgeEvidence.ts";
+
+export type Selection = KnowledgeAction["selection"];
+type Command = KnowledgeAction["command"];
+export interface Source {
+  readonly identity: string;
+  readonly account: string | null;
+  readonly directory: string | null;
+  readonly read: (cursor: number) => Effect.Effect<
+    {
+      readonly documents: readonly Document[];
+      readonly consumed?: number;
+      readonly complete: boolean;
+    },
+    "unavailable"
+  >;
+}
+interface Dependencies {
+  readonly store: Effect.Success<typeof make>;
+  readonly environmentId: string;
+  readonly projectId: string;
+  readonly actor: string;
+  readonly allowed: Effect.Effect<boolean>;
+  readonly resolve: Effect.Effect<Source | undefined, "unavailable">;
+  readonly launch: (job: Effect.Effect<void>) => Effect.Effect<void>;
+}
+const denied = Effect.fail("denied" as const);
+// oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Ephemeral process nonce invalidates previews on restart.
+const salt = crypto.randomUUID();
+const originOf = (source: Source) => digest(source.identity, source.account, source.directory);
+const selectionKey = (scope: ImportScope, selection: Selection) =>
+  digest(
+    scope,
+    selection.from,
+    selection.to,
+    selection.categories,
+    selection.provider,
+    selection.destination,
+  );
+export const knowledgeSources = Effect.fn("KnowledgeImport.sources")(function* (
+  dependencies: (source: Selection["source"]) => Omit<Dependencies, "actor" | "allowed">,
+  allowed: (source: Selection["source"]) => Dependencies["allowed"],
+) {
+  const sources = [];
+  for (const source of knowledgeSourceNames) {
+    if (!(yield* allowed(source))) continue;
+    const { environmentId, projectId, store, resolve } = dependencies(source);
+    const current = yield* resolve.pipe(Effect.orElseSucceed(() => undefined));
+    if (!current || !(yield* allowed(source))) continue;
+    const scope = { environmentId, projectId, source, origin: originOf(current) };
+    const state = yield* store.progress(scope);
+    if (!state || state.status === "revoked") continue;
+    const selection: Selection = {
+      source,
+      ...state.filters,
+      provider: "local",
+      destination: "project",
+    };
+    if (state.selection !== selectionKey(scope, selection)) continue;
+    sources.push({
+      selection,
+      grantId: state.grantId,
+      generation: state.generation,
+      phase: state.status,
+      cursor: state.cursor,
+      batch: state.batch,
+    });
+  }
+  const visible = yield* Effect.filter(sources, ({ selection }) => allowed(selection.source));
+  return { status: "knowledgeSources", sources: visible } as const;
+});
+const currentSource = Effect.fn("KnowledgeImport.currentSource")(function* (
+  deps: Dependencies,
+  scope: ImportScope,
+  generation: number,
+) {
+  if (!(yield* deps.allowed)) return yield* denied;
+  const source = yield* deps.resolve;
+  const state = yield* deps.store.progress(scope);
+  if (
+    !source ||
+    originOf(source) !== scope.origin ||
+    state?.generation !== generation ||
+    state.status === "revoked" ||
+    !(yield* deps.allowed)
+  )
+    return yield* denied;
+  return source;
+});
+const proposals = Effect.fn("KnowledgeImport.proposals")(function* (
+  deps: Dependencies,
+  scope: ImportScope,
+  selection: Selection,
+  generation: number,
+  afterId: number,
+  id?: number,
+) {
+  const pending = yield* deps.store.pending(scope, afterId);
+  const result = [];
+  let cursor: number | undefined;
+  let items: ReturnType<typeof extract> = [];
+  for (const row of pending) {
+    if (row.generation !== generation || (id !== undefined && row.id !== id)) continue;
+    if (cursor !== row.startCursor) {
+      cursor = row.startCursor;
+      const source = yield* currentSource(deps, scope, generation);
+      const batch = yield* source.read(cursor);
+      items = batch.documents
+        .filter((d) => d.occurredAt >= selection.from && d.occurredAt <= selection.to)
+        .flatMap((doc) => extract(doc, selection.categories, scope.source));
+    }
+    const item = items.find(
+      (i) =>
+        i.reference === row.reference &&
+        i.fingerprint === row.fingerprint &&
+        i.exactFingerprint === row.exactFingerprint &&
+        i.author === row.author &&
+        i.occurredAt === row.occurredAt &&
+        i.category === row.category &&
+        i.relation === row.relation,
+    );
+    if (item) result.push({ ...item, id: row.id });
+  }
+  yield* currentSource(deps, scope, generation);
+  const last = pending.at(-1);
+  return { pending: result, ...(pending.length === 100 && last ? { nextAfterId: last.id } : {}) };
+});
+const worker = Effect.fn("KnowledgeImport.worker")(function* (
+  deps: Dependencies,
+  scope: ImportScope,
+  selection: Selection,
+  revision: number,
+) {
+  const { store } = deps;
+  let expected = revision;
+  let stage = "progress";
+  const jobId = digest(salt, scope, revision);
+  const report = (step: string, cause: Cause.Cause<unknown>) => {
+    const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+    const category = Cause.hasInterrupts(cause)
+      ? "interrupted"
+      : error === "denied" ||
+          error === "storage" ||
+          error === "invalid" ||
+          error === "stale" ||
+          error === "unavailable"
+        ? error
+        : "unexpected";
+    return Effect.logWarning("Knowledge import interrupted", {
+      stage: step,
+      jobId,
+      revision: expected,
+      category,
+    });
+  };
+  let reader: Source | undefined;
+  const run = Effect.gen(function* () {
+    while (true) {
+      stage = "progress";
+      const state = yield* store.progress(scope);
+      if (!state || state.revision !== expected || state.status !== "running") return;
+      stage = "authorize";
+      const source = yield* currentSource(deps, scope, state.generation);
+      stage = "read";
+      if (scope.source === "ahrena") reader ??= source;
+      const batch = yield* (reader ?? source).read(state.cursor);
+      if (
+        batch.documents.length > 100 ||
+        (!batch.complete && !(batch.consumed ?? batch.documents.length))
+      )
+        return yield* denied;
+      stage = "extract";
+      const items = batch.documents
+        .filter((d) => d.occurredAt >= selection.from && d.occurredAt <= selection.to)
+        .flatMap((doc) => extract(doc, selection.categories, selection.source));
+      if (items.length > 100 || !(yield* deps.allowed)) return yield* denied;
+      const current = yield* deps.resolve;
+      if (!current || originOf(current) !== scope.origin) return yield* denied;
+      stage = "checkpoint";
+      const next = yield* store.advance(scope, expected, {
+        kind: "batch",
+        cursor: state.cursor + (batch.consumed ?? batch.documents.length),
+        items: items.map(({ summary: _summary, ...metadata }) => metadata),
+        complete: batch.complete,
+      });
+      if (batch.complete) return;
+      expected = next.revision;
+      yield* Effect.yieldNow;
+    }
+  });
+  yield* run.pipe(
+    Effect.onError((cause) =>
+      Effect.gen(function* () {
+        yield* report(stage, cause);
+        yield* store
+          .advance(scope, expected, { kind: "fail" })
+          .pipe(Effect.catchCause((error) => report("recordFailure", error)));
+      }),
+    ),
+    Effect.ignoreCause,
+  );
+});
+export const knowledge = Effect.fn("KnowledgeImport.manage")(function* (
+  deps: Dependencies,
+  selection: Selection,
+  command: Command,
+) {
+  const { store, environmentId, projectId, actor } = deps;
+  if (!(yield* deps.allowed) || selection.from > selection.to || !selection.categories.length)
+    return yield* denied;
+  const source = yield* deps.resolve;
+  if (!source) return { status: "unsupported" } as const;
+  const scope = { environmentId, projectId, source: selection.source, origin: originOf(source) };
+  const external = selection.source === "claude" || selection.source === "codex";
+  if (external && (!source.account || !source.directory)) return yield* denied;
+  let state = yield* store.progress(scope);
+  const key = selectionKey(scope, selection);
+  const challenge = digest(salt, key, actor, state?.revision ?? 0);
+  if (command.kind === "preview")
+    return {
+      status: "knowledgePreview",
+      digest: challenge,
+      account: source.account,
+      directory: source.directory,
+    } as const;
+  if (command.kind === "start") {
+    if (
+      command.digest !== challenge ||
+      command.confirmed !== true ||
+      (external &&
+        (command.activate !== true ||
+          command.account !== source.account ||
+          command.directory !== source.directory))
+    )
+      return yield* denied;
+    state = yield* store.advance(scope, state?.revision ?? 0, {
+      kind: "authorize",
+      verified: true,
+      selection: key,
+      filters: { from: selection.from, to: selection.to, categories: selection.categories },
+    });
+    yield* deps.launch(worker(deps, scope, selection, state.revision));
+  } else {
+    if (!state) return { status: "missing" } as const;
+    if (command.kind === "revoke") state = yield* store.revoke(scope, command.grantId);
+    else if (state.selection !== key || state.status === "revoked") return yield* denied;
+    else if (command.kind === "cancel")
+      state = yield* store.advance(scope, state.revision, { kind: "cancel" });
+    else if (command.kind === "resume") {
+      if (state.status === "running")
+        state = yield* store.advance(scope, state.revision, { kind: "cancel" });
+      state = yield* store.advance(scope, state.revision, { kind: "resume" });
+      yield* deps.launch(worker(deps, scope, selection, state.revision));
+    } else if (command.kind === "review") {
+      const {
+        pending: [item],
+      } = yield* proposals(deps, scope, selection, state.generation, command.id - 1, command.id);
+      if (!item) return yield* denied;
+      const edit = command.edit ?? item.summary;
+      if (command.decision === "accept" && !safeClaim(edit)) return yield* denied;
+      yield* store.decide(
+        scope,
+        item.id,
+        command.decision === "accept"
+          ? {
+              action: "accept",
+              edit,
+              actor: digest(actor),
+              exactFingerprint: item.exactFingerprint,
+            }
+          : { action: "reject", actor: digest(actor) },
+      );
+    }
+  }
+  const page =
+    state.status === "revoked"
+      ? { pending: [] }
+      : yield* proposals(
+          deps,
+          scope,
+          selection,
+          state.generation,
+          command.kind === "status" ? (command.afterId ?? 0) : 0,
+        );
+  if (!(yield* deps.allowed)) return yield* denied;
+  return {
+    status: "knowledgeProgress",
+    grantId: state.grantId,
+    generation: state.generation,
+    phase: state.status,
+    cursor: state.cursor,
+    batch: state.batch,
+    ...page,
+    pending: page.pending.map(({ exactFingerprint: _exactFingerprint, ...item }) => item),
+  } as const;
+});
+
+// Read the human decision at query time. Copying it into notes would bypass revocation.
+export const approved = Effect.fn("KnowledgeImport.approved")(function* (
+  store: Dependencies["store"],
+  environmentId: string,
+  projectId: string,
+  source: Selection["source"],
+  resolve: Dependencies["resolve"],
+  query: string,
+) {
+  const current = yield* resolve;
+  if (!current) return [];
+  const scope = { environmentId, projectId, source, origin: originOf(current) };
+  const state = yield* store.progress(scope);
+  if (!state || state.status === "revoked") return [];
+  const terms = query
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter((term) => term.length > 2)
+    .slice(0, 20);
+  const hits: { path: string; text: string }[] = [];
+  let before = Number.MAX_SAFE_INTEGER;
+  while (terms.length && hits.length < 3) {
+    const rows = yield* store.approved(scope, state.generation, before);
+    for (const row of rows) {
+      const text = row.edit;
+      if (safeClaim(text) && terms.some((term) => text.toLowerCase().includes(term))) {
+        hits.push({ path: "imports/knowledge/" + row.fingerprint + ".md", text });
+        if (hits.length === 3) break;
+      }
+    }
+    const last = rows.at(-1);
+    if (rows.length < 100 || !last || last.sequence >= before) break;
+    before = last.sequence;
+  }
+  if (!hits.length) return [];
+  const latest = yield* resolve;
+  if (
+    !latest ||
+    originOf(latest) !== scope.origin ||
+    (yield* store.progress(scope))?.revision !== state.revision
+  )
+    return [];
+  return hits;
+});

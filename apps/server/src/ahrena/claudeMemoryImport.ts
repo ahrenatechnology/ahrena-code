@@ -123,6 +123,9 @@ export async function importClaudeMemory(
   let notes: Set<string>;
   try {
     notes = linkedNotes(index.content, reportFailure);
+    for (const name of notes) {
+      if (/(?:transcript|session|rollout|chat[-_]?log)/iu.test(name)) notes.delete(name);
+    }
   } catch {
     reportFailure();
     return unchanged;

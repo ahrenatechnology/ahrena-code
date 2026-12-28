@@ -52,6 +52,7 @@ import {
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
   type ProjectId,
+  AuthFilesystemReadScope,
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
@@ -259,6 +260,10 @@ import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ManagedProviders from "./policy/managedProviders.ts";
+import * as KnowledgeImportStore from "./persistence/KnowledgeImportStore.ts";
+import type { Selection as KnowledgeSelection } from "./ahrena/knowledgeImport.ts";
+import { resolveSource } from "./ahrena/knowledgeSources.ts";
+import { ProjectionStoreV2 } from "./orchestration-v2/ProjectionStore.ts";
 import { manageMemory } from "./ahrena/ownedMemoryManagement.ts";
 import { canManageMemory } from "./ahrena/ownedMemoryPolicy.ts";
 import * as OwnedMemory from "./ahrena/OwnedMemory.ts";
@@ -2290,12 +2295,15 @@ export const layerServerConfigWsRpc = (options: {
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       const config = yield* ServerConfig.ServerConfig;
       const ownedMemory = yield* OwnedMemory.OwnedMemory;
+      const importStore = yield* KnowledgeImportStore.make;
+      const projections = yield* ProjectionStoreV2;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const projectService = yield* ProjectService.ProjectService;
       const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+      const environmentId = yield* serverEnvironment.getEnvironmentId;
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const hostResources = yield* HostResources.HostResources;
@@ -2485,9 +2493,28 @@ export const layerServerConfigWsRpc = (options: {
           manageMemory(
             {
               actor: currentSession.sessionId,
+              knowledge: (projectId, source) => ({
+                store: importStore,
+                environmentId,
+                projectId,
+                launch: (job) => job.pipe(Effect.forkDetach, Effect.asVoid),
+                resolve: Effect.gen(function* () {
+                  const project = yield* projectService.getById(projectId);
+                  if (Option.isNone(project)) return;
+                  return yield* resolveSource(
+                    {
+                      projectId,
+                      root: project.value.workspaceRoot,
+                      projections,
+                      bindings: hostEnvironment.AHRENA_KNOWLEDGE_SOURCES ?? "[]",
+                    },
+                    source,
+                  );
+                }).pipe(Effect.mapError(() => "unavailable" as const)),
+              }),
               getInstance: ownedMemory.getInstance,
               authorize: Effect.fn("OwnedMemory.authorize")(
-                function* (projectId: ProjectId) {
+                function* (projectId: ProjectId, source?: KnowledgeSelection["source"]) {
                   if (
                     !currentSession.scopes.includes(AuthOrchestrationReadScope) ||
                     !currentSession.scopes.includes(AuthSettingsWriteScope)
@@ -2495,6 +2522,15 @@ export const layerServerConfigWsRpc = (options: {
                     return false;
                   const project = yield* projectService.getById(projectId);
                   if (Option.isNone(project)) return false;
+                  const extra =
+                    source && source !== "ahrena"
+                      ? [
+                          AuthFilesystemReadScope,
+                          ...(source === "git" || source === "adr"
+                            ? []
+                            : [AuthProvidersManageScope]),
+                        ]
+                      : [];
                   const live = (yield* serverAuth.listSessions()).find(
                     (entry) => entry.sessionId === currentSession.sessionId,
                   );
@@ -2508,6 +2544,10 @@ export const layerServerConfigWsRpc = (options: {
                         subject: live.subject,
                         projectId: project.value.id,
                         active:
+                          extra.every(
+                            (scope) =>
+                              currentSession.scopes.includes(scope) && live.scopes.includes(scope),
+                          ) &&
                           live.scopes.includes(AuthOrchestrationReadScope) &&
                           live.scopes.includes(AuthSettingsWriteScope),
                       },

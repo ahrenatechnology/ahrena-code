@@ -482,6 +482,7 @@ const migrationEntries = [
   [167, "ArgosRounds", () => import("./Migrations/167_ArgosRounds.ts")],
   [168, "AdHocTaskIndex", () => import("./Migrations/168_AdHocTaskIndex.ts")],
   [169, "ArgosRoundVerdicts", () => import("./Migrations/169_ArgosRoundVerdicts.ts")],
+  [170, "KnowledgeImport", () => import("./Migrations/170_KnowledgeImport.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

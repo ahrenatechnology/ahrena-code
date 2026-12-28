@@ -1,3 +1,4 @@
+import { KnowledgeImport } from "./KnowledgeImport";
 import { useFormattingLocale } from "../i18n/I18nProvider";
 import { randomUUID } from "../lib/utils";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -130,6 +131,8 @@ function MemorySession({ request }: { request: Request }) {
 
 function Workspace({ request, denied }: { request: Request; denied: () => void }) {
   const gt = useGT();
+  const project = useContext(ProjectContext);
+  const [importing, setImporting] = useState(false);
   const [tab, choose] = useState(0);
   const [query, search] = useState("");
   const [refresh, reload] = useState(0);
@@ -157,7 +160,7 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
   const input = useRef<HTMLInputElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the search shortcut only while the workspace is open
   useEffect(() => {
-    if (tab >= 3) return;
+    if (tab >= 3 || importing) return;
     const view = input.current?.ownerDocument.defaultView;
     const focusSearch = (event: KeyboardEvent) => {
       if (
@@ -176,7 +179,7 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
     };
     view?.addEventListener("keydown", focusSearch);
     return () => view?.removeEventListener("keydown", focusSearch);
-  }, [editor, tab]);
+  }, [editor, tab, importing]);
   const labels = [gt`Overview`, gt`Pages`, gt`Graph`, gt`Activity`, gt`Review`];
   const unavailable = gt`The memory service is unavailable.`;
   async function review(revision: string, decision: "accept" | "reject") {
@@ -258,6 +261,16 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
     wait(false);
   }
   const ready = result?.status === "hits" || result?.status === "relations";
+  if (importing && project)
+    return (
+      <KnowledgeImport
+        scope={scopeKey(project)}
+        project={project}
+        run={(action) => boundedRequest(request, action)}
+        denied={denied}
+        close={() => setImporting(false)}
+      />
+    );
   return (
     <>
       <div className="flex flex-wrap gap-2">
@@ -270,6 +283,11 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
           variant="outline"
           onClick={() => open({ mode: "import" })}
         >{gt`Import Markdown`}</Button>
+        <Button
+          variant="outline"
+          disabled={!ready || busy}
+          onClick={() => setImporting(true)}
+        >{gt`Import knowledge`}</Button>
       </div>
       <nav className="flex flex-wrap gap-1 border-b pb-2" aria-label={gt`Memory`}>
         {labels.map((label, i) => (

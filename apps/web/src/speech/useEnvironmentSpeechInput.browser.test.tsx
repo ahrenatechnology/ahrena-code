@@ -10,6 +10,8 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   type EnvironmentSpeechModel,
+  type OwnedMemoryRequest,
+  type OwnedMemoryResult,
   type ProjectId,
   type SpeechCustomWords,
   type SpeechPostProcessingOptions,
@@ -822,13 +824,26 @@ it("keeps a raw recording in its thread draft while a question prompt takes the 
   }
 });
 
+async function otherMemory(action: OwnedMemoryRequest["action"]): Promise<OwnedMemoryResult> {
+  if (action.kind === "overview")
+    return { status: "overview", pages: 0, versions: 0, sessions: 0, observations: 0 };
+  if (action.kind === "knowledgeSources") return { status: "knowledgeSources", sources: [] };
+  return { status: "hits", hits: [] };
+}
+
 const memorySearch = vi.hoisted(() => vi.fn());
 vi.mock("../state/entities", () => ({ useThreadShell: () => null }));
 vi.mock("../state/memory", () => ({
   useMemoryProjects: () => [
     { environmentId: THREAD_ENV, id: "orbit", title: "Orbit", label: "Synthetic" },
+    { environmentId: "env-other", id: "orbit", title: "Orbit", label: "Other" },
   ],
-  useMemory: () => ({ allowed: true, connected: true, session: "test", request: memorySearch }),
+  useMemory: ({ environmentId }: { environmentId: string }) => ({
+    allowed: true,
+    connected: true,
+    session: "test",
+    request: environmentId === "env-other" ? otherMemory : memorySearch,
+  }),
   reportMemoryFailure: vi.fn(),
 }));
 
@@ -915,4 +930,164 @@ it("#780/AC-2 captures synthetic PCM, discards cancellation and searches only af
       );
     },
   );
+});
+
+it("#786/AC-1, #786/AC-2, #786/AC-4 confirms scope before reading and reviews after resume", async () => {
+  setup({ destination: "env-a" });
+  const { MemoryWorkspace } = await import("../components/MemoryWorkspace");
+  type Knowledge = Extract<OwnedMemoryRequest["action"], { kind: "knowledge" }>;
+  const commands: Knowledge["command"][] = [];
+  const grantId = "12345678-1234-4234-8234-123456789abc";
+  const digest = "a".repeat(64);
+  const summary = "Keep project caches separate.";
+  let phase: "failed" | "complete" = "failed";
+  let reviewed = false;
+  memorySearch
+    .mockReset()
+    .mockImplementation(
+      async (action: OwnedMemoryRequest["action"]): Promise<OwnedMemoryResult> => {
+        if (action.kind === "overview") {
+          return { status: "overview", pages: 0, versions: 0, sessions: 0, observations: 0 };
+        }
+        if (action.kind === "knowledgeSources") return { status: "knowledgeSources", sources: [] };
+        if (action.kind !== "knowledge") return { status: "hits", hits: [] };
+        const { command } = action;
+        commands.push(command);
+        if (command.kind === "preview") {
+          return { status: "knowledgePreview", digest, account: null, directory: null };
+        }
+        if (command.kind === "resume") phase = "complete";
+        if (command.kind === "review") reviewed = true;
+        return {
+          status: "knowledgeProgress",
+          grantId,
+          generation: 1,
+          phase,
+          cursor: 1,
+          batch: 1,
+          pending:
+            phase === "complete" && !reviewed
+              ? [
+                  {
+                    id: 7,
+                    reference: "b".repeat(64),
+                    fingerprint: "c".repeat(64),
+                    author: "d".repeat(64),
+                    occurredAt: 1_780_000_000_000,
+                    summary,
+                    category: "decision",
+                    relation: "conflict",
+                  },
+                ]
+              : [],
+        };
+      },
+    );
+  await using screen = await render(<MemoryWorkspace />);
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  await expect.element(button("Import Markdown")).toBeEnabled();
+  await expect.element(button("Import knowledge")).toBeVisible();
+  await button("Import knowledge").click();
+  for (const [name, option] of [
+    ["Date range", "Last 7 days"],
+    ["Provider", "Local"],
+  ] as const) {
+    await screen.getByRole("combobox", { name }).click();
+    await page.getByRole("option", { name: option }).click();
+  }
+  await screen.getByRole("checkbox", { name: "Git", exact: true }).click();
+  await screen.getByRole("checkbox", { name: "Decisions" }).click();
+  await button("Preview scope").click();
+  await expect.element(button("Start analysis")).toBeDisabled();
+  expect(commands).toEqual([{ kind: "preview" }]);
+  await screen.getByRole("checkbox", { name: /authorize/i }).click();
+  await button("Start analysis").click();
+  await button("Resume").click();
+  expect(commands).toContainEqual({ kind: "start", confirmed: true, digest });
+  await screen.getByRole("button", { name: /open review/i }).click();
+  await expect.element(screen.getByText(summary)).toBeVisible();
+  expect(commands.some((command) => command.kind === "review")).toBe(false);
+  await button("Accept as new version").click();
+  await expect.element(screen.getByText(summary)).not.toBeInTheDocument();
+  expect(commands).toContainEqual({ kind: "review", id: 7, decision: "accept" });
+});
+
+it("#786/AC-3, #786/AC-5 binds external consent and revocation to the preview and grant", async () => {
+  setup({ destination: "env-a" });
+  const { MemoryWorkspace } = await import("../components/MemoryWorkspace");
+  type Knowledge = Extract<OwnedMemoryRequest["action"], { kind: "knowledge" }>;
+  const grantId = "12345678-1234-4234-8234-123456789abc";
+  const calls: Knowledge[] = [];
+  const binding = { account: "demo", directory: "/synthetic", digest: "a".repeat(64) };
+  memorySearch
+    .mockReset()
+    .mockImplementation(
+      async (action: OwnedMemoryRequest["action"]): Promise<OwnedMemoryResult> => {
+        if (action.kind === "overview")
+          return { status: "overview", pages: 0, versions: 0, sessions: 0, observations: 0 };
+        if (action.kind === "knowledgeSources") {
+          const selection = calls.at(-1)?.selection;
+          return {
+            status: "knowledgeSources",
+            sources: selection
+              ? [{ selection, grantId, generation: 5, phase: "cancelled", cursor: 0, batch: 0 }]
+              : [],
+          };
+        }
+        if (action.kind !== "knowledge") return { status: "hits", hits: [] };
+        calls.push(action);
+        const { kind } = action.command;
+        if (kind === "preview") return { status: "knowledgePreview", ...binding };
+        return {
+          status: "knowledgeProgress",
+          grantId,
+          generation: 5,
+          cursor: 0,
+          batch: 0,
+          pending: [],
+          phase: kind === "cancel" ? "cancelled" : kind === "revoke" ? "revoked" : "running",
+        };
+      },
+    );
+  await using screen = await render(<MemoryWorkspace />);
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  await expect.element(button("Import knowledge")).toBeEnabled();
+  await button("Import knowledge").click();
+  for (const [name, option] of [
+    ["Date range", "Last 30 days"],
+    ["Provider", "Local"],
+  ] as const) {
+    await screen.getByRole("combobox", { name }).click();
+    await page.getByRole("option", { name: option }).click();
+  }
+  await screen.getByRole("checkbox", { name: "Claude" }).click();
+  await screen.getByRole("checkbox", { name: "Lessons" }).click();
+  expect(calls).toHaveLength(0);
+  await button("Preview scope").click();
+  await screen.getByRole("checkbox", { name: /authorize/i }).click();
+  await expect.element(button("Start analysis")).toBeDisabled();
+  await screen.getByRole("checkbox", { name: /activate/i }).click();
+  await button("Start analysis").click();
+  await button("Cancel analysis").click();
+  await expect.element(button("Resume")).toBeEnabled();
+  await button("Revoke access").click();
+  await expect.element(button("Confirm revocation")).toBeVisible();
+  await screen.getByRole("combobox", { name: "Project" }).click();
+  await page.getByRole("option", { name: "Orbit · Other" }).click();
+  await button("Import knowledge").click();
+  await expect.element(button("Claude")).not.toBeInTheDocument();
+  await screen.getByRole("combobox", { name: "Project" }).click();
+  await page.getByRole("option", { name: "Orbit · Synthetic" }).click();
+  await button("Import knowledge").click();
+  await button("Claude").click();
+  await expect.element(button("Confirm revocation")).not.toBeInTheDocument();
+  expect(calls.at(-1)?.command).toEqual({ kind: "cancel" });
+  await button("Revoke access").click();
+  await button("Confirm revocation").click();
+  await expect.element(button("Resume")).not.toBeInTheDocument();
+  expect(calls[1]).toEqual({
+    ...calls[0],
+    command: { kind: "start", confirmed: true, ...binding, activate: true },
+  });
+  expect(calls.at(-1)?.command).toEqual({ kind: "revoke", grantId });
 });
