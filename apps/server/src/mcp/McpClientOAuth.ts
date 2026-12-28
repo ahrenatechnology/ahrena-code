@@ -110,6 +110,11 @@ const MAX_RESPONSE_BYTES = 256 * 1024;
  */
 const TERMINAL_OAUTH_ERRORS: ReadonlySet<string> = new Set(["invalid_grant"]);
 const REQUEST_TIMEOUT = "15 seconds";
+/** RFC 6749 §A.4 scope-token: printable ASCII except space, double quote and backslash. */
+const SCOPE_TOKEN = /^[\x21\x23-\x5B\x5D-\x7E]+$/;
+/** Shown from a callback only when it looks like an error code, never free text. */
+const CALLBACK_ERROR_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
+const MAX_DESCRIPTION_CHARS = 200;
 
 const stringOf = (value: unknown) => (typeof value === "string" ? value : undefined);
 
@@ -139,6 +144,31 @@ const readCapped = <E>(body: Stream.Stream<Uint8Array, E>) =>
       }),
     );
   });
+
+const scopeTokens = (values: ReadonlyArray<unknown>) =>
+  values.filter((scope): scope is string => typeof scope === "string" && SCOPE_TOKEN.test(scope));
+
+/** What a 401 challenge names: where the resource metadata lives and the scope to ask for. */
+interface Challenge {
+  readonly resourceMetadata: string | undefined;
+  readonly scopes: ReadonlyArray<string>;
+}
+
+const challengeParam = (header: string, name: string) => {
+  const match = new RegExp(`(?:^|[\\s,])${name}=(?:"([^"]*)"|([^\\s,]+))`, "i").exec(header);
+  return match?.[1] ?? match?.[2];
+};
+
+/** One line of plain text, short enough to read in a dialog. */
+const plainDescription = (text: string | null) => {
+  const flat = (text ?? "")
+    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const capped =
+    flat.length > MAX_DESCRIPTION_CHARS ? `${flat.slice(0, MAX_DESCRIPTION_CHARS)}…` : flat;
+  return capped.replace(/[.\s]+$/, "");
+};
 
 /** A pasted address may lack its scheme. */
 function parsePasted(text: string): URL | undefined {
@@ -205,6 +235,7 @@ function discoveryFrom(
   issuer: string,
   protectedResource: Readonly<Record<string, unknown>> | undefined,
   authServer: Readonly<Record<string, unknown>> | undefined,
+  challengedScopes: ReadonlyArray<string>,
 ): Discovery | null {
   // The metadata must name the issuer it was fetched for, or another server's endpoints could
   // stand in for it (RFC 8414 §3.3).
@@ -228,9 +259,12 @@ function discoveryFrom(
     // Like the token endpoint, wherever the issuer's verified metadata puts it: registration
     // sends no secret, and any secret it issues is the issuer's own.
     registrationEndpoint: endpoint(authServer?.registration_endpoint),
-    scopes: Array.isArray(scopes)
-      ? scopes.filter((scope): scope is string => typeof scope === "string")
-      : [],
+    scopes:
+      challengedScopes.length > 0
+        ? challengedScopes
+        : Array.isArray(scopes)
+          ? scopeTokens(scopes)
+          : [],
     // RFC 8414 §2: without the list, the server takes `client_secret_basic`.
     basicAuthOnly:
       methods === undefined ||
@@ -304,6 +338,16 @@ const make = Effect.gen(function* () {
     server.transport.type === "http" ? server.transport.url : undefined;
   const fail = (server: ResolvedMcpServer, detail: string) =>
     new McpClientOAuthError({ server: server.name, detail });
+  /** The authorization server's own words, so a refused scope or client can be fixed. */
+  const callbackRefusal = (server: ResolvedMcpServer, params: URLSearchParams) => {
+    const error = params.get("error");
+    if (error === "access_denied") return `The sign-in to ${server.name} was declined.`;
+    if (error === null || !CALLBACK_ERROR_CODE.test(error)) {
+      return `${server.name} didn't finish the sign-in. Start again.`;
+    }
+    const description = plainDescription(params.get("error_description"));
+    return `${server.name} refused the sign-in: ${error}${description ? ` (${description})` : ""}. Start again.`;
+  };
   const refuseTrust = (server: ResolvedMcpServer) =>
     new McpClientOAuthError({
       server: server.name,
@@ -332,23 +376,26 @@ const make = Effect.gen(function* () {
     );
 
   /**
-   * A server may name its resource metadata only in the challenge to an unauthenticated request
-   * (MCP authorization, RFC 9728 §5.1). Only an address on the server's own origin is followed.
+   * The challenge to an unauthenticated request (MCP authorization, RFC 9728 §5.1). Only resource
+   * metadata on the server's own origin is followed.
    */
-  const challengedMetadata = (resource: URL) =>
+  const challengeOf = (resource: URL) =>
     http.execute(HttpClientRequest.get(resource.toString())).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       Effect.timeout(REQUEST_TIMEOUT),
-      Effect.map((response) => {
-        const challenge = response.headers["www-authenticate"] ?? "";
-        const named = /resource_metadata="([^"]+)"/i.exec(challenge)?.[1];
+      Effect.map((response): Challenge => {
+        const header = response.headers["www-authenticate"] ?? "";
+        if (response.status !== 401) return { resourceMetadata: undefined, scopes: [] };
+        const named = challengeParam(header, "resource_metadata");
         const url = named === undefined ? undefined : parseCredentialDestination(named);
-        return response.status === 401 && url?.origin === resource.origin ? url : undefined;
+        return {
+          resourceMetadata: url?.origin === resource.origin ? url.toString() : undefined,
+          scopes: scopeTokens((challengeParam(header, "scope") ?? "").split(" ")),
+        };
       }),
-      Effect.orElseSucceed(() => undefined),
-      Effect.flatMap((url) => (url === undefined ? Effect.undefined : metadata(url.toString()))),
+      Effect.orElseSucceed((): Challenge => ({ resourceMetadata: undefined, scopes: [] })),
     );
 
   const metadata = (url: string) =>
@@ -365,10 +412,17 @@ const make = Effect.gen(function* () {
     const resource = parseCredentialDestination(url);
     if (resource === undefined) return null;
     const resourcePath = resource.pathname === "/" ? "" : resource.pathname;
-    const protectedResource =
+    // The challenge is asked for only when no well-known document answers, so a status check
+    // adds no request to the server's own endpoint.
+    const wellKnown =
       (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource${resourcePath}`)) ??
-      (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource`)) ??
-      (yield* challengedMetadata(resource));
+      (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource`));
+    const challenge = wellKnown === undefined ? yield* challengeOf(resource) : undefined;
+    const protectedResource =
+      wellKnown ??
+      (challenge?.resourceMetadata === undefined
+        ? undefined
+        : yield* metadata(challenge.resourceMetadata));
     // A resource document naming another resource describes some other server (RFC 9728 §3.3).
     const named = stringOf(protectedResource?.resource);
     if (named !== undefined && !sameIdentifier(named, url)) {
@@ -388,7 +442,12 @@ const make = Effect.gen(function* () {
       (issuerPath === ""
         ? undefined
         : yield* metadata(`${issuer.origin}${issuerPath}/.well-known/openid-configuration`));
-    const value = discoveryFrom(issuer.toString(), protectedResource, authServer);
+    const value = discoveryFrom(
+      issuer.toString(),
+      protectedResource,
+      authServer,
+      challenge?.scopes ?? [],
+    );
     discovered.set(url, { at: now, value });
     return value;
   });
@@ -479,13 +538,16 @@ const make = Effect.gen(function* () {
     server: ResolvedMcpServer,
     endpoint: string,
     redirectUri: string,
+    scopes: ReadonlyArray<string>,
   ) {
+    // An issuer such as Keycloak grants a registered client only the scopes it registered with.
     const body = yield* encodeRegistration({
       client_name: "Ahrena Code",
       redirect_uris: [redirectUri],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
       token_endpoint_auth_method: "none",
+      ...(scopes.length > 0 ? { scope: scopes.join(" ") } : {}),
     }).pipe(Effect.orDie);
     const response = yield* send(
       HttpClientRequest.post(endpoint).pipe(HttpClientRequest.bodyText(body, "application/json")),
@@ -511,6 +573,11 @@ const make = Effect.gen(function* () {
     if (!tokenEndpointTrusted(server, discovery.issuer, discovery.tokenEndpoint)) {
       return yield* refuseTrust(server);
     }
+    // The challenge's scope is what this resource needs now (MCP authorization, scope selection);
+    // a listed set may hold scopes the issuer won't grant. With none listed, nothing to narrow.
+    const resource = discovery.scopes.length > 0 ? parseCredentialDestination(url) : undefined;
+    const challenged = resource === undefined ? [] : (yield* challengeOf(resource)).scopes;
+    const scopes = challenged.length > 0 ? challenged : discovery.scopes;
     // Nothing listens here: the user pastes back the address the browser was sent to.
     const port = yield* random.intBetween(20_000, 60_000);
     const redirectUri = `http://127.0.0.1:${port}/callback`;
@@ -521,7 +588,7 @@ const make = Effect.gen(function* () {
       if (!configuredIssuerAllowed(server, discovery.issuer)) return yield* refuseTrust(server);
       client = { clientId: registered, issuedClientSecret: undefined };
     } else if (discovery.registrationEndpoint !== undefined) {
-      client = yield* register(server, discovery.registrationEndpoint, redirectUri);
+      client = yield* register(server, discovery.registrationEndpoint, redirectUri, scopes);
     } else {
       return yield* fail(
         server,
@@ -542,7 +609,7 @@ const make = Effect.gen(function* () {
     params.set("code_challenge", challenge);
     params.set("code_challenge_method", "S256");
     params.set("resource", url);
-    if (discovery.scopes.length > 0) params.set("scope", discovery.scopes.join(" "));
+    if (scopes.length > 0) params.set("scope", scopes.join(" "));
     // Google issues a refresh token only when asked for offline access.
     if (authorization.hostname.endsWith("google.com")) {
       params.set("access_type", "offline");
@@ -607,14 +674,7 @@ const make = Effect.gen(function* () {
       );
     }
     const code = callback.searchParams.get("code");
-    if (code === null) {
-      return yield* fail(
-        server,
-        callback.searchParams.get("error") === "access_denied"
-          ? `The sign-in to ${server.name} was declined.`
-          : `${server.name} didn't finish the sign-in. Start again.`,
-      );
-    }
+    if (code === null) return yield* fail(server, callbackRefusal(server, callback.searchParams));
     const granted = yield* tokenRequest(
       server,
       attempt.discovery.tokenEndpoint,
