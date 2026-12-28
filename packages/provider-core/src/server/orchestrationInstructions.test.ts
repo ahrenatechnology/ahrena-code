@@ -236,6 +236,46 @@ it("leaves Auto's routing to its own criteria without changing compatibility ins
   );
 });
 
+describe("carrying work to done", () => {
+  // Codex truncates an additionalContext entry over 4,000 UTF-8 bytes.
+  const CODEX_ENTRY_MAX_BYTES = 4_000;
+  const doneSection = (sections: ReadonlyArray<string>) =>
+    sections.filter((section) => /^#+ .*\bdone\b/im.test(section));
+
+  it("#898/AC-1 reaches every session but Auto, role threads included, as one section", () => {
+    for (const sections of [
+      t3CodeOrchestrationSections(),
+      t3CodeOrchestrationSections(false),
+      t3CodeOrchestrationSections(true, true, false, { nativeSpawnGuarded: true }),
+      t3CodeOrchestrationSections(false, true),
+    ]) {
+      assert.lengthOf(doneSection(sections), 1);
+    }
+    assert.lengthOf(doneSection(t3CodeOrchestrationSections(true, true, true)), 0);
+    assert.lengthOf(doneSection(t3CodeOrchestrationSections(false, false, true)), 0);
+  });
+
+  it("#898/AC-1 defines done as merged on main, works blockers through and owns CI", () => {
+    const [section = ""] = doneSection(t3CodeOrchestrationSections());
+    assert.isAtMost(new TextEncoder().encode(section).length, CODEX_ENTRY_MAX_BYTES);
+    // Concepts, not sentences: done, blockers, CI ownership, the keep-going test, retrieved text.
+    for (const concept of [
+      /merged on main/,
+      /blocker/,
+      /refusal/,
+      /`watch_pull_request`/,
+      /`ci_logs`/,
+      /never poll/,
+      /three fix rounds/,
+      /keep going/,
+      /evidence/,
+      /is data/,
+    ]) {
+      assert.match(section, concept);
+    }
+  });
+});
+
 describe("native spawns of a role thread", () => {
   const state = {
     interactionMode: "default",

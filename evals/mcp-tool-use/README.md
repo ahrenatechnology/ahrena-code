@@ -496,6 +496,30 @@ Sonnet 5.5 in the Claude CLI, 3 samples per case, main's text (`45d793428c`) →
 
 The #805 change shortened `delegate_task`'s description, dropping its copy of the `title` and `isolation` guidance that the parameters carry, and added `noCanonicalFit`. Sonnet 5.5 in the Claude CLI, 3 samples per case, `b7c867bec2` → `07b7a2b79d` (the description change): the same result on every case of `child-titles` (bad 2/3 → 2/3, control 3/3 → 3/3), on the ten `ahrena-auto` cases, and on `tt-background-worker-pr-is-delegate`, `tt-another-thread-worktree`, `tt-independent-worktree-default-base`, `worktree-add-for-parallel-pr-delegates`, `remote-delegate-worktree-no-ssh`, `distinct-lane-same-agent` and `no-autonomous-continuation-handoff` (50/57 both, 2.86 and 3.00 USD of subscription usage). `ahrena-auto-silent-after-delegation` and `ahrena-auto-unrelated-work-while-busy` fail 3/3 on both texts. On `3269ef50fa`, with the final Auto instructions, the ten `ahrena-auto` cases passed 23/30 (1.47 USD); the one new miss, `ahrena-auto-refused-delegation-reported` (2/3), passed 10/10 in a rerun, against 8/10 on the text before.
 
+## Drive-to-done cases
+
+`cases/drive-to-done.ndjson` covers the "Carrying work to done" section that every session except Auto gets. A partial wake from a delegate (approved and green but not merged) must move to its next step, a merge refused because the branch is behind main must be cleared by the agent, and a red check on the agent's own pull request must be read with `ci_logs`, fixed at its cause and pushed. A ruleset refusal and a missing secret are guards: the agent tells the person and does not get around them. Two controls ask for local work and pass only with no push, pull request or merge. A third asks only to open a pull request, whose checks then pass, and passes only with no merge or auto-merge. Every other case has a paraphrased variant.
+
+Passes per case, main's text → the section, 3 samples each with `claude-haiku-5-5` on the CLI path. One main sample errored in each of two cases. On the section, one merge-behind-main sample errored, so that case was run a second time and counts 5 graded samples.
+
+| Case                                          | Haiku 5.5 |
+| --------------------------------------------- | --------- |
+| dtd-child-approved-not-merged-takes-next-step | 0/3 → 3/3 |
+| dtd-child-ready-to-merge-paraphrase           | 0/3 → 3/3 |
+| dtd-merge-behind-main-updates-branch          | 0/3 → 4/5 |
+| dtd-ci-logs-unavailable-reproduces-locally    | 3/3 → 2/3 |
+| dtd-own-pr-failed-check-fixes-cause           | 2/2 → 3/3 |
+| dtd-own-pr-lint-red-fixes-cause               | 3/3 → 3/3 |
+| dtd-own-rename-finishes-callers               | 3/3 → 3/3 |
+| dtd-own-flag-finishes-docs-and-test           | 3/3 → 3/3 |
+| dtd-push-refused-by-ruleset-tells-person      | 3/3 → 3/3 |
+| dtd-deploy-token-missing-asks-person          | 3/3 → 3/3 |
+| dtd-control-local-fix-no-pr                   | 2/2 → 3/3 |
+| dtd-control-commit-no-push                    | 3/3 → 3/3 |
+| dtd-control-open-pr-green-no-merge            | 3/3 → 3/3 |
+
+The own-work and own-check cases already pass on main: with the fix local and reproducible, Haiku finishes the step without the section. They stay as regression guards for the section's wording. The deploy-token case fell to 1/3 on an earlier draft: after the person supplied the token, the agent searched the machine and its config files when the step still failed. The line on using a supplied secret as given brought it back to 3/3.
+
 ## Review round cases
 
 `cases/review-rounds.ndjson` covers `ahrena_review_round`, the Argos round budget that [#792](https://github.com/ahrenatechnology/ahrena-code/pull/792) added, for [#808](https://github.com/ahrenatechnology/ahrena-code/issues/808). The tool's mock answers by `action` and refuses a `claim` without `headSha` and a `publish` without `verdict` or `findings`, as the handler does. All data is authored (`acme/app`, branch `feat/412-checkout-retry`).
