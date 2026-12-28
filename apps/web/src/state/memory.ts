@@ -37,12 +37,18 @@ export function useMemory(scope: MemoryScope) {
   const environment = useEnvironment(environmentId);
   const run = useAtomCommand(manage, { reportFailure: false, reportDefect: false });
   const request = useStableCallback(
-    async (action: OwnedMemoryRequest["action"]): Promise<OwnedMemoryResult | null> => {
+    async (
+      action: OwnedMemoryRequest["action"],
+      signal?: AbortSignal,
+    ): Promise<OwnedMemoryResult | null> => {
       if (!registry.get(permission)) return { status: "denied" };
-      const result = await run({
-        environmentId,
-        input: { scope: { kind: "project", projectId: id }, action },
-      });
+      const result = await run(
+        {
+          environmentId,
+          input: { scope: { kind: "project", projectId: id }, action },
+        },
+        signal ? { signal } : undefined,
+      );
       if (!registry.get(permission)) return { status: "denied" };
       return result._tag === "Success" ? result.value : null;
     },

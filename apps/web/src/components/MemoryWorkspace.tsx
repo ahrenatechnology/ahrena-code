@@ -78,6 +78,22 @@ function ProjectMemory({ project }: { project: MemoryScope }) {
   if (!allowed) return <p role="alert">{gt`Read only. Memory requires write access.`}</p>;
   return <MemorySession key={session} request={request} />;
 }
+async function boundedRequest(request: Request, action: Action) {
+  const controller = new AbortController();
+  const deadline = Promise.withResolvers<null>();
+  const timer = window.setTimeout(() => {
+    deadline.resolve(null);
+    controller.abort();
+  }, 10000);
+  try {
+    return await Promise.race([request(action, controller.signal), deadline.promise]);
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 function MemorySession({ request }: { request: Request }) {
   const gt = useGT();
   const [attempt, retry] = useState(0);
@@ -113,6 +129,10 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   const [anchor, focusNode] = useState("");
+  const readSequence = useRef(0);
+  const [reviewState, setReview] = useState<
+    "pending" | "saved" | "rejected" | "conflict" | "duplicate" | "unknown" | null
+  >(null);
   const [previous, remember] = useState(() => new Map<string, Page>());
   const [expanded, expand] = useState(false);
   const [overviewRetry, retryOverview] = useState(0);
@@ -145,6 +165,27 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
   }, [editor, tab]);
   const labels = [gt`Overview`, gt`Pages`, gt`Graph`, gt`Activity`, gt`Review`];
   const unavailable = gt`The memory service is unavailable.`;
+  async function review(revision: string, decision: "accept" | "reject") {
+    setReview("pending");
+    const response = await boundedRequest(request, { kind: "review", revision, decision });
+    if (response?.status === "denied") {
+      denied();
+      return;
+    }
+    if (response?.status === "conflict" || response?.status === "missing") {
+      setReview("conflict");
+      return;
+    }
+    if (response?.status === "duplicate") {
+      setReview("duplicate");
+      return;
+    }
+    setReview(
+      response?.status === "saved" || response?.status === "rejected" ? response.status : "unknown",
+    );
+    // A lost reply may hide a committed decision. Remount the list before enabling another write.
+    reload((n) => n + 1);
+  }
   const run = async (action: Action) => {
     const response = await request(action);
     if (response?.status === "denied") denied();
@@ -157,7 +198,8 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
     if (tab >= 3) return;
     const load = async () => {
       const term = query.trim();
-      const response = await request(
+      const response = await boundedRequest(
+        request,
         tab === 2 && anchor
           ? { kind: "relations", path: anchor }
           : term
@@ -177,7 +219,7 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh server counts after writes
   useEffect(() => {
     let active = true;
-    void request({ kind: "overview" }).then((r) => {
+    void boundedRequest(request, { kind: "overview" }).then((r) => {
       if (active) {
         if (r?.status === "denied") denied();
         summary({ generation, data: r?.status === "overview" ? r : undefined });
@@ -188,9 +230,15 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
     };
   }, [request, generation, denied]);
   async function read(path: string) {
+    const sequence = ++readSequence.current;
     wait(true);
     fail("");
-    const page = await run({ kind: "page", path });
+    const page = await boundedRequest(request, { kind: "page", path });
+    if (readSequence.current !== sequence) return;
+    if (page?.status === "denied") {
+      denied();
+      return;
+    }
     if (page?.status === "page" && page.path === path) open({ mode: "read", page });
     else fail(page?.status === "missing" ? gt`Page not found` : unavailable);
     wait(false);
@@ -237,6 +285,9 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
           maxLength={256}
           value={query}
           onChange={(e) => {
+            readSequence.current++;
+            wait(false);
+            fail("");
             search(e.target.value);
             focusNode("");
           }}
@@ -276,7 +327,38 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
             <Activity kind="delivery" request={request} denied={denied} />
           </>
         ) : tab === 4 ? (
-          <Suggestions request={request} denied={denied} changed={() => reload((n) => n + 1)} />
+          <>
+            {reviewState === "pending" && <p role="status">{gt`Saving…`}</p>}
+            {reviewState === "saved" && <p role="status">{gt`Saved`}</p>}
+            {reviewState === "rejected" && (
+              <p role="status">
+                {gt`Reject`} · {gt`Done`}
+              </p>
+            )}
+            {reviewState === "unknown" && (
+              <p role="alert">{gt`Could not confirm the result. Check the status before trying again.`}</p>
+            )}
+            {(reviewState === "conflict" || reviewState === "duplicate") && (
+              <div role="alert">
+                {reviewState === "duplicate"
+                  ? gt`This page already exists.`
+                  : gt`The suggestion changed. Refresh and try again.`}{" "}
+                <Button
+                  onClick={() => {
+                    setReview(null);
+                    reload((n) => n + 1);
+                  }}
+                >{gt`Retry`}</Button>
+              </div>
+            )}
+            <Suggestions
+              key={refresh}
+              request={request}
+              denied={denied}
+              review={review}
+              busy={reviewState === "pending"}
+            />
+          </>
         ) : result === undefined ? (
           <p>{gt`Loading…`}</p>
         ) : result?.status === "hits" ? (
@@ -285,6 +367,7 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
               <div className="rounded-xl border p-3">
                 <Button
                   variant="ghost"
+                  disabled={busy}
                   aria-expanded={expanded}
                   onClick={() => expand(!expanded)}
                 >{gt`Graph preview`}</Button>
@@ -294,6 +377,7 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
                     path={result.hits[0].path}
                     request={request}
                     denied={denied}
+                    busy={busy}
                     read={read}
                     navigate={(path) => {
                       focusNode(path);
@@ -328,7 +412,11 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
           </>
         ) : result?.status === "relations" && result.path === anchor ? (
           <>
-            <Button variant="ghost" onClick={() => focusNode("")}>{gt`Back`}</Button>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => focusNode("")}
+            >{gt`Back`}</Button>
             <MemoryGraph data={result} navigate={focusNode} read={read} busy={busy} />
           </>
         ) : (
@@ -703,11 +791,13 @@ function useResource(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the active view with its scoped server resource
   useEffect(() => {
     let active = true;
-    void request(kind === "relations" ? { kind, path } : { kind }).then((response) => {
-      if (!active) return;
-      if (response?.status === "denied") denied();
-      else set({ attempt, response });
-    });
+    void boundedRequest(request, kind === "relations" ? { kind, path } : { kind }).then(
+      (response) => {
+        if (!active) return;
+        if (response?.status === "denied") denied();
+        else set({ attempt, response });
+      },
+    );
     return () => {
       active = false;
     };
@@ -761,48 +851,19 @@ function Activity(props: ResourceProps & { kind: "retrieval" | "delivery" }) {
   );
 }
 
-function Suggestions(props: ResourceProps & { changed: () => void }) {
+function Suggestions(
+  props: ResourceProps & {
+    busy: boolean;
+    review: (revision: string, decision: "accept" | "reject") => Promise<void>;
+  },
+) {
   const gt = useGT();
+  const { busy, review } = props;
   const { result, retry } = useResource(props, "suggestions");
-  const [busy, wait] = useState(false);
-  const [error, fail] = useState("");
-  async function review(revision: string, decision: "accept" | "reject") {
-    wait(true);
-    fail("");
-    const response = await props.request({ kind: "review", decision, revision });
-    wait(false);
-    if (response?.status === "denied") {
-      props.denied();
-      return;
-    }
-    if (response?.status === "saved" || response?.status === "rejected") {
-      retry();
-      props.changed();
-      return;
-    }
-    fail(
-      response?.status === "conflict" || response?.status === "missing"
-        ? gt`The suggestion changed. Refresh and try again.`
-        : response?.status === "duplicate"
-          ? gt`This page already exists.`
-          : gt`The memory service is unavailable.`,
-    );
-  }
   if (result?.status !== "suggestions")
     return <ResourceStatus loading={result === undefined} retry={retry} />;
   return (
     <>
-      {error && (
-        <div role="alert">
-          {error}{" "}
-          <Button
-            onClick={() => {
-              fail("");
-              retry();
-            }}
-          >{gt`Retry`}</Button>
-        </div>
-      )}
       {!result.proposals.length && <p>{gt`No pending suggestions`}</p>}
       {result.proposals.map((item) => (
         <article className="space-y-3 rounded-xl border p-4" key={item.revision}>
@@ -825,10 +886,10 @@ function Suggestions(props: ResourceProps & { changed: () => void }) {
   );
 }
 
-function GraphPreview(props: ResourceProps & GraphActions & { path: string }) {
+function GraphPreview(props: ResourceProps & GraphActions & { path: string; busy: boolean }) {
   const { result, retry } = useResource(props, "relations", props.path);
   return result?.status === "relations" && result.path === props.path ? (
-    <MemoryGraph data={result} read={props.read} navigate={props.navigate} busy={false} />
+    <MemoryGraph data={result} read={props.read} navigate={props.navigate} busy={props.busy} />
   ) : (
     <ResourceStatus loading={result === undefined} retry={retry} />
   );

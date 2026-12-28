@@ -18,7 +18,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
 import { SidebarChromeFooter } from "./SidebarChrome";
 
@@ -427,7 +427,10 @@ describe("SidebarChromeFooter Connections entry", () => {
     node.element().focus();
     await userEvent.keyboard("{Enter}");
     await expect.element(screen.getByText("No links found")).toBeVisible();
-    expect(memoryRpc).toHaveBeenCalledWith({ kind: "relations", path: "notes/end.md" });
+    expect(memoryRpc).toHaveBeenCalledWith(
+      { kind: "relations", path: "notes/end.md" },
+      expect.any(AbortSignal),
+    );
   });
 
   it("#779/AC-1 retries the overview independently of pages", async () => {
@@ -513,11 +516,14 @@ describe("SidebarChromeFooter Connections entry", () => {
     await expect.element(screen.getByRole("alert")).toBeVisible();
     await accept.click();
     await expect.element(screen.getByText("No pending suggestions")).toBeVisible();
-    expect(memoryRpc).toHaveBeenCalledWith({
-      kind: "review",
-      decision: "accept",
-      revision: "proposal",
-    });
+    expect(memoryRpc).toHaveBeenCalledWith(
+      {
+        kind: "review",
+        decision: "accept",
+        revision: "proposal",
+      },
+      expect.any(AbortSignal),
+    );
   });
 
   it("#779/AC-2 confirms the exact preview and saves a message only after review", async () => {
@@ -638,6 +644,247 @@ describe("SidebarChromeFooter Connections entry", () => {
     await expect.element(screen.getByText(/Memory requires write access/)).toBeVisible();
     setupMemory();
   });
+
+  function clickWithFakeClock(element: Element) {
+    if (!(element instanceof HTMLButtonElement)) throw new Error("Expected a button");
+    return act(() => element.click());
+  }
+
+  it("#779/AC-1 #780/AC-1 recovers a stalled graph preview and activity without accepting late reads", async () => {
+    using _setup = setupConnections({
+      bridge: { getLocalEnvironmentBootstraps: () => [], getLocalEnvironmentEnabled: () => false },
+    });
+    setupMemory();
+    const stalled = Promise.withResolvers<OwnedMemoryResult>();
+    const started = new Set<string>();
+    memoryRpc.mockImplementation(async (action) => {
+      if (action.kind === "pages")
+        return {
+          status: "hits",
+          hits: [{ title: "Example", path: "notes/start.md", revision: "1" }],
+        };
+      if (action.kind === "overview")
+        return { status: "overview", pages: 1, versions: 1, sessions: 0, observations: 0 };
+      if (action.kind === "relations" || action.kind === "retrieval") {
+        if (!started.has(action.kind)) {
+          started.add(action.kind);
+          return stalled.promise;
+        }
+        if (action.kind === "relations")
+          return { status: "relations", path: action.path, edges: [], truncated: false };
+      }
+      return {
+        status: "activity",
+        stage: action.kind === "delivery" ? "adapterAccepted" : "retrieval",
+        source: "auto",
+        retention: "runtime",
+        events: [],
+      };
+    });
+    const { MemoryWorkspace } = await import("../MemoryWorkspace");
+    await using screen = await render(<MemoryWorkspace />);
+    const preview = screen.getByRole("button", { name: "Graph preview" });
+    await expect.element(preview).toBeVisible();
+    using _timers = fakeTimers();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    await clickWithFakeClock(preview.element());
+    await act(() => vi.advanceTimersByTimeAsync(15000));
+    await clickWithFakeClock(retry.element());
+    expect(screen.getByText("No links found").query()).not.toBeNull();
+    await clickWithFakeClock(screen.getByRole("button", { name: "Activity" }).element());
+    await act(() => vi.advanceTimersByTimeAsync(15000));
+    await clickWithFakeClock(retry.element());
+    await act(() => stalled.resolve({ status: "denied" }));
+    expect(screen.getByText("Retrieved pages").query()).not.toBeNull();
+    expect(retry.query()).toBeNull();
+    expect(screen.getByRole("alert").query()).toBeNull();
+  });
+
+  it("#780/AC-1 times out reads, reconciles a decision before retry and ignores late completion", async () => {
+    using _setup = setupConnections({
+      bridge: { getLocalEnvironmentBootstraps: () => [], getLocalEnvironmentEnabled: () => false },
+    });
+    setupMemory();
+    const blocked = Promise.withResolvers<OwnedMemoryResult>();
+    const decision = Promise.withResolvers<OwnedMemoryResult>();
+    const refreshed = Promise.withResolvers<OwnedMemoryResult>();
+    const proposals = {
+      status: "suggestions",
+      retention: "runtime",
+      proposals: [{ revision: "pending", path: "notes/check.md", body: "Check", author: "test" }],
+    } as const;
+    let reads = 0;
+    memoryRpc.mockImplementation(async (action) => {
+      if (action.kind === "suggestions") {
+        reads++;
+        if (reads === 1) return blocked.promise;
+        return reads === 2 ? proposals : refreshed.promise;
+      }
+      if (action.kind === "review") return decision.promise;
+      return null;
+    });
+    const { MemoryWorkspace } = await import("../MemoryWorkspace");
+    await using screen = await render(<MemoryWorkspace />);
+    using _timers = fakeTimers();
+    const review = screen.getByRole("button", { name: "Review" });
+    await clickWithFakeClock(review.element());
+    await act(() => vi.advanceTimersByTimeAsync(15000));
+    expect(screen.getByRole("button", { name: "Retry" }).query()).not.toBeNull();
+    await clickWithFakeClock(screen.getByRole("button", { name: "Retry" }).element());
+    const accept = screen.getByRole("button", { name: "Accept and save" });
+    await clickWithFakeClock(accept.element());
+    await clickWithFakeClock(screen.getByRole("button", { name: "Activity" }).element());
+    await act(() => vi.advanceTimersByTimeAsync(15000));
+    await clickWithFakeClock(review.element());
+    expect(reads).toBe(3);
+    expect(accept.query()).toBeNull();
+    await act(() => refreshed.resolve({ ...proposals, proposals: [] }));
+    await act(() => decision.resolve({ status: "duplicate" }));
+    await act(() => blocked.resolve(proposals));
+    await expect.element(screen.getByText(/Could not confirm the result/)).toBeVisible();
+    await expect.element(screen.getByText("No pending suggestions")).toBeVisible();
+    expect(memoryRpc.mock.calls.filter(([a]) => a.kind === "review")).toHaveLength(1);
+  });
+
+  it.each(["conflict", "duplicate", "saved"] as const)(
+    "#780/AC-1 preserves %s across tabs and clears it with the session",
+    async (status) => {
+      using _setup = setupConnections({
+        bridge: {
+          getLocalEnvironmentBootstraps: () => [],
+          getLocalEnvironmentEnabled: () => false,
+        },
+      });
+      setupMemory();
+      const decision = Promise.withResolvers<OwnedMemoryResult>();
+      memoryRpc.mockImplementation(async (action) => {
+        if (action.kind === "suggestions")
+          return {
+            status: "suggestions",
+            retention: "runtime",
+            proposals: [
+              { revision: "pending", path: "notes/check.md", body: "Check", author: "test" },
+            ],
+          };
+        if (action.kind === "review") return decision.promise;
+        return null;
+      });
+      const { MemoryWorkspace } = await import("../MemoryWorkspace");
+      await using screen = await render(<MemoryWorkspace />);
+      const review = screen.getByRole("button", { name: "Review" });
+      await review.click();
+      await screen.getByRole("button", { name: "Accept and save" }).click();
+      await screen.getByRole("button", { name: "Activity" }).click();
+      await act(() =>
+        decision.resolve(
+          status === "saved" ? { status, path: "notes/check.md", revision: "done" } : { status },
+        ),
+      );
+      await review.click();
+      const outcome = screen.getByText(
+        status === "saved"
+          ? /Saved/
+          : status === "duplicate"
+            ? /already exists/
+            : /suggestion changed/,
+      );
+      await expect.element(outcome).toBeVisible();
+      access.session = "next";
+      await screen.rerender(<MemoryWorkspace />);
+      await review.click();
+      await expect.element(outcome).not.toBeInTheDocument();
+      setupMemory();
+    },
+  );
+
+  it("#779/AC-1 ignores an older preview read after a newer search and disables linked nodes while busy", async () => {
+    using _setup = setupConnections({
+      bridge: { getLocalEnvironmentBootstraps: () => [], getLocalEnvironmentEnabled: () => false },
+    });
+    setupMemory();
+    const earlier = Promise.withResolvers<OwnedMemoryResult>();
+    const note = {
+      status: "page",
+      title: "Latest",
+      revision: "two",
+      path: "notes/new.md",
+      origin: "manual",
+      body: "Latest content",
+      author: null,
+      editor: null,
+    } as const;
+    memoryRpc.mockImplementation(async (action) => {
+      if (action.kind === "pages")
+        return { status: "hits", hits: [{ title: "Old", path: "notes/old.md", revision: "one" }] };
+      if (action.kind === "relations")
+        return {
+          status: "relations",
+          path: action.path,
+          truncated: false,
+          edges: [{ path: note.path, direction: "link" }],
+        };
+      if (action.kind === "search") return { status: "hits", hits: [note] };
+      if (action.kind === "page") return action.path === note.path ? note : earlier.promise;
+      return null;
+    });
+    const { MemoryWorkspace } = await import("../MemoryWorkspace");
+    await using screen = await render(<MemoryWorkspace />);
+    await screen.getByText("Graph preview").click();
+    await screen.getByRole("button", { name: "notes/old.md" }).click();
+    expect(screen.getByRole("button", { name: note.path }).element().hasAttribute("disabled")).toBe(
+      true,
+    );
+    await screen.getByRole("searchbox").fill("Latest");
+    await screen.getByRole("button", { name: "Latest", exact: true }).click();
+    await act(() =>
+      earlier.resolve({ ...note, title: "Stale", body: "Stale content", path: "notes/old.md" }),
+    );
+    await expect.element(page.getByRole("dialog").getByText("Latest content")).toBeVisible();
+  });
+
+  it.each(["revoke", "replace"])(
+    "#780/AC-1 discards a late review reply after %s",
+    async (change) => {
+      using _setup = setupConnections({
+        bridge: {
+          getLocalEnvironmentBootstraps: () => [],
+          getLocalEnvironmentEnabled: () => false,
+        },
+      });
+      setupMemory();
+      const decision = Promise.withResolvers<OwnedMemoryResult>();
+      memoryRpc.mockImplementation(async (action) => {
+        if (action.kind === "suggestions")
+          return {
+            status: "suggestions",
+            retention: "runtime",
+            proposals: [
+              { revision: "pending", path: "notes/check.md", body: "Check", author: "test" },
+            ],
+          };
+        if (action.kind === "review") return decision.promise;
+        return null;
+      });
+      const { MemoryWorkspace } = await import("../MemoryWorkspace");
+      await using screen = await render(<MemoryWorkspace />);
+      const review = screen.getByRole("button", { name: "Review" });
+      await review.click();
+      await screen.getByRole("button", { name: "Reject" }).click();
+      if (change === "revoke") access.allowed = false;
+      else access.session = "other";
+      await screen.rerender(<MemoryWorkspace />);
+      if (!access.allowed) {
+        await expect.element(screen.getByText(/Memory requires write access/)).toBeVisible();
+        access.allowed = true;
+        await screen.rerender(<MemoryWorkspace />);
+      }
+      await review.click();
+      await act(() => decision.resolve({ status: "denied" }));
+      await expect.element(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
+      await expect.element(screen.getByText(/Access denied/)).not.toBeInTheDocument();
+      setupMemory();
+    },
+  );
 
   it("is absent with the default settings, even when the desktop bridge exposes both states", async () => {
     using _setup = setupConnections({ bridge: { getVpnState: vi.fn(), getAwsState: vi.fn() } });
