@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wireframe: Argos round budget</title>
+    <style>
+      :root {
+        --bg: #fcfcfc;
+        --fg: #18181b;
+        --card: #fff;
+        --muted: #71717a;
+        --border: #e4e4e7;
+        --input: #d4d4d8;
+        --accent: #f4f4f5;
+        --primary: oklch(0.488 0.217 264);
+        --err: #ef4444;
+        --errfg: #b91c1c;
+        --warn: #f59e0b;
+        --warnfg: #b45309;
+        --ok: #047857;
+        --page: #f1f1f3;
+      }
+      body.dark {
+        --bg: #000;
+        --fg: #f5f5f5;
+        --card: #0d0d0d;
+        --muted: #a3a3a3;
+        --border: rgba(255, 255, 255, 0.08);
+        --input: rgba(255, 255, 255, 0.14);
+        --accent: rgba(255, 255, 255, 0.04);
+        --primary: oklch(0.571 0.21 264);
+        --errfg: #f87171;
+        --warnfg: #fbbf24;
+        --ok: #34d399;
+        --page: #161616;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--fg);
+        font:
+          13px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Inter Variable",
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+      }
+      code,
+      .mono {
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 11.5px;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--border);
+        align-items: center;
+      }
+      nav b {
+        margin: 0 4px 0 10px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      main {
+        padding: 16px;
+        display: flex;
+        justify-content: center;
+      }
+      .btn {
+        font: inherit;
+        font-weight: 500;
+        color: var(--fg);
+        background: var(--card);
+        border: 1px solid var(--input);
+        border-radius: 8px;
+        height: 26px;
+        padding: 0 9px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+      }
+      .btn.on {
+        background: var(--accent);
+        border-color: var(--primary);
+      }
+      .btn.danger {
+        background: var(--err);
+        border-color: var(--err);
+        color: #fff;
+      }
+      .btn.primary {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: #fff;
+      }
+      .btn[disabled] {
+        opacity: 0.64;
+        cursor: default;
+      }
+      .btn:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 1px;
+      }
+      .panel {
+        width: 460px;
+        max-width: 100%;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .panel.narrow {
+        width: 340px;
+      }
+      .head {
+        padding: 12px 16px 0;
+      }
+      .head h1 {
+        font-size: 14px;
+        margin: 0 0 4px;
+      }
+      .sub {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .tabs {
+        display: flex;
+        gap: 4px;
+        margin-top: 10px;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 6px;
+      }
+      .tabs span {
+        padding: 3px 8px;
+        border-radius: 6px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .tabs span.on {
+        background: var(--accent);
+        color: var(--fg);
+      }
+      .meta {
+        padding: 10px 16px 4px;
+        font-size: 12px;
+      }
+      .meta div {
+        display: grid;
+        grid-template-columns: 6rem minmax(0, 1fr);
+        min-height: 24px;
+        align-items: center;
+        gap: 8px;
+      }
+      .meta span:first-child {
+        color: var(--muted);
+      }
+      details {
+        border-top: 0;
+      }
+      summary {
+        list-style: none;
+        cursor: pointer;
+        padding: 11px 16px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      summary::after {
+        content: "\203A";
+      }
+      details[open] > summary::after {
+        transform: rotate(90deg);
+      }
+      summary .badge {
+        order: 2;
+        margin-left: auto;
+      }
+      .body {
+        padding: 0 16px 14px;
+        font-size: 12px;
+      }
+      .badge {
+        font-size: 11px;
+        font-weight: 500;
+        border-radius: 4px;
+        padding: 1px 6px;
+        background: var(--accent);
+        white-space: nowrap;
+      }
+      .badge.warn {
+        background: color-mix(in srgb, var(--warn) 10%, transparent);
+        color: var(--warnfg);
+      }
+      .badge.err {
+        background: color-mix(in srgb, var(--err) 10%, transparent);
+        color: var(--errfg);
+      }
+      .badge.ok {
+        background: color-mix(in srgb, #10b981 10%, transparent);
+        color: var(--ok);
+      }
+      button.badge {
+        border: 0;
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .alert {
+        border: 1px solid color-mix(in srgb, var(--warn) 32%, transparent);
+        background: color-mix(in srgb, var(--warn) 8%, transparent);
+        color: var(--warnfg);
+        border-radius: 12px;
+        padding: 8px 12px;
+        margin-bottom: 10px;
+      }
+      .alert.err {
+        border-color: color-mix(in srgb, var(--err) 32%, transparent);
+        background: color-mix(in srgb, var(--err) 8%, transparent);
+        color: var(--errfg);
+        display: flex;
+        gap: 8px;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      h4 {
+        margin: 12px 0 4px;
+        font-size: 12px;
+      }
+      ol,
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .round {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        align-items: center;
+        padding: 5px 0;
+      }
+      .round .who {
+        margin-left: auto;
+        color: var(--muted);
+      }
+      .finding {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px 10px;
+        margin-top: 6px;
+        background: var(--card);
+        overflow-wrap: anywhere;
+      }
+      .finding p {
+        margin: 4px 0 0;
+      }
+      .finding .fix {
+        color: var(--muted);
+      }
+      .foot {
+        margin-top: 12px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      .foot .sub {
+        flex: 1 1 200px;
+      }
+      .narrow .foot .btn {
+        width: 100%;
+        justify-content: center;
+        height: 44px;
+      }
+      .narrow .round .who {
+        margin-left: 0;
+        width: 100%;
+      }
+      .sk {
+        height: 14px;
+        border-radius: 4px;
+        background: var(--accent);
+        filter: brightness(0.95);
+        margin: 8px 0;
+      }
+      .spin {
+        width: 11px;
+        height: 11px;
+        border: 2px solid currentColor;
+        border-right-color: transparent;
+        border-radius: 50%;
+        display: inline-block;
+      }
+      .ask {
+        width: 640px;
+        max-width: 100%;
+        border: 1px solid var(--border);
+        border-left: 2px solid var(--primary);
+        border-radius: 12px;
+        background: var(--card);
+        padding: 14px 16px;
+      }
+      .ask.narrow {
+        width: 340px;
+      }
+      .ask h3 {
+        margin: 4px 0 10px;
+        font-size: 14px;
+      }
+      .ask .embed {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin-bottom: 10px;
+      }
+      .ask .choices {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .flow {
+        width: 760px;
+        max-width: 100%;
+        display: grid;
+        gap: 8px;
+      }
+      .flow div {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--card);
+        padding: 8px 12px;
+      }
+      .flow i {
+        color: var(--muted);
+        font-style: normal;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <nav id="nav"></nav>
+    <main id="main"></main>
+    <script>
+      const q = new URLSearchParams(location.search);
+      const views = {
+        flow: "Fluxo",
+        loading: "Carregando",
+        loadError: "Erro ao carregar",
+        none: "Sem rodadas",
+        open: "Não esgotado",
+        spent: "Esgotado",
+        spentClean: "Esgotado sem achados",
+        readonly: "Sem permissão",
+        armed: "Confirmação",
+        resetting: "Zerando",
+        resetError: "Erro ao zerar",
+        done: "Zerado",
+      };
+      let state = q.get("state") || "spent",
+        place = q.get("place") || "pr",
+        narrow = q.get("w") === "narrow";
+      if (q.get("theme") === "dark") document.body.classList.add("dark");
+      const rounds = [
+        ["1", "a41f9c2", "Mudanças pedidas", "codex", "ontem"],
+        ["2", "7be03d1", "Mudanças pedidas", "claude-code", "há 3 h"],
+        ["3", "c95a8e4", "Mudanças pedidas", "workflow", "há 20 min"],
+      ];
+      const verdictTone = (v) => (v === "Aprovado" ? "ok" : v === "Comentário" ? "" : "err");
+      const roundList = (list) =>
+        `<ol aria-label="Rodadas">${list.map(([n, sha, v, who, at]) => `<li class="round"><span>Rodada ${n}</span><code>${sha}</code><span class="badge ${verdictTone(v)}">${v}</span><span class="who">${who} · ${at}</span></li>`).join("")}</ol>`;
+      const finding = (tone, sev, at, cond, problem, fix) =>
+        `<li class="finding"><span class="badge ${tone}">${sev}</span> <code>${at}</code> <span class="sub">${cond}</span><p>${problem}</p><p class="fix">Correção: ${fix}</p></li>`;
+      const findings = `<h4>Achados em aberto da rodada 3 (2)</h4><ul>
+${finding("err", "Bloqueante", "apps/web/src/composerDraftStore.ts:212", "testing-4", "O rascunho é apagado antes de o envio ser confirmado, e nenhum teste cobre a reconexão.", "Apagar o rascunho só depois da confirmação e cobrir com teste.")}
+${finding("warn", "Pergunta", "apps/web/src/composerDraftStore.ts:240", "correctness-2", "O limite de 20 rascunhos é intencional?", "Confirmar o limite ou removê-lo.")}</ul>`;
+      const resetFoot = (
+        btn,
+        note = "Libera 3 rodadas novas para <code>fix/731-keep-draft</code>. Fica registrado quem zerou.",
+      ) => `<div class="foot">${btn}<span class="sub">${note}</span></div>`;
+      const zero = `<button class="btn" data-go="armed">Zerar rodadas</button>`;
+      function block(s, embedded) {
+        if (s === "loading")
+          return `<div aria-busy="true" aria-label="Carregando as rodadas"><div class="sk"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:60%"></div></div>`;
+        if (s === "loadError")
+          return `<div class="alert err" role="alert"><span>Não foi possível carregar as rodadas desta branch.</span><button class="btn" data-go="loading">Tentar novamente</button></div>`;
+        if (s === "open")
+          return `<p class="sub">Restam 2 rodadas para <code>fix/731-keep-draft</code>.</p>${roundList([rounds[0]])}`;
+        if (s === "done")
+          return `<p role="status">Rodadas zeradas. A branch tem 3 rodadas novas.</p><p class="sub">Zeradas por MacBook de Ana, agora.</p>${embedded ? '<p class="sub">A execução continua esperando a sua decisão abaixo.</p>' : ""}`;
+        const clean = s === "spentClean";
+        const list = clean
+          ? [rounds[0], rounds[1], ["3", "c95a8e4", "Aprovado", "workflow", "há 20 min"]]
+          : rounds;
+        let foot = resetFoot(zero);
+        if (s === "readonly")
+          foot = resetFoot(
+            `<button class="btn" disabled>Zerar rodadas</button>`,
+            "Esta conexão só pode ler. Zere por um dispositivo com permissão de operar.",
+          );
+        if (s === "armed")
+          foot = resetFoot(
+            `<button class="btn danger" data-go="resetting">Confirmar zeragem</button>`,
+            "Clique de novo para confirmar. Esc ou clicar fora cancela.",
+          );
+        if (s === "resetting")
+          foot = resetFoot(
+            `<button class="btn" disabled aria-busy="true"><span class="spin"></span>Zerando...</button>`,
+          );
+        if (s === "resetError")
+          foot =
+            `<div class="alert err" role="alert" style="margin:12px 0 0"><span>Não foi possível zerar as rodadas. Nada mudou. (k3f9q2)</span></div>` +
+            resetFoot(zero);
+        return `<div class="alert">As 3 rodadas desta branch acabaram. Um novo commit não é revisado até uma pessoa zerar.</div>${roundList(list)}${clean ? '<h4>Achados em aberto</h4><p class="sub">A rodada 3 não deixou achado em aberto.</p>' : findings}${foot}`;
+      }
+      const badge = (s) =>
+        ({ loading: "", loadError: "", open: "1 de 3", done: "0 de 3" })[s] ?? "3 de 3";
+      const section = (title, inner = "", open = false, extra = "") =>
+        `<details ${open ? "open" : ""}><summary>${title}${extra}</summary><div class="body">${inner}</div></details>`;
+      function prPanel() {
+        const spent = !["loading", "loadError", "none", "open", "done"].includes(state);
+        return `<div class="panel ${narrow ? "narrow" : ""}">
+  <div class="head"><h1>fix(web): manter o rascunho ao reconectar <span class="sub">#731</span></h1><div class="sub">Aberto · <code>fix/731-keep-draft → main</code></div>
+  <div class="tabs"><span class="on">Resumo</span><span>Guia</span><span>Linha do tempo</span><span>Código</span></div></div>
+  <div class="meta"><div><span>Revisores</span><span>nenhum</span></div><div><span>Labels</span><span>bug</span></div>
+  ${spent ? "<div><span>Argos</span><span><button class=\"badge warn\" onclick=\"document.getElementById('argos').querySelector('details').open=true;document.getElementById('argos').scrollIntoView()\">Rodadas esgotadas</button></span></div>" : ""}</div>
+  ${section("Descrição", "O rascunho some quando a conexão volta.", !spent && state === "none")}
+  ${section("Checks")}
+  ${state === "none" ? "" : `<div id="argos">${section("Revisão do Argos", block(state), state !== "open" || q.get("closed") !== "1", badge(state) ? `<span class="badge ${spent ? "warn" : ""}">${badge(state)}</span>` : "")}</div>`}
+  ${section("Comentários (0)")}
+  </div>`;
+      }
+      function askCard() {
+        return `<div class="ask ${narrow ? "narrow panel-less" : ""}"><div class="sub"><b style="color:var(--primary)">Precisa de você</b> · perguntado há 2 min · a execução espera por você</div>
+  <h3>Camada api: a revisão terminou sem aprovação. O que fazer?</h3>
+  <div class="embed">${state === "none" ? '<span class="sub">(sem bloco: a pergunta fica como hoje)</span>' : `<div style="display:flex;justify-content:space-between;margin-bottom:6px"><b>Revisão do Argos</b><span class="badge ${state === "done" || state === "open" ? "" : "warn"}">${badge(state)}</span></div>${block(state, true)}`}</div>
+  <div class="choices"><button class="btn primary">Replanejar</button><button class="btn">Trocar o responsável</button><button class="btn">Descartar</button></div></div>`;
+      }
+      const flow = `<div class="flow">
+<div><b>Entrada 1.</b> Painel do pull request, aba Resumo: linha "Argos · Rodadas esgotadas" abre a seção "Revisão do Argos".</div>
+<div><b>Entrada 2.</b> Pergunta de escalonamento do workflow (ainda sem pull request): o mesmo bloco dentro do cartão.</div><i>&darr;</i>
+<div><b>Carregando</b> &rarr; <b>Sem rodadas</b> (nada aparece) · <b>Não esgotado</b> (só leitura) · <b>Erro ao carregar</b> (Tentar novamente &rarr; Carregando)</div><i>&darr;</i>
+<div><b>Esgotado</b>: rodadas, commit e veredito de cada uma, achados em aberto da última, botão "Zerar rodadas". Sem permissão de operar, o botão fica desabilitado.</div><i>&darr; primeiro clique</i>
+<div><b>Confirmação</b>: "Confirmar zeragem" no mesmo botão. Esc, clique fora ou 3 s voltam a Esgotado.</div><i>&darr; segundo clique</i>
+<div><b>Zerando</b> &rarr; <b>Zerado</b> (0 de 3, quem zerou) ou <b>Erro ao zerar</b> (nada mudou, botão volta).</div></div>`;
+      function render() {
+        const nav = document.getElementById("nav");
+        const b = (label, on, attr) =>
+          `<button class="btn ${on ? "on" : ""}" ${attr}>${label}</button>`;
+        nav.innerHTML =
+          "<b>Estado</b>" +
+          Object.entries(views)
+            .map(([k, v]) => b(v, k === state, `data-go="${k}"`))
+            .join("") +
+          "<b>Onde</b>" +
+          b("Painel do PR", place === "pr", 'data-place="pr"') +
+          b("Pergunta do workflow", place === "ask", 'data-place="ask"') +
+          "<b>Vista</b>" +
+          b("Janela estreita", narrow, "data-narrow") +
+          b("Escuro", document.body.classList.contains("dark"), "data-dark");
+        nav.hidden = q.get("bare") === "1";
+        document.getElementById("main").innerHTML =
+          state === "flow" ? flow : place === "ask" ? askCard() : prPanel();
+      }
+      let timer;
+      document.addEventListener("click", (e) => {
+        const t = e.target.closest("button");
+        const inside = t && t.dataset.go;
+        if (state === "armed" && !inside) {
+          state = "spent";
+          if (!t) return render();
+        }
+        if (!t) return;
+        clearTimeout(timer);
+        if (t.dataset.go) {
+          state = t.dataset.go;
+          if (state === "resetting" && t.closest("main"))
+            timer = setTimeout(() => {
+              state = "done";
+              render();
+            }, 900);
+        } else if (t.dataset.place) place = t.dataset.place;
+        else if (t.hasAttribute("data-narrow")) narrow = !narrow;
+        else if (t.hasAttribute("data-dark")) document.body.classList.toggle("dark");
+        else return;
+        render();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && state === "armed") {
+          state = "spent";
+          render();
+        }
+      });
+      render();
+    </script>
+  </body>
+</html>
