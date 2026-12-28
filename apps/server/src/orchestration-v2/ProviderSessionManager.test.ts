@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { autoMemoryRequest } from "../ahrena/autoMemory.ts";
 import {
   AUTO_ANSWER_GUARD_UNENFORCED,
   AUTO_SPECIALIST_WORK_FAILURE_MESSAGE,
@@ -5967,8 +5968,10 @@ it.effect.each([
       assert.include(handed.frameworkInstructions ?? "", "## Active Ahrena role: apollo");
       assert.include(handed.frameworkInstructions ?? "", FRAMEWORK_REVISION);
       assert.include(handed.frameworkInstructions ?? "", APOLLO_BODY);
-      if (native) assert.strictEqual(handed.message.text, "Build the plan.");
-      else {
+      if (native) {
+        assert.strictEqual(handed.message.text, autoMemoryRequest(message.text, undefined));
+        assert.notInclude(handed.message.text, APOLLO_BODY);
+      } else {
         assert.include(handed.message.text, APOLLO_BODY);
         assert.include(handed.message.text, "User request:\nBuild the plan.");
       }
