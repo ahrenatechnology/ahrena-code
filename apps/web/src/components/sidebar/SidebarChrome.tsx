@@ -1,6 +1,7 @@
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  BookOpenIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
   NetworkIcon,
@@ -360,6 +361,14 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               }}
             />
           ) : null}
+          <SidebarUtilityItem
+            icon={<BookOpenIcon />}
+            label={gt`Memory`}
+            onClick={() => {
+              closeMobileSidebar();
+              void navigate({ to: "/memory" });
+            }}
+          />
         </>
       )}
       <SidebarThreadUndoNotice />

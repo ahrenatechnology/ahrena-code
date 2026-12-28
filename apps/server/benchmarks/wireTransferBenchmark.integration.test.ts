@@ -983,6 +983,8 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       const unexpectedMemoryCall = Effect.die("Unexpected owned memory call in wire benchmark");
       const layerOwnedMemory = Layer.succeed(OwnedMemory.OwnedMemory, {
         getInstance: unexpectedMemoryCall,
+        getPreferences: unexpectedMemoryCall,
+        configure: () => unexpectedMemoryCall,
         getStatus: unexpectedMemoryCall,
         setEnabled: () => unexpectedMemoryCall,
         restart: unexpectedMemoryCall,

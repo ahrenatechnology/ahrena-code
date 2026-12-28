@@ -1,3 +1,4 @@
+import { MemoryStorage } from "./MemoryStorage";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -359,6 +360,9 @@ export function ServicesSettingsContent({
         />
       ) : (
         <OwnedMemorySection view={{ state: "noEnvironment" }} />
+      )}
+      {selected?.connection.phase === "connected" && (
+        <MemoryStorage environmentId={selected.environmentId} />
       )}
     </SettingsPageContainer>
   );

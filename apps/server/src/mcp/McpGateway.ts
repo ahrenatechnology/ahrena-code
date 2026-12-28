@@ -3,6 +3,9 @@
 // the upstream's token on the last hop (McpGatewayHttp).
 import {
   type MessageId,
+  type OrchestrationV2ConversationMessage,
+  type OwnedMemoryRequest,
+  type RunId,
   type McpHttpTransport,
   type ProviderInstanceId,
   type ResolvedMcpServer,
@@ -10,6 +13,8 @@ import {
 } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
+import * as Config from "effect/Config";
+import { manageMemory, memoryUnavailable } from "../ahrena/ownedMemoryManagement.ts";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -20,7 +25,13 @@ import * as Ref from "effect/Ref";
 import { OwnedMemory, type Instance } from "../ahrena/OwnedMemory.ts";
 import { learningPath, ownedMemoryScope } from "../ahrena/ownedMemoryScope.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-import { allowsAutoMemory, autoMemoryAccess, learningKind } from "../ahrena/autoMemory.ts";
+import {
+  allowsAutoMemory,
+  autoMemoryAccess,
+  learningKind,
+  learningAction,
+  recordRetrieval,
+} from "../ahrena/autoMemory.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import { McpSessionRegistry } from "./McpSessionRegistry.ts";
@@ -384,7 +395,11 @@ type MemoryCommand =
 const skip = { status: "skip" } as const;
 const deny = { status: "deny" } as const;
 const memoryPath = (path: unknown): path is string =>
-  typeof path === "string" && /^(?:imports\/claude|learnings)\/[a-zA-Z0-9_-]+\.md$/.test(path);
+  typeof path === "string" &&
+  path.length <= 240 &&
+  /^(?:imports\/claude|learnings|notes(?:\/[a-zA-Z0-9_-]+)*)\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.md$/.test(
+    path,
+  );
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -486,6 +501,11 @@ interface MemoryCapture {
   readonly guarded: boolean;
 }
 
+const learningMode = Config.String("AHRENA_MEMORY_LEARNING").pipe(
+  Config.withDefault("assisted"),
+  Effect.orElseSucceed(() => "manual"),
+);
+
 const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
   function* (scope: McpThreadInvocationScope, command: MemoryCommand, expected: MemoryCapture) {
     const source = yield* Effect.serviceOption(ImportedMemory);
@@ -522,20 +542,7 @@ const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
         const message = (yield* store.getMessagesById(threadId, [command.messageId])).get(
           command.messageId,
         );
-        if (
-          !message ||
-          message.threadId !== threadId ||
-          message.createdBy !== "user" ||
-          message.role !== "user" ||
-          (message.creationSource !== "web" && message.creationSource !== "mobile") ||
-          message.senderThreadId ||
-          message.linkedSender ||
-          message.scheduledTaskId ||
-          message.delegatedCompletion ||
-          message.workflowScript ||
-          message.streaming
-        )
-          return "deny" as const;
+        if (!directUser(message, threadId)) return "deny" as const;
         const kind = learningKind(message.text);
         if (!kind) return "deny" as const;
         evidence = { ...identity, threadId, source: "user", kind, text: message.text };
@@ -546,7 +553,11 @@ const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
     let args: Record<string, unknown>;
     switch (command.operation) {
       case "write": {
-        if (typeof command.text !== "string" || !command.text.trim()) return deny;
+        if (
+          typeof command.text !== "string" ||
+          learningAction(command.text, yield* learningMode) !== "create"
+        )
+          return deny;
         name = "memory_write_page";
         args = {
           ...coordinates,
@@ -589,9 +600,11 @@ const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
     const paths = command.operation === "write" ? undefined : source.value.importedPaths;
     const beforePaths = new Set(paths ? yield* paths(scope) : []);
     const allowed = (path: string, current: ReadonlySet<string> = beforePaths) =>
-      path.startsWith("learnings/") || (beforePaths.has(path) && current.has(path));
+      path.startsWith("learnings/") ||
+      path.startsWith("notes/") ||
+      (beforePaths.has(path) && current.has(path));
     if (command.operation === "read" && !allowed(command.path)) return deny;
-    if (command.operation === "query" && beforePaths.size === 0) args.path_prefix = "learnings/";
+
     const confirmed = yield* authorize;
     if (confirmed === "skip") return skip;
     if (confirmed !== access) return deny;
@@ -689,14 +702,20 @@ export const lookupAutoMemory = Effect.fn("McpGateway.lookupAutoMemory")(functio
   const hits = yield* session.dispatch({ operation: "query", query: query.slice(0, 512) });
   if (hits.status !== "context-only") return;
   const pages: Array<{ path: string; text: string }> = [];
-  for (const hit of hits.pages.slice(0, 3)) {
-    const result = yield* session.dispatch({ operation: "read", path: hit.path });
+  const paths = new Set<string>();
+  for (const hit of hits.pages) {
+    paths.add(hit.path);
+    if (paths.size === 3) break;
+  }
+  for (const path of paths) {
+    const result = yield* session.dispatch({ operation: "read", path });
     if (result.status !== "context-only") return;
     for (const page of result.pages)
       pages.push({ path: page.path, text: page.text.slice(0, 1600) });
   }
   const projectId = session.scope.thread.projectId;
   if (!projectId) return;
+  yield* recordRetrieval(session.instance, projectId, pages);
   const context = yield* Effect.context<McpProviderSessions | McpSessionRegistry>();
   return Effect.gen(function* () {
     const source = yield* Effect.serviceOption(ImportedMemory);
@@ -731,8 +750,158 @@ export const recordAutoMemory = Effect.fn("McpGateway.recordAutoMemory")(functio
   messageId: MessageId,
   text: string,
 ) {
-  if (!learningKind(text)) return skip;
+  if (!learningAction(text)) return skip;
+  const mode = yield* learningMode;
+  const kind = learningAction(text, mode);
+  if (!kind) return skip;
   const session = yield* autoMemoryScope(threadId, credentialId);
   if ("status" in session) return session;
-  return yield* session.dispatch({ operation: "write", messageId, text });
+  if (kind === "create") return yield* session.dispatch({ operation: "write", messageId, text });
+  return yield* projectMemory(session.scope, suggestion(text), {
+    messageId,
+    instance: session.instance,
+  });
+});
+
+function suggestion(text: string) {
+  return {
+    kind: "propose",
+    path: learningPath(text).replace("learnings/", "notes/learning-"),
+    body: text,
+  } as const;
+}
+
+function directUser(
+  message: OrchestrationV2ConversationMessage | undefined,
+  threadId: ThreadId,
+): message is OrchestrationV2ConversationMessage {
+  return (
+    !!message &&
+    message.threadId === threadId &&
+    message.createdBy === "user" &&
+    message.role === "user" &&
+    (message.creationSource === "web" || message.creationSource === "mobile") &&
+    !message.senderThreadId &&
+    !message.linkedSender &&
+    !message.scheduledTaskId &&
+    !message.delegatedCompletion &&
+    !message.workflowScript &&
+    !message.streaming
+  );
+}
+
+type Action = OwnedMemoryRequest["action"];
+function matchesIntent(action: Action, text: string) {
+  switch (action.kind) {
+    case "propose":
+    case "create":
+    case "edit": {
+      const verb = { propose: "propor", create: "criar", edit: "editar" }[action.kind];
+      const payload = `${action.path}${action.kind === "edit" ? " " + action.revision : ""}\n${action.body}`;
+      return text === `Memory ${action.kind}: ${payload}` || text === `Memória ${verb}: ${payload}`;
+    }
+    case "delete":
+      return (
+        text === `Confirm memory deletion: ${action.path} ${action.revision}` ||
+        text === `Confirmo excluir memória: ${action.path} ${action.revision}`
+      );
+    default:
+      return false;
+  }
+}
+
+export const projectMemory = Effect.fn("McpGateway.projectMemory")(function* (
+  scope: McpThreadInvocationScope,
+  input: Action | { readonly kind: "suggest" },
+  origin?: RunId | null | { readonly messageId: MessageId; readonly instance: Instance },
+) {
+  const { threadId, projectId } = scope.thread;
+  const denied = { status: "denied" } as const;
+  if (!projectId) return denied;
+  const store = yield* ProjectionStoreV2;
+  let action: Action;
+  if (input.kind === "suggest") {
+    if (!origin || typeof origin !== "string") return denied;
+    const message = yield* store
+      .getRunMessage(threadId, origin)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (
+      !directUser(message, threadId) ||
+      learningAction(message.text, yield* learningMode) !== "propose"
+    )
+      return denied;
+    action = suggestion(message.text);
+  } else action = input;
+  const memory = yield* Effect.serviceOption(OwnedMemory);
+  if (Option.isNone(memory)) return yield* memoryUnavailable(action.kind, "runtime");
+  const captured = yield* captureMemory;
+  const automatic = typeof origin === "object" && origin !== null ? origin : undefined;
+  if (!captured) return yield* memoryUnavailable(action.kind, "runtime");
+  if (automatic && automatic.instance !== captured.instance) return denied;
+  const { instance, instanceId } = captured;
+  const services = yield* Effect.context<McpProviderSessions | McpSessionRegistry>();
+  const authorize = Effect.gen(function* () {
+    const thread = yield* store.findThread(threadId);
+    if (
+      !thread ||
+      thread.deletedAt !== null ||
+      thread.projectId !== projectId ||
+      thread.providerInstanceId !== scope.thread.providerInstanceId ||
+      thread.id !== threadId
+    )
+      return false;
+    if (automatic || input.kind === "suggest") {
+      if (!automatic && (yield* store.getThreadShell(threadId))?.activeRunId !== origin)
+        return false;
+      const message = automatic
+        ? (yield* store.getMessagesById(threadId, [automatic.messageId])).get(automatic.messageId)
+        : typeof origin === "string"
+          ? yield* store.getRunMessage(threadId, origin)
+          : undefined;
+      if (
+        !directUser(message, threadId) ||
+        action.kind !== "propose" ||
+        action.body !== message.text ||
+        action.path !== suggestion(message.text).path ||
+        learningAction(message.text, yield* learningMode) !== "propose"
+      )
+        return false;
+      return (
+        (yield* gatewayMemoryAccess(
+          scope,
+          instance,
+          { operation: "propose", instanceId, projectId, text: message.text },
+          { instanceId, projectId, threadId, source: "user", kind: "request", text: message.text },
+        )) === "propose"
+      );
+    }
+    if (action.kind !== "page" && action.kind !== "history" && action.kind !== "search") {
+      if (
+        !origin ||
+        typeof origin !== "string" ||
+        (yield* store.getThreadShell(threadId))?.activeRunId !== origin
+      )
+        return false;
+      const message = yield* store.getRunMessage(threadId, origin);
+      if (!directUser(message, threadId) || !matchesIntent(action, message.text)) return false;
+    }
+    return (
+      (yield* gatewayMemoryAccess(scope, instance, {
+        operation: "read",
+        projectId,
+        instanceId,
+      })) === "context-only"
+    );
+  }).pipe(
+    Effect.provide(services),
+    Effect.orElseSucceed(() => false),
+  );
+  return yield* manageMemory(
+    {
+      actor: `thread:${threadId}`,
+      getInstance: memory.value.getInstance,
+      authorize: () => authorize,
+    },
+    { scope: { kind: "project", projectId }, action },
+  );
 });

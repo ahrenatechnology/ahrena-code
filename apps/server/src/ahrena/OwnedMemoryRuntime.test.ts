@@ -1,4 +1,7 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Exercise a synthetic loopback listener without launching the bundled binary.
+import * as NodeHttp from "node:http";
 import * as NodeEvents from "node:events";
+import * as Config from "effect/Config";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -18,7 +21,9 @@ const input = {
 function fixture(platform: NodeJS.Platform = "darwin") {
   const child = Object.assign(new NodeEvents.EventEmitter(), { pid: 42, kill: vi.fn(() => true) });
   const warn = vi.fn();
-  const spawn = vi.fn(() => child);
+  const spawn = vi.fn(
+    (_file: string, _args: string[], _options: import("node:child_process").SpawnOptions) => child,
+  );
   const binary = vi.fn(async () => "/private/ai-memory");
   const client = { callTool: vi.fn(async () => "ok") };
   const initialize = vi.fn(async () => client);
@@ -34,6 +39,108 @@ function fixture(platform: NodeJS.Platform = "darwin") {
     }).start(input);
   return { child, warn, spawn, binary, client, initialize, connect, start };
 }
+
+const uiFlags = ["AI_MEMORY_ENABLE_WEB", "AI_MEMORY_ENABLE_MANAGEMENT_UI"] as const;
+
+it.effect(
+  "#775/AC-1 disables both UIs on every launch without changing the parent environment",
+  () =>
+    Effect.gen(function* () {
+      try {
+        for (const flag of uiFlags) vi.stubEnv(flag, "true");
+        const f = fixture();
+        for (let launch = 0; launch < 2; launch++) {
+          const handle = f.start();
+          yield* Effect.promise(() => Promise.resolve());
+          const [, args, options] = f.spawn.mock.calls[launch]!;
+          expect(args).toEqual(["serve", "--transport", "http", "--bind", "127.0.0.1:0"]);
+          for (const flag of uiFlags) {
+            expect(options.env?.[flag]).toBe("false");
+            expect(yield* Config.String(flag)).toBe("true");
+          }
+          handle.requestStop();
+          f.child.emit("exit", 0, null);
+          yield* Deferred.await(handle.exited);
+        }
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }),
+);
+
+async function checkListener(env: NodeJS.ProcessEnv) {
+  // Model a helper whose defaults enable both UIs so omission also fails the test.
+  const server = NodeHttp.createServer((req, res) => {
+    const path = req.url ?? "/";
+    if (path === "/healthz") return res.end("ok");
+    if (path === "/mcp") {
+      res.statusCode =
+        req.headers.authorization === `Bearer ${env.AI_MEMORY_AUTH_TOKEN}` ? 200 : 401;
+      return res.end();
+    }
+    const flag = path.startsWith("/manage") ? uiFlags[1] : uiFlags[0];
+    if (env[flag] === "false") return res.writeHead(404).end();
+    if (path === "/") return res.writeHead(302, { Location: "/web/login" }).end();
+    return res.writeHead(200, { "Content-Type": "text/html" }).end("fixture");
+  });
+  server.listen(0, "127.0.0.1");
+  try {
+    await NodeEvents.EventEmitter.once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing fixture address");
+    const read = (path: string, authorized = false) =>
+      new Promise<NodeHttp.IncomingMessage>((resolve, reject) => {
+        NodeHttp.get(
+          {
+            host: "127.0.0.1",
+            port: address.port,
+            path,
+            headers: {
+              Accept: "text/html",
+              ...(authorized ? { Authorization: `Bearer ${Redacted.value(input.token)}` } : {}),
+            },
+          },
+          (response) => {
+            response.resume();
+            resolve(response);
+          },
+        ).on("error", reject);
+      });
+    expect((await read("/healthz")).statusCode).toBe(200);
+    expect((await read("/mcp")).statusCode).toBe(401);
+    expect((await read("/mcp", true)).statusCode).toBe(200);
+    for (const path of [
+      "/",
+      "/web",
+      "/web/login",
+      "/login",
+      "/manage",
+      "/manage/login",
+      "/web/assets/app.js",
+      "/favicon.ico",
+    ]) {
+      const response = await read(path);
+      expect(response.statusCode, path).toBe(404);
+      expect(response.headers.location).toBeUndefined();
+      expect(response.headers["content-type"]).toBeUndefined();
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+it("#775/AC-2 keeps browser routes off a synthetic listener with health and authenticated MCP", async () => {
+  const f = fixture();
+  const handle = f.start();
+  await Promise.resolve();
+  try {
+    await checkListener(f.spawn.mock.calls[0]![2].env!);
+  } finally {
+    handle.requestStop();
+    f.child.emit("exit", 0, null);
+  }
+});
 
 it.effect("cancels pending verification without a late launch", () =>
   Effect.gen(function* () {
@@ -64,10 +171,13 @@ it.effect("launches privately and waits for authenticated MCP on the proven conn
       ["serve", "--transport", "http", "--bind", "127.0.0.1:0"],
       {
         env: {
+          AI_MEMORY_ENABLE_WEB: "false",
+          AI_MEMORY_ENABLE_MANAGEMENT_UI: "false",
           AI_MEMORY_DATA_DIR: input.directory,
           HOME: input.directory,
           TMPDIR: input.directory,
           AI_MEMORY_EMBEDDING_PROVIDER: "none",
+          AI_MEMORY_DECAY__OBSERVATION_RETENTION_DAYS: "0",
           AI_MEMORY_RERANKER: "",
           AI_MEMORY_AUTH_TOKEN: Redacted.value(input.token),
         },
@@ -255,9 +365,12 @@ it.effect("keeps Windows profile and temp files inside owned storage", () =>
           TEMP: input.directory,
           TMP: input.directory,
           USERPROFILE: input.directory,
+          AI_MEMORY_ENABLE_WEB: "false",
+          AI_MEMORY_ENABLE_MANAGEMENT_UI: "false",
           AI_MEMORY_DATA_DIR: input.directory,
           AI_MEMORY_AUTH_TOKEN: Redacted.value(input.token),
           AI_MEMORY_EMBEDDING_PROVIDER: "none",
+          AI_MEMORY_DECAY__OBSERVATION_RETENTION_DAYS: "0",
           AI_MEMORY_RERANKER: "",
         },
       }),
@@ -311,5 +424,25 @@ it.effect("silently cancels Windows verification before authentication", () =>
     yield* Deferred.await(handle.exited);
     expect(f.initialize).not.toHaveBeenCalled();
     expect(f.warn).not.toHaveBeenCalled();
+  }),
+);
+
+it.effect("#795/AC-1 refuses to launch local embeddings without a complete offline model", () =>
+  Effect.gen(function* () {
+    const f = fixture();
+    const service = make({ ...f, platform: "linux", isAbsolute: () => true });
+    const h = service.start({
+      ...input,
+      preferences: {
+        localEmbeddings: true,
+        semanticDedup: true,
+        coldCompression: true,
+        maintenance: "daily",
+        observationRetentionDays: null,
+      },
+    });
+    yield* Effect.flip(Deferred.await(h.ready));
+    expect(f.spawn).not.toHaveBeenCalled();
+    yield* Deferred.await(h.exited);
   }),
 );

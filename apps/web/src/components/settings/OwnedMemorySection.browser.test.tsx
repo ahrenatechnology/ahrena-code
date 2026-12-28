@@ -357,3 +357,52 @@ it("#699 reads only the connected selection, checks command grants and refreshes
   await expect.element(refresh).not.toBeInTheDocument();
   await expect.element(search).toHaveFocus();
 });
+
+it("#797/AC-1 gates storage preferences and resets drafts across environments", async () => {
+  const id = EnvironmentId.make("synthetic");
+  const other = EnvironmentId.make("second");
+  const yes = Atom.make(true);
+  const settings = await import("../../state/memory");
+  const panel = (machine: string) => (
+    <ServicesSettingsContent
+      machine={machine}
+      environments={[id, other].map((environmentId) => ({
+        environmentId,
+        connection: { phase: "connected" },
+      }))}
+    />
+  );
+  const available = {
+    status: "available",
+    localModelInstalled: true,
+    supportsColdCompression: true,
+    canEnableObservationRetention: false,
+    preferences: {
+      localEmbeddings: false,
+      semanticDedup: false,
+      coldCompression: false,
+      maintenance: "daily",
+      observationRetentionDays: null,
+    },
+  } as const;
+  using _grant = vi.spyOn(settings.readMemoryPreferences, "permissionAtom").mockReturnValue(yes);
+  using _write = vi.spyOn(settings.writeMemoryPreferences, "permissionAtom").mockReturnValue(yes);
+  using read = vi
+    .spyOn(settings.readMemoryPreferences, "run")
+    .mockReturnValue(Effect.succeed(available));
+  using write = vi
+    .spyOn(settings.writeMemoryPreferences, "run")
+    .mockReturnValue(Effect.succeed({ status: "applied" } as const));
+  await using screen = await render(panel(id));
+  const embeddings = screen.getByRole("switch", { name: "Local embeddings" });
+  await embeddings.click();
+  await screen.rerender(panel(other));
+  await expect.element(embeddings).not.toBeChecked();
+  expect(read).toHaveBeenLastCalledWith(expect.anything(), { environmentId: other, input: {} });
+  await screen.rerender(panel(id));
+  await expect.element(embeddings).not.toBeChecked();
+  _grant.mockReturnValue(Atom.make(false));
+  await screen.rerender(panel(other));
+  await expect.element(embeddings).not.toBeInTheDocument();
+  expect(write).not.toHaveBeenCalled();
+});

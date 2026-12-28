@@ -15,6 +15,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
+import { memoryEnvironment } from "./ownedMemoryPolicy.ts";
 import * as Memory from "./OwnedMemory.ts";
 
 type Input = Parameters<Memory.Runtime["Service"]["start"]>[0];
@@ -27,6 +28,7 @@ interface Child {
 }
 
 interface Dependencies {
+  readonly installed?: (directory: string) => Effect.Effect<boolean>;
   readonly platform: NodeJS.Platform;
   readonly warn: (
     fields:
@@ -147,7 +149,16 @@ function start(input: Input, deps: Dependencies): Memory.RuntimeHandle {
   }
   async function launch() {
     const binary = await deps.binary();
-    if (!deps.connect || !binary || !deps.isAbsolute(binary) || lifetime.aborted) {
+    const modelAvailable =
+      !input.preferences?.localEmbeddings ||
+      (deps.installed && (await Effect.runPromise(deps.installed(input.directory))));
+    if (
+      !modelAvailable ||
+      !deps.connect ||
+      !binary ||
+      !deps.isAbsolute(binary) ||
+      lifetime.aborted
+    ) {
       fail("runtime_unavailable");
       finish();
       return;
@@ -161,13 +172,20 @@ function start(input: Input, deps: Dependencies): Memory.RuntimeHandle {
         windowsHide: true,
         shell: false,
         env: {
+          AI_MEMORY_ENABLE_WEB: "false",
+          AI_MEMORY_ENABLE_MANAGEMENT_UI: "false",
           AI_MEMORY_DATA_DIR: input.directory,
           HOME: input.directory,
           TMPDIR: input.directory,
           ...(deps.platform === "win32"
             ? { TEMP: input.directory, TMP: input.directory, USERPROFILE: input.directory }
             : {}),
-          AI_MEMORY_EMBEDDING_PROVIDER: "none",
+          ...(input.preferences
+            ? memoryEnvironment(input.preferences)
+            : {
+                AI_MEMORY_EMBEDDING_PROVIDER: "none",
+                AI_MEMORY_DECAY__OBSERVATION_RETENTION_DAYS: "0",
+              }),
           AI_MEMORY_RERANKER: "",
           AI_MEMORY_AUTH_TOKEN: Redacted.value(input.token),
         },
@@ -199,7 +217,10 @@ function start(input: Input, deps: Dependencies): Memory.RuntimeHandle {
 }
 
 export function make(deps: Dependencies): Memory.Runtime["Service"] {
-  return Memory.Runtime.of({ start: (input) => start(input, deps) });
+  return Memory.Runtime.of({
+    ...(deps.installed ? { installed: deps.installed } : {}),
+    start: (input) => start(input, deps),
+  });
 }
 
 export const layer = Layer.effect(
@@ -207,6 +228,24 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const context = yield* Effect.context<FileSystem.FileSystem | EffectPath.Path>();
     const path = yield* EffectPath.Path;
+    const fs = yield* FileSystem.FileSystem;
+    // 3.7.3 fetches missing files before loading. Its loader verifies their pinned checksums.
+    const installed = Effect.fn("OwnedMemoryRuntime.installed")(
+      function* (directory: string) {
+        const models = path.join(directory, "models");
+        const model = path.join(models, "all-MiniLM-L6-v2");
+        for (const folder of [directory, models, model]) {
+          if ((yield* fs.lstat(folder)).type !== "Directory") return false;
+        }
+        for (const file of ["model.safetensors", "tokenizer.json", "config.json"]) {
+          const info = yield* fs.lstat(path.join(model, file));
+          if (info.type !== "File" || info.size === 0n || !Option.contains(info.nlink, 1n))
+            return false;
+        }
+        return true;
+      },
+      Effect.orElseSucceed(() => false),
+    );
     const platform = yield* HostProcess.Platform;
     const binding = platform === "win32" ? yield* WindowsTcp.NativeBinding : null;
     const key = `${platform}-${yield* HostProcess.Architecture}`;
@@ -223,6 +262,7 @@ export const layer = Layer.effect(
 
     const runFork = Effect.runForkWith(context);
     return make({
+      installed,
       warn: (fields) => {
         const message =
           fields.operation === "OwnedMemoryRuntime.start"

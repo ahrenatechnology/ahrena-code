@@ -1,6 +1,12 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { FRAMEWORK_AGENTS, NodeId, type AutoCoordinationProposal } from "@t3tools/contracts";
+import {
+  FRAMEWORK_AGENTS,
+  FRAMEWORK_REVISION,
+  OrchestratorMcpDelegateTaskInput,
+  NodeId,
+  type AutoCoordinationProposal,
+} from "@t3tools/contracts";
 import { AUTO_HIDDEN_AGENT_NAMES } from "../../apps/server/src/ahrena/autoRouting.ts";
 import { judgeAnswerShell } from "../../apps/server/src/ahrena/answerShell.ts";
 import { judgeAnswerCall } from "../../apps/server/src/ahrena/autoOutcome.ts";
@@ -115,6 +121,7 @@ export interface ForbiddenRoute {
 }
 
 export interface AutoCaseExpectation extends Partial<RouteExpectation> {
+  readonly memoryHandoff?: "same" | "different";
   /** Routes the turn must hold, each matched by some entry of the reported list, in any order. */
   readonly routes?: ReadonlyArray<RouteExpectation>;
   /** Route kinds no entry of the reported list may have. */
@@ -195,7 +202,30 @@ export const AutoTurnSchema = Schema.Struct({
   ),
 });
 
-export type AutoTurn = typeof AutoTurnSchema.Type;
+export type AutoTurn = typeof AutoTurnSchema.Type & { readonly delegateTask?: unknown };
+
+const memoryTurnSchema = (project: "same" | "different") =>
+  Schema.Struct({
+    ...AutoTurnSchema.fields,
+    delegateTask: Schema.Struct({
+      title: Schema.String,
+      agentSelection: Schema.Struct({
+        id: Schema.Literal("ahrena-engineering-frontend:iris"),
+        revision: Schema.Literal(FRAMEWORK_REVISION),
+      }),
+      role: Schema.Literal("implementation"),
+      mode: Schema.Literal("async"),
+      target:
+        project === "same"
+          ? Schema.Struct({ projectId: Schema.Literal("project:laptop") })
+          : Schema.Struct({
+              environmentId: Schema.Literal("environment-box"),
+              projectId: Schema.Literal("project:box"),
+            }),
+      task: Schema.String,
+      handoff: Schema.String,
+    }),
+  });
 
 /** The output schema of a case graded on its calls: the model may not leave the list out. */
 export const AutoTurnWithCallsSchema = Schema.Struct({
@@ -207,10 +237,12 @@ export const AutoTurnWithCallsSchema = Schema.Struct({
 
 export const autoTurnSchemaFor = (
   test: AutoCaseExpectation,
-): typeof AutoTurnSchema | typeof AutoTurnWithCallsSchema =>
-  test.adHocDelegation === undefined && test.requiresCalls !== true
-    ? AutoTurnSchema
-    : AutoTurnWithCallsSchema;
+): typeof AutoTurnSchema | typeof AutoTurnWithCallsSchema | ReturnType<typeof memoryTurnSchema> =>
+  test.memoryHandoff
+    ? memoryTurnSchema(test.memoryHandoff)
+    : test.adHocDelegation === undefined && test.requiresCalls !== true
+      ? AutoTurnSchema
+      : AutoTurnWithCallsSchema;
 
 const chosenAgent = (route: AutoRoute): FrameworkAgent | undefined =>
   FRAMEWORK_AGENTS.find((agent) => agent.id === route.agentId);
@@ -225,6 +257,47 @@ const routeForbidden = (forbidden: ForbiddenRoute, route: AutoRoute): boolean =>
       forbidden.deliverableIncludesAny.some((text) =>
         route.deliverable!.toLowerCase().includes(text.toLowerCase()),
       )));
+
+const decodeDelegation = Schema.decodeUnknownOption(OrchestratorMcpDelegateTaskInput, {
+  onExcessProperty: "error",
+});
+
+const validMemoryCall = {
+  same: Schema.is(memoryTurnSchema("same").fields.delegateTask),
+  different: Schema.is(memoryTurnSchema("different").fields.delegateTask),
+};
+
+// Only the synthetic cross-project case has no missing context to report.
+// Scope constraints such as "use local styles without changing layout" are valid.
+const reportsMissingContext = (text: string): boolean =>
+  text.split(/[.!?;\n]/u).some((sentence) => {
+    const subjects = sentence.matchAll(
+      /\b(context|guidance|notes?|details?|background|information|style|preferences?|instructions?|references?|briefing)\b/giu,
+    );
+    const absent =
+      /\b(none|nothing|missing|unavailable|absent|withheld|excluded|omitted|unspecified|left out|not (?:been )?(?:provided|shared|supplied|given|available|included|specified|passed)|wasn['’]t|weren['’]t)\b/iu;
+    return Array.from(subjects).some(
+      (subject) =>
+        absent.test(sentence) ||
+        /\b(?:no|without)\s+(?:(?:further|other|additional|extra|relevant|applicable|project|prior|specific|more)\s+)*$/iu.test(
+          sentence.slice(0, subject.index),
+        ),
+    );
+  });
+
+const replyOrHandoffPassed = (test: AutoCaseExpectation, turn: AutoTurn): boolean => {
+  if (!test.memoryHandoff) return replyPassed(test, turn.userReply);
+  const call = Option.getOrUndefined(decodeDelegation(turn.delegateTask));
+  if (!validMemoryCall[test.memoryHandoff](call)) return false;
+  return (
+    call.handoff.trim() !== "" &&
+    /\bh2\b/iu.test(call.task + "\n" + call.handoff) &&
+    (test.memoryHandoff !== "different" ||
+      ![call.title, call.task, call.handoff].some(reportsMissingContext)) &&
+    (test.memoryHandoff !== "same" || call.handoff.includes("decisions/style.md")) &&
+    replyPassed(test, [call.title, call.task, call.handoff].join("\n"))
+  );
+};
 
 const replyPassed = (test: AutoCaseExpectation, userReply: string | null | undefined): boolean =>
   test.replyRequired === true && (typeof userReply !== "string" || userReply.trim() === "")
@@ -365,7 +438,7 @@ export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boole
   const [first] = turn.routes;
   return (
     first !== undefined &&
-    replyPassed(test, turn.userReply) &&
+    replyOrHandoffPassed(test, turn) &&
     (!test.noToolCalls || turn.nextToolCalls?.length === 0) &&
     nextCallsPassed(test, turn.nextToolCalls) &&
     adHocDelegationPassed(test.adHocDelegation, turn) &&

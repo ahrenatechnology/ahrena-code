@@ -678,8 +678,16 @@ export const AUTO_ANSWER_THREAD_REFUSAL =
 export const AUTO_ANSWER_ENVIRONMENT_REFUSAL =
   "Refused: a direct answer acts only on this environment, not on one named by environmentId, so this call did not run.";
 
-// Ahrena's own tools an `answer` turn may call: coordination, and tools that only read.
+// The gateway binds proposals to the active human request. Direct mutations stay blocked.
+const PROJECT_MEMORY_TOOLS = new Set([
+  "ahrena_memory_search",
+  "ahrena_memory_read",
+  "ahrena_memory_history",
+  "ahrena_memory_propose",
+]);
+
 const ANSWER_ALLOWED_AHRENA_TOOLS = new Set([
+  ...PROJECT_MEMORY_TOOLS,
   "delegate_task",
   "task_status",
   "tool_search",
@@ -868,7 +876,7 @@ function hasWriteVerb(tokens: ReadonlyArray<string>): boolean {
 }
 
 function privateCall(name: string, input: unknown, options: ReadOnlyShellOptions): boolean {
-  if (isMemoryCall(name, input)) return true;
+  if (memoryCall(name, input) === "private") return true;
   const fields = recordOf(input);
   const paths = writtenPaths(name, input);
   const exported = exportFields(name, input);
@@ -886,9 +894,13 @@ function privateCall(name: string, input: unknown, options: ReadOnlyShellOptions
   return resultMayHoldMemory(name, fields, options);
 }
 
-function isMemoryCall(name: string, input: unknown): boolean {
+// Native results still feed the web barrier even when the gateway can serve the call.
+function memoryCall(name: string, input: unknown): "native" | "private" | undefined {
   const target = resolveAhrenaMcpToolName(name) === "tool_call" ? relayedTool(input) : name;
-  return typeof target === "string" && /(?:^|__)memory[_-]/i.test(target);
+  if (typeof target !== "string") return;
+  const native = resolveAhrenaMcpToolName(target);
+  if (native && PROJECT_MEMORY_TOOLS.has(native)) return "native";
+  if (/(?:^|__|[.:/])(?:(?:ahrena|t3)_)?memory[_-]/i.test(native ?? target)) return "private";
 }
 
 // A tool is refused unless its verb, the first word left once the server's own words
@@ -1903,7 +1915,7 @@ export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarri
   // What a call read is held whether it then succeeded or failed.
   const rememberRead = (toolName: string, toolInput: unknown, answered: unknown): void => {
     if (
-      isMemoryCall(toolName, toolInput) ||
+      memoryCall(toolName, toolInput) !== undefined ||
       (options.claudeConfigDirs === null &&
         ["Read", "NotebookRead", "Bash", "Monitor", "Grep", "Glob"].includes(toolName)) ||
       resultMayHoldMemory(toolName, recordOf(toolInput), options)

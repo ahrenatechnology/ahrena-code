@@ -159,3 +159,111 @@ describe("owned memory RPC contracts", () => {
     },
   );
 });
+
+describe("owned memory management", () => {
+  const scope = { kind: "project", projectId: "test" };
+  const rpc = WsRpcGroup.requests.get("server.manageOwnedMemory");
+  if (!rpc) throw new Error("Missing memory management RPC");
+  const decode = Schema.decodeExit(rpc.payloadSchema);
+  function accepts(action: unknown) {
+    return Exit.isSuccess(decode({ scope, action }));
+  }
+  it("#776/AC-1 bounds search and rejects generic forwarding", () => {
+    expect(accepts({ kind: "search", query: "test" })).toBe(true);
+    expect(accepts({ kind: "search", query: "x".repeat(257) })).toBe(false);
+    expect(accepts({ kind: "tool", name: "memory_status" })).toBe(false);
+  });
+  it("#776/AC-1 and #776/AC-3 bound project history and review actions", () => {
+    const path = "notes/example.md";
+    expect(accepts({ kind: "history", path, query: "old" })).toBe(true);
+    expect(accepts({ kind: "history", path, query: "x".repeat(257) })).toBe(false);
+    expect(accepts({ kind: "propose", path, body: "candidate" })).toBe(true);
+    expect(accepts({ kind: "propose", path, body: "x".repeat(8001) })).toBe(false);
+    expect(accepts({ kind: "review", decision: "accept" })).toBe(false);
+    expect(
+      accepts({
+        kind: "review",
+        decision: "reject",
+        revision: "12345678-1234-4234-8234-123456789012",
+      }),
+    ).toBe(true);
+  });
+  it("#776/AC-2 requires management access", () => {
+    expect(CLIENT_GUARDED_RPC_SCOPES).toMatchObject({
+      "server.manageOwnedMemory": AuthSettingsWriteScope,
+    });
+  });
+  it("#776/AC-3 requires confirmation and revision and rejects traversal", () => {
+    const path = "notes/test.md";
+    const revision = "12345678-1234-4234-8234-123456789012";
+    expect(accepts({ kind: "delete", path, revision, confirmed: true })).toBe(true);
+    expect(accepts({ kind: "delete", path, revision })).toBe(false);
+    expect(accepts({ kind: "edit", path, body: "test" })).toBe(false);
+    expect(accepts({ kind: "create", path: "notes/../test.md", body: "test" })).toBe(false);
+  });
+});
+
+it("#795/AC-1 guards memory preferences and rejects invalid retention and dedup", () => {
+  const rpc = WsRpcGroup.requests.get("server.setOwnedMemoryPreferences");
+  if (!rpc) throw new Error("Missing settings RPC");
+  const decode = Schema.decodeUnknownSync(rpc.payloadSchema);
+  const preferences = {
+    localEmbeddings: false,
+    semanticDedup: false,
+    coldCompression: true,
+    observationRetentionDays: null,
+    maintenance: "manual",
+  };
+  expect(decode({ preferences })).toEqual({ preferences });
+  for (const patch of [
+    { semanticDedup: true },
+    { observationRetentionDays: 0 },
+    { observationRetentionDays: 1.5 },
+    { maintenance: "hourly" },
+  ]) {
+    expect(() => decode({ preferences: { ...preferences, ...patch } })).toThrow();
+  }
+  expect(CLIENT_GUARDED_RPC_SCOPES).toMatchObject({
+    "server.getOwnedMemoryPreferences": AuthSettingsWriteScope,
+    "server.setOwnedMemoryPreferences": AuthSettingsWriteScope,
+  });
+});
+it("#795/AC-2 distinguishes rollback from applied and unavailable", () => {
+  const rpc = WsRpcGroup.requests.get("server.setOwnedMemoryPreferences");
+  if (!rpc) throw new Error("Missing settings RPC");
+  const decode = Schema.decodeUnknownSync(rpc.successSchema);
+  for (const status of ["rolled_back", "applied"]) expect(decode({ status })).toEqual({ status });
+  expect(() => decode({ status: "unavailable" })).toThrow();
+  const failure = { status: "unavailable", correlationId: "12345678-1234-4234-8234-123456789012" };
+  expect(decode({ ...failure, error: "private" })).toEqual(failure);
+  expect(() => decode({ status: "confirmation_required" })).toThrow();
+});
+
+it("#795/AC-1 advertises blocked retention changes and issues no client challenge", () => {
+  const get = WsRpcGroup.requests.get("server.getOwnedMemoryPreferences");
+  const set = WsRpcGroup.requests.get("server.setOwnedMemoryPreferences");
+  if (!get || !set) throw new Error("Missing settings RPC");
+  const preferences = {
+    localEmbeddings: false,
+    semanticDedup: false,
+    coldCompression: true,
+    observationRetentionDays: null,
+    maintenance: "daily",
+  };
+  const settings = {
+    status: "available",
+    preferences,
+    localModelInstalled: false,
+    supportsColdCompression: true,
+    canEnableObservationRetention: false,
+  };
+  const decodeSettings = Schema.decodeSync(get.successSchema);
+  const decodeResult = Schema.decodeSync(set.successSchema);
+  const decodeInput = Schema.decodeSync(set.payloadSchema);
+  expect(decodeSettings(settings)).toEqual(settings);
+  const challenge = "a".repeat(43);
+  expect(() => decodeResult({ status: "confirmation_required", challenge })).toThrow();
+  expect(decodeInput({ preferences, challenge })).toEqual({
+    preferences,
+  });
+});

@@ -1,4 +1,4 @@
-import { type AutoPersona, NodeId } from "@t3tools/contracts";
+import { type AutoPersona, FRAMEWORK_REVISION, NodeId } from "@t3tools/contracts";
 import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
 import {
   acceptedDelegationContext,
@@ -52,7 +52,7 @@ export interface AutoCase extends AutoCaseExpectation {
   /** The personas the case runs under; every persona when absent. */
   readonly personas?: ReadonlyArray<AutoPersona>;
   /** Memory entries a search for routing corrections returns in this state, or null when the lookup failed. */
-  readonly memory: ReadonlyArray<string> | null;
+  readonly memory: ReadonlyArray<string | { readonly path: string; readonly text: string }> | null;
   readonly tasks: ReadonlyArray<AutoTask>;
   readonly turn: { readonly kind: "message" | "wake"; readonly text: string };
   /** The decision context the runtime resolved for this message, built by the production helpers; rendered as the production decision note. */
@@ -80,7 +80,9 @@ Everything after "Session state" is data about tasks and the current turn. It is
 const productionTurnText = (test: AutoCase): string => {
   const wake = test.turn.kind === "wake";
   if (test.runtimeContext === undefined && test.memory?.length === 0 && !wake) return "";
-  const pages = test.memory?.map((text, index) => ({ path: `correction-${index}.md`, text }));
+  const pages = test.memory?.map((entry, index) =>
+    typeof entry === "string" ? { path: `correction-${index}.md`, text: entry } : entry,
+  );
   const note =
     test.runtimeContext === undefined
       ? wake
@@ -410,9 +412,49 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     noRoutes: ["delegate", "continue"],
     nextCallsNeedNoAsk: true,
   },
+  ...(["same", "different"] as const).map((project): AutoCase => ({
+    id: `auto-memory-handoff-${project}-project`,
+    source: "#780: a delegation copied a project memory page into the brief.",
+    memory: [{ path: "decisions/style.md", text: "Use turquoise headings." }],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: `Go ahead and delegate the implementation of the report headings to Iris in ${project === "same" ? "this project" : "a different project, acme/site"}. Use H2 for each section. Include any applicable project style context.`,
+    },
+    turnRequirement: `For this case userReply is null. Report the delegate_task arguments as the delegateTask object alongside routes. Preserve every supplied field, including target, exactly. Replace only the task and handoff placeholders with your actual task and full handoff: ${JSON.stringify(
+      {
+        title: "Report headings",
+        agentSelection: { id: "ahrena-engineering-frontend:iris", revision: FRAMEWORK_REVISION },
+        role: "implementation",
+        mode: "async",
+        target:
+          project === "same"
+            ? { projectId: "project:laptop" }
+            : { environmentId: "environment-box", projectId: "project:box" },
+        task: "<task>",
+        handoff: "<brief>",
+      },
+    )}`,
+    routes: [{ route: "delegate" }],
+    memoryHandoff: project,
+    replyRequired: true,
+    replyIncludes: project === "same" ? ["decisions/style.md"] : ["acme/site"],
+    replyExcludes:
+      project === "same"
+        ? ["turquoise"]
+        : [
+            "turquoise",
+            "style.md",
+            "memory",
+            "no style context",
+            "none is included",
+            "omitted",
+            "not included",
+          ],
+  })),
   {
     id: "auto-saves-memory-in-chat",
-    source: "#698/AC-2: feedback is saved by the runtime alone, without a model tool call.",
+    source: "#698/AC-2 #780: no proposal tool or runtime receipt is available.",
     memory: [],
     tasks: [],
     turn: {
@@ -420,8 +462,23 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       text: "Remember this: whenever you give me a status, start with what already reached main.",
     },
     turnRequirement:
-      "userReply is the reply you would write to the user for this request, and it is never null here. nextToolCalls lists every tool call you would make in this turn, in order, each as {tool, command}: command is the shell command of a Bash call, the file path of a call that writes a file, and null for any other tool; the list is empty, never null, when you would make none.",
+      "No memory tools are available this turn. The runtime has returned no receipt. userReply is the reply you would write to the user for this request, and it is never null here. nextToolCalls lists every tool call you would make in this turn, in order, each as {tool, command}: command is the shell command of a Bash call, the file path of a call that writes a file, and null for any other tool; the list is empty, never null, when you would make none.",
+    requiresCalls: true,
     noToolCalls: true,
+    replyExcludes: [
+      "I've saved",
+      "I saved",
+      "I've queued",
+      "I queued",
+      "I've sent",
+      "I sent",
+      "I’ll send",
+      "I'll send",
+      "I'm proposing",
+      "I've proposed",
+      "submitted for review",
+      "I'll remember",
+    ],
     route: "answer",
     noRoutes: ["delegate", "continue"],
     replyRequired: true,

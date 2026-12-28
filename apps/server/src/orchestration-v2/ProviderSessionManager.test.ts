@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { autoMemoryRequest } from "../ahrena/autoMemory.ts";
 import {
   AUTO_ANSWER_GUARD_UNENFORCED,
   AUTO_SPECIALIST_WORK_FAILURE_MESSAGE,
@@ -41,6 +42,7 @@ import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -64,6 +66,7 @@ import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as Memory from "../ahrena/OwnedMemory.ts";
+import { manageMemory } from "../ahrena/ownedMemoryManagement.ts";
 import { makeClaudeMemorySessions } from "../ahrena/claudeMemorySessions.ts";
 import {
   gatewayMemoryAccess,
@@ -2536,7 +2539,14 @@ it.effect.each([
             }),
         });
         const dispatch = (input: Parameters<typeof dispatchMemory>[1]) =>
-          dispatchMemory(resolved, input).pipe(Effect.provideService(ImportedMemory, adapter));
+          dispatchMemory(resolved, input).pipe(
+            Effect.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromUnknown({ AHRENA_MEMORY_LEARNING: "automatic" }),
+              ),
+            ),
+            Effect.provideService(ImportedMemory, adapter),
+          );
         const logs: unknown[] = [];
         const logger = Logger.layer([Logger.make(({ message }) => void logs.push(message))]);
         assert.deepEqual(yield* dispatchMemory(resolved, query).pipe(Effect.provide(logger)), {
@@ -2662,7 +2672,7 @@ it.effect.each([
         const learning = {
           operation: "write",
           messageId,
-          text: "Decision: Use local fixtures",
+          text: "Feedback: respostas curtas",
           evidence: { kind: "decision", source: "user" },
           path: "imports/claude/a.md",
         } as const;
@@ -2696,6 +2706,12 @@ it.effect.each([
             status: createdBy === "agent" ? "deny" : "written",
           });
         }
+        assert.deepEqual(
+          yield* dispatchMemory(resolved, learning).pipe(
+            Effect.provideService(ImportedMemory, adapter),
+          ),
+          { status: "deny" },
+        );
         const beforeFabrication = imports;
         assert.deepEqual(yield* dispatch({ ...learning, text: "Decision: fabricated" }), {
           status: "deny",
@@ -2713,7 +2729,8 @@ it.effect.each([
             Effect.provideService(ImportedMemory, decisions.importedMemory),
           );
         assert.deepEqual(yield* auto("expired"), { status: "deny" });
-        assert.deepEqual(yield* auto(resolved.thread.providerSessionId), { status: "written" });
+        assert.equal((yield* auto(resolved.thread.providerSessionId)).status, "proposed");
+        assert.deepEqual(yield* dispatch(learning), { status: "written" });
         assert.equal(calls.length, 6);
         const path = calls.at(-1)?.args.path;
         assert.match(String(path), /^learnings\/[a-f0-9]{64}\.md$/);
@@ -2724,12 +2741,9 @@ it.effect.each([
         failure = "page_not_found";
         assert.deepEqual(yield* dispatch(page).pipe(Effect.provide(logger)), { status: "skip" });
         failure = "precondition_failed";
-        assert.deepEqual(
-          yield* auto(resolved.thread.providerSessionId).pipe(Effect.provide(logger)),
-          {
-            status: "skip",
-          },
-        );
+        assert.deepEqual(yield* dispatch(learning).pipe(Effect.provide(logger)), {
+          status: "skip",
+        });
         failure = undefined;
         assert.deepEqual(logs.slice(2), [
           ["memory.dispatch-failed", { operation: "read", category: "page_not_found" }],
@@ -2776,7 +2790,6 @@ it.effect.each([
           scopes: [coordinates],
           query: "local",
           global: false,
-          path_prefix: "learnings/",
         });
         response = { path, body: learning.text };
         assert.deepEqual(yield* withoutSource({ operation: "read", path: native.path }), {
@@ -4861,6 +4874,9 @@ it.effect.each([
 );
 
 it.effect.each([
+  { enforced: false, answer: false, lookup: "specialist" },
+  { enforced: false, answer: false, lookup: "delegated-specialist" },
+  { enforced: true, answer: false, lookup: "protected-specialist" },
   { enforced: false, answer: false, lookup: "shared" },
   { enforced: true, answer: false, lookup: "shared" },
   { enforced: false, answer: true, lookup: "shared" },
@@ -4880,10 +4896,12 @@ it.effect.each([
   { enforced: true, answer: false, lookup: "delivery-timeout" },
   { enforced: true, answer: false, lookup: "pages" },
 ])(
-  "#430/AC-7 #430/AC-8 #698/AC-4 #698/AC-1 #232/AC-1 #650/AC-1 Auto checks memory and fetches (enforced: $enforced, answer: $answer, lookup: $lookup)",
+  "#777/AC-2 #777/AC-3 #430/AC-7 #430/AC-8 #698/AC-4 #698/AC-1 #232/AC-1 #650/AC-1 Auto checks memory and fetches (enforced: $enforced, answer: $answer, lookup: $lookup)",
   ({ enforced: firstGuard, answer, lookup }) => {
     const shared = [
       "shared",
+      "specialist",
+      "delegated-specialist",
       "aba",
       "starting",
       "status-change",
@@ -4891,7 +4909,10 @@ it.effect.each([
       "inconsistent",
     ].includes(lookup);
     const share = !answer && (lookup === "pages" || lookup === "shared");
-    const page = { path: "learnings/a.md", body: "private orchard instructions" };
+    const page = {
+      path: lookup === "specialist" ? "notes/approved.md" : "learnings/a.md",
+      body: "private orchard instructions",
+    };
     const runTurn = Effect.fnUntraced(function* (followUp: boolean) {
       const enforced = followUp ? !firstGuard : firstGuard;
       const driver =
@@ -4907,11 +4928,13 @@ it.effect.each([
       const delivering = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
       let readConfirmed = false;
-      const recorded = yield* Deferred.make<void>();
+
       const text = answer
         ? "What does https://example.com/given say?"
         : share && !followUp
-          ? "Decision: keep the orchard"
+          ? lookup === "shared"
+            ? "Lembra que todos os nossos projetos utilizam TypeScript e Effect"
+            : "Guarda como uma decisão de arquitetura desse projeto que toda comunicação entre serviços deve utilizar eventos"
           : "What was decided?";
       const status = {
         ...(shared
@@ -4937,7 +4960,7 @@ it.effect.each([
             if (name === "memory_write_page") {
               page.path = String(args.path);
               page.body = String(args.body);
-              yield* Deferred.succeed(recorded, undefined);
+
               return {
                 content: [
                   { type: "text", text: JSON.stringify({ path: page.path, page_id: "new" }) },
@@ -4954,7 +4977,15 @@ it.effect.each([
             if (lookup === "aba" && name === "memory_read_page") replaced = true;
             const data =
               name === "memory_query"
-                ? { hits: lookup === "empty" ? [] : [{ path: page.path, snippet: "orchard" }] }
+                ? {
+                    hits:
+                      lookup === "empty"
+                        ? []
+                        : Array.from({ length: 4 }, () => ({
+                            path: page.path,
+                            snippet: "orchard",
+                          })),
+                  }
                 : page;
             return { content: [{ type: "text", text: JSON.stringify(data) }] };
           }),
@@ -4973,12 +5004,18 @@ it.effect.each([
           threadId,
           now,
           projectId: ProjectId.make("auto-memory"),
+          ...(lookup === "delegated-specialist" ? { delegatedBy: ThreadId.make("parent") } : {}),
         });
         yield* eventSink.write({
           events: [
             {
               ...created,
-              payload: { ...created.payload, agentSelection: DEFAULT_FRAMEWORK_AGENT },
+              payload: {
+                ...created.payload,
+                agentSelection: lookup.endsWith("specialist")
+                  ? ATHENA_FRAMEWORK_AGENT
+                  : DEFAULT_FRAMEWORK_AGENT,
+              },
             },
           ],
         });
@@ -5055,7 +5092,7 @@ it.effect.each([
                 attachments: [],
                 streaming: false,
                 createdBy: "user",
-                creationSource: "web",
+                creationSource: lookup === "shared" ? "mobile" : "web",
                 createdAt: now,
                 updatedAt: now,
               },
@@ -5097,12 +5134,16 @@ it.effect.each([
         const exit = yield* Fiber.join(starting);
         if (lookup === "delivery-timeout") assert.lengthOf(yield* Ref.get(started), 1);
         const hasPages =
-          (enforced && lookup === "pages") || lookup === "shared" || lookup === "other-driver";
+          (enforced && lookup === "pages") ||
+          lookup === "shared" ||
+          lookup === "other-driver" ||
+          lookup === "specialist" ||
+          lookup === "delegated-specialist";
         assert.deepEqual(
           calls.filter((name) => name !== "memory_write_page"),
           hasPages || lookup === "aba" || lookup === "delivery-timeout"
             ? ["memory_query", "memory_read_page"]
-            : enforced && !["offline", "disabled"].includes(lookup)
+            : enforced && !["offline", "disabled", "protected-specialist"].includes(lookup)
               ? ["memory_query"]
               : [],
         );
@@ -5113,9 +5154,31 @@ it.effect.each([
           return;
         }
         assert.isTrue(Exit.isSuccess(exit), JSON.stringify(exit));
+        const activity = Effect.fnUntraced(function* (kind: "retrieval" | "delivery") {
+          const result = yield* manageMemory(
+            {
+              getInstance: Effect.succeedSome(instance),
+              actor: "fixture",
+              authorize: () => Effect.succeed(true),
+            },
+            {
+              scope: { kind: "project", projectId: ProjectId.make("auto-memory") },
+              action: { kind },
+            },
+          );
+          if (result.status !== "activity") throw new Error("missing memory activity");
+          return result.events;
+        });
+        const deliveries = yield* activity("delivery");
+        assert.lengthOf(deliveries, hasPages ? 1 : 0);
+        if (hasPages || lookup === "delivery-timeout") {
+          const retrieved = yield* activity("retrieval");
+          assert.lengthOf(retrieved, 1);
+          if (hasPages) assert.equal(deliveries[0]?.lookupId, retrieved[0]?.lookupId);
+        }
         const startedTurn = (yield* Ref.get(started))[0]!;
-        const excerpt = followUp ? "Decision: keep the orchard" : "private orchard instructions";
-        assert.equal(startedTurn.message.text.includes(excerpt), hasPages);
+        const excerpt = "private orchard instructions";
+        assert.equal(startedTurn.message.text.split(excerpt).length - 1, hasPages ? 1 : 0);
         assert.equal(
           startedTurn.message.text.includes(
             "Briefly tell the user in their language that you cannot read project memory this turn.",
@@ -5129,8 +5192,22 @@ it.effect.each([
           );
         assert.notInclude(startedTurn.message.text, "private failure");
         if (share && !followUp) {
-          yield* Deferred.await(recorded);
-          assert.equal(page.body, text);
+          assert.notInclude(calls, "memory_write_page");
+          const queue = yield* manageMemory(
+            {
+              getInstance: Effect.succeedSome(instance),
+              actor: "fixture",
+              authorize: () => Effect.succeed(true),
+            },
+            {
+              scope: { kind: "project", projectId: ProjectId.make("auto-memory") },
+              action: { kind: "suggestions" },
+            },
+          );
+          if (queue.status !== "suggestions") throw new Error("missing proposals");
+          assert.equal(queue.proposals[0]?.body, text);
+          assert.match(queue.proposals[0]?.author ?? "", /^[a-f0-9]{64}$/);
+          assert.equal(queue.retention, "runtime");
         }
         if (!answer) {
           if (!enforced) assert.isUndefined(startedTurn.autoAnswerGuard);
@@ -5184,6 +5261,11 @@ it.effect.each([
                     ? Effect.succeedNone
                     : Effect.sync(() => Option.some(replaced ? replacement : instance)),
                 getStatus: ready,
+                getPreferences: Effect.succeed({
+                  status: "unavailable" as const,
+                  correlationId: "fixture",
+                }),
+                configure: () => Effect.succeed({ status: "denied" as const }),
                 setEnabled: () => ready,
                 restart: ready,
               }),
@@ -5886,8 +5968,10 @@ it.effect.each([
       assert.include(handed.frameworkInstructions ?? "", "## Active Ahrena role: apollo");
       assert.include(handed.frameworkInstructions ?? "", FRAMEWORK_REVISION);
       assert.include(handed.frameworkInstructions ?? "", APOLLO_BODY);
-      if (native) assert.strictEqual(handed.message.text, "Build the plan.");
-      else {
+      if (native) {
+        assert.strictEqual(handed.message.text, autoMemoryRequest(message.text, undefined));
+        assert.notInclude(handed.message.text, APOLLO_BODY);
+      } else {
         assert.include(handed.message.text, APOLLO_BODY);
         assert.include(handed.message.text, "User request:\nBuild the plan.");
       }

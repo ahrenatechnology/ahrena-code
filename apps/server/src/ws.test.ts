@@ -6309,7 +6309,25 @@ const makeOwnedMemoryClient = Effect.fn("test.makeOwnedMemoryClient")(function* 
   };
   const services = Layer.mergeAll(
     layerServerConfigRpcServices("owned-memory"),
+    overrideService(EnvironmentAuth.EnvironmentAuth, {
+      listSessions: () =>
+        Effect.succeed([
+          {
+            sessionId: AuthSessionId.make("desktop-bootstrap"),
+            subject: "desktop-bootstrap",
+            scopes: [...scopes],
+            method: "browser-session-cookie",
+            client: { deviceType: "desktop" },
+            issuedAt: DateTime.makeUnsafe(0),
+            expiresAt: DateTime.makeUnsafe("2099-01-01T00:00:00Z"),
+            lastConnectedAt: null,
+            connected: true,
+            current: true,
+          },
+        ]),
+    }),
     Layer.mock(OwnedMemory.OwnedMemory)({
+      configure: () => Effect.succeed({ status: "applied" as const }),
       getStatus: Effect.sync(() => status),
       restart: Effect.sync(() => {
         status = {
@@ -6336,7 +6354,7 @@ const makeOwnedMemoryClient = Effect.fn("test.makeOwnedMemoryClient")(function* 
   );
   return yield* RpcTest.makeClient(Ws.ServerConfigWsRpcGroup).pipe(
     Effect.provide(
-      makeServerConfigRpcLayer("owned-memory", scopes).pipe(
+      makeServerConfigRpcLayer("desktop-bootstrap", scopes).pipe(
         Layer.provide(services),
         Layer.merge(RpcAuthorization.layer(scopes)),
         Layer.merge(
@@ -6350,6 +6368,37 @@ const makeOwnedMemoryClient = Effect.fn("test.makeOwnedMemoryClient")(function* 
   );
 });
 
+it.effect("#795/AC-1 allows preferences for a live settings session", () =>
+  Effect.gen(function* () {
+    const client = yield* makeOwnedMemoryClient([AuthSettingsWriteScope]);
+    expect(
+      yield* client[WS_METHODS.serverSetOwnedMemoryPreferences]({
+        preferences: {
+          localEmbeddings: false,
+          semanticDedup: false,
+          coldCompression: true,
+          observationRetentionDays: null,
+          maintenance: "manual",
+        },
+      }),
+    ).toEqual({ status: "applied" });
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.effect("#776/AC-2 denies memory management without both permissions", () =>
+  Effect.gen(function* () {
+    const reader = yield* makeOwnedMemoryClient([AuthOrchestrationReadScope]);
+    const writer = yield* makeOwnedMemoryClient([AuthSettingsWriteScope]);
+    const input = {
+      scope: { kind: "project", projectId: ProjectId.make("test") },
+      action: { kind: "pages" },
+    } as const;
+    expect(yield* Effect.flip(reader[WS_METHODS.serverManageOwnedMemory](input))).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+    });
+    expect(yield* writer[WS_METHODS.serverManageOwnedMemory](input)).toEqual({ status: "denied" });
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
 it.effect("#430/AC-3 given an unavailable runtime, restarting reports the new attempt", () =>
   Effect.gen(function* () {
     const client = yield* makeOwnedMemoryClient([AuthSettingsWriteScope]);
@@ -6422,6 +6471,22 @@ it.effect(
       const guest = yield* makeOwnedMemoryClient([]);
       const operator = yield* makeOwnedMemoryClient([AuthOrchestrationOperateScope]);
       for (const client of [reader, guest, operator]) {
+        expect(
+          yield* Effect.flip(client[WS_METHODS.serverGetOwnedMemoryPreferences]({})),
+        ).toMatchObject(denied);
+        expect(
+          yield* Effect.flip(
+            client[WS_METHODS.serverSetOwnedMemoryPreferences]({
+              preferences: {
+                localEmbeddings: false,
+                semanticDedup: false,
+                coldCompression: true,
+                observationRetentionDays: null,
+                maintenance: "daily",
+              },
+            }),
+          ),
+        ).toMatchObject(denied);
         expect(
           yield* Effect.flip(
             client[WS_METHODS.serverSetOwnedMemoryEnabled]({ enabled: true, mode: "shared" }),

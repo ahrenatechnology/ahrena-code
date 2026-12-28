@@ -51,6 +51,8 @@ import {
   authScopeResponse,
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
+  type ProjectId,
+  AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
@@ -257,6 +259,8 @@ import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ManagedProviders from "./policy/managedProviders.ts";
+import { manageMemory } from "./ahrena/ownedMemoryManagement.ts";
+import { canManageMemory } from "./ahrena/ownedMemoryPolicy.ts";
 import * as OwnedMemory from "./ahrena/OwnedMemory.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import { makeServerSettingsWire } from "./serverSettingsWire.ts";
@@ -1246,8 +1250,11 @@ const SERVER_CONFIG_WS_RPC_TAGS = [
   WS_METHODS.serverGetConfig,
   WS_METHODS.subscribeServerConfig,
   WS_METHODS.serverGetSettings,
+  WS_METHODS.serverManageOwnedMemory,
   WS_METHODS.serverGetOwnedMemoryStatus,
   WS_METHODS.serverSetOwnedMemoryEnabled,
+  WS_METHODS.serverGetOwnedMemoryPreferences,
+  WS_METHODS.serverSetOwnedMemoryPreferences,
   WS_METHODS.serverRestartOwnedMemory,
   WS_METHODS.chatGroupsSync,
   WS_METHODS.serverUpdateSettings,
@@ -2474,9 +2481,65 @@ export const layerServerConfigWsRpc = (options: {
             workspaceSnapshotsOnDemand: false,
             deferOpenDiscovery: false,
           }).pipe(withServerSettingsWireError),
+        [WS_METHODS.serverManageOwnedMemory]: (input) =>
+          manageMemory(
+            {
+              actor: currentSession.sessionId,
+              getInstance: ownedMemory.getInstance,
+              authorize: Effect.fn("OwnedMemory.authorize")(
+                function* (projectId: ProjectId) {
+                  if (
+                    !currentSession.scopes.includes(AuthOrchestrationReadScope) ||
+                    !currentSession.scopes.includes(AuthSettingsWriteScope)
+                  )
+                    return false;
+                  const project = yield* projectService.getById(projectId);
+                  if (Option.isNone(project)) return false;
+                  const live = (yield* serverAuth.listSessions()).find(
+                    (entry) => entry.sessionId === currentSession.sessionId,
+                  );
+                  return (
+                    !!live &&
+                    DateTime.isGreaterThan(live.expiresAt, yield* DateTime.now) &&
+                    canManageMemory(
+                      { ...currentSession, projectId },
+                      {
+                        sessionId: live.sessionId,
+                        subject: live.subject,
+                        projectId: project.value.id,
+                        active:
+                          live.scopes.includes(AuthOrchestrationReadScope) &&
+                          live.scopes.includes(AuthSettingsWriteScope),
+                      },
+                    )
+                  );
+                },
+                Effect.orElseSucceed(() => false),
+              ),
+            },
+            input,
+          ),
         [WS_METHODS.serverGetOwnedMemoryStatus]: () => ownedMemory.getStatus,
         [WS_METHODS.serverSetOwnedMemoryEnabled]: ({ enabled, mode }) =>
           ownedMemory.setEnabled(enabled, mode ?? (enabled ? "protected" : "disabled")),
+        [WS_METHODS.serverGetOwnedMemoryPreferences]: () => ownedMemory.getPreferences,
+        [WS_METHODS.serverSetOwnedMemoryPreferences]: Effect.fn("OwnedMemory.setPreferences")(
+          function* ({ preferences }) {
+            const live = (yield* serverAuth
+              .listSessions()
+              .pipe(Effect.orElseSucceed(() => []))).find(
+              (entry) => entry.sessionId === currentSession.sessionId,
+            );
+            if (
+              !live ||
+              live.subject !== currentSession.subject ||
+              !live.scopes.includes(AuthSettingsWriteScope) ||
+              !DateTime.isGreaterThan(live.expiresAt, yield* DateTime.now)
+            )
+              return { status: "denied" } as const;
+            return yield* ownedMemory.configure(preferences);
+          },
+        ),
         [WS_METHODS.serverRestartOwnedMemory]: () => ownedMemory.restart,
         [WS_METHODS.serverGetSettings]: (_input) =>
           Effect.map(serverSettings.getSettings, (settings) =>

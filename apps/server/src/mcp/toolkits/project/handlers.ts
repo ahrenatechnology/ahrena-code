@@ -1,3 +1,5 @@
+import type { OwnedMemoryRequest, RunId as MemoryRunId } from "@t3tools/contracts";
+import { projectMemory } from "../../McpGateway.ts";
 import {
   CommandId,
   type EnvironmentId,
@@ -801,7 +803,42 @@ const launchesThread = McpToolAccess.startsThreads(
   "stamped",
 );
 
+const invokeMemory = Effect.fn("Project.invokeMemory")(function* (
+  action: OwnedMemoryRequest["action"] | { readonly kind: "suggest" },
+  runId?: MemoryRunId | null,
+) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  if (!scope.capabilities.has("orchestration")) return { status: "denied" } as const;
+  const caller = yield* McpInvocationContext.requireThreadScope(scope, "Project memory");
+  return yield* projectMemory(caller, action, runId);
+});
+
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
+  ahrena_memory_search: McpToolAccess.readsAsCaller((input) =>
+    invokeMemory({ ...input, kind: "search" }),
+  ),
+  ahrena_memory_read: McpToolAccess.readsAsCaller((input) =>
+    invokeMemory({ ...input, kind: "page" }),
+  ),
+  ahrena_memory_history: McpToolAccess.readsAsCaller((input) =>
+    invokeMemory({ ...input, kind: "history" }),
+  ),
+  ahrena_memory_propose: McpToolAccess.actsAsCaller(({ path, body }, runId) => {
+    if (path === undefined && body === undefined) return invokeMemory({ kind: "suggest" }, runId);
+    if (path === undefined || body === undefined)
+      return Effect.succeed({ status: "denied" } as const);
+    return invokeMemory({ kind: "propose", path, body }, runId);
+  }),
+  ahrena_memory_create: McpToolAccess.actsAsCaller((input, runId) =>
+    invokeMemory({ ...input, kind: "create" }, runId),
+  ),
+  ahrena_memory_edit: McpToolAccess.actsAsCaller((input, runId) =>
+    invokeMemory({ ...input, kind: "edit" }, runId),
+  ),
+  ahrena_memory_delete: McpToolAccess.actsAsCaller((input, runId) =>
+    invokeMemory({ ...input, kind: "delete", confirmed: true }, runId),
+  ),
+
   ahrena_thread_launch: McpToolAccess.afterForwarding(
     // A server that predates canonical roles would drop the role and start the thread without it.
     McpToolAccess.beforeForwarding(launchesThread, (params, forwarding, scope, environmentId) =>

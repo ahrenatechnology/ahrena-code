@@ -1981,8 +1981,8 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       ).pipe(
         Layer.provide(layerDevice),
         Layer.provide(layerLiveThreadShell),
-        Layer.provide(makeLayerMcpSupport("t3-mcp-proxy-test-")),
         Layer.provide(Layer.succeedContext(registryContext)),
+        Layer.provide(makeLayerMcpSupport("t3-mcp-proxy-test-")),
       );
       yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
         Layer.build,
@@ -2002,6 +2002,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
               "application/json",
             ),
           });
+          expect(initialize.status).toBe(200);
           const rpcRaw = (method: string, params: object) =>
             httpClient
               .post("/mcp", {
@@ -2210,8 +2211,8 @@ it.effect("#794/AC-3 offers ahrena_review_round to every kind of MCP client a pr
           ),
         ),
         Layer.provide(layerLiveThreadShell),
-        Layer.provide(makeLayerMcpSupport("t3-mcp-review-round-")),
         Layer.provide(Layer.succeedContext(registryContext)),
+        Layer.provide(makeLayerMcpSupport("t3-mcp-review-round-")),
       );
       yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
         Layer.build,
@@ -2237,6 +2238,7 @@ it.effect("#794/AC-3 offers ahrena_review_round to every kind of MCP client a pr
             "application/json",
           ),
         });
+        expect(initialize.status).toBe(200);
         return (method: string, params: object) =>
           httpClient
             .post("/mcp", {

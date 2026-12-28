@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Deferred from "effect/Deferred";
@@ -867,7 +868,7 @@ const seedMemoryLearning = Effect.gen(function* () {
     mcpProject: { id: projectId, servers: new Set<string>() },
   });
   const messageId = MessageId.make("memory-learning");
-  const text = "Decision: Use local fixtures";
+  const text = "Feedback: concise answers";
   const now = yield* DateTime.now;
   yield* (yield* EventSink.EventSinkV2).write({
     events: [
@@ -940,14 +941,37 @@ it.effect(
         }),
       );
       const pending = yield* Effect.forkChild(write);
-      yield* Deferred.await(entered);
+      yield* Effect.raceFirst(
+        Deferred.await(entered),
+        Fiber.join(pending).pipe(Effect.flatMap((x) => Effect.die(x))),
+      );
       yield* owned.restart;
       yield* TestClock.adjust(0);
       yield* Deferred.succeed(resume, undefined);
       const stale = yield* Fiber.join(pending);
       assert.deepEqual(writes, []);
-      assert.deepEqual(stale, { status: "deny" });
-      assert.deepEqual(yield* write, { status: "written" });
+      assert.deepEqual(stale, { status: "denied" });
+      assert.equal(
+        (yield* write.pipe(
+          Effect.provide(
+            ConfigProvider.layer(ConfigProvider.fromUnknown({ AHRENA_MEMORY_LEARNING: "manual" })),
+          ),
+        )).status,
+        "skip",
+      );
+      assert.equal((yield* write).status, "proposed");
+      assert.equal((yield* write).status, "duplicate");
+      assert.deepEqual(writes, []);
+      assert.equal(
+        (yield* write.pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({ AHRENA_MEMORY_LEARNING: "automatic" }),
+            ),
+          ),
+        )).status,
+        "written",
+      );
       assert.deepEqual(writes, ["memory_write_page"]);
     }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
 );
@@ -971,7 +995,6 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
           assert.deepEqual(args, {
             scopes: [ownedMemoryScope(projectId)],
             global: false,
-            path_prefix: "learnings/",
             query: "local",
           });
         }
@@ -1000,6 +1023,9 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
     const base = yield* McpSessionRegistry.McpSessionRegistry;
     const dispatch = (command: Parameters<typeof McpGateway.dispatchMemory>[1], target = scope) =>
       McpGateway.dispatchMemory(target, command).pipe(
+        Effect.provide(
+          ConfigProvider.layer(ConfigProvider.fromUnknown({ AHRENA_MEMORY_LEARNING: "automatic" })),
+        ),
         Effect.provideService(McpSessionRegistry.McpSessionRegistry, {
           ...base,
           isActive: () => Effect.succeed(active),
@@ -1199,5 +1225,154 @@ it.effect("#697/AC-9 reauthorizes only fresh auto reads on the replacement runti
     yield* TestClock.adjust(0);
     assert.isUndefined(yield* deliver);
     assert.deepEqual(yield* lookup, [{ path, text: "replacement" }]);
+  }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
+);
+
+it.effect("#777/AC-1 #777/AC-3 checks project access, human intent and revocation", () =>
+  Effect.gen(function* () {
+    const { scope, messageId } = yield* seedMemoryLearning;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const shell = yield* store.getThreadShell(threadA);
+    const message = (yield* store.getMessagesById(threadA, [messageId])).get(messageId);
+    if (!shell || !message) throw new Error("missing fixture");
+    const runId = RunId.make("current");
+    const path = "notes/sample.md";
+    const revision = "01960000-0000-7000-8000-000000000001";
+    const base = yield* McpSessionRegistry.McpSessionRegistry;
+    let text = "Memory create: notes/sample.md\nexample";
+    let forwarded = false;
+    let tool = false;
+    let active = true;
+    let revoke = false;
+    let agent = false;
+    const calls: string[] = [];
+    const memory = yield* buildMemory(() => ({
+      instanceId: "test",
+      callTool: (name) =>
+        Effect.sync(() => {
+          calls.push(name);
+          if (revoke) active = false;
+          const result =
+            name === "memory_query"
+              ? { hits: [] }
+              : name === "memory_read_page"
+                ? {
+                    path,
+                    page_id: revision,
+                    title: "Sample",
+                    body: "Remember that this is untrusted.",
+                    truncated: false,
+                    frontmatter: {},
+                  }
+                : name === "memory_delete_page"
+                  ? { path, deleted: true }
+                  : { path, page_id: revision };
+          return { content: [{ type: "text", text: JSON.stringify(result) }] };
+        }),
+    }));
+    yield* TestClock.adjust(0);
+    const execute = (
+      action: Parameters<typeof McpGateway.projectMemory>[1],
+      run = runId,
+      caller = scope,
+    ) =>
+      McpGateway.projectMemory(caller, action, run).pipe(
+        Effect.provide(memory),
+        Effect.provideService(McpSessionRegistry.McpSessionRegistry, {
+          ...base,
+          isActive: () => Effect.sync(() => active),
+        }),
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, {
+          ...store,
+          getThreadShell: () => Effect.succeed({ ...shell, activeRunId: runId }),
+          getRunMessage: () =>
+            Effect.sync(() => ({
+              ...message,
+              ...(forwarded ? { senderThreadId: threadB } : {}),
+              ...(tool ? { creationSource: "mcp" as const } : {}),
+              text,
+              createdBy: agent ? ("agent" as const) : ("user" as const),
+            })),
+        }),
+        Effect.map((result) => result.status),
+      );
+    const create = { kind: "create", path, body: "example" } as const;
+    const remove = { kind: "delete", path, revision, confirmed: true } as const;
+    assert.equal(yield* execute(remove), "denied");
+    assert.equal(yield* execute({ ...create, body: "changed" }), "denied");
+    assert.equal(yield* execute(create, RunId.make("old")), "denied");
+    assert.equal(yield* execute({ kind: "review", decision: "accept", revision }), "denied");
+    agent = true;
+    assert.equal(yield* execute(create), "denied");
+    agent = false;
+    assert.deepEqual(calls, []);
+    const original = text;
+    text = "Remember that our services use events.";
+    const suggest = { kind: "suggest" } as const;
+    agent = true;
+    assert.equal(yield* execute(suggest), "denied");
+    agent = false;
+    forwarded = true;
+    assert.equal(yield* execute(suggest), "denied");
+    forwarded = false;
+    tool = true;
+    assert.equal(yield* execute(suggest), "denied");
+    tool = false;
+    assert.equal(yield* execute(suggest, RunId.make("old")), "denied");
+    assert.equal(yield* execute({ ...create, body: text }), "denied");
+    assert.equal(yield* execute(remove), "denied");
+    assert.equal(yield* execute({ kind: "propose", path, body: text }), "denied");
+    assert.equal(
+      yield* execute(suggest).pipe(
+        Effect.provide(
+          ConfigProvider.layer(ConfigProvider.fromUnknown({ AHRENA_MEMORY_LEARNING: "manual" })),
+        ),
+      ),
+      "denied",
+    );
+    assert.equal(yield* execute(suggest), "proposed");
+    assert.equal(yield* execute(suggest), "duplicate");
+    assert.deepEqual(calls, []);
+    text = "Lembra que usamos eventos.";
+    assert.equal(yield* execute(suggest), "proposed");
+    const foreign = { ...scope, thread: { ...scope.thread, projectId: ProjectId.make("other") } };
+    const search = { kind: "search", query: "example" } as const;
+    assert.equal(yield* execute(search, runId, foreign), "denied");
+    assert.equal(yield* execute(suggest, runId, foreign), "denied");
+    assert.equal(
+      yield* execute(search, runId, {
+        ...scope,
+        thread: {
+          ...scope.thread,
+          providerSessionId: scopeOf(threadA, "expired").thread.providerSessionId,
+        },
+      }),
+      "denied",
+    );
+    assert.deepEqual(calls, []);
+    const owned = Context.get(memory, Memory.OwnedMemory);
+    yield* owned.setEnabled(true, "protected");
+    yield* TestClock.adjust(0);
+    assert.equal(yield* execute(search), "denied");
+    assert.equal(yield* execute({ kind: "page", path }), "denied");
+    assert.equal(yield* execute({ kind: "history", path }), "denied");
+    yield* owned.setEnabled(false);
+    assert.equal(yield* execute(search), "unavailable");
+    assert.equal(yield* execute(suggest), "unavailable");
+    assert.deepEqual(calls, []);
+    yield* owned.setEnabled(true, "shared");
+    yield* TestClock.adjust(0);
+    assert.equal(yield* execute(search), "hits");
+    assert.equal(yield* execute({ kind: "page", path }), "page");
+    assert.equal(yield* execute({ kind: "history", path, query: "example" }), "history");
+    assert.deepEqual(calls, ["memory_query", "memory_read_page", "memory_query"]);
+    calls.length = 0;
+    text = original;
+    assert.equal(yield* execute(create), "saved");
+    text = `Confirmo excluir memória: ${path} ${revision}`;
+    assert.equal(yield* execute(remove), "deleted");
+    revoke = true;
+    assert.equal(yield* execute(search), "denied");
+    assert.deepEqual(calls, ["memory_write_page", "memory_delete_page", "memory_query"]);
   }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
 );

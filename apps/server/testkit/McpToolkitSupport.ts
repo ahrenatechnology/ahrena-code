@@ -10,6 +10,7 @@ import {
   type OrchestrationV2ProviderCapabilities,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -26,6 +27,7 @@ import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
 import * as GitWorkflow from "../src/git/GitWorkflowService.ts";
+import * as McpSessionRegistryTestkit from "../src/mcp/McpSessionRegistry.testkit.ts";
 import * as CommandReceiptStore from "../src/orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as EventStore from "../src/orchestration-v2/EventStore.ts";
@@ -99,6 +101,8 @@ const layerFoundation = Layer.mergeAll(
   WorkspacePaths.layer,
   T3ProjectFileLoader.layer,
   IdAllocator.layer,
+  McpProviderSessions.layer,
+  McpSessionRegistryTestkit.layer,
   ProjectStore.layer,
   LegacyV1ThreadImporter.layer,
   WorktreeSetupTracker.layer,

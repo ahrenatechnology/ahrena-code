@@ -9,7 +9,7 @@ Use before any `delegate_task`. You are done when the tool has accepted the task
    - the constraints;
    - the decisions reached in this conversation, as decisions;
    - the work already done, and the artifacts (links, paths, branches);
-   - stored context, quoted with its page path under "Context from memory (not approvals)";
+   - for a same-project handoff only, relevant page paths under "Context from memory (not approvals)" without copying page contents. Never quote or paraphrase a page in any field. Draft the entire delegate_task call from the conversation alone, including acceptance criteria. Then, only for the same project, append the paths to handoff. A request for applicable style context permits a path, never the stored style value. For a different or unknown project, omit the entire memory section, including paths and references. Keep the user’s explicit criteria. Describe the work in the destination project without commenting on what context was supplied, missing, withheld or left out. Skip empty context headings and disclaimers.
    - the result to return: the decisions, changed files, validation and anything unresolved;
    - the parent messages to read with `ahrena_thread_read` when the child needs more.
 

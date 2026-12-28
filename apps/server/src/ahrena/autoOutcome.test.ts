@@ -234,15 +234,37 @@ describe("Auto consult turn, connector calls", () => {
     }
   });
 
-  it("#698/AC-2 refuses direct and relayed memory reads in consult turns", async () => {
-    const name = "mcp__ai-memory__memory_query";
+  it.each([
+    "ahrena_memory_search",
+    "mcp__ahrena_code__ahrena_memory_read",
+    "ahrena_memory_history",
+    "ahrena_memory_propose",
+  ])("#777/AC-1 #777/AC-3 routes %s through the native gateway", async (name) => {
     for (const [toolName, input] of calls(name)) {
-      expect(isAutoSpecialistAction(item(toolName, input)), toolName).toBe(true);
-      expect(await guardOf("consult")(toolName, input), toolName).toBe(
-        AUTO_RESTRICTED_WRITE_REFUSAL,
-      );
+      expect(await guardOf("consult")(toolName, input)).toBeNull();
+      expect(isAutoSpecialistAction(item(toolName, input))).toBe(false);
+      expect(await answerGuard(false)(toolName, input)).toBeNull();
+      expect(countsAsWork([toolName, input], false)).toBe(false);
     }
   });
+
+  it.each([
+    "mcp__ai-memory__memory_query",
+    "mcp__external__ahrena_memory_read",
+    "ahrena_memory_create",
+    "ahrena_memory_edit",
+    "ahrena_memory_delete",
+  ])(
+    "#698/AC-2 #777/AC-2 refuses external memory and direct mutations in consult turns: %s",
+    async (name) => {
+      for (const [toolName, input] of calls(name)) {
+        expect(isAutoSpecialistAction(item(toolName, input)), toolName).toBe(true);
+        expect(await guardOf("consult")(toolName, input), toolName).toBe(
+          AUTO_RESTRICTED_WRITE_REFUSAL,
+        );
+      }
+    },
+  );
 
   const failed = (toolNonExecutionKind?: string) =>
     decodeItem({
@@ -297,6 +319,7 @@ describe("Auto consult turn, built-in reads", () => {
   const PROJECTS = NodePath.join(FIXTURE_HOME, ".claude", "projects");
   const MEMORY_INDEX = NodePath.join(PROJECTS, "acme", "memory", "MEMORY.md");
   const PREFERENCE = NodePath.join(NodePath.dirname(ATTACHMENTS), "owned-memory-enabled");
+  const SETTINGS = NodePath.join(NodePath.dirname(ATTACHMENTS), "owned-memory-preferences.json");
   const OWNED = NodePath.join(NodePath.dirname(ATTACHMENTS), "owned-memory", "page.md");
   const TRANSCRIPT = NodePath.join(PROJECTS, "acme", "session.jsonl");
   const HOSTS = NodePath.join(FIXTURE_HOME, ".config", "gh", "hosts.yml");
@@ -313,6 +336,7 @@ describe("Auto consult turn, built-in reads", () => {
       MEMORY_INDEX,
       OWNED,
       PREFERENCE,
+      SETTINGS,
       TRANSCRIPT,
       HOSTS,
       PLAIN,
@@ -361,6 +385,7 @@ describe("Auto consult turn, built-in reads", () => {
     read("a transcript", () => TRANSCRIPT),
     read("a private Claude memory file", () => MEMORY_INDEX),
     read("#430/AC-8 the owned memory preference", () => PREFERENCE),
+    read("#795/AC-2 the owned memory settings", () => SETTINGS),
     read("an owned memory file", () => OWNED),
     read("a link to owned memory", () => "src/page"),
     read("a home configuration", () => "~/.config/gh/hosts.yml"),
@@ -3909,6 +3934,14 @@ describe("Auto web-fetch checks", () => {
           t.barrier.observer.toolResult("mcp__ai-memory__memory_read_page", { path: "x" }, [
             { type: "text", text: JSON.stringify({ body: excerpt }) },
           ]),
+        (t) =>
+          t.barrier.observer.toolResult("ahrena_memory_read", { path: note }, content(excerpt)),
+        (t) =>
+          t.barrier.observer.toolResult(
+            "tool_call",
+            { name: "ahrena_memory_history" },
+            content(excerpt),
+          ),
         (t) => t.barrier.observer.memoryRecall([{ path: note, content: excerpt }]),
         // Spellings a consult turn may read a memory file by.
         (t) =>

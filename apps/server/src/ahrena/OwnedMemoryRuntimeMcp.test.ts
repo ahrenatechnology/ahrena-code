@@ -158,8 +158,21 @@ const create = { ...target, body: "test", create_only: true };
 const read = "memory_read_page";
 const write = "memory_write_page";
 it.each([
+  [
+    "memory_recent",
+    { workspace: "ahrena", project: "p-1", limit: 20 },
+    { code: -32602, message: "workspace 'ahrena' not found" },
+    "query_scope_not_found",
+  ],
+  [
+    "memory_briefing",
+    { workspace: "ahrena", project: "p-1", recent_pages_limit: 1 },
+    { code: -32602, message: "project 'p-1' not found in workspace 'ahrena'" },
+    "query_scope_not_found",
+  ],
   [read, target, missing, "page_not_found"],
   [write, create, conflict, "precondition_failed"],
+  ["memory_delete_page", { ...target, expected_page_id: "id" }, conflict, "precondition_failed"],
   [write, { ...target, body: "test", expected_page_id: "id" }, conflict, "precondition_failed"],
   [read, { ...target, workspace: undefined }, missing, undefined],
   [read, { ...target, project: undefined }, missing, undefined],

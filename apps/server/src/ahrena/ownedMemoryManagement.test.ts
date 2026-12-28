@@ -1,0 +1,313 @@
+import { it } from "@effect/vitest";
+import { expect } from "vite-plus/test";
+import * as Effect from "effect/Effect";
+
+import { ProjectId } from "@t3tools/contracts";
+import { manageMemory } from "./ownedMemoryManagement.ts";
+import { ownedMemoryScope } from "./ownedMemoryScope.ts";
+import type { Instance } from "./OwnedMemory.ts";
+
+const projectId = ProjectId.make("project");
+const scope = { kind: "project", projectId } as const;
+const path = "notes/test.md";
+const revision = "12345678-1234-4234-8234-123456789012";
+function fixture(callTool: Instance["callTool"]) {
+  const instance = { instanceId: "fixture", callTool };
+  return {
+    getInstance: Effect.succeedSome(instance),
+    authorize: () => Effect.succeed(true),
+    actor: "fixture",
+  };
+}
+function response(value: unknown) {
+  return Effect.succeed({ content: [{ type: "text", text: JSON.stringify(value) }] });
+}
+it.effect("#776/AC-1 distinguishes empty search from provider failure", () =>
+  Effect.gen(function* () {
+    for (const [result, status] of [
+      [response({ hits: [] }), "hits"],
+      [Effect.fail("unavailable" as const), "unavailable"],
+    ] as const) {
+      const service = fixture(() => result);
+      expect(
+        yield* manageMemory(service, { scope, action: { kind: "search", query: "test" } }),
+      ).toMatchObject({ status });
+    }
+  }),
+);
+it.effect("#776/AC-2 checks permission again before returning retrieved content", () =>
+  Effect.gen(function* () {
+    let active = true;
+    const service = fixture(() => {
+      active = false;
+      return response({ hits: [] });
+    });
+    service.authorize = () => Effect.succeed(active);
+    expect(yield* manageMemory(service, { scope, action: { kind: "pages" } })).toEqual({
+      status: "denied",
+    });
+  }),
+);
+it.effect("#776/AC-3 creates only when absent and deletes only the confirmed revision", () =>
+  Effect.gen(function* () {
+    const calls: unknown[] = [];
+    const service = fixture((name, args) => {
+      calls.push([name, args]);
+      return response({ path, page_id: revision, deleted: true });
+    });
+    for (const action of [
+      { kind: "create", path, body: "new" },
+      { kind: "delete", path, revision, confirmed: true },
+    ] as const) {
+      yield* manageMemory(service, { scope, action });
+    }
+    expect(calls).toMatchObject([
+      ["memory_write_page", { path, create_only: true }],
+      ["memory_delete_page", { path, expected_page_id: revision }],
+    ]);
+  }),
+);
+it.effect("#776/AC-1 only exposes direct links in the resolved scope", () =>
+  Effect.gen(function* () {
+    const service = fixture((_name, args) => {
+      const edge = {
+        workspace: args.workspace,
+        project: args.project,
+        path: "notes/other.md",
+        depth: 1,
+        direction: "link",
+      };
+      return response({
+        path,
+        page_id: revision,
+        related: [edge, { ...edge, project: "elsewhere" }, { ...edge, path: "private/other.md" }],
+      });
+    });
+    expect(yield* manageMemory(service, { scope, action: { kind: "relations", path } })).toEqual({
+      status: "relations",
+      path,
+      edges: [{ path: "notes/other.md", direction: "link" }],
+      truncated: false,
+    });
+  }),
+);
+it.effect("#776/AC-2 rejects unbound identities and private paths before retrieval", () =>
+  Effect.gen(function* () {
+    const service = fixture(() => Effect.die("unexpected access"));
+    for (const target of [
+      { kind: "personal" },
+      { kind: "agent", agentId: "agent" },
+      scope,
+    ] as const) {
+      expect(
+        yield* manageMemory(service, {
+          scope: target,
+          action: { kind: "page", path: "private/page.md" },
+        }),
+      ).toEqual({ status: "denied" });
+    }
+  }),
+);
+it.effect(
+  "#776/AC-3 previews Markdown without writing, binds confirmation to content and handles races",
+  () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const service = fixture((name) => {
+        calls.push(name);
+        return Effect.fail(
+          name === "memory_read_page"
+            ? ("page_not_found" as const)
+            : ("precondition_failed" as const),
+        );
+      });
+      const body = "# Example";
+      const preview = yield* manageMemory(service, { scope, action: { kind: "preview", body } });
+      if (preview.status !== "preview") throw new Error("expected preview");
+      expect(preview.duplicate).toBe(false);
+      const action = { kind: "import", body, confirmed: true, digest: preview.digest } as const;
+      expect(
+        yield* manageMemory(service, { scope, action: { ...action, body: "changed" } }),
+      ).toEqual({ status: "conflict" });
+      expect(yield* manageMemory(service, { scope, action })).toEqual({ status: "duplicate" });
+      expect(calls).toEqual(["memory_read_page", "memory_write_page"]);
+    }),
+);
+it.effect("#776/AC-3 keeps the original author and origin on conditional edits", () =>
+  Effect.gen(function* () {
+    const author = "author-" + "a".repeat(64);
+    const tags = [author, "origin-manual", "editor-" + "b".repeat(64)];
+    const calls: unknown[] = [];
+    const service = fixture((name, args) => {
+      calls.push(args);
+      return name === "memory_read_page"
+        ? response({
+            path,
+            page_id: revision,
+            title: "Test",
+            body: "old",
+            truncated: false,
+            frontmatter: { tags },
+          })
+        : response({ path, page_id: "12345678-1234-4234-8234-123456789013" });
+    });
+    expect(
+      yield* manageMemory(service, {
+        scope,
+        action: { kind: "edit", revision, path, body: "new" },
+      }),
+    ).toMatchObject({ status: "saved" });
+    expect(calls[1]).toMatchObject({
+      expected_page_id: revision,
+      tags: [author, "origin-manual", expect.stringMatching(/^editor-[a-f0-9]{64}$/)],
+    });
+  }),
+);
+
+it.effect("#776/AC-3 keeps proposals isolated and only accepts their exact revision once", () =>
+  Effect.gen(function* () {
+    const writes: unknown[] = [];
+    const service = fixture((name, args) => {
+      writes.push([name, args]);
+      return response({ path, page_id: revision });
+    });
+    const proposal = yield* manageMemory(service, {
+      scope,
+      action: { kind: "propose", path, body: "original" },
+    });
+    if (proposal.status !== "proposed") throw new Error("missing proposal");
+    const action = { kind: "review", revision: proposal.revision, decision: "accept" } as const;
+    expect(
+      yield* manageMemory(service, {
+        scope: { kind: "project", projectId: ProjectId.make("other") },
+        action,
+      }),
+    ).toMatchObject({ status: "missing" });
+    expect(yield* manageMemory(service, { scope, action: { kind: "suggestions" } })).toMatchObject({
+      status: "suggestions",
+      proposals: [{ path, body: "original" }],
+    });
+    expect(writes).toEqual([]);
+    expect(yield* manageMemory({ ...service, actor: "reviewer" }, { scope, action })).toMatchObject(
+      { status: "saved" },
+    );
+    expect(yield* manageMemory(service, { scope, action })).toMatchObject({ status: "missing" });
+    expect(writes).toMatchObject([
+      [
+        "memory_write_page",
+        {
+          path,
+          body: "original",
+          create_only: true,
+          tags: expect.arrayContaining(["origin-proposal"]),
+        },
+      ],
+    ]);
+  }),
+);
+it.effect("#776/AC-1 returns only exact page revisions from project history matches", () =>
+  Effect.gen(function* () {
+    const service = fixture((_name, args) => {
+      expect(args).toMatchObject({ include_superseded: true, global: false, path_prefix: path });
+      const hit = { path, id: revision, title: "test", superseded: true };
+      return response({
+        hits: [
+          hit,
+          { ...hit, path: path + ".md" },
+          { ...hit, workspace: "other", project: "elsewhere" },
+        ],
+      });
+    });
+    expect(
+      yield* manageMemory(service, { scope, action: { kind: "history", path, query: "hello" } }),
+    ).toEqual({
+      status: "history",
+      coverage: "matches",
+      path,
+      versions: [{ revision, title: "test", superseded: true }],
+    });
+  }),
+);
+
+it.effect(
+  "#776/AC-3 keeps failed proposals pending, rejects without writing and expires on replacement",
+  () =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const service = fixture(() => {
+        attempts++;
+        return Effect.fail("precondition_failed" as const);
+      });
+      const proposal = yield* manageMemory(service, {
+        scope,
+        action: { kind: "propose", path, body: "candidate" },
+      });
+      if (proposal.status !== "proposed") throw new Error("missing proposal");
+      const action = { kind: "review", revision: proposal.revision, decision: "accept" } as const;
+      const replacement = fixture(() => Effect.die("unexpected write"));
+      expect(yield* manageMemory(replacement, { scope, action })).toEqual({ status: "missing" });
+      expect(yield* manageMemory(service, { scope, action })).toEqual({ status: "conflict" });
+      expect(
+        yield* manageMemory(service, { scope, action: { ...action, decision: "reject" } }),
+      ).toMatchObject({ status: "rejected" });
+      expect(
+        yield* manageMemory(service, { scope, action: { kind: "suggestions" } }),
+      ).toMatchObject({ proposals: [] });
+      expect(attempts).toBe(1);
+    }),
+);
+
+it.effect("#795/AC-2 scopes manual maintenance and returns only sweep counts", () =>
+  Effect.gen(function* () {
+    const service = fixture((name, args) => {
+      expect(name).toBe("memory_forget_sweep");
+      expect(args).toMatchObject({
+        dry_run: true,
+        project: expect.any(String),
+        workspace: expect.any(String),
+      });
+      return response({
+        dry_run: true,
+        candidates_evaluated: 5,
+        observations_prunable: 3,
+        observations_pruned: 0,
+        hard_deleted: 0,
+        expired: ["private"],
+      });
+    });
+    expect(
+      yield* manageMemory(service, { scope, action: { kind: "maintenance", dryRun: true } }),
+    ).toEqual({
+      status: "maintenance",
+      dryRun: true,
+      candidates: 5,
+      observationsPrunable: 3,
+      observationsPruned: 0,
+      hardDeleted: 0,
+    });
+  }),
+);
+
+it.effect("#780/AC-1 shows a new project as empty without seeding memory", () =>
+  Effect.gen(function* () {
+    const service = fixture((name, args) => {
+      expect(["memory_briefing", "memory_recent"]).toContain(name);
+      expect(args).toMatchObject(ownedMemoryScope(projectId));
+      return Effect.fail("query_scope_not_found");
+    });
+    for (const kind of ["overview", "pages"] as const) {
+      const request = { scope, action: { kind } };
+      expect(yield* manageMemory(service, request)).toEqual(
+        kind === "overview"
+          ? { status: "overview", pages: 0, versions: 0, sessions: 0, observations: 0 }
+          : { status: "hits", hits: [] },
+      );
+      expect(
+        yield* manageMemory(
+          fixture(() => Effect.fail("unavailable")),
+          request,
+        ),
+      ).toMatchObject({ status: "unavailable" });
+    }
+  }),
+);

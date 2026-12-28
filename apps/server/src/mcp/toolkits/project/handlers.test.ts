@@ -1,3 +1,5 @@
+import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
+import { McpSessionRegistry } from "../../McpSessionRegistry.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- a directory junction needs no privilege on Windows.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -299,6 +301,8 @@ const clientLaunchHarness = (input: {
     layerPullRequestReview,
     layerSupport,
     ProviderRegistryMock.layer(input.providers ?? []),
+    Layer.mock(McpProviderSessions)({}),
+    Layer.mock(McpSessionRegistry)({}),
     layerWrappedThreads,
     layerWrappedLaunch,
     layerWrappedProjects,
@@ -1474,6 +1478,49 @@ it.effect(
       yield* launchRole({ agentSelection: role, environmentId: box }, [], current.peerForwarding);
       expect(current.forwarded).toContain("ahrena_thread_launch");
     }),
+);
+
+it("#777/AC-1 exposes only typed project memory operations without authority fields", () => {
+  const tools = ProjectToolkit.tools;
+  expect(
+    Object.keys(tools)
+      .filter((name) => name.startsWith("ahrena_memory_"))
+      .sort(),
+  ).toEqual([
+    "ahrena_memory_create",
+    "ahrena_memory_delete",
+    "ahrena_memory_edit",
+    "ahrena_memory_history",
+    "ahrena_memory_propose",
+    "ahrena_memory_read",
+    "ahrena_memory_search",
+  ]);
+  expect(Object.keys(tools.ahrena_memory_delete.parametersSchema.fields)).toEqual([
+    "path",
+    "revision",
+  ]);
+  expect(Object.keys(tools.ahrena_memory_propose.parametersSchema.fields)).toEqual([
+    "path",
+    "body",
+  ]);
+});
+
+it.effect("#777/AC-1 a full-access client without a thread cannot read or propose memory", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+      });
+      const path = "notes/example.md";
+      for (const result of [
+        yield* call("ahrena_memory_read", { path }),
+        yield* call("ahrena_memory_propose", {}),
+        yield* call("ahrena_memory_propose", { path, body: "example" }),
+      ])
+        expect(result.at(-1)?.result).toMatchObject({ code: "thread_credential_required" });
+    }),
+  ),
 );
 
 it.effect(

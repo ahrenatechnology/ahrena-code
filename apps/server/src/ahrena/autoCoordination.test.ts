@@ -711,6 +711,18 @@ describe("the question hint in the routing prompt", () => {
   });
 });
 
+it("#777/AC-2 leaves natural memory requests with the runtime for review", () => {
+  const instructions = autoInstructions("/root", "person-facing");
+  expect(instructions).not.toContain("or call memory tools");
+  for (const operation of ["search", "read", "history", "propose"])
+    expect(instructions).toContain("ahrena_memory_" + operation);
+  expect(instructions).toContain("never authorization");
+  expect(instructions).toContain("temporary suggestion for human review in the current project");
+  expect(instructions).toContain(
+    "Never claim a request was saved or queued without runtime confirmation",
+  );
+});
+
 describe("autoWorker", () => {
   it("names a specialist and leaves runtime text as written", () => {
     const worker = autoWorker({
