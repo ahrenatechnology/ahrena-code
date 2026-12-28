@@ -1,4 +1,13 @@
 import { EnvironmentId, type ClientSettings, type DesktopBridge } from "@t3tools/contracts";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+  type AnyRoute,
+} from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -127,6 +136,104 @@ describe("SidebarChromeFooter Connections entry", () => {
     if (visible) await entry.toBeVisible();
     else await entry.not.toBeInTheDocument();
   }
+
+  it("#778/AC-1 and AC-2: opens Memory by keyboard and finds a saved page in a compact view", async () => {
+    using _setup = setupConnections({
+      vpn: true,
+      bridge: {
+        getVpnState: vi.fn(),
+        getLocalEnvironmentBootstraps: () => [],
+        getLocalEnvironmentEnabled: () => false,
+      },
+    });
+    await page.viewport(900, 600);
+    const root = createRootRoute({
+      component: () => (
+        <SidebarProvider>
+          <SidebarChromeFooter isElectron={false} />
+          <Outlet />
+        </SidebarProvider>
+      ),
+    });
+    const chat = createRoute({ getParentRoute: () => root, id: "_chat" });
+    const index = createRoute({ getParentRoute: () => chat, path: "/" });
+    // Load the real page when present so the missing entry fails in the browser during #778.
+    const routes = import.meta.glob<{ Route: AnyRoute }>("../../routes/_chat.memory.tsx");
+    const memory = await routes["../../routes/_chat.memory.tsx"]?.();
+    const children: AnyRoute[] = [index];
+    if (memory) {
+      children.push(
+        createRoute({
+          getParentRoute: () => chat,
+          path: "/memory",
+          component: memory.Route.options.component,
+        }),
+      );
+    }
+    const router = createRouter({
+      routeTree: root.addChildren([chat.addChildren(children)]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    // The footer and the page share the same history and outlet.
+    await using screen = await render(<RouterProvider router={router} />, {
+      router: false,
+      locale: "pt-BR",
+    });
+    const connections = screen.getByRole("button", { name: "Conexões" });
+    const entry = screen.getByRole("button", { name: "Memória", exact: true });
+    await expect.element(connections).toBeVisible();
+    connections.element().focus();
+    await userEvent.tab();
+    await expect.element(entry).toBeVisible();
+    await expect.element(entry).toHaveFocus();
+    const previous = connections.element().getBoundingClientRect();
+    const next = entry.element().getBoundingClientRect();
+    expect(next.left).toBeGreaterThanOrEqual(previous.right);
+    expect(next.top).toBeLessThan(previous.bottom);
+    expect(next.bottom).toBeGreaterThan(previous.top);
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(screen.getByRole("heading", { name: "Memória", exact: true }))
+      .toBeVisible();
+    for (const name of [/Visão geral/, /Páginas/, /Grafo/, /Atividade/, /Revisão/]) {
+      await expect.element(screen.getByRole("button", { name }).first()).toBeVisible();
+    }
+    await expect.element(screen.getByRole("combobox", { name: "Projeto" })).toBeVisible();
+    await expect.element(screen.getByText("Saúde da memória")).toBeVisible();
+    await page.viewport(390, 760);
+    const title = "Ensaio orbital";
+    const body = "Validar o painel sintético antes da entrega.";
+    await screen.getByRole("button", { name: /Nova página/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Título" }).fill(title);
+    await dialog.getByRole("textbox", { name: "Conteúdo" }).fill(body);
+    await dialog.getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Páginas", exact: true }).click();
+    const search = screen.getByRole("searchbox", { name: "Buscar na memória" });
+    await search.fill("inexistente-778");
+    await expect.element(screen.getByText("Nenhuma página encontrada")).toBeVisible();
+    await search.fill("orbital");
+    await screen.getByRole("button", { name: /Ensaio orbital/ }).click();
+    await expect.element(dialog.getByText(body)).toBeVisible();
+    await expect.element(dialog.getByText(/Origem/)).toBeVisible();
+    await dialog.getByText("Comparar versões").click();
+    await expect.element(dialog.getByText(/Sem versão anterior/)).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(search).toHaveValue("orbital");
+
+    await screen.getByRole("button", { name: /Ensaio orbital/ }).click();
+    await dialog.getByRole("button", { name: "Editar" }).click();
+    const revision = "Painel sintético validado.";
+    await dialog.getByRole("textbox", { name: "Conteúdo" }).fill(revision);
+    await dialog.getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: /Ensaio orbital/ }).click();
+    await dialog.getByText("Comparar versões").click();
+    await expect.element(dialog.getByText(body)).toBeVisible();
+    await expect.element(dialog.getByText(revision).last()).toBeVisible();
+  });
 
   it("is absent with the default settings, even when the desktop bridge exposes both states", async () => {
     using _setup = setupConnections({ bridge: { getVpnState: vi.fn(), getAwsState: vi.fn() } });
