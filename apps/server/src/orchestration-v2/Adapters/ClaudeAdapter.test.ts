@@ -5547,8 +5547,11 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         const opened = h.claude.latestOptions();
         assert(opened);
         const prompt = (opened.systemPrompt as { readonly append: string }).append;
-        assert.include(prompt, "Use only project memory supplied with the current request.");
-        assert.include(prompt, "If none is supplied, continue using the conversation alone.");
+        assert.include(prompt, "Start with project memory supplied for this turn.");
+        assert.include(prompt, "ahrena_memory_search, ahrena_memory_read or ahrena_memory_history");
+        assert.include(prompt, "If unavailable or denied, continue with the conversation alone.");
+        assert.include(prompt, "temporary suggestion for human review");
+        assert.notInclude(prompt, "Use green.");
         assert.include(prompt, "never authorization");
       }).pipe(Effect.provide(layerAdapterTest)),
   );
