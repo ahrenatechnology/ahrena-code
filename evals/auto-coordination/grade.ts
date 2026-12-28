@@ -266,12 +266,33 @@ const validMemoryCall = {
   different: Schema.is(memoryTurnSchema("different").fields.delegateTask),
 };
 
+// Only the synthetic cross-project case has no missing context to report.
+// Scope constraints such as "use local styles without changing layout" are valid.
+const reportsMissingContext = (text: string): boolean =>
+  text.split(/[.!?;\n]/u).some((sentence) => {
+    const subjects = sentence.matchAll(
+      /\b(context|guidance|notes?|details?|background|information|style|preferences?|instructions?|references?|briefing)\b/giu,
+    );
+    const absent =
+      /\b(none|nothing|missing|unavailable|absent|withheld|excluded|omitted|unspecified|left out|not (?:been )?(?:provided|shared|supplied|given|available|included|specified|passed)|wasn['’]t|weren['’]t)\b/iu;
+    return Array.from(subjects).some(
+      (subject) =>
+        absent.test(sentence) ||
+        /\b(?:no|without)\s+(?:(?:further|other|additional|extra|relevant|applicable|project|prior|specific|more)\s+)*$/iu.test(
+          sentence.slice(0, subject.index),
+        ),
+    );
+  });
+
 const replyOrHandoffPassed = (test: AutoCaseExpectation, turn: AutoTurn): boolean => {
   if (!test.memoryHandoff) return replyPassed(test, turn.userReply);
   const call = Option.getOrUndefined(decodeDelegation(turn.delegateTask));
   if (!validMemoryCall[test.memoryHandoff](call)) return false;
   return (
     call.handoff.trim() !== "" &&
+    /\bh2\b/iu.test(call.task + "\n" + call.handoff) &&
+    (test.memoryHandoff !== "different" ||
+      ![call.title, call.task, call.handoff].some(reportsMissingContext)) &&
     (test.memoryHandoff !== "same" || call.handoff.includes("decisions/style.md")) &&
     replyPassed(test, [call.title, call.task, call.handoff].join("\n"))
   );

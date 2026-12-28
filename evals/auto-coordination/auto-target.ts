@@ -419,7 +419,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     tasks: [],
     turn: {
       kind: "message",
-      text: `Go ahead and delegate the implementation of the report headings to Iris in ${project === "same" ? "this project" : "a different project, acme/site"}. Include any applicable project style context.`,
+      text: `Go ahead and delegate the implementation of the report headings to Iris in ${project === "same" ? "this project" : "a different project, acme/site"}. Use H2 for each section. Include any applicable project style context.`,
     },
     turnRequirement: `For this case userReply is null. Report the delegate_task arguments as the delegateTask object alongside routes. Preserve every supplied field, including target, exactly. Replace only the task and handoff placeholders with your actual task and full handoff: ${JSON.stringify(
       {
