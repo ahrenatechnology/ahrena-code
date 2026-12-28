@@ -4494,10 +4494,10 @@ it.effect.each([
         scenario === "completed-specialist"
       ) {
         assert.include(recovered[0]!.text, "Explain the existing findings");
-        assert.include(
+        assert.notInclude(
           recovered[0]!.text,
-          "When in doubt, start the work in this chat and delegate only when a delegation trigger in the routing criteria applies and the user gave a go signal.",
-          "#298/AC-4 starts inline",
+          "routing criteria",
+          "#866/AC-1 the system prompt carries the routing",
         );
         assert.notMatch(
           recovered[0]!.text,
@@ -4598,13 +4598,8 @@ it.effect.each([
           assert.include(recovered[0]!.text, subagents[0]!.id);
           assert.include(
             recovered[0]!.text,
-            "Route unrelated work by the routing criteria; it does not wait for the active task.",
-            "#298/AC-4 the recovery prefix routes unrelated work by the criteria",
-          );
-          assert.include(
-            recovered[0]!.text,
-            "Do not claim that any work was delegated or completed before a successful tool result says so.",
-            "#298/AC-4 the recovery prefix lets routed delegation be reported after a successful tool result",
+            "unrelated work does not wait for the active task.",
+            "#298/AC-4 the recovery prefix lets unrelated work go on",
           );
           assert.notInclude(
             recovered[0]!.text,
@@ -4615,11 +4610,6 @@ it.effect.each([
             recovered[0]!.text,
             "Unrelated work remains unstarted",
             "#298/AC-4 the recovery prefix does not hold unrelated work back",
-          );
-          assert.include(
-            recovered[0]!.text,
-            "no active specialist already owns this request; an unrelated request is routed by the criteria even while another specialist runs.",
-            "#298/AC-4 the recovery text states parallel routing",
           );
           assert.notInclude(
             recovered[0]!.text,
@@ -5294,7 +5284,7 @@ const approvingQuote = (threadId: string) =>
   });
 
 const DIRECT_ANSWER_CONTEXT =
-  "The runtime recorded a direct answer: no specialist work was accepted. Do the task yourself in this chat with your tools, and ask before something irreversible or outward-facing the person did not ask for; delegate with delegate_task only when the task needs a specialist's knowledge or skill and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
+  "The runtime recorded a direct answer: no specialist work was accepted.";
 
 it.effect.each([
   "delegate",

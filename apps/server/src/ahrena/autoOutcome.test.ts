@@ -2356,7 +2356,9 @@ describe("Auto restricted turn write guard", () => {
       for (const command of ["git push", "echo x > notes.txt", "python3 make.py"]) {
         const reason = await guard("Bash", { command });
         expect(reason, command).toBeTypeOf("string");
-        expect(reason).toContain("Do not try the same effect through the shell or another tool.");
+        expect(reason).toContain(
+          "it may not replace or edit another file, run a command that writes",
+        );
       }
     });
 
@@ -2611,7 +2613,6 @@ describe("Auto restricted turn, html_export", () => {
         expect(AUTO_EXPORT_REFUSAL).toContain("an existing .html page");
         expect(AUTO_EXPORT_REFUSAL).toContain("a new absolute .pdf or .png path");
         expect(AUTO_EXPORT_REFUSAL).toContain("outside any git checkout");
-        expect(AUTO_EXPORT_REFUSAL).toContain("never ask the user to send another message");
       },
     );
 
@@ -3137,16 +3138,14 @@ describe("Auto answer turn with an approved send", () => {
     expect(reason).toContain("together with any decision");
   });
 
-  it("#571/AC-6 keeps the never-ask-to-resend rule in the send refusal", () => {
-    expect(AUTO_SEND_REFUSAL).toContain(
-      "Never ask the user to resend, rephrase or repeat a request",
-    );
-    expect(AUTO_SEND_REFUSAL).toContain("what was not sent and why");
+  it("#866/AC-1 leaves the never-ask-to-resend rule to the prompt, out of the send refusal", () => {
+    expect(AUTO_SEND_REFUSAL).not.toMatch(/resend|rephrase/);
+    expect(AUTO_SEND_REFUSAL).toContain("send it in the turn after they approve it");
   });
 
   it("#571/AC-6 leaves the refusal of every other call as it is", async () => {
     expect(await unapproved()("mcp__github__updateIssue", {})).toBe(AUTO_ANSWER_REFUSAL);
-    expect(AUTO_ANSWER_REFUSAL).toContain("never ask them to resend");
+    expect(AUTO_ANSWER_REFUSAL).not.toMatch(/resend|rephrase/);
   });
 });
 
