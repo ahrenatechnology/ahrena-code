@@ -190,7 +190,7 @@ function GroupEditor(props: { group?: ChatGroup; open: boolean; onClose: () => v
         if (!open) props.onClose();
       }}
     >
-      <DialogPopup>
+      <DialogPopup className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{props.group ? gt`Rename group` : gt`New group`}</DialogTitle>
           <DialogDescription>{gt`Groups organize chats across connected environments. Repositories, accounts and conversation history stay unchanged.`}</DialogDescription>
@@ -217,6 +217,7 @@ function GroupEditor(props: { group?: ChatGroup; open: boolean; onClose: () => v
           <DialogPanel>
             <Input
               aria-label={gt`Group name`}
+              placeholder={gt`Group name`}
               autoFocus
               required
               maxLength={80}
