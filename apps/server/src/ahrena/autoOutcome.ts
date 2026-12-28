@@ -1478,7 +1478,7 @@ export function makeAutoAnswerGuard(
 // Why a call is refused on a consult, blocked or administrative turn of a driver that is offered
 // user files: a file write the shared check refuses, or a shell command that is not read-only.
 export const AUTO_RESTRICTED_WRITE_REFUSAL =
-  "Refused: this turn may read (shell lookups included) and create a new text file for the user in the places its instructions list; it may not replace or edit another file, run a command that writes, or send. If the user asked for it, route it with ahrena_thread_send to the task's specialist or delegate_task, only where those instructions allow it, or create a new file in one of those places.";
+  "Refused: this turn may read (shell lookups included) and create a new text file for the user in the places its instructions list; it may not replace or edit another file, run a command that writes, or send. Do not try the same effect through the shell or another tool. If the user asked for it, route it with ahrena_thread_send to the task's specialist or delegate_task, only where those instructions allow it. Say in one line what was not done and why, then the path forward this turn can take, such as creating a new file in one of those places; never ask the user to send another message for it.";
 
 // The pre-tool guard of a consult, blocked or administrative turn: refuses a refused file write, a
 // non-read-only shell or connector call and a built-in read of a protected place. The rest passes,

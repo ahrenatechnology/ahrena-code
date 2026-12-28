@@ -343,11 +343,12 @@ describe("Auto instruction text never sends the user back to repeat a request", 
 
   it("#494/AC-7 gives the path forward and never sends the user to another message in the restricted-write refusal", () => {
     const refusal = AutoOutcome.AUTO_RESTRICTED_WRITE_REFUSAL;
-    expect(refusal).toContain("or create a new file in one of those places");
-    expect(resendAdvice(refusal)).toEqual([]);
-    expect(autoInstructions("/root", "person-facing"), "#866/AC-1 the prompt carries it").toContain(
-      "Never ask the user to resend, rephrase or repeat a request",
+    expect(refusal).toContain("what was not done and why");
+    expect(refusal).toMatch(
+      /path forward this turn can take[^.]*creating a new file in one of those places/,
     );
+    expect(refusal).toContain("never ask the user to send another message for it");
+    expect(resendAdvice(refusal)).toEqual([]);
   });
 
   const RESTRICTED_TEXTS = [

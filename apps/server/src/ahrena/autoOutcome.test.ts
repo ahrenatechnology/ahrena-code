@@ -2356,9 +2356,7 @@ describe("Auto restricted turn write guard", () => {
       for (const command of ["git push", "echo x > notes.txt", "python3 make.py"]) {
         const reason = await guard("Bash", { command });
         expect(reason, command).toBeTypeOf("string");
-        expect(reason).toContain(
-          "it may not replace or edit another file, run a command that writes",
-        );
+        expect(reason).toContain("Do not try the same effect through the shell or another tool.");
       }
     });
 
