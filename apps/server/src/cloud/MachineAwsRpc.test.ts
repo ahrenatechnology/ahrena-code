@@ -5,6 +5,7 @@ import {
   AuthStandardClientScopes,
   mcpClientScopes,
   MachineAwsConnector,
+  MachineAwsSignInAllStarted,
   MachineAwsSignInEnded,
   MachineAwsSignInStarted,
 } from "@t3tools/contracts";
@@ -24,11 +25,32 @@ import {
 import * as MachineAwsRpc from "./MachineAwsRpc.ts";
 
 const encodeStarted = Schema.encodeUnknownEffect(MachineAwsSignInStarted);
+const encodeAll = Schema.encodeUnknownEffect(MachineAwsSignInAllStarted);
 const encodeEnded = Schema.encodeUnknownEffect(MachineAwsSignInEnded);
 const encodeConnector = Schema.encodeUnknownEffect(MachineAwsConnector);
 const decodeConnector = Schema.decodeUnknownEffect(MachineAwsConnector);
 
 it.layer(NodeServices.layer)("MachineAwsRpc", (it) => {
+  it.effect("#931/AC-3 sign-in-to-all answers renewed when the silent renewal worked", () =>
+    withMachine({ version: "aws-cli/2.22.1", loginOutput: LOGIN_OUTPUT }, (fake, service) =>
+      Effect.gen(function* () {
+        const rpc = MachineAwsRpc.make(service);
+        fake.probeCodes.set("ops-admin", { code: 0, stderr: "" });
+        const renewed = yield* encodeAll(yield* rpc.signInAll({ session: "ops" }));
+        assert.strictEqual(renewed.status, "renewed");
+        assert.strictEqual(renewed.login.deviceCode, null);
+        assert.strictEqual(fake.loginsOf().length, 0);
+
+        fake.probeCodes.set("ops-admin", { code: 255, stderr: "Token has expired" });
+        const started = yield* encodeAll(yield* rpc.signInAll({ session: "ops" }));
+        assert.strictEqual(started.status, "started");
+        assert.strictEqual(started.login.deviceCode?.userCode, "ABCD-EFGH");
+        const refused = yield* Effect.flip(rpc.signInAll({ session: "nope" }));
+        assert.strictEqual(refused.reason, "unknown");
+      }),
+    ),
+  );
+
   it.effect(
     "#549/AC-2 the sign-in RPC answers with only the link, code and expiry, then the wait ends it",
     () =>

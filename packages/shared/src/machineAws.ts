@@ -49,6 +49,8 @@ const AWS_CONFIG_FILE_FAILURES = [
   "key-outside-section",
 ] as const;
 export type AwsConfigFileFailure = (typeof AWS_CONFIG_FILE_FAILURES)[number];
+/** `silent`: the CLI can renew from its cached refresh token; `needs-login`: only a sign-in can. */
+export type AwsRenewal = "silent" | "needs-login";
 export interface AwsSessionView {
   readonly name: string;
   readonly kind: "sso-session" | "legacy";
@@ -60,6 +62,8 @@ export interface AwsSessionView {
   readonly checkedAt: string | null;
   readonly profiles: ReadonlyArray<AwsProfileView>;
   readonly login: AwsSessionLoginView;
+  /** Absent on an older server's answer. */
+  readonly renewal?: AwsRenewal;
 }
 export interface AwsConnectorView {
   readonly state: AwsConnectorState;
@@ -269,6 +273,7 @@ const sanitizeSession = (value: unknown, portals: SessionPortals): AwsSessionVie
   if (name === null || state === null || kind === null) return null;
   const startUrlHost = text(value["startUrlHost"], 253);
   const region = text(value["region"], 64);
+  const renewal = oneOf(value["renewal"], ["silent", "needs-login"] as const);
   if (!portals.has(name)) portals.set(name, { startUrlHost, region });
   return {
     name,
@@ -284,6 +289,7 @@ const sanitizeSession = (value: unknown, portals: SessionPortals): AwsSessionVie
       return kept === null ? [] : [kept];
     }),
     login: sanitizeLogin(value["login"]) ?? IDLE_LOGIN,
+    ...(renewal === null ? {} : { renewal }),
   };
 };
 

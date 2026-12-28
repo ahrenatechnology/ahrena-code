@@ -169,6 +169,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.machineAwsSignInStart]: "cloud",
   [WS_METHODS.machineAwsSignInWait]: "cloud",
   [WS_METHODS.machineAwsSignInCancel]: "cloud",
+  [WS_METHODS.machineAwsSignInAll]: "cloud",
   [WS_METHODS.pullRequestsList]: "pull-requests",
   [WS_METHODS.pullRequestsListStats]: "pull-requests",
   [WS_METHODS.pullRequestsFilterOptions]: "pull-requests",
