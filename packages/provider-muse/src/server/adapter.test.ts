@@ -167,6 +167,21 @@ describe("MuseAdapter", () => {
     }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
   );
 
+  it.effect("#794/AC-1 gives Muse the selected agent's instructions beside the user text", () =>
+    Effect.gen(function* () {
+      const role = "## Active Ahrena role: apollo\nYou are the backend executor.";
+      const fake = yield* makeMuse();
+      const { harness, thread } = yield* openMuse(fake);
+      assert.isTrue(harness.session.carriesFrameworkInstructions);
+      yield* thread.startTurn("Build the plan.", { frameworkInstructions: role });
+      const { params } = yield* fake.takeCall("turn/start");
+      const [instructions, ...rest] = params.input as ReadonlyArray<{ readonly text?: string }>;
+      assert.isTrue(instructions?.text?.startsWith(`${role}\n\n`));
+      assert.notInclude(JSON.stringify(rest), "Active Ahrena role");
+      assert.strictEqual(params.displayText, "Build the plan.");
+    }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
+  );
+
   it.effect("selects the runtime mode's permission profile on native start and resume", () =>
     Effect.gen(function* () {
       for (const [runtimeMode, profile, approvalMode] of [

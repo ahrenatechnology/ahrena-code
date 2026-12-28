@@ -15,6 +15,7 @@ import {
   EnvironmentId,
   DEFAULT_FRAMEWORK_AGENT,
   ATHENA_FRAMEWORK_AGENT,
+  FRAMEWORK_REVISION,
   MessageId,
   NodeId,
   EventId,
@@ -479,6 +480,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly backgroundTasksEndWithProcess?: boolean;
     /** Defaults to true; false stands for an adapter, such as Antigravity or Codex, that cannot enforce the answer guard. */
     readonly enforcesAutoAnswerGuard?: boolean;
+    readonly carriesFrameworkInstructions?: boolean;
     readonly canResumeAfterRestart?: boolean;
     readonly runtimeIdleTimeoutMs?: number;
     readonly hangSessionScopeClose?: boolean;
@@ -614,6 +616,9 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.enforcesAutoAnswerGuard === false
             ? {}
             : { enforcesAutoAnswerGuard: true as const }),
+          ...(options.carriesFrameworkInstructions === true
+            ? { carriesFrameworkInstructions: true as const }
+            : {}),
           ...(options.canResumeAfterRestart === undefined
             ? {}
             : { canResumeAfterRestart: options.canResumeAfterRestart }),
@@ -750,6 +755,7 @@ function layerTest(input: {
   readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly enforcesAutoAnswerGuard?: boolean;
+  readonly carriesFrameworkInstructions?: boolean;
   readonly canResumeAfterRestart?: boolean;
   readonly runtimeIdleTimeoutMs?: number;
   readonly hangSessionScopeClose?: boolean;
@@ -828,6 +834,9 @@ function layerTest(input: {
       ...(input.enforcesAutoAnswerGuard === undefined
         ? {}
         : { enforcesAutoAnswerGuard: input.enforcesAutoAnswerGuard }),
+      ...(input.carriesFrameworkInstructions === undefined
+        ? {}
+        : { carriesFrameworkInstructions: input.carriesFrameworkInstructions }),
       ...(input.canResumeAfterRestart === undefined
         ? {}
         : { canResumeAfterRestart: input.canResumeAfterRestart }),
@@ -5794,5 +5803,101 @@ it.effect("#485/AC-3 an event that fails to ingest closes the stream as event_in
     const mapped = makeProviderFailure({ cause: failure });
     assert.equal(mapped.code, "event_ingest_failed");
     assert.notInclude(mapped.message, "ingest-secret");
+  }),
+);
+
+/** A sentence only Apollo's pinned source carries, so the role is its own instructions. */
+const APOLLO_BODY = "You are the backend executor. You take one backend plan and write it yourself";
+
+it.effect.each([
+  { name: "#794/AC-1 an adapter without its own channel gets it in the turn text", native: false },
+  { name: "#794/AC-1 an adapter with its own channel gets it beside the text", native: true },
+])("hands the selected agent's canonical instructions to the adapter: $name", ({ native }) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make(`framework-role-${native}`);
+      const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+      yield* eventSink.write({
+        events: [
+          {
+            ...created,
+            payload: {
+              ...created.payload,
+              agentSelection: {
+                id: "ahrena-engineering-backend:apollo",
+                revision: FRAMEWORK_REVISION,
+              },
+            },
+          },
+        ],
+      });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      yield* runtime.startTurn({
+        appThread: yield* projections.getThread(threadId),
+        threadId,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+        rootNodeId: idAllocator.derive.rootNode({ runId }),
+        providerThread: makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+          nativeThreadId: `native-${threadId}`,
+        }),
+        message: {
+          createdBy: "user",
+          creationSource: "web",
+          messageId: MessageId.make(`framework-role-${native}-message`),
+          text: "Build the plan.",
+          attachments: [],
+        },
+        modelSelection,
+        runtimePolicy,
+      });
+      const handed = (yield* Ref.get(started))[0]!;
+      assert.include(handed.frameworkInstructions ?? "", "## Active Ahrena role: apollo");
+      assert.include(handed.frameworkInstructions ?? "", FRAMEWORK_REVISION);
+      assert.include(handed.frameworkInstructions ?? "", APOLLO_BODY);
+      if (native) assert.strictEqual(handed.message.text, "Build the plan.");
+      else {
+        assert.include(handed.message.text, APOLLO_BODY);
+        assert.include(handed.message.text, "User request:\nBuild the plan.");
+      }
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          started,
+          driver: ProviderDriverKind.make("opencode"),
+          carriesFrameworkInstructions: native,
+        }).pipe(
+          Layer.provideMerge(
+            ServerConfig.layerTest("/workspace", { prefix: "framework-role-" }).pipe(
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
+        ),
+      ),
+    );
   }),
 );

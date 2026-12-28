@@ -68,6 +68,7 @@ import { normalizeAntigravitySessionUpdate } from "../../provider/acp/Antigravit
 import { ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE } from "../../provider/antigravityAuthSupport.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import { frameworkTurnText } from "../../ahrena/frameworkRuntime.ts";
 import * as EventSink from "../EventSink.ts";
 import * as EventStore from "../EventStore.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
@@ -1068,6 +1069,25 @@ describe("AntigravityAdapter profile MCP wait", () => {
 });
 
 describe("AntigravityAdapter session open", () => {
+  it.effect("#794/AC-1 hands agy the selected agent's instructions in its prompt", () =>
+    Effect.gen(function* () {
+      const role = "## Active Ahrena role: apollo\nYou are the backend executor.";
+      const sent: Array<string> = [];
+      const agy = yield* openAgyHarness({
+        runtime: {
+          onPrompt: (req) =>
+            Effect.sync(() => {
+              for (const block of req.prompt) if (block.type === "text") sent.push(block.text);
+              return END_TURN;
+            }),
+        },
+      });
+      assert.isUndefined(agy.harness.session.carriesFrameworkInstructions);
+      yield* agy.thread.turn(frameworkTurnText("antigravity", role, "Build the plan."));
+      assert.include(sent.join("\n"), `${role}\n\nUser request:\nBuild the plan.`);
+    }).pipe(Effect.provide(layerSession)),
+  );
+
   it.effect("keeps an opened session open for 30 minutes of idle", () =>
     Effect.gen(function* () {
       const agy = yield* openAgyHarness();

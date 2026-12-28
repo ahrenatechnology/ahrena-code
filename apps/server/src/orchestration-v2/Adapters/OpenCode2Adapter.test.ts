@@ -2995,6 +2995,34 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
+  it.effect(
+    "#794/AC-1 gives OpenCode 2 the selected agent's instructions as session instructions",
+    () =>
+      Effect.gen(function* () {
+        const role = "## Active Ahrena role: apollo\nYou are the backend executor.";
+        const prompts: Array<unknown> = [];
+        const { thread, session } = yield* openResumed(
+          [
+            ...promptSeq(),
+            execOk(),
+            ...req("session.instructions.entry.put", {
+              sessionID: SESSION,
+              key: "ahrena-code",
+              value: `${role}\n\n${buildRuntimeInstructions({ harness: "OpenCode", model: bigPickle.model })}`,
+            }),
+            ...promptSeq(),
+            execOk(),
+          ],
+          { onPrompt: (i) => prompts.push(i) },
+        );
+        assert.isTrue(session.carriesFrameworkInstructions);
+        yield* (yield* thread.startTurn("hi")).awaitTerminal();
+        const turn = yield* thread.startTurn("Build the plan.", { frameworkInstructions: role });
+        assert.equal((yield* turn.awaitTerminal()).status, "completed");
+        assert.notInclude(JSON.stringify(prompts[1]), "Active Ahrena role");
+      }),
+  );
+
   it.effect("keeps a thread's own MCP servers and skill switches in step with settings", () =>
     Effect.gen(function* () {
       const mcp = yield* McpProviderSessions.McpProviderSessions;

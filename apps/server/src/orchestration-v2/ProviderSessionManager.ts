@@ -3581,7 +3581,7 @@ export const layerWithOptions = (
                       : input.message.text;
                     const text = frameworkTurnText(
                       runtime.driver,
-                      instructions,
+                      runtime.carriesFrameworkInstructions === true ? undefined : instructions,
                       request,
                       decisionNote,
                     );

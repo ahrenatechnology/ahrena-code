@@ -97,6 +97,25 @@ mechanism exists (condition 2) is the reviewer's judgment, made from the provide
 The rule covers capabilities Ahrena gives agents. It does not ask Ahrena to wrap every feature of a
 provider's own product, nor to show identical options where providers expose different native ones.
 
+The selected agent's canonical instructions follow condition 2. The session manager resolves them
+once per turn (`frameworkInstructions` in `apps/server/src/ahrena/frameworkRuntime.ts`) and hands
+them to the adapter. Claude Code, Codex, OpenCode (system prompt on v1, session instructions entry
+on v2) and Muse (a separate instruction input item) carry them in their own instruction channel,
+which an adapter declares with `carriesFrameworkInstructions`. Every other adapter receives them
+bound to the turn text, because its protocol has no instruction channel that can change per turn.
+That is condition 3, and the evidence for each is:
+
+- **ACP agents** (the registry, Grok among them, and Kiro and fx): ACP's `session/prompt` carries
+  only content blocks, with no system or developer field.
+- **Antigravity**: its only system-prompt hook is `_meta.antigravity.systemPrompt.append` on
+  `session/new`. It is fixed for the session, so it cannot follow a role that changes within a
+  thread.
+- **Cursor**: the SDK's run takes one message and no system context (`acceptsSystemContext: false`).
+- **Pi**: system prompt text reaches Pi only through the `before_agent_start` hook of the extension
+  loaded when the process starts, and its `prompt` RPC carries only the message.
+
+A slash command is never bound, so that the provider still expands it.
+
 ## Process, setup, and security boundaries
 
 - **Health checks must stay passive.** Background status and model probes must never open a session

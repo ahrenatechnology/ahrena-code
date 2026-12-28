@@ -2152,6 +2152,9 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                   {
                     type: "text",
                     text:
+                      (turnInput.frameworkInstructions
+                        ? `${turnInput.frameworkInstructions}\n\n`
+                        : "") +
                       buildRuntimeInstructions({
                         agentFeedback: hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
                         harness: "Muse Code",
@@ -2248,6 +2251,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
         providerSession: session,
         events: Stream.fromQueue(events),
         backgroundTasksEndWithProcess: true,
+        carriesFrameworkInstructions: true,
         // A running workflow or a held Muse turn keeps the host: idle release must wait.
         hasPendingBackgroundWork: Effect.sync(
           () => observedChildren.size > 0 || wake !== undefined,

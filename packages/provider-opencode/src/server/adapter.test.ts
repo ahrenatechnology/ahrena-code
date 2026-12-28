@@ -2574,6 +2574,25 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
     }),
   );
 
+  it.effect("#794/AC-1 gives OpenCode the selected agent's instructions in its system prompt", () =>
+    Effect.gen(function* () {
+      const role = "## Active Ahrena role: apollo\nYou are the backend executor.";
+      const prompts: Array<{ system?: string; parts?: ReadonlyArray<{ text?: string }> }> = [];
+      const { thread, session } = yield* openHarness({
+        suffix: "framework-role",
+        session: {
+          promptAsync: async (i: (typeof prompts)[number]) => (prompts.push(i), ok(true)),
+        },
+      });
+      yield* (yield* thread.startTurn("Build the plan.", { frameworkInstructions: role })).steer(
+        "also cover README",
+      );
+      assert.isTrue(session.carriesFrameworkInstructions);
+      for (const prompt of prompts) assert.include(prompt.system ?? "", role);
+      assert.notInclude(JSON.stringify(prompts[0]?.parts), "Active Ahrena role");
+    }),
+  );
+
   it.effect("keeps a newly admitted prompt alive across stale idle and delayed busy evidence", () =>
     Effect.gen(function* () {
       const [p, pStart, sp, spStart, stopStart, stCalled, steerStCalled, abortCalled] = Array.from(
