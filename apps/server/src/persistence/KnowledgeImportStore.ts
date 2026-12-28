@@ -210,9 +210,27 @@ export const make = Effect.gen(function* () {
     sql.withTransaction,
     Effect.mapError(failure),
   );
+  // Only the service can supply additional grants after checking live session permissions.
+  const reviewQueue = (project: string, origin: string, grantIds?: readonly string[]) => sql`
+ WITH allowed AS (
+   SELECT origin,generation FROM knowledge_import_active_grants
+   WHERE project=${project} AND ${grantIds === undefined ? sql`origin=${origin}` : grantIds.length ? sql.in("grant_id", grantIds) : sql`0`}
+ ), candidates AS (
+   SELECT e.* FROM knowledge_import_evidence e JOIN allowed USING(origin,generation)
+   WHERE e.project=${project} AND NOT EXISTS (
+     SELECT 1 FROM knowledge_import_evidence n WHERE n.project=e.project AND n.origin=e.origin
+       AND n.generation=e.generation AND n.reference=e.reference AND n.id>e.id
+   )
+ ), review_queue AS (
+   SELECT p.* FROM candidates p WHERE p.origin=${origin}
+   AND NOT EXISTS (SELECT 1 FROM candidates c WHERE c.fingerprint=p.fingerprint AND c.id<p.id)
+   AND NOT EXISTS (SELECT 1 FROM knowledge_import_current d JOIN allowed USING(origin,generation)
+     WHERE d.project=p.project AND d.fingerprint=p.fingerprint)
+ )`;
   const pending = Effect.fn("KnowledgeImportStore.pending")(function* (
     scope: ImportScope,
     after = 0,
+    grantIds?: readonly string[],
   ) {
     const { project, origin } = yield* keys(scope);
     return yield* sql<
@@ -221,15 +239,15 @@ export const make = Effect.gen(function* () {
         readonly generation: number;
         readonly startCursor: number;
       }
-    >`SELECT p.id,p.generation,p.reference,p.fingerprint,p.exact_fingerprint AS exactFingerprint,p.category,p.relation,p.author,p.occurred_at AS occurredAt,b.cursor AS startCursor
- FROM knowledge_import_review_queue p JOIN knowledge_import_events b
+    >`${reviewQueue(project, origin, grantIds)} SELECT p.id,p.generation,p.reference,p.fingerprint,p.exact_fingerprint AS exactFingerprint,p.category,p.relation,p.author,p.occurred_at AS occurredAt,b.cursor AS startCursor
+ FROM review_queue p JOIN knowledge_import_events b
  ON b.project=p.project AND b.origin=p.origin AND b.revision=p.revision-1 AND b.generation=p.generation
  WHERE p.project=${project} AND p.origin=${origin} AND p.id>${after}
 
  ORDER BY id LIMIT 100`;
   }, Effect.mapError(failure));
   const decide = Effect.fn("KnowledgeImportStore.decide")(
-    function* (scope: ImportScope, id: number, review: Review) {
+    function* (scope: ImportScope, id: number, review: Review, grantIds?: readonly string[]) {
       const { project, origin } = yield* keys(scope);
       const edit = review.action === "accept" ? review.edit : undefined;
       if (
@@ -239,8 +257,8 @@ export const make = Effect.gen(function* () {
       )
         return yield* invalid;
       const rows =
-        yield* sql`INSERT INTO knowledge_import_decisions(evidence_id,project,fingerprint,actor,action,edit,recorded_at)
- SELECT id,project,fingerprint,${review.actor},${review.action},${edit ?? null},${yield* Clock.currentTimeMillis} FROM knowledge_import_review_queue
+        yield* sql`${reviewQueue(project, origin, grantIds)} INSERT INTO knowledge_import_decisions(evidence_id,project,fingerprint,actor,action,edit,recorded_at)
+ SELECT id,project,fingerprint,${review.actor},${review.action},${edit ?? null},${yield* Clock.currentTimeMillis} FROM review_queue
  WHERE project=${project} AND origin=${origin} AND id=${id}
  AND ${review.action === "accept" ? sql`exact_fingerprint=${review.exactFingerprint}` : sql`1`}
 

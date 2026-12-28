@@ -1,3 +1,5 @@
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { runMigrations } from "./Migrations.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -93,14 +95,15 @@ it.effect(
     Effect.gen(function* () {
       const store = yield* make;
       const second = { ...scope, source: "adr" as const };
+      const grants: string[] = [];
       for (const key of [scope, second]) {
-        yield* store.advance(key, 0, grant);
+        grants.push((yield* store.advance(key, 0, grant)).grantId);
         yield* store.advance(key, 1, { ...batch, items: [evidence, evidence] });
       }
       const [item] = yield* store.pending(scope);
       assert.isDefined(item);
       assert.equal(item.relation, "conflict");
-      assert.lengthOf(yield* store.pending(second), 0);
+      assert.lengthOf(yield* store.pending(second, 0, grants), 0);
       assert.lengthOf(yield* store.pending(scope), 1);
       for (const key of [
         { ...scope, projectId: "other" },
@@ -115,7 +118,7 @@ it.effect(
           store.decide(scope, item.id, { action: "reject", actor: review.actor }),
         ),
       );
-      assert.lengthOf(yield* store.pending(second), 0);
+      assert.lengthOf(yield* store.pending(second, 0, grants), 0);
       yield* store.advance(scope, 2, {
         ...batch,
         cursor: 15,
@@ -138,7 +141,7 @@ it.effect(
       const active = yield* store.progress(scope);
       assert.isDefined(active);
       yield* store.revoke(scope, active.grantId);
-      assert.lengthOf(yield* store.pending(second), 1);
+      assert.lengthOf(yield* store.pending(second, 0, grants), 1);
       assert.deepStrictEqual(yield* store.history(scope, audit[0]?.sequence), audit.slice(1));
       assert.lengthOf(yield* store.pending(scope), 0);
       const sql = yield* SqlClient.SqlClient;
@@ -286,4 +289,53 @@ it.effect("#786/AC-5 binds revocation to one grant across equal generations", ()
     assert.equal(revoked.status, "revoked");
     assert.deepStrictEqual(yield* store.revoke(scope, original.grantId), revoked);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("#786/AC-4 ACC-8 isolates review and pagination across grants on upgrade from 170", () =>
+  Effect.gen(function* () {
+    yield* runMigrations({ toMigrationInclusive: 170 });
+    const store = yield* make;
+    const restricted = { ...scope, source: "codex" as const };
+    const hidden = yield* store.advance(restricted, 0, grant);
+    const visible = yield* store.advance(scope, 0, grant);
+    const both = [hidden.grantId, visible.grantId];
+    const items = Array.from({ length: 100 }, (_, i) => ({
+      ...evidence,
+      reference: i.toString(16).padStart(64, "0"),
+      fingerprint: i.toString(16).padStart(64, "0"),
+    }));
+    for (const key of [restricted, scope]) {
+      yield* store.advance(key, 1, { ...batch, items });
+      yield* store.advance(key, 2, { ...batch, cursor: 13 });
+    }
+    yield* runMigrations();
+    assert.deepStrictEqual(yield* runMigrations(), []);
+    const page = yield* store.pending(scope);
+    assert.lengthOf(page, 100);
+    const [first, second] = page;
+    assert.isDefined(first);
+    assert.isDefined(second);
+    assert.lengthOf(yield* store.pending(scope, first.id), 100);
+    assert.lengthOf(yield* store.pending(scope, 0, both), 0);
+    assert.lengthOf(yield* store.pending(scope, 0, [hidden.grantId]), 0);
+    const [earlier, next] = yield* store.pending(restricted);
+    assert.isDefined(earlier);
+    assert.isDefined(next);
+    const reject = { action: "reject", actor: review.actor } as const;
+    yield* store.decide(restricted, earlier.id, reject);
+    yield* store.decide(restricted, next.id, review);
+    assert.deepStrictEqual(yield* store.pending(scope), page);
+    assert.equal(yield* Effect.flip(store.decide(scope, first.id, review, both)), "stale");
+    assert.equal(yield* Effect.flip(store.decide(scope, second.id, reject, both)), "stale");
+    yield* store.decide(scope, first.id, review, [visible.grantId]);
+    yield* store.decide(scope, second.id, reject);
+    yield* store.revoke(restricted, hidden.grantId);
+    assert.deepStrictEqual(
+      yield* store.pending(scope, 0, both),
+      yield* store.pending(scope, second.id),
+    );
+    yield* store.advance(restricted, 4, grant);
+    yield* store.advance(restricted, 5, batch);
+    assert.lengthOf(yield* store.pending(restricted, 0, both), 0);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

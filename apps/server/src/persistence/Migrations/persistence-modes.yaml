@@ -23,7 +23,7 @@ tables:
     mode: append-only
     history: none
     refusal: trigger
-    projection: knowledge_import_review_queue
+    projection: KnowledgeImportStore.pending
     rebuild_test: ../KnowledgeImportStore.test.ts
     indexes:
       primary: review one proposal by id
