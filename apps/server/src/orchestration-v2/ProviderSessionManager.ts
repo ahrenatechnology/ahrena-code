@@ -773,6 +773,13 @@ export const layerWithOptions = (
             Effect.map((records) =>
               records.messages.some((message) => message.delegatedCompletion != null),
             ),
+            Effect.tapError((cause) =>
+              Effect.logWarning("orchestration-v2.wake-detection-failed", {
+                threadId: input.threadId,
+                messageId: input.message.messageId,
+                cause,
+              }),
+            ),
             Effect.orElseSucceed(() => false),
           );
       });

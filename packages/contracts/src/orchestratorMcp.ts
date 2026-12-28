@@ -204,10 +204,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
   // Some providers send the whole target object as JSON text.
   target: Schema.optional(
-    Schema.Union([OrchestratorMcpTarget, Schema.fromJsonString(OrchestratorMcpTarget)]).annotate({
-      description:
-        "Omit for heavy work (builds, tests, reviews): the runtime places it on the user's default execution machine. Set this machine's `environmentId` only when the work needs it: its browser, a desktop app, files outside the repository, or uncommitted changes.",
-    }),
+    Schema.Union([OrchestratorMcpTarget, Schema.fromJsonString(OrchestratorMcpTarget)]),
   ),
   // Optional on the wire so a call without one reaches the server's own refusal.
   title: Schema.optional(OrchestratorMcpChildTitle),

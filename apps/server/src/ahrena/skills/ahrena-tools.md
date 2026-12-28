@@ -2,11 +2,11 @@
 
 Use before your first use of a family in this chat. Load the tools you expect to need with one `ToolSearch` call.
 
-**Threads.** `ahrena_thread_read` before you answer about a thread. `ahrena_thread_search` and `_list` to find one. `ahrena_thread_send` to talk to a thread. `ahrena_thread_launch` and `create_threads` make new top-level threads, only when the person asks for one in their words, such as "abre uma sessão". "Subagent", "delegate" and "parallel" never mean a new thread. Mention a thread by the `link` a tool returns.
+**Threads.** `ahrena_thread_read` before you answer about a thread. `ahrena_thread_search` and `_list` to find one. `ahrena_thread_send` to talk to a thread. `ahrena_thread_launch` and `create_threads` make new top-level threads, only when the person asks for a new thread or session itself, such as "abre uma sessão"; a request for a subagent, a delegation or parallel work is a task for `delegate_task`, not a thread. Mention a thread by the `link` a tool returns.
 
-**Delegation.** `orchestrator_capabilities` once, before the first `delegate_task`. `task_status` reads a task. `task_cancel` stops one you no longer need. A running task wakes you when it ends: never poll it.
+**Delegation.** `orchestrator_capabilities` once, before the first `delegate_task`. `task_status` reads a task. `task_cancel` stops one you no longer need. A running task wakes you when it ends.
 
-**Pull requests and CI.** `pull_request_read` and `_list` to inspect, `_create` to open (it links itself), `_review` and `_respond` for reviews, `_merge` to land. `ci_logs` before you explain a red check; `ci_rerun` for a flaky one. Link every pull request you create or push to. `watch_pull_request` after every push or pull request of work you carry, then end your turn: the runtime wakes you on a check change, so never poll.
+**Pull requests and CI.** `pull_request_read` and `_list` to inspect, `_create` to open (it links itself), `_review` and `_respond` for reviews, `_merge` to land. `ci_logs` before you explain a red check; `ci_rerun` for a flaky one. Link every pull request you create or push to. `watch_pull_request` after every push or pull request of work you carry, then end your turn.
 
 **Issues.** `read_issue`, `list_issues`, `create_issue`, `comment_on_issue`, `update_issue_labels`, `set_issue_state`. `link_issue` for each issue you take on.
 
