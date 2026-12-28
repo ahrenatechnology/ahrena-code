@@ -431,8 +431,19 @@ function failure(action: Action, error: unknown): Effect.Effect<OwnedMemoryResul
   switch (error) {
     case "denied":
       return Effect.succeed({ status: "denied" });
-    case "page_not_found":
     case "query_scope_not_found":
+      // ai-memory creates the project scope on the first write.
+      if (action.kind === "overview")
+        return Effect.succeed({
+          status: "overview",
+          pages: 0,
+          versions: 0,
+          sessions: 0,
+          observations: 0,
+        });
+      if (action.kind === "pages") return Effect.succeed({ status: "hits", hits: [] });
+      return Effect.succeed({ status: "missing" });
+    case "page_not_found":
       return Effect.succeed({ status: "missing" });
     case "conflict":
       return Effect.succeed({ status: "conflict" });

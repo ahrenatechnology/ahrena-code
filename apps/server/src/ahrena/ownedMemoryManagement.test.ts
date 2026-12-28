@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 
 import { ProjectId } from "@t3tools/contracts";
 import { manageMemory } from "./ownedMemoryManagement.ts";
+import { ownedMemoryScope } from "./ownedMemoryScope.ts";
 import type { Instance } from "./OwnedMemory.ts";
 
 const projectId = ProjectId.make("project");
@@ -284,5 +285,29 @@ it.effect("#795/AC-2 scopes manual maintenance and returns only sweep counts", (
       observationsPruned: 0,
       hardDeleted: 0,
     });
+  }),
+);
+
+it.effect("#780/AC-1 shows a new project as empty without seeding memory", () =>
+  Effect.gen(function* () {
+    const service = fixture((name, args) => {
+      expect(["memory_briefing", "memory_recent"]).toContain(name);
+      expect(args).toMatchObject(ownedMemoryScope(projectId));
+      return Effect.fail("query_scope_not_found");
+    });
+    for (const kind of ["overview", "pages"] as const) {
+      const request = { scope, action: { kind } };
+      expect(yield* manageMemory(service, request)).toEqual(
+        kind === "overview"
+          ? { status: "overview", pages: 0, versions: 0, sessions: 0, observations: 0 }
+          : { status: "hits", hits: [] },
+      );
+      expect(
+        yield* manageMemory(
+          fixture(() => Effect.fail("unavailable")),
+          request,
+        ),
+      ).toMatchObject({ status: "unavailable" });
+    }
   }),
 );
