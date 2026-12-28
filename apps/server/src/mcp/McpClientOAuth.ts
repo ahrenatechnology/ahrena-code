@@ -259,8 +259,6 @@ function discoveryFrom(
     // Like the token endpoint, wherever the issuer's verified metadata puts it: registration
     // sends no secret, and any secret it issues is the issuer's own.
     registrationEndpoint: endpoint(authServer?.registration_endpoint),
-    // The challenge's scope is what this resource needs now (MCP authorization, scope
-    // selection); the full list may hold scopes the issuer won't grant this client.
     scopes:
       challengedScopes.length > 0
         ? challengedScopes
@@ -414,11 +412,15 @@ const make = Effect.gen(function* () {
     const resource = parseCredentialDestination(url);
     if (resource === undefined) return null;
     const resourcePath = resource.pathname === "/" ? "" : resource.pathname;
-    const challenge = yield* challengeOf(resource);
-    const protectedResource =
+    // The challenge is asked for only when no well-known document answers, so a status check
+    // adds no request to the server's own endpoint.
+    const wellKnown =
       (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource${resourcePath}`)) ??
-      (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource`)) ??
-      (challenge.resourceMetadata === undefined
+      (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource`));
+    const challenge = wellKnown === undefined ? yield* challengeOf(resource) : undefined;
+    const protectedResource =
+      wellKnown ??
+      (challenge?.resourceMetadata === undefined
         ? undefined
         : yield* metadata(challenge.resourceMetadata));
     // A resource document naming another resource describes some other server (RFC 9728 §3.3).
@@ -440,7 +442,12 @@ const make = Effect.gen(function* () {
       (issuerPath === ""
         ? undefined
         : yield* metadata(`${issuer.origin}${issuerPath}/.well-known/openid-configuration`));
-    const value = discoveryFrom(issuer.toString(), protectedResource, authServer, challenge.scopes);
+    const value = discoveryFrom(
+      issuer.toString(),
+      protectedResource,
+      authServer,
+      challenge?.scopes ?? [],
+    );
     discovered.set(url, { at: now, value });
     return value;
   });
@@ -566,6 +573,11 @@ const make = Effect.gen(function* () {
     if (!tokenEndpointTrusted(server, discovery.issuer, discovery.tokenEndpoint)) {
       return yield* refuseTrust(server);
     }
+    // The challenge's scope is what this resource needs now (MCP authorization, scope selection);
+    // a listed set may hold scopes the issuer won't grant. With none listed, nothing to narrow.
+    const resource = discovery.scopes.length > 0 ? parseCredentialDestination(url) : undefined;
+    const challenged = resource === undefined ? [] : (yield* challengeOf(resource)).scopes;
+    const scopes = challenged.length > 0 ? challenged : discovery.scopes;
     // Nothing listens here: the user pastes back the address the browser was sent to.
     const port = yield* random.intBetween(20_000, 60_000);
     const redirectUri = `http://127.0.0.1:${port}/callback`;
@@ -576,12 +588,7 @@ const make = Effect.gen(function* () {
       if (!configuredIssuerAllowed(server, discovery.issuer)) return yield* refuseTrust(server);
       client = { clientId: registered, issuedClientSecret: undefined };
     } else if (discovery.registrationEndpoint !== undefined) {
-      client = yield* register(
-        server,
-        discovery.registrationEndpoint,
-        redirectUri,
-        discovery.scopes,
-      );
+      client = yield* register(server, discovery.registrationEndpoint, redirectUri, scopes);
     } else {
       return yield* fail(
         server,
@@ -602,7 +609,7 @@ const make = Effect.gen(function* () {
     params.set("code_challenge", challenge);
     params.set("code_challenge_method", "S256");
     params.set("resource", url);
-    if (discovery.scopes.length > 0) params.set("scope", discovery.scopes.join(" "));
+    if (scopes.length > 0) params.set("scope", scopes.join(" "));
     // Google issues a refresh token only when asked for offline access.
     if (authorization.hostname.endsWith("google.com")) {
       params.set("access_type", "offline");
