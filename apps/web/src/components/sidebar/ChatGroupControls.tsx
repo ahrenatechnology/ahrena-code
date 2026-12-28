@@ -26,7 +26,15 @@ import {
 } from "../../sidebarChatGroups";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Dialog, DialogPopup, DialogTitle, DialogDescription, DialogFooter } from "../ui/dialog";
+import {
+  Dialog,
+  DialogPopup,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogPanel,
+  DialogFooter,
+} from "../ui/dialog";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuRadioGroup, MenuRadioItem } from "../ui/menu";
 import { cn, randomUUID } from "../../lib/utils";
 
@@ -182,10 +190,13 @@ function GroupEditor(props: { group?: ChatGroup; open: boolean; onClose: () => v
         if (!open) props.onClose();
       }}
     >
-      <DialogPopup>
-        <DialogTitle>{props.group ? gt`Rename group` : gt`New group`}</DialogTitle>
-        <DialogDescription>{gt`Groups organize chats across connected environments. Repositories, accounts and conversation history stay unchanged.`}</DialogDescription>
+      <DialogPopup className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{props.group ? gt`Rename group` : gt`New group`}</DialogTitle>
+          <DialogDescription>{gt`Groups organize chats across connected environments. Repositories, accounts and conversation history stay unchanged.`}</DialogDescription>
+        </DialogHeader>
         <form
+          className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             const value = name.trim();
@@ -203,16 +214,17 @@ function GroupEditor(props: { group?: ChatGroup; open: boolean; onClose: () => v
             })).then(props.onClose);
           }}
         >
-          <div className="my-4">
+          <DialogPanel>
             <Input
               aria-label={gt`Group name`}
+              placeholder={gt`Group name`}
               autoFocus
               required
               maxLength={80}
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
-          </div>
+          </DialogPanel>
           <DialogFooter>
             <Button variant="outline" type="button" onClick={props.onClose}>{gt`Cancel`}</Button>
             <Button type="submit" disabled={!name.trim()}>{gt`Save`}</Button>
