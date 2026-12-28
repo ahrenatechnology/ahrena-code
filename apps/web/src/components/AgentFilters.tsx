@@ -11,6 +11,44 @@ import { Button } from "./ui/button";
 import { Popover, PopoverTrigger, PopoverPopup } from "./ui/popover";
 import { Checkbox } from "./ui/checkbox";
 
+/** The on-screen name of an agent type or specialty; product and language names stay as given. */
+export function agentFacetLabel(
+  gt: ReturnType<typeof useGT>,
+  id: string,
+  fallback: string,
+): string {
+  switch (id) {
+    case "coordinator":
+      return gt`Coordinator`;
+    case "executor":
+      return gt`Executor`;
+    case "reviewer":
+      return gt`Reviewer`;
+    case "code-review":
+      return gt`Code review`;
+    case "data":
+      return gt`Data`;
+    case "database":
+      return gt`Database`;
+    case "product":
+      return gt`Product`;
+    case "delivery":
+      return gt`Delivery`;
+    case "engineering":
+      return gt`Engineering`;
+    case "quality":
+      return gt`Quality`;
+    case "security":
+      return gt`Security`;
+    case "documents":
+      return gt`Documents`;
+    case "llm-systems":
+      return gt`LLM systems`;
+    default:
+      return fallback;
+  }
+}
+
 export function AgentFilters({
   value,
   onChange,
@@ -22,36 +60,6 @@ export function AgentFilters({
 }) {
   const gt = useGT();
   const options = agentFilterOptions(FRAMEWORK_AGENTS);
-  const facetLabel = (id: string, fallback: string) => {
-    switch (id) {
-      case "coordinator":
-        return gt`Coordinator`;
-      case "executor":
-        return gt`Executor`;
-      case "reviewer":
-        return gt`Reviewer`;
-      case "code-review":
-        return gt`Code review`;
-      case "data":
-        return gt`Data`;
-      case "database":
-        return gt`Database`;
-      case "product":
-        return gt`Product`;
-      case "delivery":
-        return gt`Delivery`;
-      case "engineering":
-        return gt`Engineering`;
-      case "quality":
-        return gt`Quality`;
-      case "security":
-        return gt`Security`;
-      case "documents":
-        return gt`Documents`;
-      default:
-        return fallback;
-    }
-  };
   const dimensions = [
     { key: "typeIds", label: gt`Type`, options: options.types },
     { key: "specialtyIds", label: gt`Specialty`, options: options.specialties },
@@ -68,7 +76,7 @@ export function AgentFilters({
         const optionLabel = (option: AgentFacet) =>
           dimension.key === "agentIds"
             ? option.label[0]!.toUpperCase() + option.label.slice(1)
-            : facetLabel(option.id, option.label);
+            : agentFacetLabel(gt, option.id, option.label);
         const current = value[dimension.key];
         return (
           <Popover key={dimension.key}>
