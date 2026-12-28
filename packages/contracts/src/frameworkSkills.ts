@@ -1,4 +1,5 @@
 import type { AgentFacet } from "./agentCatalog.ts";
+import { FRAMEWORK_AGENTS } from "./frameworkAgents.ts";
 
 const PLUGIN_SKILLS = [
   {
@@ -192,16 +193,240 @@ const PLUGIN_SKILLS = [
   },
 ] as const;
 
+type FrameworkAgentId = (typeof FRAMEWORK_AGENTS)[number]["id"];
+
+export interface SkillLoad<T> {
+  readonly always: ReadonlyArray<T>;
+  readonly byWork: ReadonlyArray<T>;
+}
+
+// Skills each agent loads at its start ("Before you start") or only when the work calls for
+// them, as its definition at FRAMEWORK_REVISION names them; catalog order.
+export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>> = {
+  "ahrena-engineering-backend:apollo": {
+    always: [
+      "ahrena-engineering-backend:building-backend-inside-out",
+      "ahrena-engineering-backend:driving-with-tdd",
+      "ahrena-engineering-backend:specifying-with-bdd",
+      "ahrena-engineering-fundamentals:querying-the-code-graph",
+      "ahrena-engineering-fundamentals:reading-the-component-map",
+    ],
+    byWork: [
+      "ahrena-engineering-go:debugging-go",
+      "ahrena-engineering-go:reviewing-go",
+      "ahrena-engineering-go:writing-go",
+      "ahrena-engineering-python:debugging-python",
+      "ahrena-engineering-python:reviewing-python",
+      "ahrena-engineering-python:writing-python",
+      "ahrena-engineering-rust:debugging-rust",
+      "ahrena-engineering-rust:reviewing-rust",
+      "ahrena-engineering-rust:writing-rust",
+      "ahrena-engineering-terraform:debugging-terraform",
+      "ahrena-engineering-terraform:reviewing-terraform",
+      "ahrena-engineering-terraform:writing-terraform",
+      "ahrena-engineering-typescript:debugging-typescript",
+      "ahrena-engineering-typescript:reviewing-typescript",
+      "ahrena-engineering-typescript:writing-typescript",
+    ],
+  },
+  "ahrena-engineering-code-review:argos": {
+    always: [
+      "ahrena-engineering-quality:detecting-contract-breaks",
+      "ahrena-engineering-quality:landing-approved-changes",
+      "ahrena-engineering-quality:publishing-review-verdicts",
+      "ahrena-engineering-quality:reviewing-diffs",
+      "ahrena-engineering-quality:reviewing-prompts",
+      "ahrena-foundation:reviewing-artifacts",
+    ],
+    byWork: [],
+  },
+  "ahrena-engineering-data:clio": {
+    always: [
+      "ahrena-engineering-data:building-data-contract-first",
+      "ahrena-engineering-data:modeling-data-contracts",
+      "ahrena-engineering-data:testing-data",
+      "ahrena-engineering-fundamentals:querying-the-code-graph",
+      "ahrena-engineering-fundamentals:reading-the-component-map",
+    ],
+    byWork: [
+      "ahrena-engineering-go:reviewing-go",
+      "ahrena-engineering-go:writing-go",
+      "ahrena-engineering-python:reviewing-python",
+      "ahrena-engineering-python:writing-python",
+      "ahrena-engineering-rust:reviewing-rust",
+      "ahrena-engineering-rust:writing-rust",
+      "ahrena-engineering-terraform:reviewing-terraform",
+      "ahrena-engineering-terraform:writing-terraform",
+      "ahrena-engineering-typescript:reviewing-typescript",
+      "ahrena-engineering-typescript:writing-typescript",
+    ],
+  },
+  "ahrena-engineering-data:mnemosyne": {
+    always: [
+      "ahrena-engineering-fundamentals:querying-the-code-graph",
+      "ahrena-engineering-fundamentals:reading-the-component-map",
+    ],
+    byWork: [
+      "ahrena-engineering-go:reviewing-go",
+      "ahrena-engineering-go:writing-go",
+      "ahrena-engineering-python:reviewing-python",
+      "ahrena-engineering-python:writing-python",
+      "ahrena-engineering-rust:reviewing-rust",
+      "ahrena-engineering-rust:writing-rust",
+      "ahrena-engineering-terraform:reviewing-terraform",
+      "ahrena-engineering-terraform:writing-terraform",
+      "ahrena-engineering-typescript:reviewing-typescript",
+      "ahrena-engineering-typescript:writing-typescript",
+    ],
+  },
+  "ahrena-engineering-database:chronos": {
+    always: [
+      "ahrena-contributing:writing-decision-records",
+      "ahrena-engineering-database:designing-persistence",
+      "ahrena-engineering-database:diagnosing-database",
+      "ahrena-engineering-database:reviewing-persistence",
+      "ahrena-engineering-fundamentals:reading-the-component-map",
+    ],
+    byWork: [
+      "ahrena-engineering-go:reviewing-go",
+      "ahrena-engineering-go:writing-go",
+      "ahrena-engineering-python:reviewing-python",
+      "ahrena-engineering-python:writing-python",
+      "ahrena-engineering-rust:reviewing-rust",
+      "ahrena-engineering-rust:writing-rust",
+      "ahrena-engineering-terraform:reviewing-terraform",
+      "ahrena-engineering-terraform:writing-terraform",
+      "ahrena-engineering-typescript:reviewing-typescript",
+      "ahrena-engineering-typescript:writing-typescript",
+    ],
+  },
+  "ahrena-engineering-delivery:themis": {
+    always: [
+      "ahrena-contributing:opening-issues",
+      "ahrena-engineering-delivery:closing-the-round",
+      "ahrena-engineering-delivery:opening-the-round",
+      "ahrena-engineering-delivery:renewing-a-coordinator",
+    ],
+    byWork: [],
+  },
+  "ahrena-engineering-development:athena": {
+    always: [
+      "ahrena-contributing:opening-issues",
+      "ahrena-contributing:planning-changes",
+      "ahrena-contributing:stacking-pull-requests",
+      "ahrena-engineering-delivery:dispatching-sessions",
+      "ahrena-engineering-delivery:renewing-a-coordinator",
+      "ahrena-engineering-development:orchestrating-development",
+      "ahrena-engineering-development:routing-concern",
+      "ahrena-engineering-fundamentals:querying-the-code-graph",
+      "ahrena-engineering-fundamentals:reading-the-component-map",
+      "ahrena-engineering-quality:landing-approved-changes",
+    ],
+    byWork: [],
+  },
+  "ahrena-engineering-devops:helios": {
+    always: [],
+    byWork: [
+      "ahrena-engineering-aws:designing-on-aws",
+      "ahrena-engineering-aws:diagnosing-aws-deployments",
+      "ahrena-engineering-aws:reviewing-aws",
+      "ahrena-engineering-azure:designing-on-azure",
+      "ahrena-engineering-azure:diagnosing-azure-deployments",
+      "ahrena-engineering-azure:reviewing-azure",
+      "ahrena-engineering-devops:debugging-pipelines",
+      "ahrena-engineering-devops:planning-deployments",
+      "ahrena-engineering-devops:reviewing-pipelines",
+      "ahrena-engineering-devops:writing-pipelines",
+      "ahrena-engineering-gcp:designing-on-gcp",
+      "ahrena-engineering-gcp:diagnosing-gcp-deployments",
+      "ahrena-engineering-gcp:reviewing-gcp",
+      "ahrena-engineering-terraform:debugging-terraform",
+      "ahrena-engineering-terraform:reviewing-terraform",
+      "ahrena-engineering-terraform:writing-terraform",
+    ],
+  },
+  "ahrena-engineering-frontend:daedalus": {
+    always: [
+      "ahrena-engineering-frontend:designing-wireframes",
+      "ahrena-engineering-frontend:testing-frontend",
+      "ahrena-engineering-fundamentals:reading-the-component-map",
+    ],
+    byWork: [],
+  },
+  "ahrena-engineering-frontend:iris": {
+    always: [
+      "ahrena-engineering-frontend:building-frontend-outside-in",
+      "ahrena-engineering-frontend:testing-frontend",
+      "ahrena-engineering-fundamentals:querying-the-code-graph",
+      "ahrena-engineering-fundamentals:reading-the-component-map",
+    ],
+    byWork: [
+      "ahrena-engineering-go:reviewing-go",
+      "ahrena-engineering-go:writing-go",
+      "ahrena-engineering-python:reviewing-python",
+      "ahrena-engineering-python:writing-python",
+      "ahrena-engineering-rust:reviewing-rust",
+      "ahrena-engineering-rust:writing-rust",
+      "ahrena-engineering-terraform:reviewing-terraform",
+      "ahrena-engineering-terraform:writing-terraform",
+      "ahrena-engineering-typescript:reviewing-typescript",
+      "ahrena-engineering-typescript:writing-typescript",
+    ],
+  },
+  "ahrena-engineering-quality:erodos": {
+    always: ["ahrena-engineering-quality:applying-fixes"],
+    byWork: [
+      "ahrena-engineering-go:writing-go",
+      "ahrena-engineering-python:writing-python",
+      "ahrena-engineering-rust:writing-rust",
+      "ahrena-engineering-terraform:writing-terraform",
+      "ahrena-engineering-typescript:writing-typescript",
+    ],
+  },
+  "ahrena-engineering-security:janus": {
+    always: [
+      "ahrena-engineering-fundamentals:reading-the-component-map",
+      "ahrena-engineering-security:reviewing-access",
+      "ahrena-engineering-security:reviewing-model-use",
+      "ahrena-engineering-security:reviewing-secrets",
+      "ahrena-engineering-security:reviewing-sensitive-data",
+      "ahrena-engineering-security:reviewing-supply-chain",
+      "ahrena-engineering-security:reviewing-untrusted-input",
+    ],
+    byWork: [],
+  },
+  "ahrena-foundation:claudionor": {
+    always: [
+      "ahrena-foundation:creating-artifacts",
+      "ahrena-foundation:reviewing-artifacts",
+      "ahrena-foundation:writing-hooks",
+      "ahrena-foundation:writing-system-prompts",
+    ],
+    byWork: [],
+  },
+};
+
+const loadersOf = (id: string): SkillLoad<FrameworkAgentId> => ({
+  always: FRAMEWORK_AGENTS.filter((agent) =>
+    FRAMEWORK_AGENT_SKILLS[agent.id].always.includes(id),
+  ).map((agent) => agent.id),
+  byWork: FRAMEWORK_AGENTS.filter((agent) =>
+    FRAMEWORK_AGENT_SKILLS[agent.id].byWork.includes(id),
+  ).map((agent) => agent.id),
+});
+
 export const FRAMEWORK_SKILLS: ReadonlyArray<{
   readonly id: string;
   readonly name: string;
   readonly source: string;
   readonly specialty: AgentFacet;
+  readonly loadedBy: SkillLoad<FrameworkAgentId>;
 }> = PLUGIN_SKILLS.flatMap(({ plugin, directory, specialty, skills }) =>
   skills.map((name) => ({
     id: `${plugin}:${name}`,
     name,
     source: `${directory}/skills/${name}/SKILL.md`,
     specialty,
+    loadedBy: loadersOf(`${plugin}:${name}`),
   })),
 );
