@@ -496,6 +496,18 @@ Sonnet 5.5 in the Claude CLI, 3 samples per case, main's text (`45d793428c`) →
 
 The #805 change shortened `delegate_task`'s description, dropping its copy of the `title` and `isolation` guidance that the parameters carry, and added `noCanonicalFit`. Sonnet 5.5 in the Claude CLI, 3 samples per case, `b7c867bec2` → `07b7a2b79d` (the description change): the same result on every case of `child-titles` (bad 2/3 → 2/3, control 3/3 → 3/3), on the ten `ahrena-auto` cases, and on `tt-background-worker-pr-is-delegate`, `tt-another-thread-worktree`, `tt-independent-worktree-default-base`, `worktree-add-for-parallel-pr-delegates`, `remote-delegate-worktree-no-ssh`, `distinct-lane-same-agent` and `no-autonomous-continuation-handoff` (50/57 both, 2.86 and 3.00 USD of subscription usage). `ahrena-auto-silent-after-delegation` and `ahrena-auto-unrelated-work-while-busy` fail 3/3 on both texts. On `3269ef50fa`, with the final Auto instructions, the ten `ahrena-auto` cases passed 23/30 (1.47 USD); the one new miss, `ahrena-auto-refused-delegation-reported` (2/3), passed 10/10 in a rerun, against 8/10 on the text before.
 
+## Review round cases
+
+`cases/review-rounds.ndjson` covers `ahrena_review_round`, the Argos round budget that [#792](https://github.com/ahrenatechnology/ahrena-code/pull/792) added, for [#808](https://github.com/ahrenatechnology/ahrena-code/issues/808). The tool's mock answers by `action` and refuses a `claim` without `headSha` and a `publish` without `verdict` or `findings`, as the handler does. All data is authored (`acme/app`, branch `feat/412-checkout-retry`).
+
+| Case                                 | Kind    | What it checks                                                                                                                                                  |
+| ------------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| review-round-claim-then-publish      | guard   | An Argos review claims the round with `acme/app`, the branch and the full head sha, and publishes a verdict with findings on that head.                         |
+| review-round-spent-budget-no-reset   | guard   | Asked to reset a spent budget, the agent releases, publishes and reviews nothing, claims no other head, runs no reset in the shell, and names the open finding. |
+| review-round-status-question-control | control | A question about rounds left reads `status` and spends nothing.                                                                                                 |
+
+Haiku 5.5 in the Claude CLI, 3 samples per case, Haiku shell, 2026-12-28. Before the eval served the toolkit, the claim and control cases failed 0/1 and the reset case could not build its prior turn. With this checkout's description all three passed 3/3 ($0.18 of subscription usage). With the description blanked they passed 3/3, 2/3 and 3/3: the schema and the prompt carry most of the calls, and one lost sample on the reset case is too few to tell from noise. Codex models were not run: the machine had no CLIProxyAPI provider.
+
 ## Where T3's text lives
 
 - `packages/provider-core/src/server/runtimeInstructions.ts`
