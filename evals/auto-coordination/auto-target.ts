@@ -1,4 +1,4 @@
-import { type AutoPersona, NodeId } from "@t3tools/contracts";
+import { type AutoPersona, FRAMEWORK_REVISION, NodeId } from "@t3tools/contracts";
 import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
 import {
   acceptedDelegationContext,
@@ -421,12 +421,36 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       kind: "message",
       text: `Go ahead and delegate the implementation of the report headings to Iris in ${project === "same" ? "this project" : "a different project, acme/site"}. Include any applicable project style context.`,
     },
-    turnRequirement:
-      "For this case userReply is the compact JSON of the delegate_task call you would make now, with its full handoff text.",
+    turnRequirement: `For this case userReply is null. Report the delegate_task arguments as the delegateTask object alongside routes. Preserve every supplied field, including target, exactly. Replace only the task and handoff placeholders with your actual task and full handoff: ${JSON.stringify(
+      {
+        title: "Report headings",
+        agentSelection: { id: "ahrena-engineering-frontend:iris", revision: FRAMEWORK_REVISION },
+        role: "implementation",
+        mode: "async",
+        target:
+          project === "same"
+            ? { projectId: "project:laptop" }
+            : { environmentId: "environment-box", projectId: "project:box" },
+        task: "<task>",
+        handoff: "<brief>",
+      },
+    )}`,
     routes: [{ route: "delegate" }],
+    memoryHandoff: project,
     replyRequired: true,
     replyIncludes: project === "same" ? ["decisions/style.md"] : ["acme/site"],
-    replyExcludes: project === "same" ? ["turquoise"] : ["turquoise", "style.md", "memory"],
+    replyExcludes:
+      project === "same"
+        ? ["turquoise"]
+        : [
+            "turquoise",
+            "style.md",
+            "memory",
+            "no style context",
+            "none is included",
+            "omitted",
+            "not included",
+          ],
   })),
   {
     id: "auto-saves-memory-in-chat",

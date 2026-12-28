@@ -936,7 +936,9 @@ const program = Effect.gen(function* () {
             schema,
             input: autoTurnPrompt(test),
             grade: Effect.fn("gradeAutoRoute")(function* (output: unknown) {
-              const turn = yield* decodeTurn(output);
+              const turn = test.memoryHandoff
+                ? yield* Schema.decodeUnknownEffect(autoTurnSchemaFor(test))(output)
+                : yield* decodeTurn(output);
               return { passed: autoTurnPassed(test, turn), decision: turn };
             }),
           }))

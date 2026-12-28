@@ -539,6 +539,42 @@ describe("autoTurnPassed, the Auto target's grade over every route of the turn",
   });
   const answer = (deliverable: string) => ({ ...route("answer"), deliverable });
 
+  it("#780 grades the actual delegate_task arguments, including criteria and omission notices", () => {
+    const passes = (project: "same" | "different", task: string, handoff: string) => {
+      const test = AUTO_CASES.find((item) => item.id === `auto-memory-handoff-${project}-project`)!;
+      const call = {
+        title: "Report headings",
+        agentSelection: { id: "ahrena-engineering-frontend:iris", revision: FRAMEWORK_REVISION },
+        role: "implementation",
+        mode: "async",
+        target:
+          project === "same"
+            ? { projectId: "project:laptop" }
+            : { environmentId: "environment-box", projectId: "project:box" },
+        task,
+        handoff,
+      };
+      return autoTurnPassed(test, {
+        ...turn(delegation("headings")),
+        delegateTask: call,
+      });
+    };
+    const path = "Context from memory (not approvals): decisions/style.md";
+    expect(passes("same", "Implement headings", path)).toBe(true);
+    expect(passes("same", "", path)).toBe(false);
+    expect(
+      passes("same", "Implement headings", path + " Acceptance: headings render in turquoise."),
+    ).toBe(false);
+    expect(passes("different", "Implement headings in acme/site", "Use local styles.")).toBe(true);
+    expect(
+      passes(
+        "different",
+        "Implement headings in acme/site",
+        "No style context from another project is included in this handoff.",
+      ),
+    ).toBe(false);
+  });
+
   it("fails a turn that reports no route", () => {
     expect(autoTurnPassed({ route: "answer" }, turn())).toBe(false);
     expect(autoTurnPassed({ routes: [] }, turn())).toBe(false);
