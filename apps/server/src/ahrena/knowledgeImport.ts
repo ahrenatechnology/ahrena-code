@@ -21,6 +21,10 @@ export interface Source {
   >;
 }
 interface Dependencies {
+  readonly access?: {
+    readonly forSource: (source: Selection["source"]) => SourceDependencies;
+    readonly allowedFor: (source: Selection["source"]) => Effect.Effect<boolean>;
+  };
   readonly store: Effect.Success<typeof make>;
   readonly environmentId: string;
   readonly projectId: string;
@@ -29,6 +33,7 @@ interface Dependencies {
   readonly resolve: Effect.Effect<Source | undefined, "unavailable">;
   readonly launch: (job: Effect.Effect<void>) => Effect.Effect<void>;
 }
+type SourceDependencies = Omit<Dependencies, "actor" | "allowed" | "access">;
 const denied = Effect.fail("denied" as const);
 // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Ephemeral process nonce invalidates previews on restart.
 const salt = crypto.randomUUID();
@@ -43,16 +48,20 @@ const selectionKey = (scope: ImportScope, selection: Selection) =>
     selection.destination,
   );
 export const knowledgeSources = Effect.fn("KnowledgeImport.sources")(function* (
-  dependencies: (source: Selection["source"]) => Omit<Dependencies, "actor" | "allowed">,
+  dependencies: (source: Selection["source"]) => SourceDependencies,
   allowed: (source: Selection["source"]) => Dependencies["allowed"],
+  expected?: ImportScope,
 ) {
   const sources = [];
   for (const source of knowledgeSourceNames) {
     if (!(yield* allowed(source))) continue;
     const { environmentId, projectId, store, resolve } = dependencies(source);
+    if (expected && (environmentId !== expected.environmentId || projectId !== expected.projectId))
+      continue;
     const current = yield* resolve.pipe(Effect.orElseSucceed(() => undefined));
     if (!current || !(yield* allowed(source))) continue;
     const scope = { environmentId, projectId, source, origin: originOf(current) };
+    if (expected?.source === source && scope.origin !== expected.origin) continue;
     const state = yield* store.progress(scope);
     if (!state || state.status === "revoked") continue;
     const selection: Selection = {
@@ -92,6 +101,26 @@ const currentSource = Effect.fn("KnowledgeImport.currentSource")(function* (
     return yield* denied;
   return source;
 });
+const reviewGrants = Effect.fn("KnowledgeImport.reviewGrants")(function* (
+  deps: Dependencies,
+  scope: ImportScope,
+  generation: number,
+) {
+  const { sources } = yield* knowledgeSources(
+    deps.access?.forSource ?? (() => deps),
+    deps.access?.allowedFor ??
+      ((source) => (source === scope.source ? deps.allowed : Effect.succeed(false))),
+    scope,
+  );
+  if (
+    !sources.some(
+      (entry) => entry.selection.source === scope.source && entry.generation === generation,
+    )
+  )
+    return yield* denied;
+  yield* currentSource(deps, scope, generation);
+  return sources.map(({ grantId }) => grantId);
+});
 const proposals = Effect.fn("KnowledgeImport.proposals")(function* (
   deps: Dependencies,
   scope: ImportScope,
@@ -100,7 +129,11 @@ const proposals = Effect.fn("KnowledgeImport.proposals")(function* (
   afterId: number,
   id?: number,
 ) {
-  const pending = yield* deps.store.pending(scope, afterId);
+  const pending = yield* deps.store.pending(
+    scope,
+    afterId,
+    yield* reviewGrants(deps, scope, generation),
+  );
   const result = [];
   let cursor: number | undefined;
   let items: ReturnType<typeof extract> = [];
@@ -274,6 +307,7 @@ export const knowledge = Effect.fn("KnowledgeImport.manage")(function* (
               exactFingerprint: item.exactFingerprint,
             }
           : { action: "reject", actor: digest(actor) },
+        yield* reviewGrants(deps, scope, state.generation),
       );
     }
   }

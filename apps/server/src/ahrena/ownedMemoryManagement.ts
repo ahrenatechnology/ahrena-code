@@ -495,10 +495,11 @@ export const manageMemory = Effect.fn("OwnedMemory.manage")(function* (
       ? knowledgeSources((target) => factory(projectId, target), allowedFor).pipe(
           Effect.flatMap(validate),
         )
-      : action.kind === "knowledge" && service.knowledge
+      : action.kind === "knowledge" && factory
         ? knowledge(
             {
-              ...service.knowledge(projectId, action.selection.source),
+              ...factory(projectId, action.selection.source),
+              access: { forSource: (target) => factory(projectId, target), allowedFor },
               actor: service.actor,
               allowed,
             },

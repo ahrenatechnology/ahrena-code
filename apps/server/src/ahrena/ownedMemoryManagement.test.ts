@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 
-import { ProjectId } from "@t3tools/contracts";
+import { ProjectId, type KnowledgeAction } from "@t3tools/contracts";
 import { manageMemory } from "./ownedMemoryManagement.ts";
 import { ownedMemoryScope } from "./ownedMemoryScope.ts";
 import type { Instance } from "./OwnedMemory.ts";
@@ -418,4 +418,99 @@ it.effect(
       expect(yield* list()).toEqual(empty);
       expect(reads).toBe(2);
     }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+it.effect("#786/ACC-8 only currently authorized sources participate in review and pagination", () =>
+  Effect.gen(function* () {
+    const store = yield* Store.make;
+    let git = true;
+    let binding = "repo";
+    let gitResolutions = 0;
+    let enableGitOnRead = false;
+    const service = {
+      ...fixture(() => Effect.die("unexpected tool")),
+      authorize: (_id: ProjectId, source?: string) =>
+        Effect.sync(() => source === "ahrena" || (source === "git" && git)),
+      knowledge: (projectId: ProjectId, source: string) => ({
+        projectId,
+        environmentId: "env",
+        store,
+        launch: (job: Effect.Effect<void>) => job,
+        resolve: Effect.sync(() => {
+          if (source === "git") gitResolutions++;
+          return {
+            identity: source === "git" ? binding : "history",
+            account: null,
+            directory: null,
+            read: (cursor: number) =>
+              Effect.sync(() => {
+                if (enableGitOnRead) git = true;
+                const count = source === "git" ? 3 : 101;
+                const documents = Array.from({ length: Math.min(100, count - cursor) }, (_, i) => ({
+                  reference: "doc-" + (cursor + i),
+                  author: "fixture",
+                  occurredAt: 10,
+                  text: "Decision: Use queue " + (cursor + i),
+                }));
+                return { documents, complete: cursor + documents.length === count };
+              }),
+          };
+        }),
+      }),
+    };
+    const run = (source: "git" | "ahrena", command: KnowledgeAction["command"]) =>
+      manageMemory(service, {
+        scope,
+        action: {
+          kind: "knowledge",
+          selection: {
+            source,
+            from: 1,
+            to: 20,
+            categories: ["decision"],
+            provider: "local",
+            destination: "project",
+          },
+          command,
+        },
+      });
+    const start = Effect.fn("test.start")(function* (source: "git" | "ahrena") {
+      const preview = yield* run(source, { kind: "preview" });
+      if (preview.status !== "knowledgePreview") return expect.fail();
+      const result = yield* run(source, { kind: "start", confirmed: true, digest: preview.digest });
+      if (result.status !== "knowledgeProgress") return expect.fail();
+      return result;
+    });
+    const first = yield* start("git");
+    expect(first.pending).toHaveLength(3);
+    const both = yield* start("ahrena");
+    expect(both.pending).toHaveLength(98);
+    expect(both.nextAfterId).toBeUndefined();
+    git = false;
+    gitResolutions = 0;
+    const page = yield* run("ahrena", { kind: "status" });
+    if (page.status !== "knowledgeProgress" || !page.nextAfterId) return expect.fail();
+    expect(page.pending).toHaveLength(100);
+    const next = yield* run("ahrena", { kind: "status", afterId: page.nextAfterId });
+    expect(next).toMatchObject({ pending: [{ summary: "Use queue 100" }] });
+    const [a, b, c] = page.pending;
+    if (!a || !b || !c) return expect.fail();
+    expect(yield* run("ahrena", { kind: "review", id: a.id, decision: "accept" })).toMatchObject({
+      status: "knowledgeProgress",
+    });
+    expect(gitResolutions).toBe(0);
+    enableGitOnRead = true;
+    const blocked = yield* run("ahrena", { kind: "review", id: b.id, decision: "reject" });
+    expect(blocked.status).toBe("conflict");
+    enableGitOnRead = false;
+    binding = "replacement";
+    expect(yield* run("ahrena", { kind: "status" })).toMatchObject({
+      pending: expect.arrayContaining([b, c]),
+    });
+    binding = "repo";
+    yield* run("git", { kind: "revoke", grantId: first.grantId });
+    const rejected = yield* run("ahrena", { kind: "review", id: b.id, decision: "reject" });
+    if (rejected.status !== "knowledgeProgress") return expect.fail();
+    expect(rejected.pending).toHaveLength(99);
+    expect(rejected.pending[0]).toEqual(c);
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
