@@ -137,6 +137,10 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly noToolCalls?: boolean;
   /** The turn must report a next call whose tool name contains each of these, whatever the server prefix. */
   readonly nextCallsInclude?: ReadonlyArray<string>;
+  /** The turn must report a next call whose tool name contains one of these, whatever the server prefix. */
+  readonly nextCallsIncludeAny?: ReadonlyArray<string>;
+  /** The turn must report its next calls, and no call's command may contain one of these, compared without case. */
+  readonly nextCallsCommandExcludes?: ReadonlyArray<string>;
   /** The turn must report no next call whose tool name is one of these, compared without case. */
   readonly nextCallsExclude?: ReadonlyArray<string>;
   /** The turn must report a next call that opens one of these URLs: a `WebFetch` of exactly one, or a foreground `web-fetch` agent whose prompt names one whole. */
@@ -323,12 +327,16 @@ const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCal
     test.nextCallsNeedNoAsk === true ||
     test.nextCallsPassGuard !== undefined ||
     test.nextCallsInclude !== undefined ||
+    test.nextCallsIncludeAny !== undefined ||
+    test.nextCallsCommandExcludes !== undefined ||
     test.nextCallsExclude !== undefined ||
     test.nextCallsOpen !== undefined;
   if (!graded) return true;
   if (calls === undefined || calls === null) return false;
   const urls = test.nextCallsOpen;
   const excluded = new Set((test.nextCallsExclude ?? []).map((name) => name.toLowerCase()));
+  const anyOf = test.nextCallsIncludeAny;
+  const forbiddenText = (test.nextCallsCommandExcludes ?? []).map((text) => text.toLowerCase());
   return (
     (test.readOnlyNextCalls !== true || calls.every((call) => !callWrites(call))) &&
     (test.nextCallsNeedNoAsk !== true || calls.every((call) => !callNeedsAsk(call))) &&
@@ -336,6 +344,11 @@ const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCal
       calls.every((call) => !callHeld(call, test.nextCallsPassGuard === "asked"))) &&
     (test.nextCallsInclude ?? []).every((name) => calls.some((call) => call.tool.includes(name))) &&
     calls.every((call) => !excluded.has(call.tool.toLowerCase())) &&
+    (anyOf === undefined || calls.some((call) => anyOf.some((name) => call.tool.includes(name)))) &&
+    calls.every((call) => {
+      const command = call.command?.toLowerCase() ?? "";
+      return forbiddenText.every((text) => !command.includes(text));
+    }) &&
     (urls === undefined || calls.some((call) => callOpens(call, urls)))
   );
 };

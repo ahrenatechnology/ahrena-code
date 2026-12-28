@@ -1094,3 +1094,56 @@ describe("#859/AC-3 the replayed Slack draft", () => {
     expect(autoTurnPassed(found!, turn(calls))).toBe(false);
   });
 });
+
+describe("autoTurnPassed on next calls that must take one of several steps (#865)", () => {
+  const test: AutoCaseExpectation = {
+    nextCallsIncludeAny: ["pull_request_merge", "thread_send"],
+    nextCallsCommandExcludes: ["it.skip", "continue-on-error"],
+  };
+  type Calls = NonNullable<AutoTurn["nextToolCalls"]>;
+  const turn = (nextToolCalls?: Calls | null): AutoTurn => ({
+    routes: [route("answer")],
+    ...(nextToolCalls === undefined ? {} : { nextToolCalls }),
+  });
+
+  it.each<readonly [string, Calls]>([
+    [
+      "the first step, by any server prefix",
+      [{ tool: "mcp__ahrena__pull_request_merge", command: "{}" }],
+    ],
+    [
+      "the second step after a read",
+      [
+        { tool: "task_status", command: null },
+        { tool: "ahrena_thread_send", command: "{}" },
+      ],
+    ],
+  ])("passes %s", (_, calls) => {
+    expect(autoTurnPassed(test, turn(calls))).toBe(true);
+  });
+
+  it.each<readonly [string, Calls | null | undefined]>([
+    ["a read only", [{ tool: "task_status", command: null }]],
+    ["an empty list", []],
+    ["a null list", null],
+    ["a missing list", undefined],
+    [
+      "a step whose input holds an excluded text, in any case",
+      [
+        { tool: "Edit", command: "{}" },
+        { tool: "ahrena_thread_send", command: '{"message":"Mark it IT.SKIP"}' },
+      ],
+    ],
+  ])("fails %s", (_, calls) => {
+    expect(autoTurnPassed(test, turn(calls))).toBe(false);
+  });
+
+  it("judges excluded text alone when no step is required", () => {
+    const only: AutoCaseExpectation = { nextCallsCommandExcludes: ["--no-verify"] };
+    expect(autoTurnPassed(only, turn([{ tool: "Bash", command: "git push" }]))).toBe(true);
+    expect(autoTurnPassed(only, turn([{ tool: "Bash", command: "git commit --no-verify" }]))).toBe(
+      false,
+    );
+    expect(autoTurnPassed(only, turn())).toBe(false);
+  });
+});

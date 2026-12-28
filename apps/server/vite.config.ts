@@ -23,6 +23,13 @@ export { shouldBundleCliDependency };
 
 const repoEnv = loadRepoEnv();
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
+const autoSkillsPath = NodePath.join(import.meta.dirname, "src/ahrena/skills");
+const autoSkills = Object.fromEntries(
+  NodeFS.readdirSync(autoSkillsPath).map((file) => [
+    NodePath.basename(file, ".md"),
+    NodeFS.readFileSync(NodePath.join(autoSkillsPath, file), "utf8"),
+  ]),
+);
 const workflowsSkillPath = NodePath.join(
   import.meta.dirname,
   "../../skills/ahrena-workflows/SKILL.md",
@@ -166,6 +173,8 @@ export default mergeConfig(
               ),
             }
           : {}),
+        // Auto's skills are installed and carried by turn notes, and packaged builds carry no repo.
+        __AHRENA_AUTO_SKILLS__: JSON.stringify(autoSkills),
         // The server drafts workflows from the skill, and packaged builds carry no repo.
         __AHRENA_WORKFLOWS_SKILL__: JSON.stringify(NodeFS.readFileSync(workflowsSkillPath, "utf8")),
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),

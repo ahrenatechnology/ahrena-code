@@ -927,17 +927,19 @@ const program = Effect.gen(function* () {
   );
   const runsFor = (persona: AutoPersona): ReadonlyArray<EvalRun> =>
     target === "auto"
-      ? autoRuns.map(({ test, schema }) => ({
-          id: test.id,
-          persona,
-          systemPrompt: autoSystemPrompt(persona),
-          schema,
-          input: autoTurnPrompt(test),
-          grade: Effect.fn("gradeAutoRoute")(function* (output: unknown) {
-            const turn = yield* decodeTurn(output);
-            return { passed: autoTurnPassed(test, turn), decision: turn };
-          }),
-        }))
+      ? autoRuns
+          .filter(({ test }) => test.personas === undefined || test.personas.includes(persona))
+          .map(({ test, schema }) => ({
+            id: test.id,
+            persona,
+            systemPrompt: autoSystemPrompt(persona),
+            schema,
+            input: autoTurnPrompt(test),
+            grade: Effect.fn("gradeAutoRoute")(function* (output: unknown) {
+              const turn = yield* decodeTurn(output);
+              return { passed: autoTurnPassed(test, turn), decision: turn };
+            }),
+          }))
       : selected.map((test) => ({
           id: test.id,
           persona,

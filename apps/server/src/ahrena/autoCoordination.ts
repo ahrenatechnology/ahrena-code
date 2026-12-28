@@ -1,3 +1,4 @@
+import { autoSkill } from "./autoSkills.ts";
 import {
   type AutoCoordinationProposal,
   type AutoPersona,
@@ -238,6 +239,11 @@ export function withRemainingTopics(
   return `${context}\n${remainingTopicsContext(topics, path)}`;
 }
 
+/** The note of a turn a finished delegation woke, which records no routing decision. */
+export function autoWakeNote(): string {
+  return `The runtime woke this chat because delegated work finished. This note is from the runtime, not the user.\n${autoSkill("following-up")}`;
+}
+
 export const AUTO_UNAPPLIED_PROPOSAL_CONTEXT =
   "The router's task selection could not be applied, and no specialist work was accepted. Check the existing tasks (task_status, ahrena_thread_read) before you delegate with delegate_task, so work already in progress is not started twice. Then answer the request yourself or delegate it under the routing criteria. A message in the user's name goes out only with their explicit ok.";
 
@@ -247,9 +253,11 @@ export function acceptedDelegationContext(
 ): string {
   if (!topics || topics.remaining.length === 0)
     return `The runtime accepted delegation to ${agentId}. The specialist work is pending. Do not delegate this request again.
-${chosenSpecialistContext(agentId)}`;
+${chosenSpecialistContext(agentId)}
+${autoSkill("delegating")}`;
   return `The runtime accepted delegation of the topic on the block's first line to ${agentId}. That specialist work is pending. Do not delegate the topic on the block's first line again.
 ${chosenSpecialistContext(agentId)}
+${autoSkill("delegating")}
 ${remainingTopicsContext(topics, "routed")}`;
 }
 
@@ -261,9 +269,11 @@ function acceptedAdHocDelegationContext(
   const agent = adHocAgent(competence);
   if (!topics || topics.remaining.length === 0)
     return `The runtime accepted delegation to ${agent}. That work is pending. Do not delegate this request again.
-${identity}`;
+${identity}
+${adHocWording(autoSkill("delegating"))}`;
   return `The runtime accepted delegation of the topic on the block's first line to ${agent}. That work is pending. Do not delegate the topic on the block's first line again.
 ${identity}
+${adHocWording(autoSkill("delegating"))}
 ${remainingTopicsContext(topics, "routed")}`;
 }
 
@@ -291,9 +301,11 @@ export function acceptedAdHocFollowupContext(
   const child = `child ${childThreadId}, ${adHocAgent(competence)}`;
   if (!topics || topics.remaining.length === 0)
     return `The runtime accepted this request in existing ${child}. Work remains pending. Do not send it again.
-${identity}`;
+${identity}
+${adHocWording(autoSkill("following-up"))}`;
   return `The runtime accepted the topic on the block's first line in existing ${child}. Work remains pending. Do not send the topic on the block's first line again.
 ${identity}
+${adHocWording(autoSkill("following-up"))}
 ${remainingTopicsContext(topics, "routed")}`;
 }
 
@@ -304,9 +316,11 @@ export function acceptedFollowupContext(
 ): string {
   if (!topics || topics.remaining.length === 0)
     return `The runtime accepted this request in existing specialist ${agentId}, child ${childThreadId}. Work remains pending. Do not send it again.
-${chosenSpecialistContext(agentId)}`;
+${chosenSpecialistContext(agentId)}
+${autoSkill("following-up")}`;
   return `The runtime accepted the topic on the block's first line in existing specialist ${agentId}, child ${childThreadId}. Work remains pending. Do not send the topic on the block's first line again.
 ${chosenSpecialistContext(agentId)}
+${autoSkill("following-up")}
 ${remainingTopicsContext(topics, "routed")}`;
 }
 

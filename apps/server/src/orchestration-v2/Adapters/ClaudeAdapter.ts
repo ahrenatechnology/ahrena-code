@@ -1,7 +1,7 @@
 import * as Layer from "effect/Layer";
 import { claudeRecoveryEligibility } from "../../provider/ClaudeRecoveryEligibility.ts";
 import { isRecoveryEligibilityCurrent } from "@t3tools/provider-core/server/driver";
-import { AHRENA_AUTO_ID } from "@t3tools/contracts";
+import { AHRENA_AUTO_ID, resolveAutoDisplayName } from "@t3tools/contracts";
 import { autoGuardHoldQuestion } from "../../ahrena/autoGuardHold.ts";
 import { makeGuardDeadline } from "../../ahrena/guardDeadline.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
@@ -16382,19 +16382,24 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
-          const autoPersona = Option.isSome(serverSettings)
+          const defaultAutoVoice = { persona: "neutral" as const, name: undefined };
+          const autoVoice = Option.isSome(serverSettings)
             ? yield* serverSettings.value.getSettings.pipe(
-                Effect.map((settings) => settings.autoPersona),
-                Effect.orElseSucceed(() => "neutral" as const),
+                Effect.map((settings) => ({
+                  persona: settings.autoPersona,
+                  name: resolveAutoDisplayName(settings),
+                })),
+                Effect.orElseSucceed(() => defaultAutoVoice),
               )
-            : ("neutral" as const);
+            : defaultAutoVoice;
           const roleInstructions = yield* Effect.promise(
             async () =>
               turnInput.frameworkInstructions ??
               frameworkInstructions(
                 turnInput.appThread.agentSelection,
                 attachmentsDir + "/../ahrena",
-                autoPersona,
+                autoVoice.persona,
+                autoVoice.name,
               ),
           );
           const githubToolGuard =

@@ -464,6 +464,35 @@ describe("Auto consult turn, built-in reads", () => {
     ).toBe(true);
   });
 
+  it("#865/AC-5 lets a restricted turn read a skill in the framework snapshot, and no other server state", async () => {
+    // Under a hidden folder, as the real `~/.t3` state is.
+    const state = NodePath.join(fixtureBase, "snapshot-home/.t3/userdata");
+    const skill = NodePath.join(state, "ahrena/framework/rev/auto/skills/delegating.md");
+    const secret = NodePath.join(state, "ahrena/secret.json");
+    NodeFS.mkdirSync(NodePath.dirname(skill), { recursive: true });
+    NodeFS.writeFileSync(skill, "skill");
+    NodeFS.writeFileSync(secret, "{}");
+    const guard = autoAnswerGuardFor(
+      {
+        taskId: NodeId.make("task"),
+        kind: "status",
+        runtimeDecision: {
+          requestId: MessageId.make("request"),
+          action: "consult",
+          context: "Consulted.",
+        },
+      },
+      "request",
+      CHECKOUT,
+      async () => false,
+      NodePath.join(state, "attachments"),
+      undefined,
+      { userFiles: true },
+    )!;
+    expect(await guard("Read", { file_path: skill })).toBeNull();
+    expect(await guard("Read", { file_path: secret })).toBeTypeOf("string");
+  });
+
   describe("#698/AC-2 Claude projects linked into a checkout", () => {
     const checkout = NodePath.join(fixtureBase, "nested-config");
     const account = NodePath.join(checkout, "account");
