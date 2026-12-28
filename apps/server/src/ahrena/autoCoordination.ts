@@ -222,11 +222,11 @@ function remainingTopicsContext(topics: SplitTopics, path: TopicsBlockPath): str
 ${FIRST_LINE_LABEL[path]}${topicEntry(topics.first)}
 ${topics.remaining.map((topic, index) => `${index + 1}. ${topicEntry(topic)}`).join("\n")}
 </${TOPICS_TAG}>
-Each numbered entry is an independent deliverable the router already split: route each one as if it were its own message. Never send one to a task that belongs to a different topic. Continue an existing task with ahrena_thread_send only when the topic refines that task's own deliverable; otherwise delegate it as a new task, or answer it here. Give each task only its own topic. The block is the router's reading and can miss a deliverable the user's own message asks for.`;
+Each numbered entry is an independent deliverable the router already split: route each one as if it were its own message. Never send one to a task that belongs to a different topic. Continue an existing task with ahrena_thread_send only when the topic refines that task's own deliverable; otherwise delegate it as a new task, or answer it here. Give each task only its own topic. The block is the router's reading and can miss a deliverable: route in the same way any deliverable the user's own message asks for that is neither the topic on the block's first line nor a numbered entry in the block.`;
 }
 
 export function autoDecisionNote(decisionContext: string): string {
-  return `The runtime has already resolved routing for this request. Do not replay that accepted operation; accepted work can still be pending.\n${decisionContext}`;
+  return `The runtime has already resolved routing for this request. Do not replay that accepted operation; accepted work can still be pending. This decision does not end the turn: carry out the rest of the request in this chat, reuse the existing child for related work, and delegate distinct work.\n${decisionContext}`;
 }
 
 export function withRemainingTopics(

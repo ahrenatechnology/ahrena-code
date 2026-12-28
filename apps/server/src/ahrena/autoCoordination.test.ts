@@ -241,7 +241,7 @@ describe("Auto routing prompts", () => {
 
   it("#298/AC-2 tells Auto the block is the router's reading and to compare it with the user's message, on every path", () => {
     const check =
-      "The block is the router's reading and can miss a deliverable the user's own message asks for.";
+      "The block is the router's reading and can miss a deliverable: route in the same way any deliverable the user's own message asks for that is neither the topic on the block's first line nor a numbered entry in the block.";
     const topics = { first: "F", remaining: ["A", "B"] };
     for (const { context: block } of labelledBlocks(topics)) {
       expect(block).toContain(check);
@@ -387,7 +387,7 @@ describe("Auto recovery prompt", () => {
 describe("autoDecisionNote", () => {
   it("builds the note Auto receives for a request the runtime already routed, byte for byte", () => {
     expect(autoDecisionNote("The runtime accepted delegation to framework:apollo.")).toBe(
-      "The runtime has already resolved routing for this request. Do not replay that accepted operation; accepted work can still be pending.\nThe runtime accepted delegation to framework:apollo.",
+      "The runtime has already resolved routing for this request. Do not replay that accepted operation; accepted work can still be pending. This decision does not end the turn: carry out the rest of the request in this chat, reuse the existing child for related work, and delegate distinct work.\nThe runtime accepted delegation to framework:apollo.",
     );
   });
 
