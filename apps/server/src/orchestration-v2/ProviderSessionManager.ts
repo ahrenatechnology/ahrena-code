@@ -777,7 +777,7 @@ export const layerWithOptions = (
               Effect.logWarning("orchestration-v2.wake-detection-failed", {
                 threadId: input.threadId,
                 messageId: input.message.messageId,
-                cause,
+                errorTag: cause._tag,
               }),
             ),
             Effect.orElseSucceed(() => false),
