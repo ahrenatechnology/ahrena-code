@@ -47,18 +47,33 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("legacy executa
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ahrena-alias-"));
     try {
       await NodeFSP.writeFile(NodePath.join(root, "ahrena-code"), "canonical");
-      await createLegacyExecutableAlias(root);
-      await createLegacyExecutableAlias(root);
+      await createLegacyExecutableAlias(root, "ahrena-code");
+      await createLegacyExecutableAlias(root, "ahrena-code");
       expect(await NodeFSP.readlink(NodePath.join(root, "t3code"))).toBe("ahrena-code");
       expect(await NodeFSP.readFile(NodePath.join(root, "t3code"), "utf8")).toBe("canonical");
       await NodeFSP.unlink(NodePath.join(root, "t3code"));
       await NodeFSP.symlink("elsewhere", NodePath.join(root, "t3code"));
-      await expect(createLegacyExecutableAlias(root)).rejects.toMatchObject({ code: "EEXIST" });
+      await expect(createLegacyExecutableAlias(root, "ahrena-code")).rejects.toMatchObject({
+        code: "EEXIST",
+      });
       expect(await NodeFSP.readlink(NodePath.join(root, "t3code"))).toBe("elsewhere");
       await NodeFSP.unlink(NodePath.join(root, "t3code"));
       await NodeFSP.writeFile(NodePath.join(root, "t3code"), "existing");
-      await expect(createLegacyExecutableAlias(root)).rejects.toMatchObject({ code: "EEXIST" });
+      await expect(createLegacyExecutableAlias(root, "ahrena-code")).rejects.toMatchObject({
+        code: "EEXIST",
+      });
       expect(await NodeFSP.readFile(NodePath.join(root, "t3code"), "utf8")).toBe("existing");
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("gives a Dev build no release alias (#1066/AC-1)", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ahrena-alias-"));
+    try {
+      await NodeFSP.writeFile(NodePath.join(root, "ahrena-code-dev"), "dev");
+      await createLegacyExecutableAlias(root, "ahrena-code-dev");
+      expect(await NodeFSP.readdir(root)).toEqual(["ahrena-code-dev"]);
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }

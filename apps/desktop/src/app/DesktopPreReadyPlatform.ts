@@ -39,12 +39,24 @@ function readCommandLineSwitchValue(
   return value.length > 0 ? value : null;
 }
 
+export const isLocalDesktopBuildFromProcess = (): boolean => {
+  if (!Electron.app.isPackaged) return false;
+  try {
+    return DesktopEarlyElectronStartup.isLocalDesktopBuildPackage(
+      NodeFS.readFileSync(NodePath.join(Electron.app.getAppPath(), "package.json"), "utf8"),
+    );
+  } catch {
+    return false;
+  }
+};
+
 export const resolveEarlyLinuxElectronOptionsFromProcess = (
   homeDirectory: string,
 ): DesktopEarlyElectronStartup.EarlyLinuxElectronOptions =>
   DesktopEarlyElectronStartup.resolveEarlyLinuxElectronOptions({
     env: process.env,
     homeDirectory,
+    isLocalBuild: isLocalDesktopBuildFromProcess(),
     joinPath: NodePath.posix.join,
     readFileString: (path) => NodeFS.readFileSync(path, "utf8"),
   });
@@ -83,6 +95,7 @@ export const make = Effect.gen(function* () {
       DesktopEarlyElectronStartup.restoreEarlyLinuxDeviceScaleFactor({
         env: process.env,
         homeDirectory,
+        isLocalBuild: linux.isLocalBuild,
         joinPath: NodePath.posix.join,
         commandLine: Electron.app.commandLine,
         readFileString: (path) => NodeFS.readFileSync(path, "utf8"),
@@ -170,11 +183,11 @@ export const make = Effect.gen(function* () {
           desktopEntryPath,
           renderUrlHandlerDesktopEntry({
             displayName: resolveDesktopAppBranding({
-              isDevelopment: linux.isDevelopment,
+              isDevelopment: linux.isDevelopment || linux.isLocalBuild,
               appVersion: Electron.app.getVersion(),
             }).displayName,
             execTarget,
-            scheme: ElectronProtocol.getDesktopScheme(linux.isDevelopment),
+            scheme: ElectronProtocol.getDesktopScheme(linux.isDevelopment || linux.isLocalBuild),
             ...(iconPath === undefined ? {} : { iconPath }),
           }),
           "utf8",

@@ -9,7 +9,9 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as FileSystem from "effect/FileSystem";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -22,6 +24,7 @@ import {
   BuildCommandFailedError,
   readWorkspaceConfig,
   createBuildConfig,
+  removeLocalBuildOutputOnExit,
   resolveBuildOptions,
   DESKTOP_FILE_EXCLUSIONS,
   packWindowsServerAsar,
@@ -240,7 +243,7 @@ const makeLinuxPackagedAppFixture = Effect.fn("test.makeLinuxPackagedAppFixture"
 );
 
 it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
-  it.effect("stages owned memory outside ASAR and rejects repackaged bytes (#696/AC-1)", () =>
+  it.effect("stages owned memory outside ASAR and rejects repackaged bytes", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -1307,5 +1310,170 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ]);
       }),
     ),
+  );
+});
+
+it.layer(NodeServices.layer)("local desktop builds", (it) => {
+  const resolve = (overrides: { buildVersion?: string; outputDir?: string } = {}) =>
+    resolveBuildOptions({
+      platform: Option.some("linux"),
+      target: Option.none(),
+      arch: Option.some("x64"),
+      buildVersion: Option.fromUndefinedOr(overrides.buildVersion),
+      outputDir: Option.fromUndefinedOr(overrides.outputDir),
+      skipBuild: Option.none(),
+      keepStage: Option.none(),
+      signed: Option.none(),
+      verbose: Option.none(),
+      mockUpdates: Option.none(),
+      mockUpdateServerPort: Option.none(),
+      wslRuntime: Option.none(),
+    }).pipe(
+      Effect.provideService(HostProcess.HomeDirectory, "/Users/alice"),
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+    );
+  const identity = (platform: "mac" | "linux" | "win", localBuild: boolean) =>
+    createBuildConfig(
+      platform,
+      platform === "mac" ? "dmg" : platform === "linux" ? "AppImage" : "nsis",
+      "1.2.3",
+      false,
+      false,
+      undefined,
+      undefined,
+      false,
+      "x64",
+      [],
+      [],
+      localBuild,
+    ).pipe(
+      Effect.map((config) => ({
+        appId: config.appId,
+        productName: config.productName,
+        artifactName: config.artifactName,
+        publish: config.publish,
+        executableName: (config.linux as { executableName?: string } | undefined)?.executableName,
+        wmClass: (config.linux as { desktop?: { entry: { StartupWMClass: string } } } | undefined)
+          ?.desktop?.entry.StartupWMClass,
+        schemes: (
+          (
+            (platform === "linux" ? config.linux : config.mac) as
+              | { protocols: ReadonlyArray<{ name: string; schemes: string[] }> }
+              | undefined
+          )?.protocols ?? []
+        ).find((protocol) => protocol.name === "Ahrena Code")?.schemes,
+        appImageArtifactName: (config.appImage as { artifactName?: string } | undefined)
+          ?.artifactName,
+      })),
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "ahrenatechnology/ahrena-code" } }),
+        ),
+      ),
+    );
+
+  it.effect("treats a build without a release version as local (#1066/AC-1)", () =>
+    Effect.gen(function* () {
+      assert.isTrue((yield* resolve()).localBuild);
+      assert.isFalse((yield* resolve({ buildVersion: "1.2.3" })).localBuild);
+    }),
+  );
+
+  it.effect(
+    "gives a local build its own name, bundle id, executable and schemes (#1066/AC-1)",
+    () =>
+      Effect.gen(function* () {
+        const linux = yield* identity("linux", true);
+        assert.equal(linux.productName, "Ahrena Code (Dev)");
+        assert.equal(linux.appId, "technology.ahrena.code.dev");
+        assert.equal(linux.executableName, "ahrena-code-dev");
+        assert.equal(linux.wmClass, "technology.ahrena.code.Development");
+        assert.equal(linux.artifactName, "Ahrena-Code-Dev-${version}-${arch}.${ext}");
+        assert.deepEqual(linux.schemes, ["ahrena-code-dev", "t3code-dev"]);
+        // A local build must never update itself from the release feed.
+        assert.isNull(linux.publish);
+        const mac = yield* identity("mac", true);
+        assert.equal(mac.productName, "Ahrena Code (Dev)");
+        assert.equal(mac.appId, "technology.ahrena.code.dev");
+        assert.deepEqual(mac.schemes, ["ahrena-code-dev", "t3code-dev"]);
+        assert.equal((yield* identity("win", true)).appId, "technology.ahrena.code.dev");
+      }),
+  );
+
+  it.effect("keeps the release name, bundle id and artifact names (#1066/AC-3)", () =>
+    Effect.gen(function* () {
+      const linux = yield* identity("linux", false);
+      assert.equal(linux.productName, "Ahrena Code");
+      assert.equal(linux.appId, "technology.ahrena.code");
+      assert.equal(linux.executableName, "ahrena-code");
+      assert.equal(linux.wmClass, "technology.ahrena.code");
+      assert.equal(linux.artifactName, "Ahrena-Code-${version}-${arch}.${ext}");
+      assert.equal(linux.appImageArtifactName, "Ahrena-Code-${arch}.${ext}");
+      assert.deepEqual(linux.schemes, ["ahrena-code", "ahrena-code-dev", "t3code", "t3code-dev"]);
+      const mac = yield* identity("mac", false);
+      assert.equal(mac.productName, "Ahrena Code");
+      assert.equal(mac.appId, "technology.ahrena.code");
+      assert.deepEqual(mac.schemes, ["ahrena-code", "ahrena-code-dev", "t3code", "t3code-dev"]);
+    }),
+  );
+
+  it.effect("refuses to write a build into an Applications folder (#1066/AC-2)", () =>
+    Effect.gen(function* () {
+      for (const outputDir of [
+        "/Applications",
+        "/Applications/Ahrena Code.app",
+        "/Users/alice/Applications/x",
+      ]) {
+        const failure = yield* Effect.flip(resolve({ outputDir }));
+        assert.equal(failure._tag, "DesktopBuildOutputInApplicationsError");
+      }
+      assert.isTrue((yield* resolve({ outputDir: "/Users/alice/ApplicationsBackup" })).localBuild);
+    }),
+  );
+
+  it.effect(
+    "removes a local build's output when the run fails or is interrupted (#1066/AC-2)",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "local-build-output-" });
+
+        const fresh = path.join(root, "release");
+        const failed = yield* Effect.exit(
+          Effect.scoped(
+            Effect.gen(function* () {
+              yield* removeLocalBuildOutputOnExit(fresh);
+              yield* fs.makeDirectory(path.join(fresh, "linux-unpacked"), { recursive: true });
+              yield* fs.writeFileString(
+                path.join(fresh, "Ahrena-Code-Dev-1.2.3-x64.AppImage"),
+                "app",
+              );
+              return yield* Effect.fail("electron-builder failed");
+            }),
+          ),
+        );
+        assert.isTrue(Exit.isFailure(failed));
+        assert.isFalse(yield* fs.exists(fresh));
+
+        const shared = path.join(root, "shared");
+        yield* fs.makeDirectory(shared);
+        yield* fs.writeFileString(path.join(shared, "keep.txt"), "the person's file");
+        const written = yield* Deferred.make<void>();
+        const fiber = yield* Effect.forkChild(
+          Effect.scoped(
+            Effect.gen(function* () {
+              yield* removeLocalBuildOutputOnExit(shared);
+              yield* fs.writeFileString(path.join(shared, "Ahrena Code (Dev).dmg"), "app");
+              yield* Deferred.succeed(written, undefined);
+              return yield* Effect.never;
+            }),
+          ),
+        );
+        yield* Deferred.await(written);
+        // SIGINT and SIGTERM interrupt the CLI's main fiber; its scope closes the same way.
+        yield* Fiber.interrupt(fiber);
+        assert.deepEqual(yield* fs.readDirectory(shared), ["keep.txt"]);
+      }),
   );
 });

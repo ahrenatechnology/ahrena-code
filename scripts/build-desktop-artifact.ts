@@ -308,6 +308,15 @@ export class UnsignedMacDesktopBuildError extends Schema.TaggedError<UnsignedMac
   }
 }
 
+export class DesktopBuildOutputInApplicationsError extends Schema.TaggedError<DesktopBuildOutputInApplicationsError>()(
+  "DesktopBuildOutputInApplicationsError",
+  { outputDir: Schema.String },
+) {
+  override get message(): string {
+    return `Refusing to write a desktop build into ${this.outputDir}: an Applications folder holds the installed app. Choose an output folder outside it.`;
+  }
+}
+
 export class UnsupportedHostBuildPlatformError extends Schema.TaggedError<UnsupportedHostBuildPlatformError>()(
   "UnsupportedHostBuildPlatformError",
   {
@@ -1010,6 +1019,8 @@ interface ResolvedBuildOptions {
   readonly mockUpdates: boolean;
   readonly mockUpdateServerPort: number | undefined;
   readonly wslRuntime: string | undefined;
+  /** No release version was given: the build carries the Dev identity and is removed after the run. */
+  readonly localBuild: boolean;
 }
 
 interface StagePackageJson {
@@ -1018,6 +1029,7 @@ interface StagePackageJson {
   readonly buildVersion: string;
   readonly t3codeCommitHash: string;
   readonly t3codeWebAuthn?: MacWebAuthnEntitlements;
+  readonly t3codeLocalBuild?: true;
   readonly private: true;
   readonly packageManager: string;
   readonly description: string;
@@ -1849,6 +1861,47 @@ function invalidMockUpdateServerPortReason(
   return "not-numeric";
 }
 
+function isInsideApplicationsFolder(path: Path.Path, target: string, homeDirectory: string) {
+  return ["/Applications", path.join(homeDirectory, "Applications")].some((folder) => {
+    const relative = path.relative(folder, target);
+    return !relative.startsWith("..") && !path.isAbsolute(relative);
+  });
+}
+
+/** Removes what a local build adds to `outputDir` when the scope closes: success, failure or signal. */
+export const removeLocalBuildOutputOnExit = Effect.fn("removeLocalBuildOutputOnExit")(function* (
+  outputDir: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const existing = (yield* fs.exists(outputDir))
+    ? new Set(yield* fs.readDirectory(outputDir))
+    : undefined;
+  yield* Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      if (existing === undefined) {
+        yield* fs.remove(outputDir, { recursive: true, force: true });
+        return;
+      }
+      for (const entry of yield* fs.readDirectory(outputDir)) {
+        if (!existing.has(entry)) {
+          yield* fs.remove(path.join(outputDir, entry), { recursive: true, force: true });
+        }
+      }
+    }).pipe(
+      Effect.tap(() => Effect.log(`[desktop-artifact] Removed the local build from ${outputDir}.`)),
+      Effect.catch((error) =>
+        Effect.logWarning(
+          `[desktop-artifact] Could not remove the local build from ${outputDir}.`,
+          {
+            reason: error.reason._tag,
+          },
+        ),
+      ),
+    ),
+  );
+});
+
 const resolveBooleanFlag = (flag: Option.Option<boolean>, envValue: boolean) =>
   Option.getOrElse(flag, () => envValue);
 const mergeOptions = <A>(a: Option.Option<A>, b: Option.Option<A>, defaultValue: A) =>
@@ -1902,6 +1955,9 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
     repoRoot,
     mergeOptions(input.outputDir, env.outputDir, releaseDir),
   );
+  if (isInsideApplicationsFolder(path, outputDir, yield* HostProcess.HomeDirectory)) {
+    return yield* new DesktopBuildOutputInApplicationsError({ outputDir });
+  }
 
   const skipBuild = resolveBooleanFlag(input.skipBuild, env.skipBuild);
   const keepStage = resolveBooleanFlag(input.keepStage, env.keepStage);
@@ -1940,6 +1996,8 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
     mockUpdates,
     mockUpdateServerPort,
     wslRuntime,
+    // Every release job pins the version it publishes.
+    localBuild: version === undefined,
   } satisfies ResolvedBuildOptions;
 });
 
@@ -2991,10 +3049,32 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
   return `${trimmed.slice(0, versionSeparator)}/${trimmed.slice(versionSeparator + 1)}`;
 }
 
-export function resolveDesktopProductName(version: string): string {
+export function resolveDesktopProductName(version: string, localBuild = false): string {
+  if (localBuild) return "Ahrena Code (Dev)";
   return resolveDesktopUpdateChannel(version) === "nightly"
     ? "Ahrena Code (Nightly)"
     : (desktopPackageJson.productName ?? "Ahrena Code");
+}
+
+// The Dev identity matches the dev runtime's (DesktopEnvironment), so the two never touch the release.
+function resolveDesktopBuildIdentity(version: string, localBuild: boolean) {
+  return localBuild
+    ? {
+        appId: `${DESKTOP_APP_ID}.dev`,
+        productName: resolveDesktopProductName(version, true),
+        artifactName: "Ahrena-Code-Dev-${version}-${arch}.${ext}",
+        linuxExecutableName: "ahrena-code-dev",
+        linuxWmClass: `${DESKTOP_APP_ID}.Development`,
+        schemes: ["ahrena-code-dev", "t3code-dev"],
+      }
+    : {
+        appId: DESKTOP_APP_ID,
+        productName: resolveDesktopProductName(version),
+        artifactName: "Ahrena-Code-${version}-${arch}.${ext}",
+        linuxExecutableName: "ahrena-code",
+        linuxWmClass: DESKTOP_APP_ID,
+        schemes: ["ahrena-code", "ahrena-code-dev", "t3code", "t3code-dev"],
+      };
 }
 
 interface DesktopMemoryResource {
@@ -3075,13 +3155,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   arch?: typeof BuildArch.Type,
   officeUnpack: readonly string[] = [],
   memoryResources: readonly DesktopMemoryResource[] = [],
+  localBuild = false,
 ) {
+  const identity = resolveDesktopBuildIdentity(version, localBuild);
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
-    appId: DESKTOP_APP_ID,
+    appId: identity.appId,
     forceCodeSigning: signed,
-    productName: resolveDesktopProductName(version),
-    artifactName: "Ahrena-Code-${version}-${arch}.${ext}",
+    productName: identity.productName,
+    artifactName: identity.artifactName,
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
     // binary as Node, and that mode still accepts inspector flags.
@@ -3141,7 +3223,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
   if (!isDesktopPreviewVersion(version)) {
-    const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
+    const publishConfig = localBuild ? undefined : yield* resolveGitHubPublishConfig(updateChannel);
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
     } else if (mockUpdates) {
@@ -3197,7 +3279,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       protocols: [
         {
           name: "Ahrena Code",
-          schemes: ["ahrena-code", "ahrena-code-dev", "t3code", "t3code-dev"],
+          schemes: identity.schemes,
         },
         {
           name: "Web site URL",
@@ -3223,7 +3305,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   if (platform === "mac" && target === "dmg") {
     buildConfig.dmg = {
       // Finder caches DMG backgrounds by volume name; give each installer its own.
-      title: `${resolveDesktopProductName(version)} ${version} Installer`,
+      title: `${identity.productName} ${version} Installer`,
       background: `dmg/dmg-background-${updateChannel}.png`,
       window: {
         width: 640,
@@ -3247,7 +3329,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
     buildConfig.linux = {
       target: target === "AppImage" ? [target, "deb"] : [target],
-      executableName: "ahrena-code",
+      executableName: identity.linuxExecutableName,
       icon: "icons",
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
@@ -3255,13 +3337,13 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       protocols: [
         {
           name: "Ahrena Code",
-          schemes: ["ahrena-code", "ahrena-code-dev", "t3code", "t3code-dev"],
+          schemes: identity.schemes,
         },
       ],
       desktop: {
         entry: {
           // Match Electron's WM_CLASS from setDesktopName so docks use this launcher.
-          StartupWMClass: "technology.ahrena.code",
+          StartupWMClass: identity.linuxWmClass,
         },
       },
     };
@@ -4347,8 +4429,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
 
+  // The provisioning profile names the release bundle id, so a Dev build cannot carry its entitlements.
   const configuredMacPasskeySigning =
-    options.platform === "mac" && options.signed
+    options.platform === "mac" && options.signed && !options.localBuild
       ? yield* Effect.try({
           try: () => resolveMacPasskeySigningConfiguration(loadRepoEnv({ repoRoot })),
           catch: MacPasskeySigningConfigurationResolutionError.fromCause,
@@ -4431,6 +4514,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     t3codeCommitHash: commitHash,
     // Read by apps/desktop/src/preview/Passkeys.ts; must match the signed entitlements.
     ...(macWebAuthn ? { t3codeWebAuthn: macWebAuthn } : {}),
+    // Read by apps/desktop/src/app/DesktopEarlyElectronStartup.ts to keep Dev state apart.
+    ...(options.localBuild ? { t3codeLocalBuild: true as const } : {}),
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
@@ -4456,6 +4541,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       options.arch,
       options.platform === "mac" ? yield* macOfficeUnpackPatterns(repoRoot, stageAppDir) : [],
       memoryResources,
+      options.localBuild,
     ),
     dependencies: stageDependencies,
     devDependencies: {
@@ -4621,7 +4707,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   if (options.platform === "win") {
     yield* validateWindowsPackagedPayload({
       stageDistDir,
-      appExecutableName: `${resolveDesktopProductName(appVersion)}.exe`,
+      appExecutableName: `${resolveDesktopProductName(appVersion, options.localBuild)}.exe`,
       targetArch: options.arch,
       appVersion,
       expectWslRuntime: bundlesWslRuntime({
@@ -4663,6 +4749,9 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
   options: ResolvedBuildOptions,
 ) {
   const repoRoot = yield* RepoRoot;
+  if (options.localBuild) {
+    yield* removeLocalBuildOutputOnExit(options.outputDir);
+  }
   return yield* withDesktopBuildLock(repoRoot, buildDesktopArtifactUnlocked(options));
 });
 

@@ -27,6 +27,8 @@ export interface MakeDesktopEnvironmentInput {
   readonly appVersion: string;
   readonly appPath: string;
   readonly isPackaged: boolean;
+  /** Packaged without a release version: it takes the Dev identity and its own home. */
+  readonly isLocalBuild?: boolean | undefined;
   readonly resourcesPath: string;
   readonly runningUnderArm64Translation: boolean;
 }
@@ -40,6 +42,9 @@ export class DesktopEnvironment extends Context.Service<
     readonly processArch: string;
     readonly isPackaged: boolean;
     readonly isDevelopment: boolean;
+    readonly isLocalBuild: boolean;
+    /** Dev runs and local builds share the Dev name, scheme, profile and home. */
+    readonly usesDevIdentity: boolean;
     readonly appVersion: string;
     readonly appPath: string;
     readonly resourcesPath: string;
@@ -153,6 +158,8 @@ const make = Effect.fn("desktop.environment.make")(function* (
   const homeDirectory = input.homeDirectory;
   const devServerUrl = config.devServerUrl;
   const isDevelopment = Option.isSome(devServerUrl);
+  const isLocalBuild = input.isLocalBuild === true;
+  const usesDevIdentity = isDevelopment || isLocalBuild;
   const appDataDirectory =
     input.platform === "win32"
       ? Option.getOrElse(config.appDataDirectory, () =>
@@ -165,6 +172,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     homeDirectory,
     joinPath: path.join,
     t3Home: config.t3Home,
+    isLocalBuild,
   });
   const rootDir = path.resolve(input.dirname, "../../..");
   const appRoot = input.isPackaged ? input.appPath : rootDir;
@@ -173,7 +181,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
       ? path.join(input.resourcesPath, "server.asar")
       : appRoot;
   const branding = resolveDesktopAppBranding({
-    isDevelopment,
+    isDevelopment: usesDevIdentity,
     appVersion: input.appVersion,
   });
   const displayName = branding.displayName;
@@ -196,6 +204,8 @@ const make = Effect.fn("desktop.environment.make")(function* (
     processArch: input.processArch,
     isPackaged: input.isPackaged,
     isDevelopment,
+    isLocalBuild,
+    usesDevIdentity,
     appVersion: input.appVersion,
     appPath: input.appPath,
     resourcesPath,
@@ -239,9 +249,9 @@ const make = Effect.fn("desktop.environment.make")(function* (
     branding,
     displayName,
     appUserModelId: Option.getOrElse(config.appUserModelIdOverride, () =>
-      isDevelopment ? "technology.ahrena.code.dev" : "technology.ahrena.code",
+      usesDevIdentity ? "technology.ahrena.code.dev" : "technology.ahrena.code",
     ),
-    linuxDesktopEntryName: resolveLinuxDesktopEntryName(isDevelopment),
+    linuxDesktopEntryName: resolveLinuxDesktopEntryName(usesDevIdentity),
     linuxApplicationsDir,
     desktopLauncherPath: config.desktopLauncherPath,
     appImagePath: config.appImagePath,

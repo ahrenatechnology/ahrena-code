@@ -82,6 +82,7 @@ const layerDesktopClerk = (
   const environment = DesktopEnvironment.DesktopEnvironment.of({
     stateDir,
     isDevelopment,
+    usesDevIdentity: isDevelopment,
     appVersion: "0.1.15",
     branding,
     displayName: branding.displayName,

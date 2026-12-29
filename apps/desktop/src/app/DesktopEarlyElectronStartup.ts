@@ -19,6 +19,7 @@ import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 interface EarlyDesktopSettingsInput {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDirectory: string;
+  readonly isLocalBuild?: boolean | undefined;
   readonly joinPath: JoinPath;
   readonly readFileString: (path: string) => string;
 }
@@ -27,6 +28,7 @@ type EarlyLinuxElectronOptionsInput = EarlyDesktopSettingsInput;
 
 export interface EarlyLinuxElectronOptions {
   readonly isDevelopment: boolean;
+  readonly isLocalBuild: boolean;
   readonly linuxDesktopEntryName: string;
   readonly passwordStore: LinuxPasswordStoreSwitch | null;
 }
@@ -49,9 +51,24 @@ const decodeEarlyDesktopSettingsJson = Schema.decodeSync(EarlyDesktopSettingsJso
 const isDevelopmentEnvironment = (env: NodeJS.ProcessEnv): boolean =>
   trimNonEmpty(env.VITE_DEV_SERVER_URL) !== null;
 
+const AppPackageLocalBuildJson = fromLenientJson(
+  Schema.Struct({ t3codeLocalBuild: Schema.optionalKey(Schema.Unknown) }),
+);
+const decodeAppPackageLocalBuildJson = Schema.decodeSync(AppPackageLocalBuildJson);
+
+/** A packaged build made without a release version; scripts/build-desktop-artifact.ts marks it. */
+export function isLocalDesktopBuildPackage(packageJson: string): boolean {
+  try {
+    return decodeAppPackageLocalBuildJson(packageJson).t3codeLocalBuild === true;
+  } catch {
+    return false;
+  }
+}
+
 function resolveEarlyDesktopSettingsPath(input: {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDirectory: string;
+  readonly isLocalBuild?: boolean | undefined;
   readonly joinPath: JoinPath;
 }): string {
   const t3Home = Option.fromUndefinedOr(brandEnvironmentValue(input.env, "AHRENA_CODE_HOME"));
@@ -59,6 +76,7 @@ function resolveEarlyDesktopSettingsPath(input: {
     homeDirectory: input.homeDirectory,
     joinPath: input.joinPath,
     t3Home,
+    isLocalBuild: input.isLocalBuild,
   });
   const stateDir = resolveDesktopStateDir({
     baseDir,
@@ -156,7 +174,10 @@ export function resolveEarlyLinuxElectronOptions(
   const isDevelopment = isDevelopmentEnvironment(input.env);
   return {
     isDevelopment,
-    linuxDesktopEntryName: resolveLinuxDesktopEntryName(isDevelopment),
+    isLocalBuild: input.isLocalBuild === true,
+    linuxDesktopEntryName: resolveLinuxDesktopEntryName(
+      isDevelopment || input.isLocalBuild === true,
+    ),
     passwordStore: resolveLinuxPasswordStoreSwitch({
       preference,
       env: input.env,

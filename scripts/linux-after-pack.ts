@@ -10,6 +10,7 @@ const prepareServerCompileCache: (context: AfterPackContext) => Promise<void> =
 
 interface AfterPackContext {
   readonly appOutDir: string;
+  readonly packager: { readonly executableName: string };
   readonly electronPlatformName: string;
   readonly targets: ReadonlyArray<{
     readonly name: string;
@@ -20,7 +21,7 @@ interface AfterPackContext {
 // Electron's Linux zips can ship world-writable files (44.10.0 has 0777 binaries), and
 // electron-builder copies zip modes verbatim into the .deb and AppImage.
 export default async function afterPack(context: AfterPackContext): Promise<void> {
-  await createLegacyExecutableAlias(context.appOutDir);
+  await createLegacyExecutableAlias(context.appOutDir, context.packager.executableName);
   await prepareServerCompileCache(context);
   await removeSharedWriteAccess(context.appOutDir);
   const { minimum } = await scanGlibcNeeds(context.appOutDir);
@@ -49,9 +50,13 @@ export async function removeSharedWriteAccess(path: string): Promise<void> {
   }
 }
 
-// Old desktop launchers may still resolve this basename inside an updated bundle.
+// Old desktop launchers may still resolve this basename inside an updated bundle; a Dev build has none.
 // Never replace an existing file: a conflicting artifact must fail packaging.
-export async function createLegacyExecutableAlias(appOutDir: string): Promise<void> {
+export async function createLegacyExecutableAlias(
+  appOutDir: string,
+  executableName: string,
+): Promise<void> {
+  if (executableName !== "ahrena-code") return;
   await NodeFSP.access(NodePath.join(appOutDir, "ahrena-code"));
   const aliasPath = NodePath.join(appOutDir, "t3code");
   try {

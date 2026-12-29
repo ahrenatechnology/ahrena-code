@@ -84,4 +84,21 @@ describe("DesktopEnvironment", () => {
       assert.equal(production.stateDir, "/Users/alice/.ahrena-code/userdata");
     }),
   );
+
+  it.effect("gives a packaged local build the Dev identity and its own home (#1066/AC-1)", () =>
+    Effect.gen(function* () {
+      const local = yield* makeEnvironment({ isPackaged: true, isLocalBuild: true });
+      const release = yield* makeEnvironment({ isPackaged: true });
+
+      assert.equal(local.displayName, "Ahrena Code (Dev)");
+      assert.equal(local.appUserModelId, "technology.ahrena.code.dev");
+      assert.equal(local.linuxDesktopEntryName, "technology.ahrena.code.Development.desktop");
+      assert.equal(local.baseDir, "/Users/alice/.ahrena-code-dev");
+      assert.equal(local.stateDir, "/Users/alice/.ahrena-code-dev/userdata");
+      assert.isFalse(local.isDevelopment);
+      assert.equal(release.displayName, "Ahrena Code (Beta)");
+      assert.equal(release.appUserModelId, "technology.ahrena.code");
+      assert.equal(release.baseDir, "/Users/alice/.ahrena-code");
+    }),
+  );
 });
