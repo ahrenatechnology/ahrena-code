@@ -6,7 +6,7 @@ Use before your first use of a family in this chat. Load the tools you expect to
 
 **Delegation.** `orchestrator_capabilities` once, before the first `delegate_task`. `task_status` reads a task. `task_cancel` stops one you no longer need. A running task wakes you when it ends.
 
-**Pull requests and CI.** `pull_request_read` and `_list` to inspect, `_feedback_search` for review comments and threads across a repository's pull requests in a date range, `_create` to open (it links itself), `_review` and `_respond` for reviews, `_merge` to land. `ci_logs` before you explain a red check; `ci_rerun` for a flaky one. Link every pull request you create or push to. `watch_pull_request` after every push or pull request of work you carry, then end your turn.
+**Pull requests and CI.** `pull_request_read` and `_list` to inspect, `_feedback_search` for review comments and threads across a repository's pull requests in a date range, `_check_annotations` for lint, test and scan findings by file and line on commits or recent pull requests, `_create` to open (it links itself), `_review` and `_respond` for reviews, `_merge` to land. `ci_logs` before you explain a red check; `ci_rerun` for a flaky one. Link every pull request you create or push to. `watch_pull_request` after every push or pull request of work you carry, then end your turn.
 
 **Issues.** `read_issue`, `list_issues`, `create_issue`, `comment_on_issue`, `update_issue_labels`, `set_issue_state`. `link_issue` for each issue you take on.
 

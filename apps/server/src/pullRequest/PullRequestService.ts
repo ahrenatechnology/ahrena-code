@@ -211,7 +211,7 @@ export interface PullRequestFeedbackInput {
 /** Check-run annotations of listed commits, or of the heads of PRs updated in a range. */
 export type PullRequestAnnotationsInput = {
   readonly projectId: ProjectId;
-  readonly host: string;
+  readonly host?: string | undefined;
   readonly repository: string;
 } & (
   | { readonly shas: ReadonlyArray<string> }

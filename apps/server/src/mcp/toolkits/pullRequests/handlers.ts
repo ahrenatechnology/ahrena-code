@@ -16,6 +16,7 @@ import {
   type OrchestrationProjectShell,
   type PullRequestState,
   PullRequestUpdatedBound,
+  PullRequestCheckAnnotationLevel,
   type PullRequestWatchUntil,
   type OrchestrationV2ThreadShell,
   type SourceControlFailureReason,
@@ -50,6 +51,7 @@ import {
   readFeedbackPage,
 } from "../../../pullRequest/pullRequestFeedback.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
+import { annotateChecks, readAnnotationsPage } from "../../../pullRequest/checkAnnotations.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import { reviewPositionInPatch } from "../../../pullRequest/pullRequestReviewPosition.ts";
 import {
@@ -145,6 +147,24 @@ const FeedbackCursor = Schema.Struct({
 });
 type FeedbackCursor = typeof FeedbackCursor.Type;
 
+/** An annotations read's commits or range, filters and cap, and where its next page starts. */
+const AnnotationsCursor = Schema.Struct({
+  host: TrimmedNonEmptyString,
+  repository: TrimmedNonEmptyString,
+  shas: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  updatedSince: Schema.optional(PullRequestUpdatedBound),
+  updatedUntil: Schema.optional(PullRequestUpdatedBound),
+  levels: Schema.Array(PullRequestCheckAnnotationLevel),
+  check: Schema.optional(TrimmedNonEmptyString),
+  maxAnnotations: PositiveInt,
+  after: Schema.NullOr(TrimmedNonEmptyString),
+  skip: NonNegativeInt,
+});
+type AnnotationsCursor = typeof AnnotationsCursor.Type;
+const AnnotationsCursorJson = Schema.fromJsonString(AnnotationsCursor);
+const encodeAnnotationsCursorJson = Schema.encodeSync(AnnotationsCursorJson);
+const decodeAnnotationsCursorJson = Schema.decodeUnknownEffect(AnnotationsCursorJson);
+
 const ReadCursorJson = Schema.fromJsonString(ReadCursor);
 const ListCursorJson = Schema.fromJsonString(ListCursor);
 const FeedbackCursorJson = Schema.fromJsonString(FeedbackCursor);
@@ -180,6 +200,22 @@ const feedbackCursors = {
       Effect.mapError(() => new PullRequestCursorInvalidError({})),
     ),
 };
+
+const annotationsCursors = {
+  encode: (value: AnnotationsCursor) => Base64Url.encode(encodeAnnotationsCursorJson(value)),
+  decode: (cursor: string) =>
+    decodeCursorText(cursor).pipe(
+      Effect.flatMap(decodeAnnotationsCursorJson),
+      // oxlint-disable-next-line t3code/require-error-cause -- tool failure is encoded to the agent; a malformed cursor's decode detail adds nothing
+      Effect.mapError(() => new PullRequestCursorInvalidError({})),
+    ),
+};
+
+/** Commits one annotations read covers, annotations one result holds, and reads one call runs. */
+const ANNOTATION_COMMITS = 10;
+const ANNOTATIONS = 50;
+const ANNOTATION_PAGES = 3;
+const ANNOTATION_LEVELS = PullRequestCheckAnnotationLevel.literals;
 
 /** PRs one feedback search reads, items one result holds, and searches one call runs. */
 const FEEDBACK_PULL_REQUESTS = 10;
@@ -967,6 +1003,26 @@ const make = Effect.gen(function* () {
     artifact: typeof PullRequestArtifactSelector.Type | undefined,
   ) {
     const wants = (section: PullRequestReadSection) => sections.includes(section);
+    const annotated = (checks: ReadonlyArray<PullRequestCheck>, headSha: string | undefined) =>
+      headSha === undefined || !checks.some((check) => check.placeholder !== true)
+        ? Effect.succeed(checks)
+        : pullRequests
+            .annotations({
+              projectId: ref.projectId,
+              ...(ref.host === undefined ? {} : { host: ref.host }),
+              repository: ref.repository,
+              shas: [headSha],
+            })
+            .pipe(
+              Effect.map((page) => annotateChecks(checks, page.commits[0] ?? null)),
+              Effect.catchIf(
+                (error) =>
+                  error._tag === "PullRequestOperationError" &&
+                  error.operation === "annotations-unsupported",
+                () => Effect.succeed(checks),
+              ),
+              Effect.mapError(forgeFailure),
+            );
     const diffCursor = cursor !== undefined && "diff" in cursor ? cursor.diff : undefined;
     const { detail, activity, diff, staleAgeSeconds } = yield* git
       .pullRequestRead({
@@ -1024,7 +1080,9 @@ const make = Effect.gen(function* () {
       unresolvedThreads: activity.reviewThreads.filter((thread) => !thread.isResolved).length,
       ...(activity.reviewThreadsTruncated === true ? { unresolvedThreadsTruncated: true } : {}),
       ...(wants("body") ? { body: detail.body } : {}),
-      ...(wants("checks") ? { checkRuns: detail.checks } : {}),
+      ...(wants("checks")
+        ? { checkRuns: yield* annotated(detail.checks, detail.headSha ?? undefined) }
+        : {}),
       ...(artifacts === undefined ? {} : { artifacts }),
       ...(Option.isSome(page)
         ? {
@@ -1465,6 +1523,75 @@ const make = Effect.gen(function* () {
             Object.keys(listed.nextCursors).length === 0
               ? null
               : listCursors.encode({ cursors: listed.nextCursors, ...target, ...range }),
+        };
+      }),
+    ),
+    pull_request_check_annotations: McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const cursor =
+          input.cursor === undefined ? undefined : yield* annotationsCursors.decode(input.cursor);
+        const thread = yield* requireThread(PullRequestForgeError, undefined);
+        const read: AnnotationsCursor = cursor ?? {
+          ...(yield* repositoryOf(thread, input.repository)),
+          ...(input.shas === undefined ? {} : { shas: input.shas.map((sha) => sha.toLowerCase()) }),
+          ...(input.updatedSince === undefined ? {} : { updatedSince: input.updatedSince }),
+          ...(input.updatedUntil === undefined ? {} : { updatedUntil: input.updatedUntil }),
+          levels: input.levels ?? ANNOTATION_LEVELS,
+          ...(input.check === undefined ? {} : { check: input.check }),
+          maxAnnotations: input.maxAnnotations ?? ANNOTATIONS,
+          after: null,
+          skip: 0,
+        };
+        const target = {
+          projectId: thread.projectId,
+          host: read.host,
+          repository: read.repository,
+        };
+        const shas = read.shas;
+        const page = yield* readAnnotationsPage({
+          start: { after: read.after, skip: read.skip },
+          filters: read,
+          maxAnnotations: read.maxAnnotations,
+          maxPages: ANNOTATION_PAGES,
+          read: (after) => {
+            if (shas === undefined) {
+              return pullRequests
+                .annotations({
+                  ...target,
+                  ...(read.updatedSince === undefined ? {} : { updatedSince: read.updatedSince }),
+                  ...(read.updatedUntil === undefined ? {} : { updatedUntil: read.updatedUntil }),
+                  first: ANNOTATION_COMMITS,
+                  ...(after === null ? {} : { after }),
+                })
+                .pipe(Effect.mapError(forgeFailure));
+            }
+            const offset = after === null ? 0 : Number(after);
+            const end = offset + ANNOTATION_COMMITS;
+            return pullRequests.annotations({ ...target, shas: shas.slice(offset, end) }).pipe(
+              Effect.map((found) => ({
+                commits: found.commits,
+                endCursor: end < shas.length ? String(end) : null,
+              })),
+              Effect.mapError(forgeFailure),
+            );
+          },
+        });
+        return {
+          host: read.host,
+          repository: read.repository,
+          annotations: page.annotations,
+          truncated: page.next !== null || page.truncatedCommits.length > 0,
+          ...(page.truncatedCommits.length === 0
+            ? {}
+            : { truncatedCommits: page.truncatedCommits }),
+          nextCursor:
+            page.next === null
+              ? null
+              : annotationsCursors.encode({
+                  ...read,
+                  after: page.next.after,
+                  skip: page.next.skip,
+                }),
         };
       }),
     ),
