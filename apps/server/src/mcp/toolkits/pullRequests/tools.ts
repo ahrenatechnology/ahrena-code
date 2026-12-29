@@ -766,7 +766,7 @@ export type ReadCodeScanningAlertsResult = typeof ReadCodeScanningAlertsResult.T
 export const CodeScanningMaxAlerts = Schema.Int.check(
   Schema.isBetween({ minimum: 1, maximum: 100 }),
 );
-const CodeScanningFilter = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
+export const CodeScanningFilter = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
 
 const RepositoryInput = TrimmedNonEmptyString.annotate({
   description: "owner/repo or its URL. Default: this thread's.",

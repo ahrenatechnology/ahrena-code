@@ -1326,6 +1326,29 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         }),
       );
 
+      it.effect("#952/AC-5 refuses a cursor that holds filters past the parameter bounds", () =>
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            thread: branchThread,
+            pullRequests: {
+              codeScanningAlerts: () =>
+                Effect.succeed({ alerts: [scanAlert(1), scanAlert(2)], nextPage: null }),
+            },
+          });
+          const first = yield* harness.call("code_scanning_alerts", { maxAlerts: 1 });
+          const decoded = JSON.parse(Buffer.from(first.nextCursor!, "base64url").toString("utf8"));
+          const forged = (fields: Record<string, unknown>) =>
+            Buffer.from(JSON.stringify({ ...decoded, ...fields })).toString("base64url");
+
+          for (const fields of [{ rule: "r".repeat(201) }, { maxAlerts: 101 }]) {
+            const invalid = yield* harness
+              .call("code_scanning_alerts", { cursor: forged(fields) })
+              .pipe(Effect.flip);
+            expect(invalid._tag).toBe("PullRequestCursorInvalidError");
+          }
+        }),
+      );
+
       it.effect("#952/AC-5 answers a repository without alerts with an empty list", () =>
         Effect.gen(function* () {
           const harness = yield* makeHarness({

@@ -1776,6 +1776,43 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
+  it.effect("#952/AC-5 cuts third-party alert text at 4000 characters and marks it", () =>
+    Effect.gen(function* () {
+      const long = "x".repeat(4_001);
+      mockedExecute.mockImplementation((call) =>
+        Effect.succeed(
+          output(
+            encodeJson(
+              call.kind === "rest" && call.path.includes("/instances")
+                ? [{ ref: "refs/heads/main", message: { text: long } }]
+                : rawAlert(7, {
+                    dismissed_comment: long,
+                    rule: { id: "js/sql-injection", description: long },
+                  }),
+            ),
+          ),
+        ),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const read = yield* cli.readCodeScanningAlert({
+        cwd: "/w",
+        host: "github.com",
+        repository: "acme/web",
+        number: 7,
+      });
+
+      expect(read.ruleDescription).toHaveLength(4_000);
+      expect(read.dismissedComment).toHaveLength(4_000);
+      expect(read.instances?.[0]?.message).toHaveLength(4_000);
+      expect(read).toMatchObject({
+        ruleDescriptionTruncated: true,
+        dismissedCommentTruncated: true,
+      });
+      expect(read.instances?.[0]).toMatchObject({ messageTruncated: true });
+    }),
+  );
+
   it.effect.each([
     {
       label: "not enabled",

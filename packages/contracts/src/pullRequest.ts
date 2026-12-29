@@ -165,6 +165,7 @@ export const CodeScanningAlertInstance = Schema.Struct({
   state: Schema.NullOr(Schema.String),
   location: Schema.NullOr(CodeScanningAlertLocation),
   message: Schema.NullOr(Schema.String),
+  messageTruncated: Schema.optional(Schema.Literal(true)),
 });
 export type CodeScanningAlertInstance = typeof CodeScanningAlertInstance.Type;
 
@@ -173,6 +174,7 @@ export const CodeScanningAlert = Schema.Struct({
   number: Schema.Int,
   ruleId: Schema.String,
   ruleDescription: Schema.NullOr(Schema.String),
+  ruleDescriptionTruncated: Schema.optional(Schema.Literal(true)),
   toolName: Schema.String,
   severity: Schema.NullOr(CodeScanningAlertSeverity),
   state: CodeScanningAlertState,
@@ -184,6 +186,7 @@ export const CodeScanningAlert = Schema.Struct({
   dismissedAt: Schema.NullOr(Schema.String),
   dismissedReason: Schema.NullOr(Schema.String),
   dismissedComment: Schema.NullOr(Schema.String),
+  dismissedCommentTruncated: Schema.optional(Schema.Literal(true)),
   url: Schema.String,
   /** Present on a single-alert read. */
   instances: Schema.optional(Schema.Array(CodeScanningAlertInstance)),

@@ -50,6 +50,12 @@ const decodeInstances = decodeJsonResult(Schema.Array(RawInstance));
 
 const isSeverity = Schema.is(CodeScanningAlertSeverity);
 
+/** Rule, dismissal and instance text is written by others, unbounded; a longer one is cut and marked. */
+const TEXT_CHARS = 4_000;
+
+const cut = (text: string | null | undefined) => (text == null ? null : text.slice(0, TEXT_CHARS));
+const isCut = (text: string | null | undefined) => text != null && text.length > TEXT_CHARS;
+
 function location(
   raw: typeof RawLocation.Type | null | undefined,
 ): CodeScanningAlertLocation | null {
@@ -63,7 +69,8 @@ function instance(raw: typeof RawInstance.Type): CodeScanningAlertInstance {
     commitSha: raw.commit_sha ?? null,
     state: raw.state ?? null,
     location: location(raw.location),
-    message: raw.message?.text ?? null,
+    message: cut(raw.message?.text),
+    ...(isCut(raw.message?.text) ? { messageTruncated: true as const } : {}),
   };
 }
 
@@ -73,7 +80,8 @@ function toCodeScanningAlert(raw: RawAlert): CodeScanningAlert {
   return {
     number: raw.number,
     ruleId: raw.rule.id ?? raw.rule.name ?? "",
-    ruleDescription: raw.rule.description ?? null,
+    ruleDescription: cut(raw.rule.description),
+    ...(isCut(raw.rule.description) ? { ruleDescriptionTruncated: true as const } : {}),
     toolName: raw.tool.name ?? "",
     severity: severity !== null && isSeverity(severity) ? severity : null,
     // The REST API still answers "closed" for alerts fixed before "fixed" existed.
@@ -85,7 +93,8 @@ function toCodeScanningAlert(raw: RawAlert): CodeScanningAlert {
     fixedAt: raw.fixed_at ?? null,
     dismissedAt: raw.dismissed_at ?? null,
     dismissedReason: raw.dismissed_reason ?? null,
-    dismissedComment: raw.dismissed_comment ?? null,
+    dismissedComment: cut(raw.dismissed_comment),
+    ...(isCut(raw.dismissed_comment) ? { dismissedCommentTruncated: true as const } : {}),
     url: raw.html_url,
   };
 }
