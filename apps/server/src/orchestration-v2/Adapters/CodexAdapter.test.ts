@@ -285,51 +285,53 @@ describe("CodexAdapter runtime policy", () => {
       }),
   );
 
-  it.effect("derives concrete Codex turn policies from every Ahrena Code runtime mode", () =>
-    Effect.gen(function* () {
-      const build = (
-        runtimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access",
-      ) =>
-        CodexAdapter.buildCodexTurnStartParams({
-          nativeThreadId: `native-${runtimeMode}`,
-          codexInput: [{ type: "text", text: "test" }],
-          runtimePolicy: {
-            runtimeMode,
-            interactionMode: "default",
-            cwd: null,
-          },
-          modelSelection: {
-            instanceId: ProviderInstanceId.make("codex"),
-            model: "gpt-5.4",
+  it.effect(
+    "#1060/AC-3 derives concrete Codex turn policies from every Ahrena Code runtime mode",
+    () =>
+      Effect.gen(function* () {
+        const build = (
+          runtimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access",
+        ) =>
+          CodexAdapter.buildCodexTurnStartParams({
+            nativeThreadId: `native-${runtimeMode}`,
+            codexInput: [{ type: "text", text: "test" }],
+            runtimePolicy: {
+              runtimeMode,
+              interactionMode: "default",
+              cwd: null,
+            },
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("codex"),
+              model: "gpt-5.4",
+            },
+          });
+
+        const approvalRequired = yield* build("approval-required");
+        const autoAcceptEdits = yield* build("auto-accept-edits");
+        const auto = yield* build("auto");
+        const fullAccess = yield* build("full-access");
+
+        assert.equal(approvalRequired.approvalPolicy, "untrusted");
+        assert.equal(approvalRequired.approvalsReviewer, "user");
+        assert.equal(approvalRequired.sandboxPolicy?.type, "readOnly");
+        assert.equal(autoAcceptEdits.approvalPolicy, "on-request");
+        assert.equal(autoAcceptEdits.approvalsReviewer, "user");
+        assert.equal(autoAcceptEdits.sandboxPolicy?.type, "workspaceWrite");
+        assert.equal(auto.approvalPolicy, "on-request");
+        assert.equal(auto.approvalsReviewer, "auto_review");
+        assert.equal(auto.sandboxPolicy?.type, "workspaceWrite");
+        assert.deepEqual(fullAccess.approvalPolicy, {
+          granular: {
+            mcp_elicitations: true,
+            request_permissions: false,
+            rules: false,
+            sandbox_approval: false,
+            skill_approval: false,
           },
         });
-
-      const approvalRequired = yield* build("approval-required");
-      const autoAcceptEdits = yield* build("auto-accept-edits");
-      const auto = yield* build("auto");
-      const fullAccess = yield* build("full-access");
-
-      assert.equal(approvalRequired.approvalPolicy, "untrusted");
-      assert.equal(approvalRequired.approvalsReviewer, "user");
-      assert.equal(approvalRequired.sandboxPolicy?.type, "readOnly");
-      assert.equal(autoAcceptEdits.approvalPolicy, "on-request");
-      assert.equal(autoAcceptEdits.approvalsReviewer, "user");
-      assert.equal(autoAcceptEdits.sandboxPolicy?.type, "workspaceWrite");
-      assert.equal(auto.approvalPolicy, "on-request");
-      assert.equal(auto.approvalsReviewer, "auto_review");
-      assert.equal(auto.sandboxPolicy?.type, "workspaceWrite");
-      assert.deepEqual(fullAccess.approvalPolicy, {
-        granular: {
-          mcp_elicitations: true,
-          request_permissions: false,
-          rules: false,
-          sandbox_approval: false,
-          skill_approval: false,
-        },
-      });
-      assert.equal(fullAccess.approvalsReviewer, "user");
-      assert.equal(fullAccess.sandboxPolicy?.type, "dangerFullAccess");
-    }),
+        assert.equal(fullAccess.approvalsReviewer, "user");
+        assert.equal(fullAccess.sandboxPolicy?.type, "dangerFullAccess");
+      }),
   );
 
   it.effect("grants a multi-folder thread's other folders only to a writable sandbox", () =>

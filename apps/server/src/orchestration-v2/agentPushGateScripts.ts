@@ -93,3 +93,16 @@ printf '%s' "$input" | ELECTRON_RUN_AS_NODE=1 NODE_OPTIONS= ${command.map(shellQ
 }
 `;
 }
+
+/**
+ * Codex runs this before each shell call in every mode; full access asks nothing, so this is
+ * what keeps a command off the files no agent writes. A guard that cannot answer blocks the call.
+ */
+export function protectedGuardScript(command: ReadonlyArray<string>): string {
+  return `#!/bin/sh
+ELECTRON_RUN_AS_NODE=1 NODE_OPTIONS= ${command.map(shellQuote).join(" ")} __agent-protected-guard 2>/dev/null || {
+  echo "Ahrena Code could not check this command for protected files, so it did not run." >&2
+  exit 2
+}
+`;
+}
