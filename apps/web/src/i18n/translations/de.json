@@ -19633,6 +19633,9 @@
   "587680cf8c576047": ["Weitere Aktionen für ", ["label"]],
   "72d9ee76f49fdc3f": "Routen ausblenden",
   "ef20582ba8216c2d": "Von diesem Gerät entfernen…",
+  "a49df2499137365b": ["Aktualisierung auf ", ["targetVersion"], "…"],
+  "19695f4eb0efa102": ["Update fehlgeschlagen: ", ["targetVersion"], " wurde nicht installiert"],
+  "c64c9bc4f15d3c0f": ["Ursache im Dienstprotokoll auf ", ["hostLabel"], ":"],
   "aaa7548f8f1caed4": [
     "Tunnel verbunden. Gib diese URL einem gehosteten Agenten, z. B. ChatGPT: ",
     ["url"]

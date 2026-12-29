@@ -227,13 +227,18 @@ const realPath = (path: string) => NodeFSP.realpath(path).catch(() => NodePath.r
 export async function serviceOwnerOf(input: {
   readonly baseDir: string;
   readonly serviceUnits: ReadonlyArray<{ readonly path: string }>;
+  /** Units an older Ahrena installed under T3 Code's names: `service install` moves them. */
+  readonly legacyServiceUnits?: ReadonlyArray<{ readonly path: string }>;
   readonly version: string;
 }): Promise<"update" | "current" | undefined> {
   const home = await realPath(input.baseDir);
-  for (const unit of input.serviceUnits) {
+  const servesHome = async (unit: { readonly path: string }) => {
     const contents = await NodeFSP.readFile(unit.path).then(decodeServiceUnit, () => undefined);
     const unitHome = contents === undefined ? undefined : serviceUnitBaseDirOf(contents);
-    if (unitHome === undefined || (await realPath(unitHome)) !== home) continue;
+    return unitHome !== undefined && (await realPath(unitHome)) === home;
+  };
+  for (const unit of input.serviceUnits) {
+    if (!(await servesHome(unit))) continue;
     const activeVersion = await NodeFSP.readFile(
       NodePath.join(input.baseDir, "runtime", SERVICE_STATE_FILE),
       "utf8",
@@ -242,6 +247,9 @@ export async function serviceOwnerOf(input: {
       compareExactServiceVersions(activeVersion, input.version) >= 0
       ? "current"
       : "update";
+  }
+  for (const unit of input.legacyServiceUnits ?? []) {
+    if (await servesHome(unit)) return "update";
   }
   return undefined;
 }
@@ -255,6 +263,7 @@ const serviceOwner = Command.make("service-owner", {
       const owner = await serviceOwnerOf({
         baseDir,
         serviceUnits: await defaultServiceUnits(),
+        legacyServiceUnits: await defaultServiceUnits(undefined, true),
         version: packageJson.version,
       });
       if (owner === undefined) process.exitCode = 1;
@@ -276,7 +285,6 @@ const resolveHome = Command.make("resolve-home").pipe(
           );
           return undefined;
         });
-      if (migration?.warning !== undefined) process.stderr.write(`${migration.warning}\n`);
       process.stdout.write(migration?.home ?? defaultHomeOf(userHome));
     }),
   ),

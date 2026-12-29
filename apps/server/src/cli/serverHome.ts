@@ -35,8 +35,5 @@ export const migrateDefaultServerHome = Effect.fn("ServerHome.migrateDefaultServ
     },
     catch: (cause) => new ServerHomeMigrationError({ legacy, home, cause }),
   });
-  if (migration.warning !== undefined) yield* Effect.logWarning(migration.warning);
-  if (migration.status === "migrated") {
-    yield* Effect.logInfo(`Moved ${legacy} into ${home}; ${legacy} now links to it.`);
-  }
+  if (migration.status === "migrated") yield* Effect.logInfo(`Moved ${legacy} into ${home}.`);
 });

@@ -19466,6 +19466,9 @@
   "587680cf8c576047": ["Fler åtgärder för ", ["label"]],
   "72d9ee76f49fdc3f": "Dölj rutter",
   "ef20582ba8216c2d": "Ta bort från den här enheten…",
+  "a49df2499137365b": ["Uppdaterar till ", ["targetVersion"], "…"],
+  "19695f4eb0efa102": ["Uppdateringen misslyckades: ", ["targetVersion"], " installerades inte"],
+  "c64c9bc4f15d3c0f": ["Orsaken finns i tjänstloggen på ", ["hostLabel"], ":"],
   "aaa7548f8f1caed4": [
     "Tunneln är ansluten. Ge denna URL till en molnbaserad agent, till exempel ChatGPT: ",
     ["url"]

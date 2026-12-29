@@ -1,7 +1,7 @@
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  BookOpenIcon,
+  BrainIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
   NetworkIcon,
@@ -362,7 +362,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             />
           ) : null}
           <SidebarUtilityItem
-            icon={<BookOpenIcon />}
+            icon={<BrainIcon />}
             label={gt`Memory`}
             onClick={() => {
               closeMobileSidebar();

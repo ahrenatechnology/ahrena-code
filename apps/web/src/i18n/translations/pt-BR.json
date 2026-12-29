@@ -19599,6 +19599,9 @@
   "587680cf8c576047": ["Mais ações para ", ["label"]],
   "72d9ee76f49fdc3f": "Ocultar rotas",
   "ef20582ba8216c2d": "Remover deste dispositivo…",
+  "a49df2499137365b": ["Atualizando para ", ["targetVersion"], "…"],
+  "19695f4eb0efa102": ["A atualização falhou: ", ["targetVersion"], " não foi instalada"],
+  "c64c9bc4f15d3c0f": ["A causa está no log do serviço em ", ["hostLabel"], ":"],
   "aaa7548f8f1caed4": [
     "Túnel conectado. Forneça esta URL a um agente hospedado, como o ChatGPT: ",
     ["url"]

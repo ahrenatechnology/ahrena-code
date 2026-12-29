@@ -18222,6 +18222,9 @@
   "587680cf8c576047": [["label"], " 的更多操作"],
   "72d9ee76f49fdc3f": "隐藏线路",
   "ef20582ba8216c2d": "从此设备移除…",
+  "a49df2499137365b": ["正在更新到 ", ["targetVersion"], "…"],
+  "19695f4eb0efa102": ["更新失败：未安装 ", ["targetVersion"]],
+  "c64c9bc4f15d3c0f": [["hostLabel"], " 上的服务日志中有原因："],
   "aaa7548f8f1caed4": ["隧道已连接。请将此 URL 提供给 ChatGPT 等托管智能体：", ["url"]],
   "8a718aaa5856dcd7": [
     "Ahrena Connect 目前无法访问。隧道恢复后，托管代理即可使用此 URL：",

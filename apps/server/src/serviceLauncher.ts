@@ -29,8 +29,14 @@ import type {
   ServiceUpdateRecord,
 } from "./cloud/serviceProtocol.ts";
 import {
+  BOOT_SERVICE_NAME,
   BOOT_SERVICE_PLIST_FILE,
   BOOT_SERVICE_UNIT_FILE,
+  LEGACY_BOOT_SERVICE_NAME,
+  LEGACY_BOOT_SERVICE_PLIST_FILE,
+  LEGACY_BOOT_SERVICE_TASK_FILE,
+  LEGACY_BOOT_SERVICE_UNIT_FILE,
+  serviceTaskName,
   compareExactServiceVersions,
   decodeServiceLauncherChildMessage,
   isExactServiceVersion,
@@ -227,8 +233,10 @@ async function serviceUnitFromEnvironment(
   if (unitName.endsWith(".xml")) {
     const localAppData = env.LOCALAPPDATA?.trim();
     if (!localAppData) return undefined;
-    const path = NodePath.win32.join(localAppData, "t3code", unitName);
-    const taskName = serviceTaskName(env.USERDOMAIN ?? "", env.USERNAME ?? "");
+    const name =
+      unitName === LEGACY_BOOT_SERVICE_TASK_FILE ? LEGACY_BOOT_SERVICE_NAME : BOOT_SERVICE_NAME;
+    const path = NodePath.win32.join(localAppData, name, unitName);
+    const taskName = serviceTaskName(env.USERDOMAIN ?? "", env.USERNAME ?? "", name);
     return { path, reload: () => registerServiceTask(path, taskName) };
   }
   const home = env.HOME?.trim();
@@ -1273,8 +1281,7 @@ async function terminateChild(
   }
 }
 
-/** Task Scheduler names are machine-wide, so each Windows account runs its own task. */
-export const serviceTaskName = (domain: string, userName: string) => `t3code-${domain}-${userName}`;
+export { serviceTaskName };
 
 export const serviceLauncherLockPath = (baseDir: string) =>
   NodePath.join(baseDir, "runtime", SERVICE_LAUNCHER_LOCK_FILE);
@@ -2271,24 +2278,32 @@ export class Launcher {
 const homeHeld = async (baseDir: string): Promise<boolean> =>
   (await serviceLauncherIsServing(baseDir)) || (await stateDirOwned(baseDir));
 
-/** The units `ahrena service install` writes on this platform, wherever the manager reads them. */
+/**
+ * The units `ahrena service install` writes on this platform, wherever the manager reads them,
+ * or with `legacy` the ones an older Ahrena wrote under T3 Code's names.
+ */
 export async function defaultServiceUnits(
   env: NodeJS.ProcessEnv = process.env,
+  legacy = false,
 ): Promise<ReadonlyArray<ServiceUnit>> {
   // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launcher has no Effect runtime.
   const platform = process.platform;
   const unitName =
     platform === "linux"
-      ? BOOT_SERVICE_UNIT_FILE
+      ? legacy
+        ? LEGACY_BOOT_SERVICE_UNIT_FILE
+        : BOOT_SERVICE_UNIT_FILE
       : platform === "darwin"
-        ? BOOT_SERVICE_PLIST_FILE
+        ? legacy
+          ? LEGACY_BOOT_SERVICE_PLIST_FILE
+          : BOOT_SERVICE_PLIST_FILE
         : undefined;
   if (unitName === undefined) return [];
   const unit = await serviceUnitFromEnvironment({ ...env, [SERVICE_UNIT_ENV]: unitName });
   return unit === undefined ? [] : [unit];
 }
 
-// Best effort: the ~/.t3 link keeps a unit that still names it working.
+// Best effort: a unit left naming ~/.t3 still serves from ~/.ahrena-code through prepareServiceHome.
 async function moveServiceUnitHome(unit: ServiceUnit, legacy: string, home: string) {
   if (!NodeFS.existsSync(unit.path)) return;
   try {
@@ -2322,7 +2337,7 @@ export async function migrateServiceHome(input: {
   readonly serviceUnits: ReadonlyArray<ServiceUnit>;
 }): Promise<LegacyHomeMigration> {
   const migration = await migrateLegacyHome({ userHome: input.userHome, legacyHeld: homeHeld });
-  if (migration.status === "migrated" || migration.status === "already-migrated") {
+  if (migration.status !== "legacy-held") {
     for (const unit of input.serviceUnits) {
       await moveServiceUnitHome(unit, migration.legacy, migration.home);
     }
@@ -2332,7 +2347,7 @@ export async function migrateServiceHome(input: {
 
 /**
  * The home a launcher started on `baseDir` serves from. A unit that names `~/.t3` migrates it
- * first; when both homes hold state, the launcher stays with the runtime its unit names.
+ * first, and stays on it while something else holds it.
  */
 export async function prepareServiceHome(input: {
   readonly baseDir: string;
@@ -2341,10 +2356,7 @@ export async function prepareServiceHome(input: {
 }): Promise<string> {
   if (!isLegacyHome(input.userHome, input.baseDir)) return input.baseDir;
   const migration = await migrateServiceHome(input);
-  if (migration.warning !== undefined) {
-    process.stderr.write(`[service-launcher] ${migration.warning}\n`);
-  }
-  return migration.status === "kept-both" ? input.baseDir : migration.home;
+  return migration.status === "legacy-held" ? input.baseDir : migration.home;
 }
 
 /** Task Scheduler cannot set variables or redirect output, so a Windows task passes them as flags. */

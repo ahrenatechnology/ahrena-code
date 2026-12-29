@@ -18,7 +18,7 @@ Install the `t3` CLI first ([Command line](./install.md#command-line)), then run
 | Remove service, launcher, and downloads | `ahrena uninstall` (keeps `~/.ahrena-code/userdata` and `service.env`) |
 
 - Pairing codes are never written to logs; run `ahrena pair` or `ahrena up` on the host to connect a device.
-- A host set up before Ahrena Code used `~/.ahrena-code` keeps its data in `~/.t3`. The first start with nothing running there moves it into `~/.ahrena-code`, points the service at the new home, and leaves `~/.t3` as a link to it. If both folders already hold data, nothing is merged: `~/.ahrena-code` is used and a warning names both.
+- A host set up before Ahrena Code used `~/.ahrena-code` keeps its data in `~/.t3`. The first start with nothing running there moves everything in it into `~/.ahrena-code`, points the service at the new home, and removes `~/.t3`. While something still runs on `~/.t3`, such as T3 Code, Ahrena Code starts on `~/.ahrena-code`, leaves `~/.t3` alone, and moves it on a later start; only a service set up on `~/.t3` keeps serving from it until then. If both folders already hold data, they are merged: where a file exists in both, the one from `~/.t3` is kept and the other is saved under `~/.ahrena-code/.pre-migration`. After that, Ahrena Code never looks at `~/.t3` again, so T3 Code can use it.
 - A newer desktop app connecting over SSH updates the service to its own version and restarts it; it never starts a second server beside the service. If that update fails, the desktop connects to the version the service kept.
 - `ahrena update` asks before restarting (pass `--yes` in scripts). Pin a version with `ahrena update 0.0.42`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`.
 
@@ -41,8 +41,10 @@ AHRENA_CODE_HOST=127.0.0.1
 ## Platform support
 
 - **Linux**: Requires systemd user services with lingering enabled so Ahrena Code starts at boot and survives logout.
-- **macOS**: Starts at login, stops at logout. Keep the Mac logged in and awake for unattended access. If agents can't read Desktop/Documents/Downloads, grant Full Disk Access to the `ahrena` path in `~/Library/LaunchAgents/com.t3tools.t3code.service.plist`. That path stays the same across updates, so the grant carries over; a service installed by an older version moves to it on its next update and needs the grant once more.
-- **Windows**: Runs windowless via Task Scheduler (`t3code-<domain>-<user>`) while signed in and auto-restarts on exit. Lock the screen instead of signing out for unattended access.
+- **macOS**: Starts at login, stops at logout. Keep the Mac logged in and awake for unattended access. If agents can't read Desktop/Documents/Downloads, grant Full Disk Access to the `ahrena` path in `~/Library/LaunchAgents/technology.ahrena.code.service.plist`. That path stays the same across updates, so the grant carries over; a service installed by an older version moves to it on its next update and needs the grant once more.
+- **Windows**: Runs windowless via Task Scheduler (`ahrena-code-<domain>-<user>`) while signed in and auto-restarts on exit. Lock the screen instead of signing out for unattended access.
+
+Ahrena Code installs its service under its own names, so it runs beside a T3 Code background service. A service an older Ahrena Code installed under T3 Code's names (`t3code.service`, `com.t3tools.t3code.service`, `t3code-<domain>-<user>`) moves to the new names on the next `ahrena service install` or `ahrena update`; T3 Code's own service is left alone.
 
 > Note: Signing out of Ahrena Connect does not stop or uninstall the background service.
 
@@ -84,7 +86,7 @@ Run `ahrena service status` on the host to see the log path and health checks:
 | `linger-disabled`                      | Run `sudo loginctl enable-linger "$(id -un)"` (or `ssh -t your-server '...'`), then retry setup as your normal user. Never run Ahrena Code as root. |
 | `linger-unavailable`                   | Check `loginctl show-user "$(id -un)" --property=Linger` and verify `systemd-logind`.                                                               |
 | `user-manager-unavailable`             | Run `systemctl --user status` in a login session to verify systemd user support.                                                                    |
-| `service-disabled` / `service-stopped` | Check the log and `systemctl --user status t3code.service`, then run `ahrena service install`.                                                      |
+| `service-disabled` / `service-stopped` | Check the log and `systemctl --user status ahrena-code.service`, then run `ahrena service install`.                                                 |
 | `restart-pending`                      | Run `ahrena service restart` to switch to the newly installed version.                                                                              |
 
 For Ahrena Connect issues, see [Ahrena Connect troubleshooting](./t3-connect-troubleshooting.md).

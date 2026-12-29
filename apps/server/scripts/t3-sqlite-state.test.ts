@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -70,5 +71,26 @@ it.layer(NodeServices.layer)("t3-sqlite-state", (it) => {
         ).pipe(Effect.flip);
         assert.equal(aliasError._tag, "SqliteStateSharedHomeMutationError");
       }),
+  );
+
+  it.effect("#1051/AC-7 takes ~/.ahrena-code as the shared home by default", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const userHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-state-home-" });
+      const baseDir = path.join(userHome, ".ahrena-code");
+      yield* createFixtureDatabase(baseDir);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => vi.stubEnv("HOME", userHome)),
+        () => Effect.sync(() => vi.unstubAllEnvs()),
+      );
+
+      const error = yield* runSqliteState({
+        operation: "exec",
+        baseDir,
+        sql: "DELETE FROM fixtures",
+      }).pipe(Effect.flip);
+      assert.equal(error._tag, "SqliteStateSharedHomeMutationError");
+    }),
   );
 });
