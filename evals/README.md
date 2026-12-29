@@ -14,6 +14,7 @@ Write or run an eval when a change affects what a model sees or does: agent inst
 | [voice-cleanup](voice-cleanup/)           | Whether optional dictation cleanup edits only the spoken text and preserves its meaning.                                                                                  |
 | [test-signal](test-signal/)               | Whether a cheap model running the test-signal check flags low-signal tests.                                                                                               |
 | [workflow-authoring](workflow-authoring/) | Whether a model writes a working workflow file from the `ahrena-workflows` skill alone.                                                                                   |
+| [role-channel](role-channel/)             | Whether a model acts as the selected agent when its role arrives in the OpenCode or Muse Code instruction channel.                                                        |
 
 ## Run an eval
 
