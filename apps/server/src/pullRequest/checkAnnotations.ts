@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 /** Annotations one check carries in a pull request read. */
-export const ANNOTATIONS_PER_CHECK = 10;
+const ANNOTATIONS_PER_CHECK = 10;
 
 /** Each check with the head commit's annotations for it, up to `cap`, counted when cut. */
 export function annotateChecks(
