@@ -4,6 +4,7 @@ import { ArgosRoundsRequestError, ArgosRoundsResetInput } from "./argosRounds.ts
 import {
   MachineAwsConnector,
   MachineAwsSignInEnded,
+  MachineAwsSignInAllStarted,
   MachineAwsSignInError,
   MachineAwsSignInInput,
   MachineAwsSignInStarted,
@@ -798,6 +799,7 @@ export const WS_METHODS = {
   machineAwsSignInStart: "machineAws.signInStart",
   machineAwsSignInWait: "machineAws.signInWait",
   machineAwsSignInCancel: "machineAws.signInCancel",
+  machineAwsSignInAll: "machineAws.signInAll",
 
   pullRequestsList: "pullRequests.list",
   pullRequestsListStats: "pullRequests.listStats",
@@ -1571,6 +1573,14 @@ const WsMachineAwsSignInStartRpc = Rpc.make(WS_METHODS.machineAwsSignInStart, {
 const WsMachineAwsSignInWaitRpc = Rpc.make(WS_METHODS.machineAwsSignInWait, {
   payload: MachineAwsSignInInput,
   success: MachineAwsSignInEnded,
+  error: Schema.Union([MachineAwsSignInError, EnvironmentAuthorizationError]),
+});
+
+// Renews every profile of one session on this machine, silently first, and starts the
+// device-code sign-in only when that fails; no credential leaves the machine.
+const WsMachineAwsSignInAllRpc = Rpc.make(WS_METHODS.machineAwsSignInAll, {
+  payload: MachineAwsSignInInput,
+  success: MachineAwsSignInAllStarted,
   error: Schema.Union([MachineAwsSignInError, EnvironmentAuthorizationError]),
 });
 
@@ -3206,6 +3216,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMachineAwsSignInStartRpc,
   WsMachineAwsSignInWaitRpc,
   WsMachineAwsSignInCancelRpc,
+  WsMachineAwsSignInAllRpc,
   WsPullRequestsListRpc,
   WsPullRequestsListStatsRpc,
   WsPullRequestsFilterOptionsRpc,

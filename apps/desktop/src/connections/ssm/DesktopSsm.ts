@@ -124,6 +124,9 @@ const STEP_TIMEOUT_SECONDS: Readonly<Record<DesktopSsmStep, number>> = {
   read: 60,
 };
 
+/** Starts tried after a renewal for a tunnel that dropped on expiry, before it is left down. */
+const MAX_RENEWAL_RESTARTS = 3;
+
 /** Who asked for the process to end: the first cause wins, except that the person's always does. */
 type StopCause = "person" | "expiry" | "internal";
 
@@ -153,6 +156,8 @@ interface Runtime {
   /** The tail of what the current or last run wrote. It is read for a reason code and dropped. */
   output: Uint8Array[];
   outputBytes: number;
+  /** Set when the tunnel dropped on credential expiry: the restarts the next renewals have tried. */
+  renewalRestarts: number | null;
 }
 
 const freshRuntime = (): Runtime => ({
@@ -169,6 +174,7 @@ const freshRuntime = (): Runtime => ({
   memo: null,
   output: [],
   outputBytes: 0,
+  renewalRestarts: null,
 });
 
 const appendOutput = (runtime: Runtime, chunk: Uint8Array) => {
@@ -394,6 +400,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
         // A stop that ran out of time is the person's still: it lands here when the process ends.
         runtime.stoppedAt = at;
         runtime.failure = null;
+        runtime.renewalRestarts = null;
       }
       runtime.output = [];
       runtime.outputBytes = 0;
@@ -521,6 +528,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
           ? Effect.sync(() => {
               // A tunnel that answers ends what the last stop or failure said of this connection.
               runtime.stoppedAt = null;
+              runtime.renewalRestarts = null;
               runtime.failure = null;
             })
           : Effect.fail(new SsmJobFailure({ state: "failed" })),
@@ -530,6 +538,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
 
   const stopStep = Effect.fn("DesktopSsm.stopStep")(function* (runtime: Runtime) {
     yield* stopTunnel(runtime, "person");
+    runtime.renewalRestarts = null;
     runtime.stoppedAt = isoOf(yield* Clock.currentTimeMillis);
     runtime.failure = null;
   });
@@ -713,6 +722,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     const runtime = runtimeOf(id);
     const fiber = runtime.jobFiber;
     if (config === undefined || fiber === null) return yield* setProblem("not-allowed");
+    runtime.renewalRestarts = null;
     if (runtime.job?.step === "login") {
       yield* cloud.control({ action: "cancel", sessionId: config.sessionId });
     }
@@ -722,6 +732,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   const stopOne = Effect.fn("DesktopSsm.stopOne")(function* (id: string) {
     const runtime = runtimeOf(id);
     if (runtime.jobFiber !== null) yield* Fiber.interrupt(runtime.jobFiber);
+    runtime.renewalRestarts = null;
     yield* stopTunnel(runtime, "internal");
   });
 
@@ -764,7 +775,10 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     const next = [...connections.values()].map((known) =>
       known.id === config.id ? config : known,
     );
-    if (yield* persist(next)) connections.set(config.id, config);
+    if (!(yield* persist(next))) return;
+    connections.set(config.id, config);
+    // A renewal restarts only what the person started; the edited config was never started.
+    runtimeOf(config.id).renewalRestarts = null;
   });
 
   const removeConnection = Effect.fn("DesktopSsm.removeConnection")(function* (id: string) {
@@ -848,6 +862,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       const end = endOf(aws, started.sessionId);
       if (end === null) continue;
       runtime.stopCause = "expiry";
+      runtime.renewalRestarts = 0;
       recordFailure(runtime, {
         reason: "sso-expired",
         at: isoOf(now),
@@ -855,6 +870,28 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
         session: end,
       });
       yield* stopTunnelWithin(runtime, "expiry").pipe(Effect.forkIn(scope));
+    }
+  });
+
+  /**
+   * Starts again each tunnel that dropped on expiry once its session reads valid, a bounded number
+   * of times; a stop or a cancel by the person, turning connections off or an edit clears the
+   * mark, so that tunnel stays down.
+   */
+  const restartRenewed = Effect.gen(function* () {
+    const aws = yield* cloud.getState;
+    for (const [id, runtime] of runtimes) {
+      const tried = runtime.renewalRestarts;
+      if (tried === null || runtime.tunnel !== null || runtime.jobFiber !== null) continue;
+      const config = connections.get(id);
+      const session = aws.sessions.find((entry) => entry.id === config?.sessionId);
+      if (config === undefined || session?.status !== "valid") continue;
+      if (tried >= MAX_RENEWAL_RESTARTS) {
+        runtime.renewalRestarts = null;
+        continue;
+      }
+      runtime.renewalRestarts = tried + 1;
+      yield* runJob("start", id);
     }
   });
 
@@ -885,7 +922,11 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   for (const config of saved) connections.set(config.id, config);
   yield* machines.discover;
   yield* cloud.subscribe((state) =>
-    PubSub.publish(awsStates, state).pipe(Effect.andThen(dropExpired), Effect.andThen(notify)),
+    PubSub.publish(awsStates, state).pipe(
+      Effect.andThen(dropExpired),
+      Effect.andThen(restartRenewed),
+      Effect.andThen(notify),
+    ),
   );
   yield* Scope.addFinalizer(scope, stopAll);
   yield* Effect.forever(

@@ -3,6 +3,7 @@ import {
   MachineAwsSignInError,
   type AuthEnvironmentScope,
   type MachineAwsConnector,
+  type MachineAwsSignInAllStarted,
   type MachineAwsSignInEnded,
   type MachineAwsSignInInput,
   type MachineAwsSignInStarted,
@@ -45,6 +46,9 @@ export interface MachineAwsRpc {
   readonly signInWait: (
     input: MachineAwsSignInInput,
   ) => Effect.Effect<MachineAwsSignInEnded, MachineAwsSignInError>;
+  readonly signInAll: (
+    input: MachineAwsSignInInput,
+  ) => Effect.Effect<MachineAwsSignInAllStarted, MachineAwsSignInError>;
   readonly signInCancel: (
     input: MachineAwsSignInInput,
   ) => Effect.Effect<MachineAwsSignInEnded, MachineAwsSignInError>;
@@ -75,6 +79,14 @@ export const make = (service: MachineAwsSessions["Service"]): MachineAwsRpc => (
     const session = view.sessions.find((candidate) => candidate.name === input.session);
     if (session === undefined) return yield* refused("unknown");
     return { login: { ...session.login, deviceCode: null } };
+  }),
+
+  signInAll: Effect.fn("MachineAwsRpc.signInAll")(function* (
+    input: MachineAwsSignInInput,
+  ): Effect.fn.Return<MachineAwsSignInAllStarted, MachineAwsSignInError> {
+    const result = yield* service.signInAll(input.session);
+    if (result.kind === "refused") return yield* refused(result.reason);
+    return { status: result.kind, login: result.login };
   }),
 
   signInCancel: Effect.fn("MachineAwsRpc.signInCancel")(function* (

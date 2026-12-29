@@ -99,6 +99,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.machineAwsSignInStart]: AuthSettingsWriteScope,
   [WS_METHODS.machineAwsSignInWait]: AuthSettingsWriteScope,
   [WS_METHODS.machineAwsSignInCancel]: AuthSettingsWriteScope,
+  [WS_METHODS.machineAwsSignInAll]: AuthSettingsWriteScope,
 
   // Starts an agent session on this environment that can read its logs and database.
   [WS_METHODS.serverPrepareTriage]: AuthOrchestrationOperateScope,

@@ -55,6 +55,9 @@ const MAX_SCAN_CHARS = 16 * 1024;
 const MAX_KEPT_CHARS = 16 * 1024;
 const MAX_CONFIG_BYTES = 1_000_000;
 const DEVICE_CODE_MINOR = 22;
+/** The CLI refreshes an `sso-session` token within 15 minutes of its end, so one call here renews it. */
+const RENEW_BEFORE_MS = 10 * 60_000;
+const RENEW_CHECK_EVERY = Duration.minutes(1);
 
 export type LoginRefusal =
   | "unknown"
@@ -67,6 +70,10 @@ export type LoginRefusal =
 export type StartLoginResult =
   | { readonly kind: "started" | "already-running"; readonly login: AwsLoginView }
   | { readonly kind: "refused"; readonly reason: LoginRefusal };
+
+export type SignInAllResult =
+  | StartLoginResult
+  | { readonly kind: "renewed"; readonly login: AwsLoginView };
 
 export type CancelLoginResult =
   | { readonly kind: "canceled"; readonly login: AwsLoginView }
@@ -85,6 +92,8 @@ export class MachineAwsSessions extends Context.Service<
      * (or the sign-in ended, or {@link PROMPT_WAIT} passed): the login it returns carries them.
      */
     readonly signIn: (name: string) => Effect.Effect<StartLoginResult>;
+    /** Renews every profile of the session silently, and signs in by device code only if needed. */
+    readonly signInAll: (name: string) => Effect.Effect<SignInAllResult>;
     readonly awaitLogin: (name: string) => Effect.Effect<void>;
   }
 >()("ahrena-code/cloud/MachineAwsSessions") {}
@@ -248,6 +257,10 @@ const make = Effect.gen(function* () {
     cli: null as CliInfo | null,
     probes: new Map<string, { result: AwsProbeResult; atMs: number }>(),
     runs: new Map<string, Run>(),
+    /** Sessions only a sign-in can renew now; a probe or a sign-in that succeeds clears them. */
+    needsLogin: new Set<string>(),
+    /** The cache expiry each session's renewal last ran for: one attempt per expiry, no loop. */
+    renewedFor: new Map<string, string>(),
   };
 
   const detectCli = Effect.fn("MachineAwsSessions.detectCli")(function* (again: boolean) {
@@ -307,20 +320,70 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const probeSession = Effect.fn("MachineAwsSessions.probe")(function* (session: AwsConfigSession) {
-    const profile = session.profiles.find((candidate) => SAFE_CLI_NAME.test(candidate.name));
-    if (profile === undefined) return;
-    // Only the outcome is kept: the probe's stdout is never read and its stderr is only matched.
+  /** Only the outcome is kept: the call's stdout is never read and its stderr is only matched. */
+  const callerIdentity = Effect.fn("MachineAwsSessions.callerIdentity")(function* (
+    profile: string,
+  ) {
     const ran = yield* run({
-      args: ["sts", "get-caller-identity", "--profile", profile.name, "--output", "json"],
+      args: ["sts", "get-caller-identity", "--profile", profile, "--output", "json"],
       timeout: PROBE_TIMEOUT,
       stdout: "ignore",
       stderr: "text",
     });
-    const result: AwsProbeResult =
-      ran.spawned && !ran.timedOut ? classifyProbe(ran.exitCode, ran.stderr) : "unknown";
+    return ran.spawned && !ran.timedOut ? classifyProbe(ran.exitCode, ran.stderr) : "unknown";
+  });
+
+  const probeSession = Effect.fn("MachineAwsSessions.probe")(function* (session: AwsConfigSession) {
+    const profile = session.profiles.find((candidate) => SAFE_CLI_NAME.test(candidate.name));
+    if (profile === undefined) return;
+    const result = yield* callerIdentity(profile.name);
+    if (result === "ok") state.needsLogin.delete(session.name);
     state.probes.set(session.name, { result, atMs: yield* Clock.currentTimeMillis });
   });
+
+  /**
+   * A cheap call per profile: on an `sso-session` the CLI refreshes the token from its own cached
+   * refresh token. No token is read here; a legacy profile has none to refresh from.
+   */
+  const renewSilently = Effect.fn("MachineAwsSessions.renewSilently")(function* (
+    session: AwsConfigSession,
+  ) {
+    const profiles = session.profiles.filter((candidate) => SAFE_CLI_NAME.test(candidate.name));
+    const cli = yield* detectCli(false);
+    let result: AwsProbeResult = "unknown";
+    if (session.kind === "sso-session" && profiles.length > 0 && cli.found && cli.version === 2) {
+      for (const profile of profiles) {
+        result = yield* callerIdentity(profile.name);
+        if (result !== "ok") break;
+      }
+    }
+    state.probes.set(session.name, { result, atMs: yield* Clock.currentTimeMillis });
+    const outcome = result === "ok" ? "renewed" : "needs-login";
+    if (outcome === "renewed") state.needsLogin.delete(session.name);
+    else state.needsLogin.add(session.name);
+    yield* Effect.logInfo("machine aws renewal ended", { session: session.name, outcome });
+    return outcome;
+  });
+
+  const readCache = (session: AwsConfigSession) =>
+    readSsoCache(home, { kind: session.kind, name: session.name, startUrl: session.startUrl }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+
+  const renewDue = Effect.gen(function* () {
+    yield* refreshConfig();
+    const now = yield* Clock.currentTimeMillis;
+    for (const session of state.config.sessions) {
+      if (session.kind !== "sso-session" || state.runs.get(session.name)?.alive === true) continue;
+      const { expiresAt } = yield* readCache(session);
+      const endMs = expiresAt === null ? Number.NaN : Date.parse(expiresAt);
+      if (!Number.isFinite(endMs) || endMs - now > RENEW_BEFORE_MS) continue;
+      if (expiresAt === null || state.renewedFor.get(session.name) === expiresAt) continue;
+      state.renewedFor.set(session.name, expiresAt);
+      yield* renewSilently(session);
+    }
+  }).pipe(Effect.withSpan("MachineAwsSessions.renewDue"));
 
   const refreshAndProbe = Effect.gen(function* () {
     yield* refreshConfig();
@@ -336,14 +399,7 @@ const make = Effect.gen(function* () {
   const sessionView = Effect.fn("MachineAwsSessions.sessionView")(function* (
     session: AwsConfigSession,
   ) {
-    const cache = yield* readSsoCache(home, {
-      kind: session.kind,
-      name: session.name,
-      startUrl: session.startUrl,
-    }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-    );
+    const cache = yield* readCache(session);
     const probe = state.probes.get(session.name);
     return {
       name: session.name,
@@ -356,6 +412,8 @@ const make = Effect.gen(function* () {
       checkedAt: probe === undefined ? null : isoOf(probe.atMs),
       profiles: session.profiles,
       login: sessionLoginView(state.runs.get(session.name)),
+      renewal:
+        session.kind === "legacy" || state.needsLogin.has(session.name) ? "needs-login" : "silent",
     } satisfies AwsSessionView;
   });
 
@@ -490,6 +548,22 @@ const make = Effect.gen(function* () {
     return { kind: started.kind, login: loginView(running) };
   });
 
+  const signInAll = Effect.fn("MachineAwsSessions.signInAll")(function* (
+    name: string,
+  ): Effect.fn.Return<SignInAllResult> {
+    if (state.runs.get(name)?.alive !== true) {
+      yield* refreshConfig();
+      const session = state.config.sessions.find((candidate) => candidate.name === name);
+      if (session === undefined) return { kind: "refused", reason: "unknown" };
+      if (session.kind === "sso-session" && state.file.status !== "error") {
+        const renewed = yield* lock.withPermits(1)(renewSilently(session));
+        if (renewed === "renewed")
+          return { kind: "renewed", login: loginView(state.runs.get(name)) };
+      }
+    }
+    return yield* signIn(name);
+  });
+
   const cancelLogin = Effect.fn("MachineAwsSessions.cancelLogin")(function* (
     name: string,
   ): Effect.fn.Return<CancelLoginResult> {
@@ -511,7 +585,11 @@ const make = Effect.gen(function* () {
     return running === undefined ? Effect.void : Deferred.await(running.done);
   };
 
-  return MachineAwsSessions.of({ view, startLogin, signIn, cancelLogin, awaitLogin });
+  yield* Effect.forever(
+    Effect.sleep(RENEW_CHECK_EVERY).pipe(Effect.andThen(lock.withPermits(1)(renewDue))),
+  ).pipe(Effect.forkIn(scope));
+
+  return MachineAwsSessions.of({ view, startLogin, signIn, signInAll, cancelLogin, awaitLogin });
 });
 
 export const layer = Layer.effect(MachineAwsSessions, make);

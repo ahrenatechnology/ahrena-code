@@ -113,6 +113,11 @@ export const MachineAwsSession = Schema.Struct({
   checkedAt: Schema.NullOr(IsoInstant),
   profiles: Schema.Array(MachineAwsProfile).check(Schema.isMaxLength(100)),
   login: MachineAwsSessionLogin,
+  /**
+   * `silent`: the machine renews before expiry from the CLI's refresh token, without a browser.
+   * `needs-login`: a legacy profile, or a renewal that failed; absent on an older server's answer.
+   */
+  renewal: Schema.optionalKey(Schema.Literals(["silent", "needs-login"])),
 });
 export type MachineAwsSession = typeof MachineAwsSession.Type;
 
@@ -148,6 +153,16 @@ export const MachineAwsSignInStarted = Schema.Struct({
   login: MachineAwsLogin,
 });
 export type MachineAwsSignInStarted = typeof MachineAwsSignInStarted.Type;
+
+/**
+ * Sign-in to all, on one machine: `renewed` when every profile of the session renewed silently,
+ * otherwise the device-code sign-in's own answer. The web calls it once per machine.
+ */
+export const MachineAwsSignInAllStarted = Schema.Struct({
+  status: Schema.Literals(["renewed", "started", "already-running"]),
+  login: MachineAwsLogin,
+});
+export type MachineAwsSignInAllStarted = typeof MachineAwsSignInAllStarted.Type;
 
 export const MachineAwsSignInEnded = Schema.Struct({ login: MachineAwsLogin });
 export type MachineAwsSignInEnded = typeof MachineAwsSignInEnded.Type;

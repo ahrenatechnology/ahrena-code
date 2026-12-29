@@ -202,7 +202,122 @@ it.layer(NodeServices.layer)("MachineAwsSessions", (it) => {
       );
     }),
   );
+
+  it.effect(
+    "#931/AC-1 renews near expiry without a browser, once, and the session reads valid",
+    () =>
+      withMachine({ version: "aws-cli/2.22.1" }, (fake, service) =>
+        Effect.gen(function* () {
+          fake.probeCodes.set("ops-admin", { code: 0, stderr: "" });
+          yield* TestClock.setTime(OPS_EXPIRES_MS - 30 * 60_000);
+          yield* minutes(5);
+          assert.strictEqual(fake.probesOf().length, 0, "nothing renews far from the expiry");
+          yield* minutes(20);
+          yield* until(() => fake.probesOf().length > 0);
+          assert.deepStrictEqual(
+            fake.probesOf().map((call) => call.args),
+            [["sts", "get-caller-identity", "--profile", "ops-admin", "--output", "json"]],
+          );
+          assert.strictEqual(fake.loginsOf().length, 0, "no browser and no device code");
+          assert.strictEqual(fake.probesOf()[0]?.options["stdout"], "ignore");
+          const ops = (yield* service.view).sessions[1];
+          assert.deepStrictEqual([ops?.state, ops?.renewal], ["valid", "silent"]);
+        }),
+      ),
+  );
+
+  it.effect("#931/AC-2 an expired portal session reads needs-login once, with no retry loop", () =>
+    withMachine({ version: "aws-cli/2.22.1" }, (fake, service, logs) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(OPS_EXPIRES_MS - 5 * 60_000);
+        yield* minutes(1);
+        yield* until(() => fake.probesOf().length > 0);
+        assert.strictEqual(fake.probesOf().length, 1);
+        yield* minutes(30);
+        assert.strictEqual(fake.probesOf().length, 1, "a failed renewal is not retried");
+        assert.strictEqual(fake.loginsOf().length, 0);
+        const ops = (yield* service.view).sessions[1];
+        assert.strictEqual(ops?.renewal, "needs-login");
+        assert.strictEqual(ops?.login.state, "idle");
+        assert.notMatch(logs.join("\n"), /SECRET|Error loading SSO Token/);
+      }),
+    ),
+  );
+
+  it.effect("#931/AC-2 a legacy profile reads needs-login and is never renewed silently", () =>
+    withMachine(
+      { version: "aws-cli/2.22.1", loginOutput: LOGIN_OUTPUT },
+      (fake, service) =>
+        Effect.gen(function* () {
+          const legacy = (yield* service.view).sessions.find((s) => s.name === "old");
+          assert.deepStrictEqual([legacy?.kind, legacy?.renewal], ["legacy", "needs-login"]);
+          const before = fake.probesOf().length;
+          const result = yield* service.signInAll("old");
+          assert.strictEqual(result.kind, "started");
+          assert.strictEqual(
+            fake.probesOf().length,
+            before,
+            "no silent attempt on a legacy profile",
+          );
+          assert.strictEqual(fake.loginsOf().length, 1);
+        }),
+      `[profile old]\nsso_start_url = https://${PORTAL_HOST}/start\nsso_region = us-east-2\nsso_account_id = 111111111111\nsso_role_name = Admin\n`,
+    ),
+  );
+
+  it.effect("#931/AC-3 sign-in-to-all renews every profile of the session silently first", () =>
+    withMachine(
+      { version: "aws-cli/2.22.1", loginOutput: LOGIN_OUTPUT },
+      (fake, service) =>
+        Effect.gen(function* () {
+          fake.probeCodes.set("ops-admin", { code: 0, stderr: "" });
+          fake.probeCodes.set("ops-read", { code: 0, stderr: "" });
+          const renewed = yield* service.signInAll("ops");
+          assert.strictEqual(renewed.kind, "renewed");
+          assert.deepStrictEqual(
+            fake.probesOf().map((call) => call.args[3]),
+            ["ops-admin", "ops-read"],
+          );
+          assert.strictEqual(fake.loginsOf().length, 0);
+
+          fake.probeCodes.set("ops-read", { code: 255, stderr: "Token has expired" });
+          const fallback = yield* service.signInAll("ops");
+          assert.strictEqual(fallback.kind, "started");
+          assert.strictEqual(fake.loginsOf().length, 1, "the device-code sign-in only when needed");
+          assert.deepStrictEqual(yield* service.signInAll("nope"), {
+            kind: "refused",
+            reason: "unknown",
+          });
+        }),
+      `${OPS_CONFIG}\n[profile ops-read]\nsso_session = ops\nsso_account_id = 222222222222\nsso_role_name = Read\n`,
+    ),
+  );
 });
+
+/** The renewal loop reads real files: each minute of test time gets a few real milliseconds. */
+const livePause = TestClock.withLive(Effect.sleep("5 millis"));
+const minutes = (count: number) =>
+  Effect.forEach(
+    Array.from({ length: count }),
+    () => TestClock.adjust("1 minute").pipe(Effect.andThen(livePause)),
+    { discard: true },
+  );
+const until = (settled: () => boolean) =>
+  Effect.gen(function* () {
+    for (let tick = 0; tick < 400 && !settled(); tick += 1) yield* livePause;
+    assert.isTrue(settled(), "the awaited renewal did not come");
+  });
+
+const OPS_EXPIRES_MS = Date.parse("2026-01-01T00:00:00Z");
+const OPS_CONFIG = `[sso-session ops]
+sso_start_url = https://${PORTAL_HOST}/start
+sso_region = us-east-2
+
+[profile ops-admin]
+sso_session = ops
+sso_account_id = 111111111111
+sso_role_name = Admin
+`;
 
 const await_ = (result: MachineAwsSessions.StartLoginResult): string =>
   result.kind === "refused" ? result.reason : result.kind;

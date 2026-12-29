@@ -4750,6 +4750,7 @@ export const layerWsRpc = (
           [WS_METHODS.machineAwsSignInStart]: (input) => machineAws.signInStart(input),
           [WS_METHODS.machineAwsSignInWait]: (input) => machineAws.signInWait(input),
           [WS_METHODS.machineAwsSignInCancel]: (input) => machineAws.signInCancel(input),
+          [WS_METHODS.machineAwsSignInAll]: (input) => machineAws.signInAll(input),
           [WS_METHODS.sourceControlSignInStart]: (input) => sourceControlSignIn.start(input),
           [WS_METHODS.sourceControlSignInWait]: (input) => sourceControlSignIn.wait(input),
           [WS_METHODS.sourceControlSignInCancel]: (input) => sourceControlSignIn.cancel(input),
