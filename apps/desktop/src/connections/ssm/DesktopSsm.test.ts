@@ -1196,6 +1196,45 @@ describe("#445/AC-2 a session's tunnels stop when the session expires", () => {
   );
 
   it.effect(
+    "#931/AC-4 a tunnel dropped on expiry stays down after cloud connections are turned off and on",
+    () =>
+      run({ warm: true, initial: [portForward] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          yield* ssm.control(act({ action: "start", id: "api" }));
+          yield* until(is("api", "up"));
+          yield* h.emit(acmeAws("expired", at(0)));
+          yield* until(gone("api"));
+          h.setEnabled(false);
+          yield* ssm.configure;
+          h.setEnabled(true);
+          yield* ssm.configure;
+          yield* h.emit(acmeAws("valid", at(36_000_000)));
+          assert.notEqual(view(yield* ssm.getState, "api")?.job?.state, "running");
+          assert.strictEqual(h.startCalls.length, 1);
+        }),
+      ),
+  );
+
+  it.effect("#931/AC-4 a tunnel dropped on expiry stays down after its connection is edited", () =>
+    run({ warm: true, initial: [portForward] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(is("api", "up"));
+        yield* h.emit(acmeAws("expired", at(0)));
+        yield* until(gone("api"));
+        const next = { ...portForward, label: "API v2" };
+        const edited = yield* ssm.control(act({ action: "update-connection", config: next }));
+        assert.isNull(edited.problem);
+        yield* h.emit(acmeAws("valid", at(36_000_000)));
+        assert.notEqual(view(yield* ssm.getState, "api")?.job?.state, "running");
+        assert.strictEqual(h.startCalls.length, 1);
+      }),
+    ),
+  );
+
+  it.effect(
     "#518/AC-2 stops the tunnel when the AWS CLI session expires; the card and the tray read State 24, never stopped",
     () =>
       run({ warm: true, initial: [portForward] }, (h) =>

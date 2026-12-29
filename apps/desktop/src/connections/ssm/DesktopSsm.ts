@@ -732,6 +732,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   const stopOne = Effect.fn("DesktopSsm.stopOne")(function* (id: string) {
     const runtime = runtimeOf(id);
     if (runtime.jobFiber !== null) yield* Fiber.interrupt(runtime.jobFiber);
+    runtime.renewalRestarts = null;
     yield* stopTunnel(runtime, "internal");
   });
 
@@ -774,7 +775,10 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     const next = [...connections.values()].map((known) =>
       known.id === config.id ? config : known,
     );
-    if (yield* persist(next)) connections.set(config.id, config);
+    if (!(yield* persist(next))) return;
+    connections.set(config.id, config);
+    // A renewal restarts only what the person started; the edited config was never started.
+    runtimeOf(config.id).renewalRestarts = null;
   });
 
   const removeConnection = Effect.fn("DesktopSsm.removeConnection")(function* (id: string) {
@@ -871,7 +875,8 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
 
   /**
    * Starts again each tunnel that dropped on expiry once its session reads valid, a bounded number
-   * of times; a stop or a cancel by the person clears the mark, so their tunnel stays down.
+   * of times; a stop or a cancel by the person, turning connections off or an edit clears the
+   * mark, so that tunnel stays down.
    */
   const restartRenewed = Effect.gen(function* () {
     const aws = yield* cloud.getState;
