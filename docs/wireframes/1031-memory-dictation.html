@@ -310,7 +310,6 @@
       }
       .flow svg {
         display: block;
-        min-width: 900px;
         width: 100%;
         height: auto;
       }
@@ -326,12 +325,12 @@
       }
       .flow text {
         fill: var(--fg);
-        font-size: 13px;
+        font-size: 16px;
         text-anchor: middle;
       }
       .flow text.e {
         fill: var(--muted-fg);
-        font-size: 11px;
+        font-size: 13px;
       }
       .flow path {
         fill: none;
@@ -389,13 +388,18 @@
     <main>
       <h1>Ditado da Memória com a cara da entrada de voz do chat (#1031)</h1>
       <p class="lead">
-        Proposta de estrutura, estados e fluxo, ainda sem aprovação. O diálogo passa a ter um
-        mini-composer: o texto em cima, o nível da voz no meio e o controle embaixo, com as peças
-        que o chat já usa. Os quadros são estáticos: no produto, as barras seguem o microfone e o
-        indicador de carregamento gira.
+        Proposta de estrutura, estados e fluxo, aprovada pelo dono do design (ver o registro
+        abaixo). O diálogo passa a ter um mini-composer: o texto em cima, o nível da voz no meio e o
+        controle embaixo, com as peças que o chat já usa. Os quadros são estáticos: no produto, as
+        barras seguem o microfone e o indicador de carregamento gira.
       </p>
 
       <h2>Fluxo entre os estados</h2>
+      <p class="lead" style="margin-top: 8px">
+        Aprovação: Fernando Seguim, dono do design, em 2026-12-29, sobre o commit 52215c4049,
+        repassada pelo agente coordenador, com as mudanças aplicadas nesta versão: botão “Buscar” em
+        “Ditar busca” e fluxo sem corte em telas de 728 px.
+      </p>
       <div class="flow">
         <svg
           viewBox="0 0 1000 300"
@@ -463,8 +467,9 @@
         </svg>
       </div>
       <p class="note">
-        Em qualquer estado, fechar, Cancelar ou Esc descarta a gravação. “Usar transcrição” fecha o
-        diálogo e leva o texto para o campo de origem.
+        Em qualquer estado, fechar, Cancelar ou Esc descarta a gravação. Em “Ditar conteúdo”, “Usar
+        transcrição” fecha o diálogo e leva o texto para o campo de conteúdo. Em “Ditar busca”,
+        “Buscar” fecha o diálogo, preenche o campo de busca e executa a busca.
       </p>
 
       <h2>Onde começa: os dois botões que já existem</h2>
@@ -573,7 +578,7 @@
   ${o.level || ""}
   <div class="row"><div class="status">${o.left || ""}</div><div class="actions">${o.right}</div></div>
  </div>${o.after || ""}</div>
- <div class="foot"><button class="btn outline">Cancelar</button><button class="btn primary" ${o.ok ? "" : "disabled"}>Usar transcrição</button></div>
+ <div class="foot"><button class="btn outline">Cancelar</button><button class="btn primary" ${o.ok ? "" : "disabled"}>${o.search ? "Buscar" : "Usar transcrição"}</button></div>
  </div></div></figure>`;
       }
       const ph = '<span class="ph">A transcrição aparece aqui</span>';
@@ -713,7 +718,7 @@
         {
           search: 1,
           name: "6 Revisão",
-          desc: "“Usar transcrição” preenche a busca.",
+          desc: "“Buscar” preenche o campo de busca com a transcrição e executa a busca.",
           edit: 1,
           text: "política de retenção de sessões",
           left: "Revise e edite antes de usar",
