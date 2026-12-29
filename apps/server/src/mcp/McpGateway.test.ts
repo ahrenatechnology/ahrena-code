@@ -32,7 +32,7 @@ import * as Layer from "effect/Layer";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 
 import * as Memory from "../ahrena/OwnedMemory.ts";
-import { ownedMemoryScope, learningPath } from "../ahrena/ownedMemoryScope.ts";
+import { memoryLayerScope, ownedMemoryScope, learningPath } from "../ahrena/ownedMemoryScope.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -991,12 +991,14 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
     const instance: Memory.Instance = {
       instanceId: "owned",
       callTool: Effect.fnUntraced(function* (name, args) {
+        const global =
+          JSON.stringify(args.scopes) === JSON.stringify([memoryLayerScope("global", projectId)]);
         if (name === "memory_query") {
-          assert.deepEqual(args, {
-            scopes: [ownedMemoryScope(projectId)],
-            global: false,
-            query: "local",
-          });
+          const { scopes, ...rest } = args;
+          assert.deepEqual(rest, { global: false, query: "local" });
+          assert.isTrue(
+            global || JSON.stringify(scopes) === JSON.stringify([ownedMemoryScope(projectId)]),
+          );
         }
         if (name === "memory_read_page") reads++;
         if (revoke) active = false;
@@ -1009,10 +1011,12 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
           name === "memory_write_page"
             ? { path: args.path, page_id: "new" }
             : {
-                hits: [
-                  { path, snippet: text },
-                  { path: stale, snippet: "private" },
-                ],
+                hits: global
+                  ? [
+                      { path, snippet: text },
+                      { path: stale, snippet: "private" },
+                    ]
+                  : [],
               };
         return { content: [{ type: "text", text: JSON.stringify(result) }] };
       }),
@@ -1075,7 +1079,10 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
     ]);
     failure = undefined;
     assert.deepEqual(yield* write(), { status: "written" });
-    assert.deepEqual(yield* query(), { status: "context-only", pages: [{ path, text }] });
+    assert.deepEqual(yield* query(), {
+      status: "context-only",
+      pages: [{ path, text, layer: "global" }],
+    });
     const before = reads;
     assert.deepEqual(yield* dispatch({ operation: "read", path: stale }), { status: "deny" });
     assert.equal(reads, before);
@@ -1084,6 +1091,77 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
     assert.deepEqual(yield* query(), { status: "skip" });
     assert.isFalse(active);
   }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
+);
+
+it.effect(
+  "#1032/AC-3 #1032/AC-1 records a stated learning in global and reads it with the project",
+  () =>
+    Effect.gen(function* () {
+      const { scope, messageId, text } = yield* seedMemoryLearning;
+      const projectId = scope.thread.projectId;
+      const global = memoryLayerScope("global", projectId);
+      const own = ownedMemoryScope(projectId);
+      const pages = new Map<string, { path: string; body: string }>();
+      const where = (args: Readonly<Record<string, unknown>>) => {
+        const target = Array.isArray(args.scopes) ? args.scopes[0] : args;
+        return `${target.workspace}/${target.project}`;
+      };
+      const instance: Memory.Instance = {
+        instanceId: "owned",
+        callTool: Effect.fnUntraced(function* (name, args) {
+          const at = where(args);
+          let result: unknown;
+          if (name === "memory_write_page") {
+            pages.set(at, { path: String(args.path), body: String(args.body) });
+            result = { path: args.path, page_id: "new" };
+          } else {
+            const page = pages.get(at);
+            if (!page) return yield* Effect.fail("query_scope_not_found" as const);
+            result =
+              name === "memory_query"
+                ? { hits: [{ path: page.path, snippet: page.body }] }
+                : { path: page.path, body: page.body };
+          }
+          return { content: [{ type: "text", text: JSON.stringify(result) }] };
+        }),
+      };
+      const memory = yield* buildMemory(() => instance);
+      yield* TestClock.adjust(0);
+      const owned = Context.get(memory, Memory.OwnedMemory);
+      const base = yield* McpSessionRegistry.McpSessionRegistry;
+      const dispatch = (command: Parameters<typeof McpGateway.dispatchMemory>[1]) =>
+        McpGateway.dispatchMemory(scope, command).pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({ AHRENA_MEMORY_LEARNING: "automatic" }),
+            ),
+          ),
+          Effect.provideService(McpSessionRegistry.McpSessionRegistry, {
+            ...base,
+            isActive: () => Effect.succeed(true),
+          }),
+          Effect.provide(memory),
+          Effect.provideService(McpGateway.ImportedMemory, {
+            forSession: () => Effect.map(owned.getInstance, Option.getOrUndefined),
+          }),
+        );
+      yield* owned.setEnabled(true, "shared");
+      yield* TestClock.adjust(0);
+      assert.deepEqual(yield* dispatch({ operation: "write", messageId, text }), {
+        status: "written",
+      });
+      assert.deepEqual([...pages.keys()], [`${global.workspace}/${global.project}`]);
+      assert.isFalse(pages.has(`${own.workspace}/${own.project}`));
+      const path = learningPath(text);
+      assert.deepEqual(yield* dispatch({ operation: "query", query: "concise" }), {
+        status: "context-only",
+        pages: [{ path, text, layer: "global" }],
+      });
+      assert.deepEqual(yield* dispatch({ operation: "read", path, layer: "global" }), {
+        status: "context-only",
+        pages: [{ path, text }],
+      });
+    }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
 );
 
 it.effect("#697/AC-9 reauthorizes only fresh auto reads on the replacement runtime", () =>
@@ -1112,9 +1190,10 @@ it.effect("#697/AC-9 reauthorizes only fresh auto reads on the replacement runti
     let reads = 0;
     const runtime = (body: string): Memory.Instance => ({
       instanceId: "owned",
-      callTool: Effect.fnUntraced(function* (name) {
+      callTool: Effect.fnUntraced(function* (name, args) {
         if (fail) return yield* Effect.fail("unavailable" as const);
         queried = name === "memory_query";
+        const own = JSON.stringify(args.scopes) === JSON.stringify([ownedMemoryScope(projectId)]);
         if (!queried) {
           reads++;
           if (pause) {
@@ -1124,7 +1203,7 @@ it.effect("#697/AC-9 reauthorizes only fresh auto reads on the replacement runti
         }
         const data =
           name === "memory_query"
-            ? { hits: empty ? [] : [{ path, snippet: body }] }
+            ? { hits: empty || !own ? [] : [{ path, snippet: body }] }
             : { path, body };
         return { content: [{ type: "text", text: JSON.stringify(data) }] };
       }),
@@ -1365,7 +1444,13 @@ it.effect("#777/AC-1 #777/AC-3 checks project access, human intent and revocatio
     assert.equal(yield* execute(search), "hits");
     assert.equal(yield* execute({ kind: "page", path }), "page");
     assert.equal(yield* execute({ kind: "history", path, query: "example" }), "history");
-    assert.deepEqual(calls, ["memory_query", "memory_read_page", "memory_query"]);
+    assert.deepEqual(calls, [
+      "memory_query",
+      "memory_query",
+      "memory_read_page",
+      "memory_read_page",
+      "memory_query",
+    ]);
     calls.length = 0;
     text = original;
     assert.equal(yield* execute(create), "saved");
@@ -1373,6 +1458,11 @@ it.effect("#777/AC-1 #777/AC-3 checks project access, human intent and revocatio
     assert.equal(yield* execute(remove), "deleted");
     revoke = true;
     assert.equal(yield* execute(search), "denied");
-    assert.deepEqual(calls, ["memory_write_page", "memory_delete_page", "memory_query"]);
+    assert.deepEqual(calls, [
+      "memory_write_page",
+      "memory_read_page",
+      "memory_delete_page",
+      "memory_query",
+    ]);
   }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
 );

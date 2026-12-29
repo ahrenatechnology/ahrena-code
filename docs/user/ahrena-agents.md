@@ -20,7 +20,7 @@ Auto uses the current local server, provider instance and model. Independent tas
 
 ### Project memory in Auto
 
-Open **Settings → Memory** on web or desktop and select the environment. **Settings → Integrations** opens the same controls. The setting applies to all clients of that server. Each project keeps its own notes.
+Open **Settings → Memory** on web or desktop and select the environment. **Settings → Integrations** opens the same controls. The setting applies to all clients of that server. A note goes to global memory, which every project reads, unless you say it is for this project. Project notes, including those saved before global memory existed, stay in their project.
 
 - **Protected** is the default. Auto can read notes only with providers whose tool calls Ahrena can block before execution. With other providers, Auto can still save an explicit correction, decision or piece of feedback.
 - **Shared** lets any selected provider receive project memory, even when Ahrena cannot block tool calls in advance. External tools may receive it too. Select **Save** and confirm **Share memory** to allow this. Cancel to keep the current setting.

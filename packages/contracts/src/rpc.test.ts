@@ -188,6 +188,34 @@ describe("owned memory management", () => {
       }),
     ).toBe(true);
   });
+  it("#1032/AC-4 #1032/AC-6 names a memory layer on requests and results, and keeps older shapes", () => {
+    const path = "notes/example.md";
+    const revision = "12345678-1234-4234-8234-123456789012";
+    for (const layer of ["global", "project"])
+      for (const action of [
+        { kind: "pages", layer },
+        { kind: "overview", layer },
+        { kind: "search", query: "test", layer },
+        { kind: "page", path, layer },
+        { kind: "create", path, body: "text", layer },
+        { kind: "edit", path, body: "text", revision, layer },
+        { kind: "delete", path, revision, confirmed: true, layer },
+      ])
+        expect(accepts(action), JSON.stringify(action)).toBe(true);
+    expect(accepts({ kind: "search", query: "test", layer: "agent" })).toBe(false);
+    expect(accepts({ kind: "search", query: "test" })).toBe(true);
+    const result = Schema.decodeExit(rpc.successSchema);
+    const hit = { path, title: "Example", revision };
+    expect(
+      Exit.isSuccess(result({ status: "hits", hits: [{ ...hit, layer: "global" }, hit] })),
+    ).toBe(true);
+    expect(Exit.isSuccess(result({ status: "hits", hits: [{ ...hit, layer: "agent" }] }))).toBe(
+      false,
+    );
+    expect(Exit.isSuccess(result({ status: "saved", path, revision, layer: "project" }))).toBe(
+      true,
+    );
+  });
   it("#776/AC-2 requires management access", () => {
     expect(CLIENT_GUARDED_RPC_SCOPES).toMatchObject({
       "server.manageOwnedMemory": AuthSettingsWriteScope,
