@@ -4,7 +4,7 @@ An independent, unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code
 
 **Unofficial. Not affiliated with, endorsed by, or maintained by T3 Tools, Inc.**
 
-This repository preserves the upstream history and MIT copyright notice. A local macOS test build applies Ahrena branding. No public Ahrena release is available yet.
+This repository preserves the upstream history and MIT copyright notice. Ahrena publishes its own stable releases on [GitHub Releases](https://github.com/ahrenatechnology/ahrena-code/releases).
 
 ## Attribution and Ahrena changes
 
@@ -23,7 +23,11 @@ T3-hosted services and third-party integrations retain their own ownership and t
 
 Pinned upstream: `29426f3f6a003d84adc4535ff454b03b7d3dc406`, fetched 2026-12-08.
 
-GitHub Actions are disabled until inherited workflows and publishing destinations are reviewed. No credentials, account state, databases, or previous spike adapters are included.
+No credentials, account state, databases, or previous spike adapters are included.
+
+## Releases
+
+Most inherited T3 release workflows are guarded to the upstream repository. [Release channels](docs/operations/release-channels.md) lists which release types Ahrena supports today and which are backlog to adapt.
 
 ## Direction
 
