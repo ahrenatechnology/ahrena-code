@@ -432,6 +432,28 @@ function JobBand({
   );
 }
 
+/** A tunnel that dropped on its own while the desktop waits to start it again: no job runs yet. */
+function AutoRestartBand({
+  connection,
+  actions,
+}: {
+  readonly connection: SsmConnectionView;
+  readonly actions: SsmSectionActions;
+}): ReactElement | null {
+  if (connection.state !== "starting" || connection.job !== null) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border/60 bg-muted/30 p-3">
+      <Spinner />
+      <p className="min-w-0 grow text-sm font-medium">
+        <T>The tunnel dropped. Reconnecting on its own.</T>
+      </p>
+      <Button size="sm" variant="outline" onClick={() => actions.onCancelJob(connection.id)}>
+        <T>Cancel</T>
+      </Button>
+    </div>
+  );
+}
+
 function PortsTable({ connection }: { readonly connection: SsmConnectionView }): ReactElement {
   const gt = useGT();
   const faded = connection.state !== "up";
@@ -676,6 +698,7 @@ export function SsmConnectionCard({
           </Alert>
         ) : null}
         <JobBand connection={connection} actions={actions} />
+        <AutoRestartBand connection={connection} actions={actions} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Cell label={gt`TUNNEL`} value={tunnel.value} detail={tunnel.detail} />
           <Cell label={gt`AWS SESSION`} value={session.value} detail={session.detail} />
