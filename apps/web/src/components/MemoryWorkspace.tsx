@@ -8,7 +8,7 @@ import { createContext, useContext, useId, useState, useEffect, useRef } from "r
 import { useGT } from "gt-react";
 import type { OwnedMemoryRequest, OwnedMemoryResult } from "@t3tools/contracts";
 import { useEnvironmentSpeechInput } from "../speech/useEnvironmentSpeechInput";
-import { MicIcon, BookOpenIcon, PlusIcon, ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
+import { MicIcon, BrainIcon, PlusIcon, ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import {
   reportMemoryFailure,
   useMemory,
@@ -450,7 +450,7 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
                   key={hit.path}
                   onClick={() => (tab === 2 ? focusNode(hit.path) : void read(hit.path))}
                 >
-                  <BookOpenIcon className="size-4 shrink-0" />
+                  <BrainIcon className="size-4 shrink-0" />
                   <span className="min-w-0 wrap-anywhere">{hit.title || hit.path}</span>
                 </button>
               ))}
