@@ -19815,6 +19815,7 @@
   "a57d9209c6e28c13": "stopped by you",
   "78fb7b51e4b04421": "stopping the tunnel",
   "520b74445ef4885a": "输出的最后几行",
+  "b7cc5bfc3bf6937c": "The tunnel dropped. Reconnecting on its own.",
   "890fb998fa8776aa": "登录并重新连接",
   "8cb9e29b43533263": "重新连接隧道",
   "fe4ba28687af8e38": "Sign in to AWS and start the tunnel",

@@ -127,6 +127,11 @@ const STEP_TIMEOUT_SECONDS: Readonly<Record<DesktopSsmStep, number>> = {
 /** Starts tried after a renewal for a tunnel that dropped on expiry, before it is left down. */
 const MAX_RENEWAL_RESTARTS = 3;
 
+/** The wait before each start of a tunnel that dropped on its own; one start per entry. */
+const AUTO_RESTART_DELAYS = ["5 seconds", "15 seconds", "45 seconds"] as const;
+/** A tunnel up this long before it drops gets its automatic starts back. */
+const STAYED_UP_MILLIS = 2 * 60 * 1000;
+
 /** Who asked for the process to end: the first cause wins, except that the person's always does. */
 type StopCause = "person" | "expiry" | "internal";
 
@@ -158,6 +163,10 @@ interface Runtime {
   outputBytes: number;
   /** Set when the tunnel dropped on credential expiry: the restarts the next renewals have tried. */
   renewalRestarts: number | null;
+  /** The starts the app made since the tunnel last stayed up or the person acted on it. */
+  autoRestarts: number;
+  /** The scheduled starts of a tunnel that dropped on its own, while they run. */
+  autoRestart: Fiber.Fiber<unknown, unknown> | null;
 }
 
 const freshRuntime = (): Runtime => ({
@@ -175,6 +184,8 @@ const freshRuntime = (): Runtime => ({
   output: [],
   outputBytes: 0,
   renewalRestarts: null,
+  autoRestarts: 0,
+  autoRestart: null,
 });
 
 const appendOutput = (runtime: Runtime, chunk: Uint8Array) => {
@@ -295,6 +306,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       failure: runtime.failure,
       failureRenewed:
         runtime.failure?.session != null && credentialsLive(aws, runtime.failure.session.sessionId),
+      autoRestartPending: runtime.autoRestart !== null,
       tunnel: {
         alive: runtime.tunnel !== null,
         since: runtime.tunnelSince,
@@ -368,10 +380,85 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     yield* Fiber.interrupt(timer);
   });
 
-  const onTunnelExit = (runtime: Runtime) => (exit: Exit.Exit<number, unknown>) =>
+  const giveUp = (id: string, runtime: Runtime, reason: Failure["reason"]) =>
+    Effect.logInfo("SSM tunnel automatic restart gave up", {
+      connectionId: id,
+      attempt: runtime.autoRestarts,
+      reason,
+    });
+
+  /** Starts the tunnel again after each delay until one start holds or the delays run out. */
+  const restartDropped = Effect.fn("DesktopSsm.restartDropped")(function* (
+    id: string,
+    runtime: Runtime,
+    dropReason: Failure["reason"],
+  ): Effect.fn.Return<void> {
+    let reason = dropReason;
+    for (const delay of AUTO_RESTART_DELAYS.slice(runtime.autoRestarts)) {
+      yield* Effect.sleep(delay);
+      runtime.autoRestarts += 1;
+      yield* Effect.logInfo("SSM tunnel restarted automatically", {
+        connectionId: id,
+        attempt: runtime.autoRestarts,
+        reason,
+      });
+      yield* runJob("start", id, "app");
+      const job = runtime.jobFiber;
+      if (job === null) break;
+      yield* Fiber.await(job);
+      if (runtime.job?.state === "succeeded") break;
+      reason = runtime.failure?.reason ?? reason;
+      if (reason === "sso-expired") {
+        runtime.renewalRestarts = 0;
+        break;
+      }
+      if (runtime.autoRestarts >= AUTO_RESTART_DELAYS.length) yield* giveUp(id, runtime, reason);
+    }
+    runtime.autoRestart = null;
+    yield* notify;
+  });
+
+  /**
+   * What follows a tunnel that ended on its own: an expired login waits for the renewal, any other
+   * drop starts again after a delay, a bounded number of times.
+   */
+  const afterDrop = Effect.fn("DesktopSsm.afterDrop")(function* (
+    id: string,
+    runtime: Runtime,
+    drop: {
+      readonly reason: Failure["reason"];
+      readonly sessionLive: boolean;
+      readonly stayedUp: boolean;
+    },
+  ) {
+    if (drop.reason === "sso-expired" || !drop.sessionLive) {
+      runtime.renewalRestarts = 0;
+      return;
+    }
+    if (drop.stayedUp) runtime.autoRestarts = 0;
+    if (runtime.autoRestarts >= AUTO_RESTART_DELAYS.length) {
+      return yield* giveUp(id, runtime, drop.reason);
+    }
+    runtime.autoRestart = yield* restartDropped(id, runtime, drop.reason).pipe(
+      Effect.forkIn(scope),
+    );
+  });
+
+  /** A pending automatic start is dropped, and the attempts with it, when anyone else acts. */
+  const cancelAutoRestart = (runtime: Runtime) =>
+    Effect.suspend(() => {
+      const fiber = runtime.autoRestart;
+      runtime.autoRestart = null;
+      runtime.autoRestarts = 0;
+      return fiber === null ? Effect.void : Fiber.interrupt(fiber);
+    });
+
+  const onTunnelExit = (id: string, runtime: Runtime) => (exit: Exit.Exit<number, unknown>) =>
     Effect.gen(function* () {
-      const at = isoOf(yield* Clock.currentTimeMillis);
+      const now = yield* Clock.currentTimeMillis;
+      const at = isoOf(now);
       const cause = runtime.stopCause;
+      const { started, tunnelSince } = runtime;
       runtime.tunnel = null;
       runtime.tunnelSince = null;
       runtime.started = null;
@@ -396,6 +483,18 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
               }
             : {}),
         });
+        // A drop inside a job is that job's failure; an interrupted one was ended by the app.
+        if (runtime.jobFiber === null && started !== null && !Exit.hasInterrupts(exit)) {
+          const upFor =
+            tunnelSince === null
+              ? 0
+              : now - DateTime.toEpochMillis(DateTime.makeUnsafe(tunnelSince));
+          yield* afterDrop(id, runtime, {
+            reason,
+            sessionLive: credentialsLive(aws, started.sessionId),
+            stayedUp: upFor >= STAYED_UP_MILLIS,
+          });
+        }
       } else if (cause === "person") {
         // A stop that ran out of time is the person's still: it lands here when the process ends.
         runtime.stoppedAt = at;
@@ -476,7 +575,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
             environment: config.kind === "ssh-over-ssm" ? {} : env,
             onOutput: (chunk) => appendOutput(runtime, chunk),
           }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
-        ).pipe(Effect.onExit(onTunnelExit(runtime)), Effect.forkIn(scope));
+        ).pipe(Effect.onExit(onTunnelExit(config.id, runtime)), Effect.forkIn(scope));
       }),
     );
   });
@@ -694,13 +793,18 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     return kind === "reconnect" ? view.actions.reconnect : view.actions.loginAndStart;
   };
 
-  const runJob = Effect.fn("DesktopSsm.runJob")(function* (kind: DesktopSsmJobKind, id: string) {
+  const runJob = Effect.fn("DesktopSsm.runJob")(function* (
+    kind: DesktopSsmJobKind,
+    id: string,
+    origin: "person" | "app" = "person",
+  ) {
     const config = connections.get(id);
     const view = yield* viewNow(id);
     if (config === undefined || view === undefined) return yield* setProblem("unknown-connection");
     const runtime = runtimeOf(id);
     if (runtime.jobFiber !== null) return yield* setProblem("busy");
     if (!allowed(kind, view)) return yield* setProblem("not-allowed");
+    if (origin === "person") yield* cancelAutoRestart(runtime);
     const startedAt = isoOf(yield* Clock.currentTimeMillis);
     const [first] = JOBS[kind];
     runtime.job = {
@@ -721,7 +825,11 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     const config = connections.get(id);
     const runtime = runtimeOf(id);
     const fiber = runtime.jobFiber;
-    if (config === undefined || fiber === null) return yield* setProblem("not-allowed");
+    const pending = runtime.autoRestart !== null;
+    yield* cancelAutoRestart(runtime);
+    if (config === undefined || fiber === null) {
+      return pending ? undefined : yield* setProblem("not-allowed");
+    }
     runtime.renewalRestarts = null;
     if (runtime.job?.step === "login") {
       yield* cloud.control({ action: "cancel", sessionId: config.sessionId });
@@ -731,6 +839,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
 
   const stopOne = Effect.fn("DesktopSsm.stopOne")(function* (id: string) {
     const runtime = runtimeOf(id);
+    yield* cancelAutoRestart(runtime);
     if (runtime.jobFiber !== null) yield* Fiber.interrupt(runtime.jobFiber);
     runtime.renewalRestarts = null;
     yield* stopTunnel(runtime, "internal");
@@ -777,8 +886,9 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     );
     if (!(yield* persist(next))) return;
     connections.set(config.id, config);
-    // A renewal restarts only what the person started; the edited config was never started.
+    // A renewal or a drop restarts only what the person started; the edited config was never started.
     runtimeOf(config.id).renewalRestarts = null;
+    yield* cancelAutoRestart(runtimeOf(config.id));
   });
 
   const removeConnection = Effect.fn("DesktopSsm.removeConnection")(function* (id: string) {
@@ -891,7 +1001,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
         continue;
       }
       runtime.renewalRestarts = tried + 1;
-      yield* runJob("start", id);
+      yield* runJob("start", id, "app");
     }
   });
 

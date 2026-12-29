@@ -19,6 +19,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
@@ -30,7 +31,7 @@ import { makeExecutableTempDir } from "@t3tools/shared/testing/executableTempDir
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
-import { make } from "./DesktopSsm.ts";
+import { make, type DesktopSsm } from "./DesktopSsm.ts";
 import { SsmConnectionStore, SsmConnectionStoreError } from "./SsmConnectionStore.ts";
 import { SsmPortProbe } from "./SsmPortProbe.ts";
 import {
@@ -387,6 +388,8 @@ function setup(options: Options = {}) {
     saveCalls: () => saveCalls,
     release: Deferred.succeed(released, undefined),
     setEnabled: (value: boolean) => void (enabled = value),
+    /** Changes what the cloud reads without telling its listeners, as a state not yet published. */
+    setAws: (next: DesktopAwsState) => void (aws = next),
     setProbe: (value: "responding" | "unanswered" | "outside") => void (probeAs = value),
     setSaveFails: (value: boolean) => void (saveFails = value),
   };
@@ -421,6 +424,8 @@ const withEmptyPath = <A, E, R>(use: Effect.Effect<A, E, R>) =>
     () => use,
     (before) => Effect.sync(() => writePath(before)),
   );
+
+type DesktopSsmService = DesktopSsm["Service"];
 
 const view = (state: DesktopSsmState, id: string) =>
   state.connections.find((c) => c.config.id === id);
@@ -1831,5 +1836,203 @@ describe("#445/AC-2 a start that ends in failure replaces the stop the person ma
         assert.isNull(view(yield* ssm.getState, "api")?.lastError);
       }),
     ),
+  );
+});
+
+const pendingRestart = (id: string) => (state: DesktopSsmState) =>
+  view(state, id)?.state === "starting" && view(state, id)?.job?.state !== "running";
+
+/** Ends the running plugin and what it started, as a tunnel that drops on its own. */
+const dropTunnel = (h: ReturnType<typeof setup>) =>
+  Effect.suspend(() => {
+    const { pid, grandchild } = h.record();
+    h.clearRecord();
+    return killQuietly(pid, grandchild);
+  });
+
+const restartLogs = () => {
+  const entries: unknown[] = [];
+  const layer = Logger.layer(
+    [
+      Logger.make(({ message }) => {
+        const [text] = Array.isArray(message) ? message : [message];
+        if (typeof text === "string" && text.includes("restart")) entries.push(message);
+      }),
+    ],
+    { mergeWithExisting: false },
+  );
+  return { entries, layer };
+};
+
+/** Moves the test clock in steps until `holds` does, giving the restarts' real work its time. */
+const advanceUntil = (ssm: DesktopSsmService, holds: (state: DesktopSsmState) => boolean) =>
+  Effect.gen(function* () {
+    for (let step = 0; step < 60; step += 1) {
+      if (holds(yield* ssm.getState)) return;
+      yield* TestClock.adjust("5 seconds");
+      for (let pause = 0; pause < 5; pause += 1) yield* realPause;
+    }
+    assert.fail("the awaited state did not come within five minutes of the test clock");
+  });
+
+describe("#956 a tunnel that drops on its own starts again by itself", () => {
+  it.effect(
+    "#956/AC-1 #956/AC-5 with its session valid it reads starting, raises no reason, and is up again after the first delay",
+    () => {
+      const logs = restartLogs();
+      return run({ warm: true, initial: [portForward] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          yield* ssm.control(act({ action: "start", id: "api" }));
+          yield* until(is("api", "up"));
+          const first = h.record().pid;
+          yield* dropTunnel(h);
+          yield* until(pendingRestart("api"));
+          const pending = view(yield* ssm.getState, "api");
+          assert.isNull(pending?.lastError, "no reconnect card while a restart is pending");
+          yield* TestClock.adjust("4 seconds");
+          assert.strictEqual(h.startCalls.length, 1, "nothing starts before the first delay");
+          yield* until(is("api", "up"));
+          assert.notEqual(h.record().pid, first);
+          assert.strictEqual(h.startCalls.length, 2);
+          assert.deepEqual(logs.entries, [
+            [
+              "SSM tunnel restarted automatically",
+              { connectionId: "api", attempt: 1, reason: "exit-code" },
+            ],
+          ]);
+          assert.notInclude(JSON.stringify(logs.entries), "acme");
+        }),
+      ).pipe(Effect.provide(logs.layer));
+    },
+  );
+
+  it.effect(
+    "#956/AC-2 #956/AC-5 three attempts with growing delays, then failing with the last failure and no fourth",
+    () => {
+      const logs = restartLogs();
+      return run(
+        {
+          warm: true,
+          initial: [portForward],
+          startOutcomes: ["ok", "offline", "offline", "offline"],
+        },
+        (h) =>
+          Effect.gen(function* () {
+            const { ssm, until } = yield* h.open;
+            yield* ssm.control(act({ action: "start", id: "api" }));
+            yield* until(is("api", "up"));
+            yield* dropTunnel(h);
+            yield* until(pendingRestart("api"));
+            yield* advanceUntil(ssm, is("api", "failing"));
+            const shown = view(yield* ssm.getState, "api");
+            assert.equal(shown?.lastError?.reason, "ssm-agent-offline");
+            assert.strictEqual(h.startCalls.length, 1 + 3, "the first start and three restarts");
+            yield* TestClock.adjust("10 minutes");
+            assert.strictEqual(h.startCalls.length, 4, "no fourth attempt");
+            assert.equal(view(yield* ssm.getState, "api")?.state, "failing");
+            assert.deepEqual(logs.entries, [
+              [
+                "SSM tunnel restarted automatically",
+                { connectionId: "api", attempt: 1, reason: "exit-code" },
+              ],
+              [
+                "SSM tunnel restarted automatically",
+                { connectionId: "api", attempt: 2, reason: "ssm-agent-offline" },
+              ],
+              [
+                "SSM tunnel restarted automatically",
+                { connectionId: "api", attempt: 3, reason: "ssm-agent-offline" },
+              ],
+              [
+                "SSM tunnel automatic restart gave up",
+                { connectionId: "api", attempt: 3, reason: "ssm-agent-offline" },
+              ],
+            ]);
+            // The person acting gives the attempts back.
+            yield* ssm.control(act({ action: "start", id: "api" }));
+            yield* until(is("api", "up"));
+            yield* dropTunnel(h);
+            yield* until(pendingRestart("api"));
+          }),
+      ).pipe(Effect.provide(logs.layer));
+    },
+  );
+
+  it.effect("#956/AC-2 a tunnel that stayed up again gets its attempts back", () => {
+    const logs = restartLogs();
+    return run({ warm: true, initial: [portForward] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(is("api", "up"));
+        for (let drop = 0; drop < 2; drop += 1) {
+          yield* dropTunnel(h);
+          yield* until(pendingRestart("api"));
+          yield* TestClock.adjust("5 seconds");
+          yield* until(is("api", "up"));
+          yield* TestClock.adjust("3 minutes");
+        }
+        assert.deepEqual(
+          logs.entries.map((entry) => (entry as [string, { attempt: number }])[1].attempt),
+          [1, 1],
+        );
+      }),
+    ).pipe(Effect.provide(logs.layer));
+  });
+
+  const cancels = {
+    "a stop by the person": (ssm: DesktopSsmService) =>
+      ssm.control(act({ action: "stop", id: "api" })),
+    "turning cloud connections off": (ssm: DesktopSsmService, h: ReturnType<typeof setup>) =>
+      Effect.sync(() => h.setEnabled(false)).pipe(
+        Effect.andThen(ssm.configure),
+        Effect.andThen(Effect.sync(() => h.setEnabled(true))),
+      ),
+    "deleting the connection": (ssm: DesktopSsmService) =>
+      ssm.control(act({ action: "remove-connection", id: "api" })),
+    "editing the connection": (ssm: DesktopSsmService) =>
+      ssm.control(act({ action: "update-connection", config: { ...portForward, label: "v2" } })),
+  } as const;
+
+  it.effect.each(Object.keys(cancels) as Array<keyof typeof cancels>)(
+    "#956/AC-3 %s cancels a pending automatic restart",
+    (way) =>
+      run({ warm: true, initial: [portForward] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          yield* ssm.control(act({ action: "start", id: "api" }));
+          yield* until(is("api", "up"));
+          yield* dropTunnel(h);
+          yield* until(pendingRestart("api"));
+          const answer = yield* cancels[way](ssm, h);
+          if (answer !== undefined) assert.isNull(answer.problem);
+          yield* TestClock.adjust("10 minutes");
+          assert.strictEqual(h.startCalls.length, 1);
+          const shown = view(yield* ssm.getState, "api");
+          assert.notEqual(shown?.state, "starting");
+          if (way === "a stop by the person") assert.equal(shown?.state, "stopped");
+        }),
+      ),
+  );
+
+  it.effect(
+    "#956/AC-4 a tunnel that drops with its session expired is restarted by the renewal once the session reads valid",
+    () =>
+      run({ warm: true, initial: [portForward] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          yield* ssm.control(act({ action: "start", id: "api" }));
+          yield* until(is("api", "up"));
+          h.setAws(acmeAws("expired", at(0)));
+          yield* dropTunnel(h);
+          yield* until(gone("api"));
+          yield* TestClock.adjust("10 minutes");
+          assert.strictEqual(h.startCalls.length, 1, "no restart while the session is expired");
+          yield* h.emit(acmeAws("valid", at(36_000_000)));
+          yield* until(is("api", "up"));
+          assert.strictEqual(h.startCalls.length, 2);
+        }),
+      ),
   );
 });

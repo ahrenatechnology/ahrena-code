@@ -20969,6 +20969,7 @@
   "a57d9209c6e28c13": "stopped by you",
   "78fb7b51e4b04421": "stopping the tunnel",
   "520b74445ef4885a": "Last lines of the output",
+  "b7cc5bfc3bf6937c": "The tunnel dropped. Reconnecting on its own.",
   "890fb998fa8776aa": "Sign in and reconnect",
   "8cb9e29b43533263": "Reconnect tunnel",
   "fe4ba28687af8e38": "Sign in to AWS and start the tunnel",

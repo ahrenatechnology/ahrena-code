@@ -870,6 +870,52 @@ describe("SsmSettingsSection while a job runs (state 26)", () => {
   });
 });
 
+describe("SsmSettingsSection while an automatic restart waits", () => {
+  const waiting = connection({
+    state: "starting",
+    job: null,
+    tunnelRunning: false,
+    sinceTime: "14:02",
+    upSpan: null,
+    ports: outside,
+    portsRead: null,
+    reason: { kind: "exit-code", code: 255, outputTail: [] },
+    actions: { start: false, stop: true, reconnect: false, loginAndStart: false },
+  });
+
+  it("says the tunnel dropped and is reconnecting on its own (#956/AC-1)", async () => {
+    const { screen } = await renderSsm(view([waiting]));
+    await using _screen = screen;
+    await expect
+      .element(screen.getByText("O túnel caiu. Reconectando sozinho.", { exact: true }))
+      .toBeVisible();
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+  });
+
+  it("cancels the pending restart with Cancelar (#956/AC-3)", async () => {
+    const { screen, actions } = await renderSsm(view([waiting]));
+    await using _screen = screen;
+    await userEvent.click(button("Cancelar"));
+    expect(actions.onCancelJob).toHaveBeenCalledWith("workstation");
+  });
+
+  it("shows no automatic restart while a job runs", async () => {
+    const { screen } = await renderSsm(
+      view([
+        connection({
+          state: "starting",
+          job: { step: "start", elapsed: "0:16", limit: "3:00", thenStart: false },
+        }),
+      ]),
+    );
+    await using _screen = screen;
+    await expect
+      .element(screen.getByText("O túnel caiu. Reconectando sozinho.", { exact: true }))
+      .not.toBeInTheDocument();
+  });
+});
+
 describe("SsmSettingsSection stop and remove (states 29 and 40)", () => {
   it("confirms before stopping and says what keeps running", async () => {
     const { screen, actions } = await renderSsm(view([connection()]));
