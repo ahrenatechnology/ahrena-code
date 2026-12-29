@@ -847,7 +847,7 @@ vi.mock("../state/memory", () => ({
   reportMemoryFailure: vi.fn(),
 }));
 
-it("#780/AC-2 captures synthetic PCM, discards cancellation and searches only after review", async () => {
+it("#780/AC-2 #1031/AC-2 #1031/AC-3 #1031/AC-4 dictates like the composer and searches only after review", async () => {
   setup({ destination: "env-a" });
   memorySearch
     .mockReset()
@@ -904,6 +904,15 @@ it("#780/AC-2 captures synthetic PCM, discards cancellation and searches only af
         await signal.promise;
       };
       await begin();
+      // While recording: indicator, elapsed time and the composer's level line.
+      const recording = dialog.element();
+      expect.soft(recording.textContent).toContain("Recording");
+      expect.soft(recording.textContent).toMatch(/\d:\d\d/);
+      expect.soft(recording.querySelector("canvas")).not.toBeNull();
+      // Transcription location in words, never an environment name or id.
+      expect.soft(recording.textContent).toContain("Transcription in a remote environment");
+      expect.soft(recording.textContent).not.toContain("env-a");
+      expect.soft(recording.textContent).not.toContain("Synthetic");
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect.element(dialog).not.toBeInTheDocument();
       expect(tracks[0]?.readyState).toBe("ended");
@@ -921,13 +930,24 @@ it("#780/AC-2 captures synthetic PCM, discards cancellation and searches only af
         expect.objectContaining({ kind: "search" }),
         expect.anything(),
       );
-      await dialog.getByRole("button", { name: "Use transcript" }).click();
+      expect.soft(dialog.element().textContent).not.toContain("Use transcript");
+      await dialog.getByRole("button", { name: "Search", exact: true }).click();
       await expect.element(screen.getByRole("searchbox")).toHaveValue("confirmed orbit");
       await expect.element(screen.getByText("No pages found")).toBeVisible();
       expect(memorySearch).toHaveBeenCalledWith(
         { kind: "search", query: "confirmed orbit" },
         expect.any(AbortSignal),
       );
+      // Dictated content keeps its own action and lands in the page editor.
+      await screen.getByRole("button", { name: "New page" }).click();
+      await page.getByRole("button", { name: "Dictate content" }).click();
+      const content = page.getByRole("dialog", { name: "Dictate content" });
+      await content.getByRole("button", { name: "Start voice input" }).click();
+      await content.getByRole("button", { name: "Stop voice input" }).click();
+      await content.getByRole("button", { name: "Use transcript" }).click();
+      await expect
+        .element(page.getByRole("textbox", { name: "Content" }))
+        .toHaveValue("synthetic orbit");
     },
   );
 });
