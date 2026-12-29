@@ -28,7 +28,7 @@ const shared = {
 const ThemeReadTool = Tool.make("ahrena_theme_read", {
   ...shared,
   description:
-    "Read Ahrena Code's own themes, sidebar row layout, and the guide to change them: color roles, CSS selectors, row items. Call before `ahrena_theme_set`.",
+    "Read Ahrena Code's own themes, sidebar row layout, and the guide to change them: color roles, CSS selectors, row items. Call before `ahrena_theme_set`, only when the user names Ahrena Code itself: a style change that names no app is an edit to the project's files, Ahrena Code's source checkout included.",
   parameters: Schema.Struct({
     themeId: Schema.optionalKey(
       EnvironmentThemeId.annotate({ description: "Also return this published theme's file." }),
