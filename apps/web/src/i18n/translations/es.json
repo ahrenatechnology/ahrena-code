@@ -22259,6 +22259,8 @@
   "22704fda52dcb823": "Elimina el perfil e importa un archivo .ovpn corregido.",
   "c2f02e741639cdd2": "El motor de la VPN no se inició",
   "7cbbe0e05ddd3a0c": "Reinicia Ahrena Code e inténtalo de nuevo. Si sigue ocurriendo, abre Diagnóstico.",
+  "19836b23edda1b3e": "El asistente de red de la VPN se actualizó",
+  "15743012542a2c59": "El asistente actualizado aún no respondió. Espera unos segundos e inténtalo de nuevo. Si sigue ocurriendo, reinicia este equipo.",
   "9f2ac1753e55617e": ["Last attempt at ", ["time"], "."],
   "589f02aa5e6cdae9": "Aprueba primero el asistente de red en Ajustes del Sistema.",
   "028d14b369a91050": "Abre Ahrena Code desde Aplicaciones para usar la VPN.",

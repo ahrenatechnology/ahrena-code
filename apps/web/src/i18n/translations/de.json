@@ -22335,6 +22335,8 @@
   "22704fda52dcb823": "Entferne das Profil und importiere eine korrigierte .ovpn-Datei.",
   "c2f02e741639cdd2": "Die VPN-Engine wurde nicht gestartet",
   "7cbbe0e05ddd3a0c": "Starte Ahrena Code neu und versuche es erneut. Wenn es weiter auftritt, öffne die Diagnose.",
+  "19836b23edda1b3e": "Der Netzwerk-Helfer der VPN wurde aktualisiert",
+  "15743012542a2c59": "Der aktualisierte Helfer hat noch nicht geantwortet. Warte ein paar Sekunden und versuche es erneut. Wenn es weiter auftritt, starte diesen Computer neu.",
   "9f2ac1753e55617e": ["Last attempt at ", ["time"], "."],
   "589f02aa5e6cdae9": "Genehmige zuerst den Netzwerk-Helfer in den Systemeinstellungen.",
   "028d14b369a91050": "Öffne Ahrena Code aus dem Ordner „Programme“, um das VPN zu nutzen.",

@@ -22370,6 +22370,8 @@
   "22704fda52dcb823": "Supprimez le profil et importez un fichier .ovpn corrigé.",
   "c2f02e741639cdd2": "Le moteur VPN n'a pas démarré",
   "7cbbe0e05ddd3a0c": "Redémarrez Ahrena Code et réessayez. Si le problème persiste, ouvrez Diagnostics.",
+  "19836b23edda1b3e": "L'assistant réseau du VPN a été mis à jour",
+  "15743012542a2c59": "L'assistant mis à jour n'a pas encore répondu. Attendez quelques secondes et réessayez. Si le problème persiste, redémarrez cet ordinateur.",
   "9f2ac1753e55617e": ["Last attempt at ", ["time"], "."],
   "589f02aa5e6cdae9": "Approuvez d'abord l'assistant réseau dans les Réglages Système.",
   "028d14b369a91050": "Ouvrez Ahrena Code depuis Applications pour utiliser le VPN.",

@@ -179,6 +179,19 @@ describe("vpnTrayItems", () => {
     assert.equal(items.filter((item) => item.label?.includes("—")).length, 0);
   });
 
+  it("#1014/AC-2 offers Disconnect beside Connect on a failed profile whose engine still runs", () => {
+    const { items, acted } = build(
+      stateOf([profile({ phase: "error", reason: "helper_replaced", engineRunning: true })]),
+    );
+    assert.equal(items[1]?.label, "atlas: Failed");
+    const submenu = items[1]?.submenu ?? [];
+    assert.deepStrictEqual(labels(submenu), ["Connect…", "Disconnect"]);
+    submenu.find((item) => item.label === "Disconnect")?.click?.();
+    assert.deepStrictEqual(acted, [{ action: "disconnect", profileId: "atlas" }]);
+    const stopped = build(stateOf([profile({ phase: "error", reason: "helper_replaced" })]));
+    assert.deepStrictEqual(labels(stopped.items[1]?.submenu ?? []), ["Connect…"]);
+  });
+
   it("shows an unfinished browser sign-in as Disconnected, and a real error as Failed", () => {
     const labelFor = (reason: DesktopVpnReason) =>
       labels(build(stateOf([profile({ phase: "error", reason })])).items)[1];

@@ -42,7 +42,20 @@ export class DesktopVpn extends Context.Service<
   }
 >()("@t3tools/desktop/connections/DesktopVpn") {}
 
-const entryOf = (profile: VpnStoredProfile, session: VpnSession): DesktopVpnProfileEntry => ({
+// An error leaves no session, but the engine can outlive it: one the helper could not be told to
+// stop, or one found after a restart with no profile to show it on.
+const connectionShown = (id: string, memory: VpnMemory, session: VpnSession) => {
+  const connection = session.connectionOf(id);
+  return connection.phase === "error" && (memory.engineMayRun === id || memory.strayEngine)
+    ? { ...connection, engineRunning: true }
+    : connection;
+};
+
+const entryOf = (
+  profile: VpnStoredProfile,
+  memory: VpnMemory,
+  session: VpnSession,
+): DesktopVpnProfileEntry => ({
   id: profile.id,
   name: profile.name,
   fileName: profile.fileName,
@@ -51,7 +64,7 @@ const entryOf = (profile: VpnStoredProfile, session: VpnSession): DesktopVpnProf
   needsCredentials: profile.needsCredentials,
   credentials: profile.credentials,
   credentialsStored: profile.secrets !== null,
-  connection: session.connectionOf(profile.id),
+  connection: connectionShown(profile.id, memory, session),
 });
 
 interface Dispatch {
@@ -177,7 +190,7 @@ const make = Effect.gen(function* () {
     return {
       status: "ready",
       helper: memory.helper,
-      profiles: (document?.profiles ?? []).map((profile) => entryOf(profile, session)),
+      profiles: (document?.profiles ?? []).map((profile) => entryOf(profile, memory, session)),
       importRefusal: memory.importRefusal,
       problem: memory.problem ?? (memory.storageFailed ? "storage-unavailable" : null),
       environments: catalogLabels.targets.filter(

@@ -22152,6 +22152,8 @@
   "22704fda52dcb823": "Ta bort profilen och importera en korrigerad .ovpn-fil.",
   "c2f02e741639cdd2": "VPN-motorn startade inte",
   "7cbbe0e05ddd3a0c": "Starta om Ahrena Code och försök igen. Om det fortsätter, öppna Diagnostik.",
+  "19836b23edda1b3e": "VPN:ens nätverkshjälp har uppdaterats",
+  "15743012542a2c59": "Den uppdaterade hjälpen har inte svarat än. Vänta några sekunder och försök igen. Om det fortsätter, starta om den här datorn.",
   "9f2ac1753e55617e": ["Last attempt at ", ["time"], "."],
   "589f02aa5e6cdae9": "Godkänn först nätverkshjälpen i Systeminställningar.",
   "028d14b369a91050": "Öppna Ahrena Code från mappen Program för att använda VPN.",

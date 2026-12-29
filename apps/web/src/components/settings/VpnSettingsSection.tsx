@@ -285,6 +285,11 @@ function ProfileAlert({
       description: gt`Restart Ahrena Code and try again. If it keeps happening, open Diagnostics.`,
       action: gt`Try again`,
     },
+    "helper-replaced": {
+      title: gt`The VPN network helper was updated`,
+      description: gt`The updated helper did not answer yet. Wait a few seconds and try again. If it keeps happening, restart this computer.`,
+      action: gt`Try again`,
+    },
   }[profile.error];
   const pending = profile.connectPending === true;
   const lastAttempt = profile.lastAttemptTime ?? null;
@@ -410,19 +415,25 @@ function ProfileRow({
     }
   })();
   let control: ReactNode = null;
-  if (profile.phase === "idle" || profile.phase === "error") {
+  if (profile.phase === "idle") {
+    control = (
+      <DisabledReason reason={connectReason}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={connectReason !== null}
+          onClick={() => onStartConnect(profile)}
+        >
+          <T>Connect</T>
+        </Button>
+      </DisabledReason>
+    );
+  } else if (profile.phase === "error") {
     control =
-      profile.phase === "idle" ? (
-        <DisabledReason reason={connectReason}>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={connectReason !== null}
-            onClick={() => onStartConnect(profile)}
-          >
-            <T>Connect</T>
-          </Button>
-        </DisabledReason>
+      profile.engineRunning === true ? (
+        <Button size="sm" variant="outline" onClick={() => actions.onDisconnect(profile.id)}>
+          <T>Disconnect</T>
+        </Button>
       ) : null;
   } else if (profile.phase === "connecting" || profile.phase === "waiting-for-browser") {
     control = (

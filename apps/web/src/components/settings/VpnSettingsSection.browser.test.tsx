@@ -653,3 +653,43 @@ describe("VpnSettingsSection error alert close and retry", () => {
     await expect.element(page.getByText("Última tentativa às 14:10.")).toBeVisible();
   });
 });
+
+describe("#1014/AC-2 VpnSettingsSection engine left running in the error phase", () => {
+  it("offers Disconnect while the engine still runs", async () => {
+    const { screen, actions } = await renderVpn(
+      view({
+        profiles: [profile({ phase: "error", error: "helper-replaced", engineRunning: true })],
+      }),
+    );
+    await using _screen = screen;
+    await userEvent.click(button("Desconectar"));
+    expect(actions.onDisconnect).toHaveBeenCalledExactlyOnceWith("profile-1");
+    await expect.element(button("Tentar novamente")).toBeVisible();
+  });
+
+  it("offers no Disconnect once nothing runs", async () => {
+    const { screen } = await renderVpn(
+      view({ profiles: [profile({ phase: "error", error: "helper-replaced" })] }),
+    );
+    await using _screen = screen;
+    await expect.element(button("Tentar novamente")).toBeVisible();
+    await expect.element(button("Desconectar")).not.toBeInTheDocument();
+  });
+});
+
+describe("#1014/AC-3 VpnSettingsSection helper handover copy", () => {
+  it("explains the helper handover in pt-BR", async () => {
+    const { screen } = await renderVpn(
+      view({ profiles: [profile({ phase: "error", error: "helper-replaced" })] }),
+    );
+    await using _screen = screen;
+    await expect.element(page.getByText("O ajudante de rede da VPN foi atualizado")).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "O ajudante atualizado ainda não respondeu. Aguarde alguns segundos e tente de novo. Se continuar, reinicie este computador.",
+        ),
+      )
+      .toBeVisible();
+  });
+});

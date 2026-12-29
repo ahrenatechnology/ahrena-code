@@ -31,6 +31,8 @@ const DISCONNECTED: DesktopVpnConnection = { phase: "disconnected" };
 const POLL_INTERVAL = "1 second";
 // The wait before each automatic reconnect of a dropped link; one attempt per entry.
 const RECONNECT_DELAYS = ["5 seconds", "15 seconds", "45 seconds"] as const;
+// How long a start refused by a helper an update retired waits for launchd to bring up the current one.
+const HANDOVER_WAIT = "15 seconds";
 // A second attempt with the same profile and credentials cannot resolve these, and sending a
 // rejected password again counts against the account.
 const UNRETRYABLE_REASONS: ReadonlySet<DesktopVpnReason> = new Set([
@@ -512,6 +514,42 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     if ((yield* startEngine(profile, null)) === "busy") memory.problem = "busy";
   });
 
+  // The retired helper answers every request but a start, so it can only be told from the current one
+  // by going away: the current helper is up once a request fails and a later one is answered.
+  const awaitCurrentHelper = Effect.gen(function* () {
+    let left = false;
+    for (;;) {
+      yield* Effect.sleep(POLL_INTERVAL);
+      const outcome = yield* send({ type: "status" });
+      if (outcome._tag === "Failure") left = true;
+      else if (left) return;
+    }
+  }).pipe(Effect.timeoutOption(HANDOVER_WAIT));
+
+  const requestStart = Effect.fn("VpnSession.requestStart")(function* (
+    profile: VpnStoredProfile,
+    droppedAt: string | null,
+  ) {
+    const start: HelperRequest = { type: "start", profile: profile.profile };
+    const first = yield* send(start);
+    if (
+      first._tag === "Failure" ||
+      first.success.type !== "error" ||
+      first.success.code !== "helper_replaced"
+    )
+      return { outcome: first, replaced: false };
+    yield* Effect.logInfo("Waiting for the current VPN helper after a handover.", {
+      profileId: profile.id,
+    });
+    setConnection(
+      profile.id,
+      droppedAt === null ? { phase: "connecting" } : { phase: "reconnecting", since: droppedAt },
+    );
+    yield* emit;
+    yield* awaitCurrentHelper;
+    return { outcome: yield* send(start), replaced: true };
+  });
+
   // `droppedAt` is set on an automatic reconnect: the new session reads as the link that dropped then.
   const startEngine = Effect.fn("VpnSession.startEngine")(function* (
     profile: VpnStoredProfile,
@@ -523,10 +561,10 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     if (memory.engineMayRun !== null) yield* stopEngine(memory.engineMayRun);
     else if (memory.strayEngine) yield* stopEngine(id);
     const before = yield* probe.addresses;
-    const outcome = yield* send({ type: "start", profile: profile.profile });
+    const { outcome, replaced } = yield* requestStart(profile, droppedAt);
     if (outcome._tag === "Failure") {
       yield* stopEngine(id);
-      yield* failWith(id, "helper_unreachable");
+      yield* failWith(id, replaced ? "helper_replaced" : "helper_unreachable");
       return "failed" as const;
     }
     if (outcome.success.type === "error") {

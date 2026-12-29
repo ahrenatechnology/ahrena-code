@@ -23817,6 +23817,8 @@
   "22704fda52dcb823": "Usuń profil i zaimportuj poprawiony plik .ovpn.",
   "c2f02e741639cdd2": "Silnik VPN nie uruchomił się",
   "7cbbe0e05ddd3a0c": "Uruchom Ahrena Code ponownie i spróbuj jeszcze raz. Jeśli problem się powtarza, otwórz Diagnostykę.",
+  "19836b23edda1b3e": "Pomocnik sieciowy VPN został zaktualizowany",
+  "15743012542a2c59": "Zaktualizowany pomocnik jeszcze nie odpowiedział. Poczekaj kilka sekund i spróbuj jeszcze raz. Jeśli problem się powtarza, uruchom ponownie ten komputer.",
   "9f2ac1753e55617e": ["Last attempt at ", ["time"], "."],
   "589f02aa5e6cdae9": "Najpierw zatwierdź pomocnika sieciowego w ustawieniach systemowych.",
   "028d14b369a91050": "Otwórz Ahrena Code z folderu Aplikacje, aby korzystać z VPN.",

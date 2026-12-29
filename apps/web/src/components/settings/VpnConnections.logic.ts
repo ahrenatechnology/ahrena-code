@@ -56,6 +56,8 @@ function errorCause(reason: DesktopVpnReason, dropped: boolean): VpnErrorCause {
       return "credentials-refused";
     case "invalid_profile":
       return dropped ? "connection-lost" : "invalid-profile";
+    case "helper_replaced":
+      return "helper-replaced";
     case "engine_fatal":
     case "engine_exited":
     case "management_timeout":
@@ -66,7 +68,6 @@ function errorCause(reason: DesktopVpnReason, dropped: boolean): VpnErrorCause {
     case "no_prompt":
     case "invalid_answer":
     case "engine_unavailable":
-    case "helper_replaced":
     case "too_many_connections":
     case "internal":
     case "helper_unreachable":
@@ -151,7 +152,10 @@ function rowOf(connection: DesktopVpnConnection, context: VpnViewContext): Row {
       }
       return {
         phase: "error",
-        rest: { error: errorCause(connection.reason, connection.dropped === true) },
+        rest: {
+          error: errorCause(connection.reason, connection.dropped === true),
+          engineRunning: connection.engineRunning === true,
+        },
       };
   }
 }
@@ -171,6 +175,7 @@ function profileView(entry: DesktopVpnProfileEntry, context: VpnViewContext): Vp
     reconnecting: null,
     error: null,
     browserSignInNotFinished: false,
+    engineRunning: false,
     previousUsername: context.usernames[entry.id] ?? null,
     connectPending: context.connecting?.includes(entry.id) ?? false,
     lastAttemptTime:
