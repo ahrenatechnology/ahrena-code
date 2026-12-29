@@ -103,3 +103,21 @@ it("#939/AC-6 finds no boot service for a home without a unit or with another ho
     NodeFS.rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("#1052/AC-4 sends an SSH launch to install over an Ahrena service still under the old name", async () => {
+  const { root, home, serviceUnits } = serviceHome("1.2.3");
+  try {
+    assert.isUndefined(await serviceOwnerOf({ baseDir: home, serviceUnits: [], version: "1.2.3" }));
+    assert.equal(
+      await serviceOwnerOf({
+        baseDir: home,
+        serviceUnits: [],
+        legacyServiceUnits: serviceUnits,
+        version: "1.2.3",
+      }),
+      "update",
+    );
+  } finally {
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  }
+});
