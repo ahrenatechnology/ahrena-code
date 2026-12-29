@@ -17,6 +17,7 @@ export type VpnErrorCause =
   | "credentials-refused"
   | "invalid-profile"
   | "engine-failed"
+  | "helper-replaced"
   | "connection-lost";
 
 /** What the engine is waiting for; the credentials dialog draws its fields from it. */
@@ -56,6 +57,8 @@ export interface VpnProfileView {
   readonly connectPending?: boolean;
   /** When the last connect was pressed, on a failed profile only. */
   readonly lastAttemptTime?: string | null;
+  /** A failed profile whose engine may still run: Disconnect stops it. */
+  readonly engineRunning?: boolean;
 }
 
 export type VpnInvalidReason =

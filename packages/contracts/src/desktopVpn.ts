@@ -140,6 +140,8 @@ export const DesktopVpnConnection = Schema.Union([
     reason: DesktopVpnReason,
     /** True when the error ended a link that was up or reconnecting; absent in older states. */
     dropped: Schema.optionalKey(Schema.Boolean),
+    /** True while an engine may still run, so Disconnect is offered to stop it; absent in older states. */
+    engineRunning: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 export type DesktopVpnConnection = typeof DesktopVpnConnection.Type;

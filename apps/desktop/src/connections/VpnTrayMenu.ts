@@ -84,8 +84,9 @@ function submenuFor(
   const { connection } = profile;
   switch (connection.phase) {
     case "disconnected":
-    case "error":
       return [connect];
+    case "error":
+      return connection.engineRunning === true ? [connect, stop(m(msg("Disconnect")))] : [connect];
     case "connected":
       return [
         {

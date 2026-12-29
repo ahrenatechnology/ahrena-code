@@ -193,19 +193,26 @@ describe("DesktopVpn connection", () => {
     ),
   );
 
-  it.effect("reports helper_unreachable when the helper cannot be reached", () =>
-    scenario({}, (h) =>
-      Effect.gen(function* () {
-        const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(h, vpn);
-        h.control.unreachable = true;
-        const state = yield* vpn.control({ action: "connect", profileId: "atlas" });
-        assert.deepStrictEqual(profileOf(state)?.connection, {
-          phase: "error",
-          reason: "helper_unreachable",
-        });
-      }),
-    ),
+  it.effect(
+    "#1014/AC-2 reports helper_unreachable, with an engine that may still run, when the helper cannot be reached",
+    () =>
+      scenario({}, (h) =>
+        Effect.gen(function* () {
+          const vpn = yield* DesktopVpn.DesktopVpn;
+          yield* importAtlas(h, vpn);
+          h.control.unreachable = true;
+          let state = yield* vpn.control({ action: "connect", profileId: "atlas" });
+          assert.deepStrictEqual(profileOf(state)?.connection, {
+            phase: "error",
+            reason: "helper_unreachable",
+            engineRunning: true,
+          });
+          h.control.unreachable = false;
+          state = yield* vpn.control({ action: "disconnect", profileId: "atlas" });
+          assert.equal(h.requests.at(-1)?.type, "stop");
+          assert.deepStrictEqual(profileOf(state)?.connection, { phase: "disconnected" });
+        }),
+      ),
   );
 
   it.effect("does not start while the helper is not approved, and says so", () =>

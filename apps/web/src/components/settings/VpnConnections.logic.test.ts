@@ -242,6 +242,15 @@ describe("mapVpnState error causes", () => {
     expect(cause("invalid_profile")).toBe("invalid-profile");
   });
 
+  it("#1014/AC-2 reads a helper handover as its own cause, and keeps an engine that still runs", () => {
+    expect(cause("helper_replaced")).toBe("helper-replaced");
+    expect(cause("helper_replaced", true)).toBe("helper-replaced");
+    expect(
+      phaseOf({ phase: "error", reason: "helper_replaced", engineRunning: true }).engineRunning,
+    ).toBe(true);
+    expect(phaseOf({ phase: "error", reason: "internal" }).engineRunning).toBe(false);
+  });
+
   it("reads every other reason as the engine not starting", () => {
     const rest: readonly DesktopVpnReason[] = [
       "engine_fatal",

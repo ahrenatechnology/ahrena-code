@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import type { DesktopVpnAction, DesktopVpnReason } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
@@ -1302,5 +1303,68 @@ describe("VpnSession automatic reconnect", () => {
         assert.notInclude(everything, "vpn.example.com");
       }).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
     },
+  );
+});
+
+describe("#1014/AC-1 VpnSession after a helper handover", () => {
+  const startsSent = (fixture: SessionFixture) =>
+    fixture.requests.filter((request) => request.type === "start").length;
+
+  // The helper that answers is the one an app update retired: it refuses the start and leaves.
+  const refusedByRetiredHelper = Effect.gen(function* () {
+    const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+    fixture.helper.errorOn = { start: "helper_replaced" };
+    const connecting = yield* Effect.forkChild(fixture.session.connect("atlas"));
+    yield* settle;
+    return { fixture, connecting };
+  });
+
+  it.effect("starts again once the current helper answers after the retired one left", () =>
+    Effect.gen(function* () {
+      const { fixture, connecting } = yield* refusedByRetiredHelper;
+      assert.equal(startsSent(fixture), 1);
+      assert.equal(phaseOf(fixture), "connecting");
+      fixture.helper.unreachableOn = ["status"];
+      yield* TestClock.adjust("1 second");
+      assert.equal(startsSent(fixture), 1);
+      fixture.helper.unreachableOn = [];
+      fixture.helper.errorOn = {};
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(connecting);
+      assert.equal(startsSent(fixture), 2);
+      assert.equal(phaseOf(fixture), "connecting");
+      assert.equal(fixture.memory.session?.profileId, "atlas");
+    }),
+  );
+
+  it.effect("shows the handover as its own error when the current helper never answers", () =>
+    Effect.gen(function* () {
+      const { fixture, connecting } = yield* refusedByRetiredHelper;
+      fixture.helper.unreachable = true;
+      yield* TestClock.adjust("14 seconds");
+      assert.equal(phaseOf(fixture), "connecting");
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(connecting);
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "helper_replaced",
+      });
+      assert.isNull(fixture.memory.session);
+    }),
+  );
+
+  it.effect("tries the start only once more when the retired helper never leaves", () =>
+    Effect.gen(function* () {
+      const { fixture, connecting } = yield* refusedByRetiredHelper;
+      yield* TestClock.adjust("15 seconds");
+      yield* Fiber.join(connecting);
+      assert.equal(startsSent(fixture), 2);
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "helper_replaced",
+      });
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(startsSent(fixture), 2);
+    }),
   );
 });
