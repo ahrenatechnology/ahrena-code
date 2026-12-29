@@ -44,7 +44,7 @@ const RawAlert = Schema.Struct({
 });
 type RawAlert = typeof RawAlert.Type;
 
-export const decodeCodeScanningAlertsJson = decodeJsonResult(Schema.Array(RawAlert));
+const decodeCodeScanningAlertsJson = decodeJsonResult(Schema.Array(RawAlert));
 const decodeAlert = decodeJsonResult(RawAlert);
 const decodeInstances = decodeJsonResult(Schema.Array(RawInstance));
 
@@ -67,7 +67,7 @@ function instance(raw: typeof RawInstance.Type): CodeScanningAlertInstance {
   };
 }
 
-export function toCodeScanningAlert(raw: RawAlert): CodeScanningAlert {
+function toCodeScanningAlert(raw: RawAlert): CodeScanningAlert {
   const severity = raw.rule.security_severity_level ?? raw.rule.severity ?? null;
   const recent = raw.most_recent_instance ?? null;
   return {
