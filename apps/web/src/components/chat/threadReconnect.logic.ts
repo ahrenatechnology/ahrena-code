@@ -1,8 +1,7 @@
-import {
-  isAwsSessionExpiring,
-  type DesktopSsmCloudLink,
-  type DesktopSsmConnectionState,
-  type DesktopSsmState,
+import type {
+  DesktopSsmCloudLink,
+  DesktopSsmConnectionState,
+  DesktopSsmState,
 } from "@t3tools/contracts";
 import {
   classifyConnectionFailure,
@@ -113,11 +112,11 @@ export interface ThreadReconnectNeed {
   readonly failureId: string | null;
 }
 
-const awsNeedsSignIn = (cloud: DesktopSsmCloudLink | null, nowMs: number): boolean =>
-  cloud !== null &&
-  (cloud.state === "expired" ||
-    cloud.state === "expiring" ||
-    isAwsSessionExpiring(cloud.expiresAt, nowMs));
+/**
+ * Only an expired session needs a person: one nearing its end is renewed silently by the
+ * machine, so asking to sign in then would be a step nobody has to take.
+ */
+const awsNeedsSignIn = (cloud: DesktopSsmCloudLink | null): boolean => cloud?.state === "expired";
 
 /**
  * The card a thread shows now. A bound tunnel's live reading is the whole answer: once its
@@ -126,13 +125,12 @@ const awsNeedsSignIn = (cloud: DesktopSsmCloudLink | null, nowMs: number): boole
 export function threadReconnectNeed(input: {
   readonly failure: ToolConnectionFailure | null;
   readonly link: SsmEnvironmentLink | null;
-  readonly nowMs: number;
 }): ThreadReconnectNeed | null {
-  const { failure, link, nowMs } = input;
+  const { failure, link } = input;
   const failureId = failure?.itemId ?? null;
   if (link !== null) {
     const bound = { connectionId: link.id, sessionId: link.cloud?.sessionId ?? null, failureId };
-    if (awsNeedsSignIn(link.cloud, nowMs)) {
+    if (awsNeedsSignIn(link.cloud)) {
       return { kind: "aws-login-expired", source: "session", ...bound };
     }
     if (link.state === "down" || link.state === "failing") {
