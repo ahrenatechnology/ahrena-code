@@ -55,9 +55,15 @@ export function splitAgentTitle(
   agentId: string | null,
 ): { readonly title: string; readonly agentId: string | null } {
   const title = formatSubagentDisplayTitle(raw);
-  if (agentId !== null) return { title, agentId };
   const match = /^\s*(\p{L}+)\s*[:·]\s*(.+)$/u.exec(title);
-  const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.name === match?.[1]?.toLowerCase());
+  const named = match?.[1]?.toLowerCase();
+  if (agentId !== null) {
+    const name =
+      FRAMEWORK_AGENTS.find((candidate) => candidate.id === agentId)?.name ??
+      agentId.slice(agentId.lastIndexOf(":") + 1).toLowerCase();
+    return { title: match && named === name ? match[2]! : title, agentId };
+  }
+  const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.name === named);
   return agent && match ? { title: match[2]!, agentId: agent.id } : { title, agentId: null };
 }
 
