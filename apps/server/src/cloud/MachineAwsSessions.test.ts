@@ -36,6 +36,17 @@ it.layer(NodeServices.layer)("MachineAwsSessions", (it) => {
     ),
   );
 
+  it.effect("#1017/AC-2 says whether each session's token is refreshable, and nothing of it", () =>
+    withMachine({ version: "aws-cli/2.22.1" }, (_fake, service) =>
+      Effect.gen(function* () {
+        const view = yield* service.view;
+        const [dev, ops] = view.sessions;
+        assert.deepStrictEqual([dev?.refreshable, ops?.refreshable], [false, true]);
+        assert.notMatch(JSON.stringify(view), /SECRET/);
+      }),
+    ),
+  );
+
   it.effect(
     "#549/AC-4 names why the config file failed by a reason code, never by its own text",
     () =>

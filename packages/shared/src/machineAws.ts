@@ -64,6 +64,8 @@ export interface AwsSessionView {
   readonly login: AwsSessionLoginView;
   /** Absent on an older server's answer. */
   readonly renewal?: AwsRenewal;
+  /** Absent on an older server's answer. */
+  readonly refreshable?: boolean;
 }
 export interface AwsConnectorView {
   readonly state: AwsConnectorState;
@@ -290,6 +292,7 @@ const sanitizeSession = (value: unknown, portals: SessionPortals): AwsSessionVie
     }),
     login: sanitizeLogin(value["login"]) ?? IDLE_LOGIN,
     ...(renewal === null ? {} : { renewal }),
+    ...(typeof value["refreshable"] === "boolean" ? { refreshable: value["refreshable"] } : {}),
   };
 };
 

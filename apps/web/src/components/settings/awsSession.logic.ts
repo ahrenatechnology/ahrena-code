@@ -21,6 +21,8 @@ export type AwsSessionReport =
 export interface AwsSessionFacts {
   readonly reported: AwsSessionReport;
   readonly expiresAt: string | null;
+  /** The CLI renews the token without a sign-in, so its end is neither an expiry nor a warning. */
+  readonly refreshable?: boolean | undefined;
   /** When the latest run that said the login expired failed. */
   readonly loginFailedAtMs?: number | undefined;
   /** When a sign-in of the session last finished. */
@@ -48,6 +50,7 @@ export const isLoginFailureLive = (
  */
 export function readAwsSession(facts: AwsSessionFacts, nowMs: number): AwsSessionReading {
   const { reported, expiresAt } = facts;
+  const refreshable = facts.refreshable === true;
   const endMs = expiresAt === null ? Number.NaN : Date.parse(expiresAt);
   const passed = endMs <= nowMs;
   const reading = (
@@ -64,7 +67,7 @@ export function readAwsSession(facts: AwsSessionFacts, nowMs: number): AwsSessio
   }
   if (
     reported === "expired" ||
-    passed ||
+    (passed && !refreshable) ||
     isLoginFailureLive(facts.loginFailedAtMs, facts.signedInAtMs)
   ) {
     return reading("expired", passed ? "expired" : "last-known");
@@ -73,8 +76,9 @@ export function readAwsSession(facts: AwsSessionFacts, nowMs: number): AwsSessio
     return reading(reported, "last-known");
   }
   if (reported === "signed-out") return { state: "none", time: null };
-  const expiring = reported === "expiring" || isAwsSessionExpiring(expiresAt, nowMs);
-  return reading(expiring ? "expiring" : "valid", "expires");
+  const expiring =
+    reported === "expiring" || (!refreshable && isAwsSessionExpiring(expiresAt, nowMs));
+  return reading(expiring ? "expiring" : "valid", passed ? "last-known" : "expires");
 }
 
 const REPORT_OF_LINK: Record<DesktopSsmCloudLink["state"], AwsSessionReport> = {
@@ -98,7 +102,7 @@ export function desktopSessionFacts(
   sessionId: string,
   aws: DesktopAwsState | null,
   link: DesktopSsmCloudLink | null,
-): Pick<AwsSessionFacts, "reported" | "expiresAt"> {
+): Pick<AwsSessionFacts, "reported" | "expiresAt" | "refreshable"> {
   const entry = aws?.sessions.find((candidate) => candidate.id === sessionId);
   if (aws === null || entry === undefined) {
     return {
@@ -113,7 +117,7 @@ export function desktopSessionFacts(
     if (entry.problem === "unreachable") return "check-failed";
     return entry.status;
   })();
-  return { reported, expiresAt: entry.expiresAt };
+  return { reported, expiresAt: entry.expiresAt, refreshable: entry.refreshable };
 }
 
 /** By session, when the latest run of a tunnel failed on an expired login. */

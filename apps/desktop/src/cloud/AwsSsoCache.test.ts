@@ -60,7 +60,11 @@ describe("AwsSsoCache", () => {
           }),
         ),
       );
-      assert.deepStrictEqual(reading, { exists: true, expiresAt: "2026-12-20T10:00:00.000Z" });
+      assert.deepStrictEqual(reading, {
+        exists: true,
+        expiresAt: "2026-12-20T10:00:00.000Z",
+        refreshable: false,
+      });
       assert.notInclude(JSON.stringify(reading), "SECRET");
     }),
   );
@@ -74,12 +78,55 @@ describe("AwsSsoCache", () => {
       } as const;
       const path = `/home/ada/.aws/sso/cache/${ssoCacheFileName(key)}`;
       const missing = yield* readSsoCache("/home/ada", key).pipe(Effect.provide(cache({})));
-      assert.deepStrictEqual(missing, { exists: false, expiresAt: null });
+      assert.deepStrictEqual(missing, { exists: false, expiresAt: null, refreshable: false });
       const garbled = yield* readSsoCache("/home/ada", key).pipe(
         Effect.provide(cache({ [path]: "not json" })),
       );
-      assert.deepStrictEqual(garbled, { exists: true, expiresAt: null });
+      assert.deepStrictEqual(garbled, { exists: true, expiresAt: null, refreshable: false });
     }),
+  );
+
+  it.effect(
+    "#1017/AC-2 reports a refreshable token as a boolean and no token value leaves the reader",
+    () =>
+      Effect.gen(function* () {
+        const key = {
+          kind: "sso-session",
+          name: "barte",
+          startUrl: "https://barte.awsapps.com/start",
+        } as const;
+        const path = `/home/ada/.aws/sso/cache/${ssoCacheFileName(key)}`;
+        const secrets = {
+          accessToken: "SECRET-ACCESS-TOKEN",
+          refreshToken: "SECRET-REFRESH-TOKEN",
+          clientId: "SECRET-CLIENT-ID",
+          clientSecret: "SECRET-CLIENT-SECRET",
+          expiresAt: "1970-01-01T00:05:00Z",
+        };
+        const read = (body: object) =>
+          readSsoCache("/home/ada", key).pipe(
+            Effect.provide(cache({ [path]: JSON.stringify(body) })),
+          );
+        const refreshable = yield* read({
+          ...secrets,
+          registrationExpiresAt: "1970-04-01T00:00:00Z",
+        });
+        assert.deepStrictEqual(refreshable, {
+          exists: true,
+          expiresAt: "1970-01-01T00:05:00.000Z",
+          refreshable: true,
+        });
+        assert.notInclude(JSON.stringify(refreshable), "SECRET");
+        const lapsed = yield* read({ ...secrets, registrationExpiresAt: "1969-12-31T00:00:00Z" });
+        assert.isFalse(lapsed.refreshable);
+        const { refreshToken: _dropped, ...withoutRefresh } = secrets;
+        const notRefreshable = yield* read({
+          ...withoutRefresh,
+          registrationExpiresAt: "1970-04-01T00:00:00Z",
+        });
+        assert.isFalse(notRefreshable.refreshable);
+        assert.notInclude(JSON.stringify(notRefreshable), "SECRET");
+      }),
   );
 
   it.effect("accepts the CLI's `UTC` suffix", () =>

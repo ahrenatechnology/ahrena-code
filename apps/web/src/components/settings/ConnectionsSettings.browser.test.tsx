@@ -290,6 +290,11 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
   expect(await auditAccessibility(screen.container)).toEqual([]);
 });
 
+const setNow = (instant: Date): Disposable => {
+  vi.setSystemTime(instant);
+  return { [Symbol.dispose]: () => void vi.useRealTimers() };
+};
+
 const ssmConfig: DesktopSsmConnectionConfig = {
   id: "workstation",
   label: "Workstation",
@@ -328,6 +333,7 @@ const ssmState = (row: Partial<DesktopSsmConnectionView>): DesktopSsmState => ({
 });
 
 it("#810/AC-4 states the expired login found by the probe with one action, then Conectada with its forwarded ports after sign-in and start", async () => {
+  using _clock = setNow(new Date("2026-12-19T06:12:00.000Z"));
   using desktop = installDesktop({
     aws: awsState({ session: { status: "expired", expiresAt: "2026-12-19T06:10:00.000Z" } }),
     ssm: ssmState({
@@ -430,10 +436,6 @@ it("#810/AC-4 states the expired login found by the probe with one action, then 
 
 const today = (hours: number, minutes: number) => new Date(2026, 11, 26, hours, minutes);
 const readAt = (instant: Date) => formatShortTimestamp(instant.toISOString(), "locale");
-const setNow = (instant: Date): Disposable => {
-  vi.setSystemTime(instant);
-  return { [Symbol.dispose]: () => void vi.useRealTimers() };
-};
 const SESSION_END = today(8, 9);
 const startingJob: DesktopSsmConnectionView["job"] = {
   kind: "start",

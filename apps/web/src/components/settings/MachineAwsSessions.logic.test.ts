@@ -15,10 +15,12 @@ import {
   type MachineAwsRun,
   type MachineAwsViewInput,
 } from "./MachineAwsSessions.logic";
+import { formatUpcomingTimestamp } from "../../timestampFormat";
 
 const RENDER = EnvironmentId.make("render-scenarios");
 const LAB = EnvironmentId.make("lab");
-const NOW = Date.parse("2026-12-19T14:00:00.000Z");
+const NOW_ISO = "2026-12-19T14:00:00.000Z";
+const NOW = Date.parse(NOW_ISO);
 const PORTAL_URI = "https://example-portal.awsapps.com/start/#/device?user_code=ABCD-EFGH";
 
 const macEntry = (overrides: Partial<DesktopAwsSessionEntry> = {}): DesktopAwsSessionEntry => ({
@@ -110,6 +112,45 @@ const sessionsOf = (entries: ReadonlyArray<MachineAwsEntry>) =>
   entries.flatMap((entry) => (entry.kind === "session" ? [entry] : []));
 const renderKey = () =>
   machineAwsKey({ kind: "environment", environmentId: RENDER, label: "Render scenarios" }, "acme");
+
+describe("#1017/AC-1 the expiry a row reads", () => {
+  it("#1017/AC-1 dates an expired token from another day, with its time", () => {
+    const fourDaysAgo = "2026-12-15T10:42:00.000Z";
+    const time = formatUpcomingTimestamp(fourDaysAgo, "24-hour", NOW);
+    const [entry] = sessionsOf(
+      build({
+        local: null,
+        environments: [
+          environment({}, connector({ sessions: [session({ expiresAt: fourDaysAgo })] })),
+        ],
+        formatTime: (iso) => formatUpcomingTimestamp(iso, "24-hour", NOW),
+      }).entries,
+    );
+    expect(entry?.state).toBe("expired");
+    expect(entry?.time?.phrase).toBe("expired");
+    expect(entry?.time?.atTime).toBe(time);
+    expect(time).toMatch(/\d.*\d{2}:\d{2}/);
+    expect(time).not.toBe(formatUpcomingTimestamp(NOW_ISO, "24-hour", NOW));
+  });
+
+  it("#1017/AC-1 reads an environment's refreshable token near its end as valid", () => {
+    const soon = "2026-12-19T14:05:00.000Z";
+    const near = (refreshable: boolean) =>
+      sessionsOf(
+        build({
+          local: null,
+          environments: [
+            environment(
+              {},
+              connector({ sessions: [session({ state: "valid", expiresAt: soon, refreshable })] }),
+            ),
+          ],
+        }).entries,
+      )[0]?.state;
+    expect(near(true)).toBe("valid");
+    expect(near(false)).toBe("expiring");
+  });
+});
 
 describe("buildMachineAwsView rows", () => {
   it("lists the Mac first, then each environment, with the account and role each machine reports", () => {

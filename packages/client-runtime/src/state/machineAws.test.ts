@@ -116,6 +116,30 @@ describe("aggregateMachineAwsSessions", () => {
     expect(rows[2]?.expiresAt).toBe("2026-01-01T00:00:00.000Z");
   });
 
+  it("#1017/AC-1 carries whether each machine's token is refreshable onto its row", () => {
+    const portals = createMachineAwsPortals();
+    const connector = portals.read(
+      REMOTE,
+      answer([
+        { ...session("dev", "valid"), refreshable: true },
+        { ...session("ops", "valid"), refreshable: "yes" },
+      ]),
+    );
+    const local = {
+      ...MAC,
+      sessions: MAC.sessions.map((entry) => ({ ...entry, refreshable: true })),
+    };
+    const rows = aggregateMachineAwsSessions({
+      local,
+      environments: [{ environmentId: REMOTE, label: "Build box", isLocal: false, connector }],
+    });
+    expect(rows.map((row) => [row.name, row.refreshable])).toEqual([
+      ["mac-sso", true],
+      ["dev", true],
+      ["ops", undefined],
+    ]);
+  });
+
   it("#549/AC-1 leaves out an environment it has not read and one that cannot sign in", () => {
     const portals = createMachineAwsPortals();
     const noDeviceCode = portals.read(REMOTE, {

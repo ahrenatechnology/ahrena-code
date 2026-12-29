@@ -58,7 +58,7 @@ export interface MachineAwsViewInput {
   readonly signedInAtMs?: ReadonlyMap<string, number> | undefined;
   /** The clock every surface reads an AWS session by; `nowMs` where the caller has one clock. */
   readonly sessionNowMs?: number | undefined;
-  /** Formats an ISO instant as the time of day the person reads (`22:02`). */
+  /** Formats an ISO instant as the person reads it: the time of day, with its date on another day. */
   readonly formatTime: (iso: string) => string;
   /** The environments read again from their retry, until the machine answers. */
   readonly retrying?: ReadonlySet<EnvironmentId>;
@@ -88,6 +88,7 @@ function readingOfRow(input: MachineAwsViewInput, row: MachineAwsRow): AwsSessio
     : {
         reported: row.signingIn ? "signing-in" : REPORT_OF_ROW[row.state],
         expiresAt: row.expiresAt,
+        refreshable: row.refreshable,
       };
   return readAwsSession(facts, input.sessionNowMs ?? input.nowMs);
 }
