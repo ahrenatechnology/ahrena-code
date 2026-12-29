@@ -44,6 +44,7 @@ import { APP_VERSION } from "~/branding";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
@@ -579,14 +580,24 @@ const session: EnvironmentConnectionLease["session"] = {
   closed: Effect.never,
 };
 
+// Per environment: the gate a dropped one waits behind, and the closer of its live session.
+const droppedGates = new Map<EnvironmentId, Deferred.Deferred<void>>();
+const sessionClosers = new Map<EnvironmentId, Deferred.Deferred<never, ConnectionAttemptError>>();
+
 /** Stands in for client-runtime's ConnectionDriver: every connection opens the session above. */
 export const fakeDriver = {
   connect: (
     entry: ConnectionCatalogEntry,
   ): Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope> =>
-    // Like the real driver, a connection is not up until its session is ready.
-    session.ready.pipe(
-      Effect.as({
+    Effect.gen(function* () {
+      const environmentId = entry.target.environmentId;
+      const gate = droppedGates.get(environmentId);
+      if (gate !== undefined) yield* Deferred.await(gate);
+      const closer = Deferred.makeUnsafe<never, ConnectionAttemptError>();
+      sessionClosers.set(environmentId, closer);
+      // Like the real driver, a connection is not up until its session is ready.
+      yield* session.ready;
+      return {
         prepared: {
           environmentId: ENVIRONMENT_ID,
           label: descriptor.label,
@@ -595,10 +606,10 @@ export const fakeDriver = {
           httpAuthorization: null,
           target: entry.target,
         },
-        session,
+        session: { ...session, closed: Deferred.await(closer) },
         refusedRouteIds: [],
-      }),
-    ),
+      };
+    }),
   preflight: () => Effect.succeed(true),
   checkHost: () => Effect.succeed<RouteCheck>("unchecked"),
 };
@@ -682,6 +693,9 @@ export function installFakeEnvironment(
       projects = [project];
       holdCommand = () => false;
       pendingDispatches = [];
+      for (const gate of droppedGates.values()) Deferred.doneUnsafe(gate, Exit.void);
+      droppedGates.clear();
+      sessionClosers.clear();
       publishSnapshots();
     },
   };
@@ -706,6 +720,32 @@ export async function rejectPendingCommand(message: string): Promise<void> {
 /** Commands the app dispatched to the environment, oldest first. */
 export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
   return dispatched;
+}
+
+/**
+ * Drops a linked environment's live session, as a lost socket does. Its reconnect attempts wait
+ * until `reconnect`, so it reads as disconnected until then.
+ */
+export async function disconnectEnvironment(
+  environmentId: EnvironmentId,
+): Promise<{ readonly reconnect: () => void }> {
+  // Loaded late: tests mock the connection driver with this module, so a static import is a cycle.
+  const { ConnectionTransientError } = await import("@t3tools/client-runtime/connection");
+  const closer = sessionClosers.get(environmentId);
+  if (closer === undefined) throw new Error(`${environmentId} has no live session to drop`);
+  sessionClosers.delete(environmentId);
+  const gate = Deferred.makeUnsafe<void>();
+  droppedGates.set(environmentId, gate);
+  Deferred.doneUnsafe(
+    closer,
+    Exit.fail(new ConnectionTransientError({ reason: "network", detail: "The socket closed." })),
+  );
+  return {
+    reconnect: () => {
+      droppedGates.delete(environmentId);
+      Deferred.doneUnsafe(gate, Exit.void);
+    },
+  };
 }
 
 /** Answers one RPC method with `handler` until disposed. */
