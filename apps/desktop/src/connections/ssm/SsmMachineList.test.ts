@@ -301,3 +301,89 @@ describe("#771/AC-1 the remote port of a machine", () => {
     assert.deepEqual(remotePorts([{ ...entry, port: 9999 }], sshConfig), [null]);
   });
 });
+
+describe("#1073/AC-1 #1073/AC-2 the alias a detected host starts", () => {
+  const twoBlocks = [
+    "Host ahrena-tunnel",
+    "  SessionType none",
+    "  ExitOnForwardFailure yes",
+    "  LocalForward 14720 127.0.0.1:4720",
+    "  LocalForward 18080 127.0.0.1:8080",
+    "Host ahrena-workstation ahrena-tunnel",
+    `  HostName ${NODE}`,
+    "  ProxyCommand ~/.ssh/ahrena-ssm-proxy.sh %h %p ahrena-workstation us-east-1",
+  ].join("\n");
+  const detectedFrom = (detected: ReadonlyArray<DetectedHost>, sshConfig: string) =>
+    buildMachines({
+      entries: [],
+      detected,
+      sshPath: SSH,
+      savedTargets: new Set<string>(),
+      takenIds: new Set<string>(),
+      sshConfig,
+    }).machines;
+
+  it("#1073/AC-1 is the alias that carries the forwards, whose first forward gives the port", () => {
+    const [built] = detectedFrom(
+      [
+        host({
+          aliases: ["ahrena-workstation", "ahrena-tunnel"],
+          target: NODE,
+          profile: "ahrena-workstation",
+          region: "us-east-1",
+        }),
+      ],
+      twoBlocks,
+    );
+    assert.deepEqual(built, {
+      id: "sc-ahrena-tunnel",
+      label: "ahrena-tunnel",
+      source: "ssh-config",
+      port: 14720,
+      remotePort: 4720,
+      forwards: [
+        { localPort: 14720, remotePort: 4720 },
+        { localPort: 18080, remotePort: 8080 },
+      ],
+      hostNames: ["ahrena-tunnel", "ahrena-workstation", NODE],
+      start: {
+        argv: [
+          SSH,
+          "-f",
+          "-N",
+          "-o",
+          "ControlPersist=no",
+          "-o",
+          "ConnectTimeout=120",
+          "ahrena-tunnel",
+        ],
+        timeoutSeconds: 180,
+      },
+      stop: { argv: [SSH, "-O", "exit", "ahrena-tunnel"], timeoutSeconds: null },
+      profile: "ahrena-workstation",
+      region: "us-east-1",
+    });
+  });
+
+  it("#1073/AC-2 is the first safe alias when no alias, or only one, carries forwards", () => {
+    const machines = detectedFrom(
+      [
+        host({ aliases: ["-bad", "box", "box-tunnel"] }),
+        host({ aliases: ["solo"], target: NODE, port: 9000 }),
+      ],
+      [
+        "Host box box-tunnel",
+        `  HostName ${OTHER}`,
+        "Host solo",
+        "  LocalForward 9000 127.0.0.1:5432",
+      ].join("\n"),
+    );
+    assert.deepEqual(
+      machines.map((machine) => [machine.start.argv.at(-1), machine.port, machine.remotePort]),
+      [
+        ["box", null, null],
+        ["solo", 9000, 5432],
+      ],
+    );
+  });
+});
