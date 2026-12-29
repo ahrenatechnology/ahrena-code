@@ -6,7 +6,15 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import { useThreadShell } from "../state/entities";
 import { useEnvironments } from "../state/environments";
 import type { EnvironmentId, OwnedMemoryLayer, ScopedThreadRef } from "@t3tools/contracts";
-import { createContext, useContext, useState, useEffect, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useRef,
+  useId,
+  type ReactNode,
+} from "react";
 import { useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react";
@@ -974,6 +982,7 @@ export function MemoryDialog({
   const [layer, setLayer] = useState<OwnedMemoryLayer>("global");
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
+  const contentId = useId();
   const writing = mode === "create" || mode === "edit";
   const editable = page?.path.startsWith("notes/");
   const markdown = writing ? `# ${title.trim()}\n\n${body.trim()}` : body;
@@ -1060,15 +1069,23 @@ export function MemoryDialog({
             </label>
           )}
           {(writing || mode === "import") && (
-            <label className="block">
-              {gt`Content`}
+            <div className="space-y-1">
+              <div className="flex min-h-8 items-center justify-between gap-2">
+                <label htmlFor={contentId}>{gt`Content`}</label>
+                {writing && !busy && (
+                  <Dictate
+                    apply={(text) => setBody((current) => (current ? current + "\n" + text : text))}
+                  />
+                )}
+              </div>
               <Textarea
+                id={contentId}
                 disabled={busy}
                 rows={9}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
               />
-            </label>
+            </div>
           )}
           {writing && (
             <section aria-label={gt`Preview`} className="space-y-1">
@@ -1077,11 +1094,6 @@ export function MemoryDialog({
                 <MemoryMarkdown text={body} />
               </div>
             </section>
-          )}
-          {writing && !busy && (
-            <Dictate
-              apply={(text) => setBody((current) => (current ? current + "\n" + text : text))}
-            />
           )}
           {malformed && (
             <p role="status">{gt`Start with # and a title, then add content on a new line.`}</p>
