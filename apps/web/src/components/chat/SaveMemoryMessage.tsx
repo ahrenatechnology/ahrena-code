@@ -1,5 +1,5 @@
 import { useState, lazy, Suspense } from "react";
-import { BookOpenIcon } from "lucide-react";
+import { BrainIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { Button } from "../ui/button";
@@ -19,7 +19,7 @@ export function SaveMemoryMessage({ thread, text }: { thread: ScopedThreadRef; t
         aria-label={gt`Save to memory`}
         onClick={() => setOpen(true)}
       >
-        <BookOpenIcon />
+        <BrainIcon />
       </Button>
       {open && (
         <Suspense fallback={null}>
