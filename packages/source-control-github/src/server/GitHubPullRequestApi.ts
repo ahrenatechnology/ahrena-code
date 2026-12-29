@@ -1,4 +1,9 @@
-import { isCommitSha, normalizeHost } from "@t3tools/source-control-core/server/pullRequestUtils";
+import {
+  isCommitSha,
+  normalizeHost,
+  updatedBoundMillis,
+  withinUpdatedRange,
+} from "@t3tools/source-control-core/server/pullRequestUtils";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import {
   diffFileSection,
@@ -62,6 +67,7 @@ import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubPullRequestEvents from "./gitHubPullRequestEvents.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
+import { LenientPullRequestFeedbackSearch, toFeedbackPage } from "./gitHubPullRequestFeedback.ts";
 import {
   PullRequestBatchesGraphQLGroup,
   type NodesPullRequest,
@@ -156,6 +162,7 @@ import {
   type ProviderChangeRequestSummary,
   type ProviderCheckLog,
   type ProviderArtifacts,
+  type ProviderFeedbackPage,
   type ProviderArtifactsInput,
   type ProviderCheckReference,
   type ProviderCheckRerun,
@@ -657,6 +664,17 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly filters?: PullRequestListFilters | undefined;
     }) => Effect.Effect<GitHubPullRequestSearchBatch, GitHubPullRequestApiError>;
 
+    readonly searchPullRequestFeedback: (input: {
+      readonly cwd: string;
+      readonly host: string;
+      readonly repository: string;
+      readonly state: PullRequestListState;
+      readonly updatedSince?: string | undefined;
+      readonly updatedUntil?: string | undefined;
+      readonly first: number;
+      readonly after?: string | undefined;
+    }) => Effect.Effect<ProviderFeedbackPage, GitHubPullRequestApiError>;
+
     readonly listMergeability: (input: {
       readonly cwd: string;
       readonly host: string;
@@ -1133,7 +1151,8 @@ function matchesFilters(
     (filters.excludedLabels === undefined || !filters.excludedLabels.some(holds)) &&
     (filters.author === undefined ||
       item.author?.login.toLowerCase() ===
-        resolvePullRequestAuthorFilter(filters.author, viewer).toLowerCase())
+        resolvePullRequestAuthorFilter(filters.author, viewer).toLowerCase()) &&
+    withinUpdatedRange(item.updatedAt, filters)
   );
 }
 
@@ -1159,6 +1178,27 @@ function matchesUnsortedListing(
 
 const SEARCH_REPOSITORY = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 
+/** GitHub honours one `updated:` qualifier, so a cursor's boundary and the range's end are one. */
+function updatedQualifier(
+  filters: Pick<PullRequestListFilters, "updatedSince" | "updatedUntil"> | undefined,
+  cursor: Pick<ProviderListCursor, "updatedBefore"> | undefined,
+): ReadonlyArray<string> {
+  const since = filters?.updatedSince;
+  const ends = [filters?.updatedUntil, cursor?.updatedBefore].filter(
+    (bound): bound is string => bound !== undefined,
+  );
+  const until = ends.reduce<string | undefined>(
+    (earliest, bound) =>
+      earliest === undefined || updatedBoundMillis(bound, true) < updatedBoundMillis(earliest, true)
+        ? bound
+        : earliest,
+    undefined,
+  );
+  if (since !== undefined && until !== undefined) return [`updated:${since}..${until}`];
+  if (since !== undefined) return [`updated:>=${since}`];
+  return until === undefined ? [] : [`updated:<=${until}`];
+}
+
 /** Unquoted repo: values must not inject qualifiers. */
 function searchQuery(input: {
   readonly repositories: ReadonlyArray<string>;
@@ -1181,7 +1221,7 @@ function searchQuery(input: {
     ...(input.involvement === "authored" ? [`author:${input.viewer}`] : []),
     ...(input.involvement === "reviewing" ? [`review-requested:${input.viewer}`] : []),
     ...(query.length === 0 ? [] : [searchPhrase(query)]),
-    ...(input.cursor === undefined ? [] : [`updated:<=${input.cursor.updatedBefore}`]),
+    ...updatedQualifier(input.filters, input.cursor),
     ...filterQualifiers(input.filters, input.viewer),
     "sort:updated-desc",
     ...repositories.map((repository) => `repo:${repository}`),
@@ -1233,6 +1273,7 @@ const PullRequestGraphQLGroup = GraphQLGroup.merge(
     LenientPullRequestSearch,
     LenientPullRequestSearchWithStacks,
     LenientPullRequestList,
+    LenientPullRequestFeedbackSearch,
   ),
   PullRequestReadsGraphQLGroup,
   PullRequestReviewsGraphQLGroup,
@@ -2461,6 +2502,31 @@ export const make = Effect.gen(function* () {
           truncated || endedShort || rawCount - (rawItems.length - items.length) > input.limit,
       };
     }),
+
+    searchPullRequestFeedback: Effect.fn("GitHubPullRequestApi.searchPullRequestFeedback")(
+      function* (input) {
+        const query = searchQuery({
+          repositories: [input.repository],
+          state: input.state,
+          involvement: "all",
+          viewer: "",
+          filters: {
+            ...(input.updatedSince === undefined ? {} : { updatedSince: input.updatedSince }),
+            ...(input.updatedUntil === undefined ? {} : { updatedUntil: input.updatedUntil }),
+          },
+        });
+        if (query === null) {
+          return yield* new GitHubRepositorySelectorError({
+            cwd: input.cwd,
+            operation: "searchPullRequestFeedback",
+          });
+        }
+        const { search } = yield* client
+          .PullRequestFeedbackSearch({ q: query, first: input.first, after: input.after ?? null })
+          .pipe(graphql({ ...input, operation: "searchPullRequestFeedback" }));
+        return toFeedbackPage(search);
+      },
+    ),
 
     listMergeability: Effect.fn("GitHubPullRequestApi.listMergeability")((input) =>
       client.PullRequestMergeability({ ids: input.ids }, { partial: true }).pipe(

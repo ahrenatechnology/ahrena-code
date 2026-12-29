@@ -323,6 +323,128 @@ it.effect(
     }),
 );
 
+it.effect(
+  "#950/AC-5 lists another repository on the host within an updated range, filtering rows the host returned",
+  () =>
+    Effect.gen(function* () {
+      const asked: Array<{ readonly repository: string; readonly filters: unknown }> = [];
+      const service = yield* makeService({
+        projects: [
+          project({ id: "p1", title: "web", workspaceRoot: "/w", repository: "acme/web" }),
+        ],
+        providers: [
+          fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+            readsPublicHostWithoutCheckout: true,
+            listChangeRequests: ({ repository, filters }) =>
+              Effect.sync(() => {
+                asked.push({ repository, filters });
+                return {
+                  items: [
+                    changeRequest(3, "2026-12-08T00:00:00Z"),
+                    changeRequest(2, "2026-12-04T00:00:00Z"),
+                    changeRequest(1, "2026-11-20T00:00:00Z"),
+                  ],
+                  truncated: false,
+                  continues: false,
+                };
+              }),
+          }),
+        ],
+      });
+      const filters = { updatedSince: "2026-12-01", updatedUntil: "2026-12-07" };
+      const result = yield* service.list({
+        state: "all",
+        projectId: "p1" as ProjectId,
+        host: "github.com",
+        repository: "acme/api",
+        filters,
+      });
+      assert.deepStrictEqual(asked, [{ repository: "acme/api", filters }]);
+      assert.deepStrictEqual(
+        result.entries.map(({ repository, number }) => `${repository}#${number}`),
+        ["acme/api#2"],
+      );
+    }),
+);
+
+it.effect("#950/AC-4 searches review feedback through the read cache", () =>
+  Effect.gen(function* () {
+    let reads = 0;
+    const page = {
+      pullRequests: [],
+      endCursor: null,
+    };
+    const service = yield* makeService({
+      projects: [project({ id: "p1", title: "web", workspaceRoot: "/w", repository: "acme/web" })],
+      providers: [
+        fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+          searchChangeRequestFeedback: (input) =>
+            Effect.sync(() => {
+              reads += 1;
+              assert.deepStrictEqual(
+                {
+                  repository: input.repository,
+                  state: input.state,
+                  updatedSince: input.updatedSince,
+                  first: input.first,
+                },
+                { repository: "acme/web", state: "all", updatedSince: "2026-12-01", first: 10 },
+              );
+              return page;
+            }),
+        }),
+      ],
+    });
+    const input = {
+      projectId: "p1" as ProjectId,
+      host: "github.com",
+      repository: "acme/web",
+      state: "all" as const,
+      updatedSince: "2026-12-01",
+      first: 10,
+    };
+    assert.deepStrictEqual(yield* service.feedback(input), page);
+    assert.deepStrictEqual(yield* service.feedback(input), page);
+    assert.strictEqual(reads, 1);
+  }),
+);
+
+it.effect(
+  "#950/AC-4 #950/AC-7 fails a feedback search on a spent quota instead of answering empty",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* makeService({
+        projects: [
+          project({ id: "p1", title: "web", workspaceRoot: "/w", repository: "acme/web" }),
+        ],
+        providers: [
+          fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+            searchChangeRequestFeedback: () =>
+              Effect.fail(
+                new PullRequestProviderError({
+                  provider: SourceControlProviderKind.make("github"),
+                  operation: "searchChangeRequestFeedback",
+                  reason: "rate-limited",
+                  detail: "GitHub's GraphQL quota is spent until 14:00.",
+                }),
+              ),
+          }),
+        ],
+      });
+      const failure = yield* service
+        .feedback({
+          projectId: "p1" as ProjectId,
+          host: "github.com",
+          repository: "acme/web",
+          state: "all",
+          first: 10,
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(failure._tag, "PullRequestOperationError");
+      expect(failure.cause).toMatchObject({ reason: "rate-limited" });
+    }),
+);
+
 it.effect("#626/AC-2 links only the repositories the project itself checks out", () =>
   Effect.gen(function* () {
     const service = yield* makeService({

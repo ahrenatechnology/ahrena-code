@@ -18,6 +18,7 @@ import {
   PullRequestReviewGuideRun,
   PullRequestState,
   PullRequestUnavailableError,
+  PullRequestUpdatedBound,
   PullRequestVisibility,
   PullRequestWatchUntil,
   SourceControlFailureReason,
@@ -45,6 +46,10 @@ import {
   PullRequestRepositoryInvalidError,
 } from "../../../pullRequest/pullRequestTarget.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
+import {
+  PullRequestFeedbackItem,
+  PullRequestFeedbackKind,
+} from "../../../pullRequest/pullRequestFeedback.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 
 const dependencies = [
@@ -716,6 +721,25 @@ export const ListPullRequestsResult = Schema.Struct({
 });
 export type ListPullRequestsResult = typeof ListPullRequestsResult.Type;
 
+export const SearchPullRequestFeedbackResult = Schema.Struct({
+  host: Schema.String,
+  repository: Schema.String,
+  /** Oldest first within each PR; PRs most recently updated first. */
+  items: Schema.Array(PullRequestFeedbackItem),
+  truncated: Schema.Boolean.annotate({
+    description: "A cap left something out: follow nextCursor, or read truncatedPullRequests.",
+  }),
+  truncatedPullRequests: Schema.optional(Schema.Array(Schema.Int)).annotate({
+    description: "PRs with more feedback than one search holds. pull_request_read reads one whole.",
+  }),
+  nextCursor: Schema.NullOr(Schema.String),
+});
+export type SearchPullRequestFeedbackResult = typeof SearchPullRequestFeedbackResult.Type;
+
+const RepositoryInput = TrimmedNonEmptyString.annotate({
+  description: "owner/repo or its URL. Default: this thread's.",
+});
+
 export const CreatePullRequestResult = Schema.Struct({
   ...PullRequestIdentity,
   headBranch: Schema.String,
@@ -781,9 +805,14 @@ const ReadPullRequestTool = Tool.make("pull_request_read", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutForge);
 
 const ListPullRequestsTool = Tool.make("pull_request_list", {
-  description: "List PRs in this thread's repository, recently updated first.",
+  description: "List PRs in a repository, recently updated first.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
+    repository: Schema.optional(RepositoryInput),
+    updatedSince: Schema.optional(PullRequestUpdatedBound),
+    updatedUntil: Schema.optional(
+      PullRequestUpdatedBound.annotate({ description: "A date covers its whole day." }),
+    ),
     state: Schema.optional(PullRequestListState.annotate({ description: "Default: open." })),
     involvement: Schema.optional(PullRequestInvolvement),
     query: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
@@ -795,6 +824,64 @@ const ListPullRequestsTool = Tool.make("pull_request_list", {
   dependencies: forgeDependencies,
 })
   .annotate(Tool.Title, "List pull requests")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutForge);
+
+const SearchPullRequestFeedbackTool = Tool.make("pull_request_feedback_search", {
+  description:
+    "Review feedback across a repository's PRs updated in a date range: line comments, reviews with state, PR comments, and review threads with every reply. Use it instead of one pull_request_read per PR. Follow nextCursor.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    repository: Schema.optional(RepositoryInput),
+    updatedSince: Schema.optional(
+      PullRequestUpdatedBound.annotate({
+        description: "PRs updated, and feedback written, on or after this date or ISO time.",
+      }),
+    ),
+    updatedUntil: Schema.optional(
+      PullRequestUpdatedBound.annotate({
+        description: "On or before. A date covers its whole day.",
+      }),
+    ),
+    state: Schema.optional(PullRequestListState.annotate({ description: "Default: all." })),
+    author: Schema.optional(
+      TrimmedNonEmptyString.check(Schema.isMaxLength(100)).annotate({
+        description:
+          "Login substring, any case; bots end in [bot]. A thread matches when one of its comments does.",
+      }),
+    ),
+    resolved: Schema.optional(
+      Schema.Boolean.annotate({ description: "Threads and their comments only. Default: both." }),
+    ),
+    kinds: Schema.optional(
+      Schema.Array(PullRequestFeedbackKind)
+        .check(Schema.isMinLength(1))
+        .annotate({ description: "Default: all. review-comment is each thread comment, flat." }),
+    ),
+    maxPullRequests: Schema.optional(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 25 })).annotate({
+        description: "PRs per search. Default: 10.",
+      }),
+    ),
+    maxItems: Schema.optional(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })).annotate({
+        description: "Default: 50.",
+      }),
+    ),
+    cursor: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description: "Keeps the filters of the call it came from.",
+      }),
+    ),
+  }),
+  success: SearchPullRequestFeedbackResult,
+  failure: PullRequestToolError,
+  dependencies: forgeDependencies,
+})
+  .annotate(Tool.Title, "Search pull request feedback")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
@@ -1022,6 +1109,7 @@ export const PullRequestsToolkit = Toolkit.make(
   ReadPullRequestGuideTool,
   ReadPullRequestTool,
   ListPullRequestsTool,
+  SearchPullRequestFeedbackTool,
   CreatePullRequestTool,
   UpdatePullRequestTool,
   RespondToPullRequestTool,

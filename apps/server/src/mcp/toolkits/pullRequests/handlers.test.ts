@@ -25,6 +25,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as FileSystem from "effect/FileSystem";
@@ -1211,6 +1212,246 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           .call("pull_request_update", { title: "New title" })
           .pipe(Effect.flip);
         expect(error._tag).toBe("PullRequestBranchHasNoneError");
+      }),
+    );
+
+    describe("pull_request_feedback_search", () => {
+      const at = (day: number) => `2026-12-0${day}T10:00:00Z`;
+      const feedbackPullRequest = (number: number, truncated = false) => ({
+        number,
+        title: `Pull request ${number}`,
+        url: `https://github.com/t3tools/t3code/pull/${number}`,
+        state: "merged" as const,
+        updatedAt: at(5),
+        reviews: [
+          {
+            author: "alice",
+            body: "Rename it",
+            createdAt: at(2),
+            url: null,
+            state: "changes-requested" as const,
+          },
+        ],
+        comments: [{ author: "bob", body: "Thanks", createdAt: at(3), url: null }],
+        threads: [
+          {
+            id: `T_${number}`,
+            path: "src/a.ts",
+            line: 4,
+            isResolved: false,
+            isOutdated: false,
+            comments: [
+              { author: "datadog-code-quality[bot]", body: "Unused", createdAt: at(1), url: null },
+              { author: "agent", body: "Removed", createdAt: at(4), url: null },
+            ],
+            moreComments: false,
+          },
+        ],
+        truncated,
+      });
+      const searchHarness = (
+        feedback: PullRequestService.PullRequestService["Service"]["feedback"],
+      ) => makeHarness({ thread: branchThread, pullRequests: { feedback } });
+
+      it.effect(
+        "#950/AC-1 returns every kind of review feedback across the thread repository's PRs",
+        () =>
+          Effect.gen(function* () {
+            const asked: Array<PullRequestService.PullRequestFeedbackInput> = [];
+            const harness = yield* searchHarness((input) =>
+              Effect.sync(() => asked.push(input)).pipe(
+                Effect.as({ pullRequests: [feedbackPullRequest(42)], endCursor: null }),
+              ),
+            );
+            const result = yield* harness.call("pull_request_feedback_search", {
+              updatedSince: "2026-12-01",
+              updatedUntil: "2026-12-07",
+            });
+            expect(asked).toEqual([
+              {
+                projectId: PROJECT_ID,
+                host: "github.com",
+                repository: "t3tools/t3code",
+                state: "all",
+                updatedSince: "2026-12-01",
+                updatedUntil: "2026-12-07",
+                first: 10,
+              },
+            ]);
+            expect(result).toMatchObject({
+              host: "github.com",
+              repository: "t3tools/t3code",
+              truncated: false,
+              nextCursor: null,
+            });
+            expect(result.items.map((item) => item.kind)).toEqual([
+              "thread",
+              "review-comment",
+              "review",
+              "issue-comment",
+              "review-comment",
+            ]);
+            expect(result.items[0]).toMatchObject({
+              pullRequestNumber: 42,
+              pullRequestTitle: "Pull request 42",
+              isResolved: false,
+              isOutdated: false,
+              comments: [{ author: "datadog-code-quality[bot]" }, { author: "agent" }],
+            });
+            expect(result.items[2]).toMatchObject({
+              state: "changes-requested",
+              body: "Rename it",
+            });
+          }),
+      );
+
+      it.effect(
+        "#950/AC-2 narrows by author, resolution, PR state and kind on another repository",
+        () =>
+          Effect.gen(function* () {
+            const asked: Array<PullRequestService.PullRequestFeedbackInput> = [];
+            const harness = yield* searchHarness((input) =>
+              Effect.sync(() => asked.push(input)).pipe(
+                Effect.as({ pullRequests: [feedbackPullRequest(42)], endCursor: null }),
+              ),
+            );
+            const result = yield* harness.call("pull_request_feedback_search", {
+              repository: "https://github.com/Acme/API/pulls",
+              state: "merged",
+              author: "datadog",
+              resolved: false,
+              kinds: ["thread"],
+            });
+            expect(asked).toMatchObject([
+              { host: "github.com", repository: "acme/api", state: "merged" },
+            ]);
+            expect(result.items).toHaveLength(1);
+            expect(result.items[0]).toMatchObject({ kind: "thread", id: "T_42" });
+            const resolved = yield* harness.call("pull_request_feedback_search", {
+              resolved: true,
+              kinds: ["thread", "review-comment"],
+            });
+            expect(resolved.items).toEqual([]);
+          }),
+      );
+
+      it.effect("#950/AC-3 pages with a cursor under its caps and says what they cut", () =>
+        Effect.gen(function* () {
+          const asked: Array<PullRequestService.PullRequestFeedbackInput> = [];
+          const harness = yield* searchHarness((input) =>
+            Effect.sync(() => asked.push(input)).pipe(
+              Effect.as(
+                input.after === undefined
+                  ? { pullRequests: [feedbackPullRequest(42, true)], endCursor: "page-2" }
+                  : { pullRequests: [feedbackPullRequest(41)], endCursor: null },
+              ),
+            ),
+          );
+          const first = yield* harness.call("pull_request_feedback_search", {
+            kinds: ["issue-comment", "review"],
+            maxPullRequests: 1,
+            maxItems: 3,
+          });
+          expect(first.items.map((item) => item.pullRequestNumber)).toEqual([42, 42, 41]);
+          expect(first).toMatchObject({ truncated: true, truncatedPullRequests: [42] });
+          expect(first.nextCursor).toEqual(expect.any(String));
+
+          const second = yield* harness.call("pull_request_feedback_search", {
+            cursor: first.nextCursor!,
+          });
+          expect(second.items.map((item) => item.pullRequestNumber)).toEqual([41]);
+          expect(second).toMatchObject({ truncated: false, nextCursor: null });
+          expect(asked.map((input) => [input.first, input.after])).toEqual([
+            [1, undefined],
+            [1, "page-2"],
+            [1, "page-2"],
+          ]);
+
+          const invalid = yield* harness
+            .call("pull_request_feedback_search", { cursor: "not-a-cursor" })
+            .pipe(Effect.flip);
+          expect(invalid._tag).toBe("PullRequestCursorInvalidError");
+        }),
+      );
+
+      it.effect("#950/AC-7 answers a range with no feedback with no items and no cursor", () =>
+        Effect.gen(function* () {
+          const harness = yield* searchHarness(() =>
+            Effect.succeed({ pullRequests: [], endCursor: null }),
+          );
+          const result = yield* harness.call("pull_request_feedback_search", {
+            updatedSince: "2026-12-01",
+          });
+          expect(result).toEqual({
+            host: "github.com",
+            repository: "t3tools/t3code",
+            items: [],
+            truncated: false,
+            nextCursor: null,
+          });
+        }),
+      );
+
+      it.effect("#950/AC-4 #950/AC-7 fails on a spent quota instead of answering empty", () =>
+        Effect.gen(function* () {
+          const harness = yield* searchHarness(() =>
+            Effect.fail(
+              new PullRequestOperationError({
+                operation: "feedback",
+                detail: "GitHub's GraphQL quota is spent until 14:00.",
+                cause: new PullRequestProviderError({
+                  provider: SourceControlProviderKind.make("github"),
+                  operation: "searchChangeRequestFeedback",
+                  reason: "rate-limited",
+                  detail: "GitHub's GraphQL quota is spent until 14:00.",
+                }),
+              }),
+            ),
+          );
+          const error = yield* harness.call("pull_request_feedback_search", {}).pipe(Effect.flip);
+          expect(error).toMatchObject({ _tag: "PullRequestForgeError", reason: "rate-limited" });
+        }),
+      );
+    });
+
+    it.effect("#950/AC-5 lists another repository's PRs updated in a range", () =>
+      Effect.gen(function* () {
+        const listed: Array<PullRequestListInput> = [];
+        const harness = yield* makeHarness({
+          thread: branchThread,
+          pullRequests: {
+            list: (input) =>
+              Effect.sync(() => listed.push(input)).pipe(
+                Effect.as({
+                  viewers: {},
+                  providers: [],
+                  entries: [],
+                  errors: [],
+                  truncated: false,
+                  nextCursors: {},
+                }),
+              ),
+          },
+        });
+        yield* harness.call("pull_request_list", {
+          repository: "https://github.com/acme/api",
+          updatedSince: "2026-12-01",
+          updatedUntil: "2026-12-07T23:00:00Z",
+          state: "all",
+        });
+        yield* harness.call("pull_request_list", {});
+        expect(listed).toMatchObject([
+          {
+            projectId: PROJECT_ID,
+            host: "github.com",
+            repository: "acme/api",
+            state: "all",
+            filters: { updatedSince: "2026-12-01", updatedUntil: "2026-12-07T23:00:00Z" },
+          },
+          { projectId: PROJECT_ID, state: "open" },
+        ]);
+        expect(listed[1]).not.toHaveProperty("repository");
+        expect(listed[1]).not.toHaveProperty("filters");
       }),
     );
 

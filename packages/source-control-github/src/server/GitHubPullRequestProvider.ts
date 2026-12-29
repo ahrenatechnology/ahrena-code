@@ -495,6 +495,11 @@ export const make = Effect.gen(function* () {
           ),
         ),
 
+    searchChangeRequestFeedback: (input) =>
+      cli
+        .searchPullRequestFeedback(input)
+        .pipe(Effect.mapError(fail("searchChangeRequestFeedback"))),
+
     listChangeRequestsAcross: (input) =>
       cli
         .searchPullRequests({

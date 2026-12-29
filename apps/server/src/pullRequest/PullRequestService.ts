@@ -46,6 +46,7 @@ import {
   type PullRequestListInput,
   type PullRequestListProjectError,
   type PullRequestListResult,
+  type PullRequestListState,
   type PullRequestListStatsInput,
   type PullRequestFilterOptions,
   type PullRequestFilterOptionsInput,
@@ -94,8 +95,10 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import type { SourceControlProviderContext } from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import { withinUpdatedRange } from "@t3tools/source-control-core/server/pullRequestUtils";
 import {
   type ProviderArtifacts,
+  ProviderFeedbackPage,
   type ProviderChangeRequest,
   type ProviderChangeRequestDetail,
   type ProviderChangeRequestActivity,
@@ -191,6 +194,18 @@ const routingCredential = Context.Reference<{
 } | null>("ahrena-code/PullRequestService/routingCredential", { defaultValue: () => null });
 const credentialNamespace = Symbol("pullRequestCredentialNamespace");
 type CredentialRef = PullRequestRef & { readonly [credentialNamespace]?: string };
+
+/** A page of the review feedback on a repository's pull requests updated in a range. */
+export interface PullRequestFeedbackInput {
+  readonly projectId: ProjectId;
+  readonly host: string;
+  readonly repository: string;
+  readonly state: PullRequestListState;
+  readonly updatedSince?: string | undefined;
+  readonly updatedUntil?: string | undefined;
+  readonly first: number;
+  readonly after?: string | undefined;
+}
 
 /** What one agent-facing read of a pull request answers with. */
 export interface PullRequestReadSnapshot {
@@ -312,6 +327,9 @@ export class PullRequestService extends Context.Service<
       input: PullRequestRef,
       mode?: "conversation" | ProviderRemarkCursor,
     ) => Effect.Effect<ProviderChangeRequestActivity, PullRequestError>;
+    readonly feedback: (
+      input: PullRequestFeedbackInput,
+    ) => Effect.Effect<ProviderFeedbackPage, PullRequestError>;
     readonly artifacts: (
       input: PullRequestArtifactsInput,
     ) => Effect.Effect<ProviderArtifacts, PullRequestError>;
@@ -775,6 +793,14 @@ function withRateLimitBackoff(
       ? {}
       : {
           getReviewThreadComments: wrap("getReviewThreadComments", api.getReviewThreadComments),
+        }),
+    ...(api.searchChangeRequestFeedback === undefined
+      ? {}
+      : {
+          searchChangeRequestFeedback: wrap(
+            "searchChangeRequestFeedback",
+            api.searchChangeRequestFeedback,
+          ),
         }),
     getViewerPermissions: interactive("getViewerPermissions", api.getViewerPermissions),
     getDiff: wrap("getDiff", api.getDiff),
@@ -1778,7 +1804,8 @@ const make = Effect.gen(function* () {
       (filters.excludedLabels === undefined || !filters.excludedLabels.some(holds)) &&
       (filters.author === undefined ||
         item.author?.login.toLowerCase() ===
-          resolvePullRequestAuthorFilter(filters.author, viewer).toLowerCase())
+          resolvePullRequestAuthorFilter(filters.author, viewer).toLowerCase()) &&
+      withinUpdatedRange(item.updatedAt, filters)
     );
   };
 
@@ -1828,18 +1855,32 @@ const make = Effect.gen(function* () {
     };
   };
 
+  /** A listing of one repository reads that one, through the project when it checks out none. */
+  const projectsForRepository = (
+    input: PullRequestListInput,
+    supported: ReadonlyArray<SupportedProject>,
+  ): Effect.Effect<ReadonlyArray<SupportedProject>, PullRequestError> => {
+    if (input.repository === undefined) return Effect.succeed(supported);
+    const repository = input.repository.toLowerCase();
+    const own = supported.filter((project) => project.repository.toLowerCase() === repository);
+    if (own.length > 0 || input.projectId === undefined) return Effect.succeed(own);
+    return requireProject({
+      projectId: input.projectId,
+      repository: input.repository,
+      ...(input.host === undefined ? {} : { host: input.host }),
+      number: 1,
+    }).pipe(Effect.map((project) => [project]));
+  };
+
   const listUncached: PullRequestService["Service"]["list"] = Effect.fn(
     "PullRequestService.listUncached",
   )(function* (input) {
     const involvement = input.involvement ?? "all";
     const epochAtStart = epochCounter;
     const continuation = yield* decodeCursors(input.cursors);
-    const {
-      supported: projects,
-      unimplemented,
-      viewerRoots,
-      refinedProjectIdsByHost,
-    } = yield* listWorkspaceProjects(input);
+    const workspace = yield* listWorkspaceProjects(input);
+    const { unimplemented, viewerRoots, refinedProjectIdsByHost } = workspace;
+    const projects = yield* projectsForRepository(input, workspace.supported);
     const projectCounts = new Map<string, number>();
     for (const { host } of projects) {
       projectCounts.set(host, (projectCounts.get(host) ?? 0) + 1);
@@ -3778,7 +3819,8 @@ const make = Effect.gen(function* () {
       string | ReadonlyArray<string> | ReadonlyArray<ReadonlyArray<string>> | null
     >,
   ): PullRequestListFilters => {
-    const [draft, review, checks, author, labels, excludedLabels] = slots;
+    const [draft, review, checks, author, labels, excludedLabels, updatedSince, updatedUntil] =
+      slots;
     return {
       ...(typeof draft === "string" ? { draft: draft as "only" | "hide" } : {}),
       ...(typeof review === "string" ? { review: review as PullRequestListFilters["review"] } : {}),
@@ -3786,6 +3828,8 @@ const make = Effect.gen(function* () {
       ...(typeof author === "string" ? { author } : {}),
       ...(Array.isArray(labels) ? { labels: labels as ReadonlyArray<ReadonlyArray<string>> } : {}),
       ...(Array.isArray(excludedLabels) ? { excludedLabels } : {}),
+      ...(typeof updatedSince === "string" ? { updatedSince } : {}),
+      ...(typeof updatedUntil === "string" ? { updatedUntil } : {}),
     };
   };
 
@@ -3908,6 +3952,7 @@ const make = Effect.gen(function* () {
         host,
         limit,
         query,
+        repository,
         cursorEntries,
       ] = JSON.parse(key) as [
         number,
@@ -3918,6 +3963,7 @@ const make = Effect.gen(function* () {
         ReadonlyArray<string> | null,
         string | null,
         number | null,
+        string | null,
         string | null,
         ReadonlyArray<[string, string]> | null,
       ];
@@ -3930,6 +3976,7 @@ const make = Effect.gen(function* () {
         ...(host === null ? {} : { host }),
         ...(limit === null ? {} : { limit }),
         ...(query === null ? {} : { query }),
+        ...(repository === null ? {} : { repository }),
         ...(cursorEntries === null ? {} : { cursors: Object.fromEntries(cursorEntries) }),
       } as PullRequestListInput);
     },
@@ -3958,6 +4005,8 @@ const make = Effect.gen(function* () {
             input.filters.author ?? null,
             input.filters.labels ?? null,
             input.filters.excludedLabels ?? null,
+            input.filters.updatedSince ?? null,
+            input.filters.updatedUntil ?? null,
           ],
       input.projectId ?? null,
       input.projectIds === undefined ? null : [...input.projectIds].sort(),
@@ -3965,6 +4014,7 @@ const make = Effect.gen(function* () {
       input.limit ?? null,
       // Hosts' search answers canonically equivalent text differently (GitHub: "café" vs NFD).
       input.query?.normalize("NFC") ?? null,
+      input.repository ?? null,
       input.cursors === undefined
         ? null
         : Object.entries(input.cursors).toSorted(([left], [right]) => left.localeCompare(right)),
@@ -4993,6 +5043,68 @@ const make = Effect.gen(function* () {
     }));
   });
 
+  const feedbackCodec = Schema.fromJsonString(ProviderFeedbackPage);
+  const feedback: PullRequestService["Service"]["feedback"] = Effect.fn(
+    "PullRequestService.feedback",
+  )(function* (input) {
+    const project = yield* requireProject({ ...input, number: 1 });
+    const search = project.api.searchChangeRequestFeedback;
+    if (search === undefined) {
+      return yield* new PullRequestOperationError({
+        operation: "feedback",
+        detail: "This host cannot search review feedback across pull requests.",
+      });
+    }
+    const lookup = yield* Effect.cached(
+      search({
+        cwd: project.project.workspaceRoot,
+        host: project.host,
+        repository: project.repository,
+        state: input.state,
+        updatedSince: input.updatedSince,
+        updatedUntil: input.updatedUntil,
+        first: input.first,
+        after: input.after,
+      }).pipe(Effect.mapError(toPullRequestError("feedback"))),
+    );
+    const key = [
+      "feedback",
+      project.api.kind,
+      project.host.toLowerCase(),
+      project.repository.toLowerCase(),
+      project.project.id,
+      project.credentialScope,
+      input.state,
+      input.updatedSince ?? "",
+      input.updatedUntil ?? "",
+      String(input.first),
+      input.after ?? "",
+    ]
+      .map(encodeURIComponent)
+      .join(":");
+    const repo = repoScopeKey(project);
+    const payload = yield* readCache.get(
+      key,
+      lookup.pipe(
+        Effect.flatMap((page) =>
+          Schema.encodeEffect(feedbackCodec)(page).pipe(
+            Effect.mapError(
+              (cause) =>
+                new PullRequestOperationError({
+                  operation: "cache",
+                  detail: "Could not encode PR cache data.",
+                  cause,
+                }),
+            ),
+          ),
+        ),
+      ),
+      [EVERY_READ_SCOPE, `project:${input.projectId}`, ...(repo === null ? [] : [repo])],
+    );
+    const decoded = yield* Schema.decodeEffect(feedbackCodec)(payload).pipe(Effect.option);
+    return Option.isSome(decoded) ? decoded.value : yield* lookup;
+  });
+
   const DEFAULT_CHECK_LOGS = 5;
   const checkLogs: PullRequestService["Service"]["checkLogs"] = Effect.fn(
     "PullRequestService.checkLogs",
@@ -5315,6 +5427,7 @@ const make = Effect.gen(function* () {
     artifacts: credentialCached((input: PullRequestArtifactsInput) =>
       Cache.get(artifactsCache, [refCacheKey(input), input.page, input.headSha] as const),
     ),
+    feedback,
     changes,
     servesProject,
     addressedProject,

@@ -142,6 +142,7 @@ export function pullRequestServiceTestLayer(
     watchFingerprint: unused("PullRequestService.watchFingerprint"),
     activity: unused("PullRequestService.activity"),
     artifacts: unused("PullRequestService.artifacts"),
+    feedback: unused("PullRequestService.feedback"),
     changes: () => Effect.succeed(Stream.empty),
     servesProject: () => Effect.succeed(false),
     addressedProject: () => Effect.undefined,

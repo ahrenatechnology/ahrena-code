@@ -8,12 +8,14 @@ import {
   type PullRequestActivity,
   type PullRequestDetail,
   PullRequestListCursors,
+  PullRequestListState,
   type PullRequestRef,
   type PullRequestReviewCommentDraft,
   type PullRequestCheck,
   type PullRequestReviewThread,
   type OrchestrationProjectShell,
   type PullRequestState,
+  PullRequestUpdatedBound,
   type PullRequestWatchUntil,
   type OrchestrationV2ThreadShell,
   type SourceControlFailureReason,
@@ -38,7 +40,16 @@ import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
-import { resolveTarget, type ResolvedTarget } from "../../../pullRequest/pullRequestTarget.ts";
+import {
+  resolveRepository,
+  resolveTarget,
+  type ResolvedTarget,
+} from "../../../pullRequest/pullRequestTarget.ts";
+import {
+  PULL_REQUEST_FEEDBACK_KINDS,
+  PullRequestFeedbackKind,
+  readFeedbackPage,
+} from "../../../pullRequest/pullRequestFeedback.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import { reviewPositionInPatch } from "../../../pullRequest/pullRequestReviewPosition.ts";
@@ -105,12 +116,42 @@ const ReadCursor = Schema.Union([
 ]);
 type ReadCursor = typeof ReadCursor.Type;
 
+/** A listing's place in each repository, and the repository and range it was asked for. */
+const ListCursor = Schema.Struct({
+  cursors: PullRequestListCursors,
+  host: Schema.optional(TrimmedNonEmptyString),
+  repository: Schema.optional(TrimmedNonEmptyString),
+  updatedSince: Schema.optional(PullRequestUpdatedBound),
+  updatedUntil: Schema.optional(PullRequestUpdatedBound),
+});
+type ListCursor = typeof ListCursor.Type;
+
+/** A feedback search's filters and caps, and where its next page starts. */
+const FeedbackCursor = Schema.Struct({
+  host: TrimmedNonEmptyString,
+  repository: TrimmedNonEmptyString,
+  updatedSince: Schema.optional(PullRequestUpdatedBound),
+  updatedUntil: Schema.optional(PullRequestUpdatedBound),
+  state: PullRequestListState,
+  author: Schema.optional(TrimmedNonEmptyString),
+  resolved: Schema.optional(Schema.Boolean),
+  kinds: Schema.Array(PullRequestFeedbackKind),
+  maxPullRequests: PositiveInt,
+  maxItems: PositiveInt,
+  after: Schema.NullOr(TrimmedNonEmptyString),
+  skip: NonNegativeInt,
+});
+type FeedbackCursor = typeof FeedbackCursor.Type;
+
 const ReadCursorJson = Schema.fromJsonString(ReadCursor);
-const ListCursorsJson = Schema.fromJsonString(PullRequestListCursors);
+const ListCursorJson = Schema.fromJsonString(ListCursor);
+const FeedbackCursorJson = Schema.fromJsonString(FeedbackCursor);
 const encodeReadCursorJson = Schema.encodeSync(ReadCursorJson);
-const encodeListCursorsJson = Schema.encodeSync(ListCursorsJson);
+const encodeListCursorJson = Schema.encodeSync(ListCursorJson);
+const encodeFeedbackCursorJson = Schema.encodeSync(FeedbackCursorJson);
 const decodeReadCursorJson = Schema.decodeUnknownEffect(ReadCursorJson);
-const decodeListCursorsJson = Schema.decodeUnknownEffect(ListCursorsJson);
+const decodeListCursorJson = Schema.decodeUnknownEffect(ListCursorJson);
+const decodeFeedbackCursorJson = Schema.decodeUnknownEffect(FeedbackCursorJson);
 
 const decodeCursorText = (cursor: string) =>
   Effect.fromResult(Base64Url.decodeString(cursor)).pipe(
@@ -128,11 +169,26 @@ const readCursors = {
     ),
 };
 
-const listCursors = {
-  encode: (value: PullRequestListCursors) => Base64Url.encode(encodeListCursorsJson(value)),
+const feedbackCursors = {
+  encode: (value: FeedbackCursor) => Base64Url.encode(encodeFeedbackCursorJson(value)),
   decode: (cursor: string) =>
     decodeCursorText(cursor).pipe(
-      Effect.flatMap(decodeListCursorsJson),
+      Effect.flatMap(decodeFeedbackCursorJson),
+      // oxlint-disable-next-line t3code/require-error-cause -- tool failure is encoded to the agent; a malformed cursor's decode detail adds nothing
+      Effect.mapError(() => new PullRequestCursorInvalidError({})),
+    ),
+};
+
+/** PRs one feedback search reads, items one result holds, and searches one call runs. */
+const FEEDBACK_PULL_REQUESTS = 10;
+const FEEDBACK_ITEMS = 50;
+const FEEDBACK_SEARCH_PAGES = 3;
+
+const listCursors = {
+  encode: (value: ListCursor) => Base64Url.encode(encodeListCursorJson(value)),
+  decode: (cursor: string) =>
+    decodeCursorText(cursor).pipe(
+      Effect.flatMap(decodeListCursorJson),
       // oxlint-disable-next-line t3code/require-error-cause -- tool failure is encoded to the agent; a malformed cursor's decode detail adds nothing
       Effect.mapError(() => new PullRequestCursorInvalidError({})),
     ),
@@ -816,6 +872,18 @@ const make = Effect.gen(function* () {
     return { thread, project, target, ref };
   });
 
+  /** The repository a tool names, on the thread's project host unless its URL says another. */
+  const repositoryOf = Effect.fn("PullRequestsToolkit.repositoryOf")(function* (
+    thread: OrchestrationV2ThreadShell,
+    repository: string | undefined,
+  ) {
+    const project = yield* projectOf(thread, PullRequestForgeError);
+    if (project === undefined) {
+      return yield* new PullRequestProjectNotFoundError({ repository: repository ?? "" });
+    }
+    return yield* resolveRepository(repository, project);
+  });
+
   const identityOf = (target: ResolvedTarget) => ({
     host: target.host,
     repository: target.repository,
@@ -1340,7 +1408,23 @@ const make = Effect.gen(function* () {
     ),
     pull_request_list: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
+        const cursor =
+          input.cursor === undefined ? undefined : yield* listCursors.decode(input.cursor);
         const thread = yield* requireThread(PullRequestForgeError, undefined);
+        // A cursor keeps the repository and range it was listed with.
+        const named = cursor?.repository ?? input.repository;
+        const target =
+          cursor?.repository !== undefined && cursor.host !== undefined
+            ? { host: cursor.host, repository: cursor.repository }
+            : named === undefined
+              ? undefined
+              : yield* repositoryOf(thread, named);
+        const updatedSince = cursor === undefined ? input.updatedSince : cursor.updatedSince;
+        const updatedUntil = cursor === undefined ? input.updatedUntil : cursor.updatedUntil;
+        const range = {
+          ...(updatedSince === undefined ? {} : { updatedSince }),
+          ...(updatedUntil === undefined ? {} : { updatedUntil }),
+        };
         const listed = yield* pullRequests
           .list({
             projectId: thread.projectId,
@@ -1348,9 +1432,9 @@ const make = Effect.gen(function* () {
             involvement: input.involvement ?? "all",
             limit: input.limit ?? 30,
             ...(input.query === undefined ? {} : { query: input.query }),
-            ...(input.cursor === undefined
-              ? {}
-              : { cursors: yield* listCursors.decode(input.cursor) }),
+            ...(target === undefined ? {} : target),
+            ...(Object.keys(range).length === 0 ? {} : { filters: range }),
+            ...(cursor === undefined ? {} : { cursors: cursor.cursors }),
           })
           .pipe(Effect.mapError(forgeFailure));
         const failure = listed.errors[0];
@@ -1378,7 +1462,68 @@ const make = Effect.gen(function* () {
           nextCursor:
             Object.keys(listed.nextCursors).length === 0
               ? null
-              : listCursors.encode(listed.nextCursors),
+              : listCursors.encode({ cursors: listed.nextCursors, ...target, ...range }),
+        };
+      }),
+    ),
+    pull_request_feedback_search: McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const cursor =
+          input.cursor === undefined ? undefined : yield* feedbackCursors.decode(input.cursor);
+        const thread = yield* requireThread(PullRequestForgeError, undefined);
+        const search: FeedbackCursor = cursor ?? {
+          ...(yield* repositoryOf(thread, input.repository)),
+          ...(input.updatedSince === undefined ? {} : { updatedSince: input.updatedSince }),
+          ...(input.updatedUntil === undefined ? {} : { updatedUntil: input.updatedUntil }),
+          state: input.state ?? "all",
+          ...(input.author === undefined ? {} : { author: input.author }),
+          ...(input.resolved === undefined ? {} : { resolved: input.resolved }),
+          kinds: input.kinds ?? PULL_REQUEST_FEEDBACK_KINDS,
+          maxPullRequests: input.maxPullRequests ?? FEEDBACK_PULL_REQUESTS,
+          maxItems: input.maxItems ?? FEEDBACK_ITEMS,
+          after: null,
+          skip: 0,
+        };
+        const page = yield* readFeedbackPage({
+          start: { after: search.after, skip: search.skip },
+          filters: search,
+          maxItems: search.maxItems,
+          maxSearchPages: FEEDBACK_SEARCH_PAGES,
+          read: (after) =>
+            pullRequests
+              .feedback({
+                projectId: thread.projectId,
+                host: search.host,
+                repository: search.repository,
+                state: search.state,
+                ...(search.updatedSince === undefined ? {} : { updatedSince: search.updatedSince }),
+                ...(search.updatedUntil === undefined ? {} : { updatedUntil: search.updatedUntil }),
+                first: search.maxPullRequests,
+                ...(after === null ? {} : { after }),
+              })
+              .pipe(Effect.mapError(forgeFailure)),
+        });
+        const bodyCut = page.items.some((item) =>
+          item.kind === "thread"
+            ? item.comments.some((comment) => comment.bodyTruncated === true)
+            : item.bodyTruncated === true,
+        );
+        return {
+          host: search.host,
+          repository: search.repository,
+          items: page.items,
+          truncated: page.next !== null || page.truncatedPullRequests.length > 0 || bodyCut,
+          ...(page.truncatedPullRequests.length === 0
+            ? {}
+            : { truncatedPullRequests: page.truncatedPullRequests }),
+          nextCursor:
+            page.next === null
+              ? null
+              : feedbackCursors.encode({
+                  ...search,
+                  after: page.next.after,
+                  skip: page.next.skip,
+                }),
         };
       }),
     ),

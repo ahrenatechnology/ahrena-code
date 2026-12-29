@@ -42,7 +42,10 @@ import type {
   PullRequestVisibility,
   SourceControlProviderKind,
 } from "@t3tools/contracts";
-import { SourceControlProviderKind as SourceControlProviderKindSchema } from "@t3tools/contracts";
+import {
+  PullRequestState as PullRequestStateSchema,
+  SourceControlProviderKind as SourceControlProviderKindSchema,
+} from "@t3tools/contracts";
 
 export class PullRequestProviderError extends Schema.TaggedError<PullRequestProviderError>()(
   "PullRequestProviderError",
@@ -375,6 +378,58 @@ export interface ProviderArtifacts {
   readonly hasNextPage: boolean;
 }
 
+export const ProviderFeedbackComment = Schema.Struct({
+  /** A bot's login ends in `[bot]`, as the host's REST API and pages show it. */
+  author: Schema.NullOr(Schema.String),
+  body: Schema.String,
+  createdAt: Schema.String,
+  url: Schema.NullOr(Schema.String),
+});
+export type ProviderFeedbackComment = typeof ProviderFeedbackComment.Type;
+
+export const ProviderFeedbackReviewState = Schema.Literals([
+  "approved",
+  "changes-requested",
+  "commented",
+  "dismissed",
+  "pending",
+]);
+export type ProviderFeedbackReviewState = typeof ProviderFeedbackReviewState.Type;
+
+export const ProviderFeedbackThread = Schema.Struct({
+  id: Schema.String,
+  path: Schema.String,
+  line: Schema.NullOr(Schema.Number),
+  isResolved: Schema.Boolean,
+  isOutdated: Schema.Boolean,
+  comments: Schema.Array(ProviderFeedbackComment),
+  moreComments: Schema.Boolean,
+});
+export type ProviderFeedbackThread = typeof ProviderFeedbackThread.Type;
+
+export const ProviderFeedbackPullRequest = Schema.Struct({
+  number: Schema.Number,
+  title: Schema.String,
+  url: Schema.String,
+  state: PullRequestStateSchema,
+  updatedAt: Schema.String,
+  reviews: Schema.Array(
+    Schema.Struct({ ...ProviderFeedbackComment.fields, state: ProviderFeedbackReviewState }),
+  ),
+  comments: Schema.Array(ProviderFeedbackComment),
+  threads: Schema.Array(ProviderFeedbackThread),
+  /** The host holds more reviews, comments or threads than one read returns. */
+  truncated: Schema.Boolean,
+});
+export type ProviderFeedbackPullRequest = typeof ProviderFeedbackPullRequest.Type;
+
+export const ProviderFeedbackPage = Schema.Struct({
+  pullRequests: Schema.Array(ProviderFeedbackPullRequest),
+  /** Pass as `after` for the next page; null on the last. */
+  endCursor: Schema.NullOr(Schema.String),
+});
+export type ProviderFeedbackPage = typeof ProviderFeedbackPage.Type;
+
 export interface PullRequestProviderApi {
   readonly withVerifiedCredential?: <A, E, R>(
     /** `repository` lets a host pick the credential that can reach it. */
@@ -467,6 +522,20 @@ export interface PullRequestProviderApi {
     readonly cursor?: ProviderAcrossListCursor | undefined;
     readonly filters?: PullRequestListFilters | undefined;
   }) => Effect.Effect<ProviderBatchedChangeRequestPage, PullRequestProviderError>;
+
+  /**
+   * The review feedback on a repository's change requests updated in a range, most recently
+   * updated first, `first` change requests a page. Absent on a host that cannot read it in bulk.
+   */
+  readonly searchChangeRequestFeedback?: (
+    input: ProviderRepositoryRef & {
+      readonly state: PullRequestListState;
+      readonly updatedSince?: string | undefined;
+      readonly updatedUntil?: string | undefined;
+      readonly first: number;
+      readonly after?: string | undefined;
+    },
+  ) => Effect.Effect<ProviderFeedbackPage, PullRequestProviderError>;
 
   /** One call reads as one account, like `listChangeRequestsAcross`. */
   readonly listChangeRequestStats?: (input: {

@@ -183,3 +183,35 @@ export const resolveTarget = Effect.fn("PullRequestsToolkit.resolveTarget")(func
     url: canonicalizeGitCafePullRequestUrl(url),
   } satisfies ResolvedTarget;
 });
+
+const OWNER_AND_NAME = /^[^/\s]+\/[^/\s]+$/;
+
+/** A repository named as `owner/repo` (on the project's host) or by its URL; default the project's. */
+export const resolveRepository = Effect.fn("PullRequestsToolkit.resolveRepository")(function* (
+  repository: string | undefined,
+  project: OrchestrationProjectShell,
+) {
+  const projectHost = projectHostAndProvider(project).host?.toLowerCase() ?? null;
+  if (repository === undefined) {
+    const own =
+      project.repositoryIdentity == null
+        ? null
+        : sourceControlDefinitions.repositorySelector(project.repositoryIdentity);
+    if (own == null || projectHost === null) return yield* new PullRequestHostRequiredError({});
+    return { host: projectHost, repository: own.toLowerCase() };
+  }
+  const url = /^https?:\/\//i.test(repository) ? URL.parse(repository) : null;
+  if (url !== null) {
+    const [owner, name] = url.pathname.split("/").filter((segment) => segment !== "");
+    if (owner === undefined || name === undefined) {
+      return yield* new PullRequestRepositoryInvalidError({});
+    }
+    return {
+      host: url.host.toLowerCase(),
+      repository: `${owner}/${name.replace(/\.git$/, "")}`.toLowerCase(),
+    };
+  }
+  if (!OWNER_AND_NAME.test(repository)) return yield* new PullRequestRepositoryInvalidError({});
+  if (projectHost === null) return yield* new PullRequestHostRequiredError({});
+  return { host: projectHost, repository: repository.toLowerCase() };
+});
