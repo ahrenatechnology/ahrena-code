@@ -1,0 +1,1879 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wireframe: Memória em modal (#1045, #1032, #1044, #1043)</title>
+    <style>
+      /* Tokens mirror apps/web/src/index.css (dark) and themePalettes.ts (ember). */
+      :root {
+        --background: #000;
+        --card: #111112;
+        --popover: #111112;
+        --sidebar: #111112;
+        --foreground: #f5f5f5;
+        --muted-foreground: #a3a3a3;
+        --muted: rgb(255 255 255/3%);
+        --accent: rgb(255 255 255/4%);
+        --accent-strong: rgb(255 255 255/8%);
+        --border: rgb(255 255 255/8%);
+        --input: rgb(255 255 255/11%);
+        --primary: oklch(0.762 0.124 52);
+        --primary-foreground: oklch(0.222 0.035 329);
+        --success: oklch(0.765 0.177 163);
+        --warning: oklch(0.829 0.171 81);
+        --danger: oklch(0.702 0.189 22);
+        --info: #60a5fa;
+        --radius: 8px;
+        --font-sans:
+          -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+        --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      }
+      :root[data-theme="ember"] {
+        --background: oklch(0.246 0.019 42);
+        --card: oklch(0.293 0.03 47);
+        --popover: oklch(0.322 0.025 45);
+        --sidebar: oklch(0.293 0.03 47);
+        --accent: oklch(0.356 0.043 49);
+        --accent-strong: oklch(0.416 0.055 50);
+        --border: oklch(0.441 0.04 49/70%);
+        --input: oklch(0.503 0.046 49);
+        --muted-foreground: oklch(0.692 0.015 31);
+        --muted: oklch(0.322 0.036 48/50%);
+      }
+      :root[data-theme="stock"] {
+        --primary: oklch(0.571 0.21 264);
+        --primary-foreground: #fff;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0a0a0a;
+        color: var(--foreground);
+        font: 14px/1.45 var(--font-sans);
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      svg {
+        width: 16px;
+        height: 16px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      /* wireframe chrome, not part of the product */
+      .wf {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: #161616;
+        border-bottom: 1px dashed #555;
+        padding: 8px 16px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 18px;
+        align-items: center;
+        font-size: 12px;
+        color: #aaa;
+      }
+      .wf b {
+        color: #eee;
+      }
+      .wf select,
+      .wf button {
+        background: #222;
+        border: 1px solid #444;
+        border-radius: 6px;
+        padding: 3px 8px;
+        cursor: pointer;
+        color: #eee;
+      }
+      .wf button[aria-pressed="true"] {
+        border-color: var(--primary);
+        color: var(--primary);
+      }
+      .wf-note {
+        max-width: 1280px;
+        margin: 10px auto 28px;
+        padding: 0 16px;
+        color: #aaa;
+        font-size: 12.5px;
+      }
+      .wf-note h4 {
+        color: #eee;
+        margin: 14px 0 4px;
+        font-size: 13px;
+      }
+      .wf-note ul {
+        margin: 4px 0;
+        padding-left: 18px;
+      }
+      .stage {
+        position: relative;
+        max-width: 1360px;
+        margin: 16px auto;
+        padding: 40px;
+        background: repeating-linear-gradient(135deg, #0c0c0c 0 12px, #0e0e0e 12px 24px);
+        border-radius: 12px;
+      }
+      .stage.narrow {
+        max-width: 420px;
+        padding: 8px;
+      }
+      .modal {
+        position: relative;
+        margin: 0 auto;
+        max-width: 1280px;
+        height: 760px;
+        background: var(--background);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        overflow: hidden;
+        display: flex;
+        box-shadow: 0 24px 64px -16px rgb(0 0 0/70%);
+      }
+      .nav {
+        width: 240px;
+        flex: none;
+        background: var(--sidebar);
+        border-right: 1px solid var(--border);
+        padding: 12px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .nav-search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        padding: 0 8px;
+        color: var(--muted-foreground);
+        margin-bottom: 12px;
+      }
+      .nav-search span {
+        flex: 1;
+      }
+      kbd {
+        font: 11px var(--font-sans);
+        border-radius: 4px;
+        padding: 1px 6px;
+        background: var(--accent-strong);
+        color: var(--muted-foreground);
+      }
+      .nav h3 {
+        margin: 12px 8px 4px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted-foreground);
+      }
+      .nav button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        height: 32px;
+        padding: 0 8px;
+        border: 0;
+        background: transparent;
+        border-radius: 8px;
+        cursor: pointer;
+        text-align: left;
+      }
+      .nav button svg {
+        color: var(--muted-foreground);
+      }
+      .nav button:hover {
+        background: var(--accent);
+      }
+      .nav button[aria-current="page"] {
+        background: var(--accent-strong);
+        font-weight: 500;
+      }
+      .nav .count {
+        margin-left: auto;
+        font-size: 11px;
+        border-radius: 4px;
+        padding: 0 5px;
+        background: color-mix(in srgb, var(--primary) 18%, transparent);
+        color: var(--primary);
+      }
+      .nav .foot {
+        margin-top: auto;
+        padding: 8px;
+        font-size: 12px;
+        color: var(--muted-foreground);
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .head {
+        height: 48px;
+        flex: none;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 0 8px 0 20px;
+      }
+      .crumb {
+        color: var(--muted-foreground);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .crumb b {
+        color: var(--foreground);
+        font-weight: 500;
+      }
+      .head .end {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .body {
+        flex: 1;
+        overflow: auto;
+        min-height: 0;
+      }
+      .page {
+        max-width: 896px;
+        margin: 0 auto;
+        padding: 24px 24px 48px;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+      .page.wide {
+        max-width: 1040px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .spread {
+        justify-content: space-between;
+      }
+      .col {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+      }
+      .grow {
+        flex: 1;
+        min-width: 0;
+      }
+      .muted {
+        color: var(--muted-foreground);
+      }
+      .small {
+        font-size: 12px;
+      }
+      .mono {
+        font-family: var(--font-mono);
+        font-size: 12px;
+      }
+      h2.title {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      h4 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 500;
+      }
+      p {
+        margin: 0;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        height: 32px;
+        padding: 0 11px;
+        border-radius: 8px;
+        border: 1px solid var(--input);
+        background: color-mix(in srgb, var(--input) 32%, transparent);
+        cursor: pointer;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .btn:hover {
+        background: color-mix(in srgb, var(--input) 64%, transparent);
+      }
+      .btn.primary {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: var(--primary-foreground);
+        box-shadow: inset 0 1px rgb(255 255 255/16%);
+      }
+      .btn.ghost {
+        border-color: transparent;
+        background: transparent;
+      }
+      .btn.ghost:hover {
+        background: var(--accent-strong);
+      }
+      .btn.danger {
+        color: var(--danger);
+      }
+      .btn.sm {
+        height: 28px;
+        padding: 0 9px;
+        gap: 6px;
+        font-size: 13px;
+      }
+      .btn.icon {
+        width: 32px;
+        padding: 0;
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .seg {
+        display: inline-flex;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--input) 40%, transparent);
+      }
+      .seg button {
+        border: 0;
+        background: transparent;
+        height: 26px;
+        padding: 0 10px;
+        border-radius: 6px;
+        cursor: pointer;
+        color: var(--muted-foreground);
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .seg button[aria-pressed="true"] {
+        background: var(--accent-strong);
+        color: var(--foreground);
+        box-shadow: 0 1px 2px rgb(0 0 0/30%);
+      }
+      .field {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        padding: 0 10px;
+        border: 1px solid var(--input);
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--input) 32%, transparent);
+        min-width: 0;
+      }
+      .field input,
+      .field select {
+        border: 0;
+        outline: 0;
+        background: transparent;
+        flex: 1;
+        min-width: 0;
+      }
+      .field select option {
+        background: #181818;
+      }
+      .field:focus-within {
+        box-shadow: 0 0 0 2px var(--primary);
+      }
+      textarea {
+        width: 100%;
+        border: 1px solid var(--input);
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--input) 32%, transparent);
+        padding: 10px 12px;
+        resize: vertical;
+        font: 13px/1.6 var(--font-mono);
+      }
+      .group {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: color-mix(in srgb, var(--card) 55%, transparent);
+      }
+      .group > * + * {
+        border-top: 1px solid var(--border);
+      }
+      .item {
+        padding: 12px 16px;
+        display: flex;
+        gap: 16px;
+        align-items: center;
+      }
+      .item.click {
+        cursor: pointer;
+        border: 0;
+        background: transparent;
+        width: 100%;
+        text-align: left;
+      }
+      .group > .item.click + .item.click {
+        border-top: 1px solid var(--border);
+      }
+      .item.click:hover {
+        background: var(--accent);
+      }
+      .item.sel {
+        background: var(--accent-strong);
+      }
+      .sect-head {
+        padding: 0 16px;
+        margin-bottom: 10px;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 18px;
+        padding: 0 6px;
+        border-radius: 4px;
+        font-size: 11.5px;
+        font-weight: 500;
+        white-space: nowrap;
+        background: var(--accent-strong);
+        color: var(--muted-foreground);
+      }
+      .badge svg {
+        width: 11px;
+        height: 11px;
+      }
+      .badge.global {
+        background: color-mix(in srgb, var(--primary) 15%, transparent);
+        color: var(--primary);
+      }
+      .badge.project {
+        background: color-mix(in srgb, var(--info) 16%, transparent);
+        color: var(--info);
+      }
+      .badge.ok {
+        background: color-mix(in srgb, var(--success) 14%, transparent);
+        color: var(--success);
+      }
+      .badge.warn {
+        background: color-mix(in srgb, var(--warning) 14%, transparent);
+        color: var(--warning);
+      }
+      .badge.bad {
+        background: color-mix(in srgb, var(--danger) 14%, transparent);
+        color: var(--danger);
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .stat {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px 16px;
+        background: color-mix(in srgb, var(--card) 55%, transparent);
+      }
+      .stat strong {
+        display: block;
+        font-size: 22px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .alert {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 13px;
+        border: 1px solid color-mix(in srgb, var(--warning) 32%, transparent);
+        background: color-mix(in srgb, var(--warning) 9%, transparent);
+      }
+      .alert.bad {
+        border-color: color-mix(in srgb, var(--danger) 32%, transparent);
+        background: color-mix(in srgb, var(--danger) 9%, transparent);
+      }
+      .alert.info {
+        border-color: var(--border);
+        background: var(--accent);
+      }
+      .alert .grow {
+        align-self: center;
+      }
+      .empty {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        gap: 10px;
+        padding: 56px 24px;
+        min-height: 100%;
+      }
+      .empty .media {
+        width: 36px;
+        height: 36px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--card);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 6px;
+      }
+      .empty h2 {
+        margin: 0;
+        font-size: 18px;
+      }
+      .empty p {
+        max-width: 400px;
+        color: var(--muted-foreground);
+      }
+      .skel {
+        height: 12px;
+        border-radius: 6px;
+        background: var(--accent-strong);
+      }
+      .split {
+        flex: 1;
+        display: grid;
+        grid-template-columns: 320px minmax(0, 1fr);
+        min-height: 0;
+        height: 100%;
+      }
+      .split > .list {
+        border-right: 1px solid var(--border);
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+      }
+      .split > .detail {
+        overflow: auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .list .tools {
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+      .list-item {
+        display: block;
+        width: 100%;
+        text-align: left;
+        border: 0;
+        background: transparent;
+        padding: 10px 14px;
+        cursor: pointer;
+        border-bottom: 1px solid var(--border);
+      }
+      .list-item:hover {
+        background: var(--accent);
+      }
+      .list-item[aria-current="true"] {
+        background: var(--accent-strong);
+        box-shadow: inset 2px 0 var(--primary);
+      }
+      .doc {
+        padding: 24px 32px;
+        max-width: 720px;
+        width: 100%;
+      }
+      .md h1 {
+        font-size: 20px;
+        margin: 0 0 12px;
+      }
+      .md h3 {
+        font-size: 14px;
+        margin: 16px 0 6px;
+      }
+      .md p,
+      .md ul {
+        margin: 0 0 10px;
+      }
+      .md code {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        background: var(--accent-strong);
+        border-radius: 4px;
+        padding: 1px 5px;
+      }
+      .doc-bar {
+        position: sticky;
+        top: 0;
+        background: var(--background);
+        border-bottom: 1px solid var(--border);
+        padding: 8px 16px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .check {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        cursor: pointer;
+      }
+      input[type="checkbox"],
+      input[type="radio"] {
+        accent-color: var(--primary);
+        width: 16px;
+        height: 16px;
+        margin: 2px 0 0;
+      }
+      .choice {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px 14px;
+        display: flex;
+        gap: 10px;
+        cursor: pointer;
+        flex: 1;
+        min-width: 200px;
+      }
+      .choice.on {
+        border-color: var(--primary);
+        background: color-mix(in srgb, var(--primary) 7%, transparent);
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .card {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px 16px;
+        background: color-mix(in srgb, var(--card) 55%, transparent);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .logo {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        background: var(--accent-strong);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+        font-size: 12px;
+      }
+      .bar {
+        height: 6px;
+        border-radius: 999px;
+        background: var(--accent-strong);
+        overflow: hidden;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        background: var(--primary);
+      }
+      .steps {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      .steps span {
+        padding: 2px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+      }
+      .steps span.on {
+        border-color: var(--primary);
+        color: var(--primary);
+      }
+      .switch {
+        width: 30px;
+        height: 18px;
+        border-radius: 999px;
+        border: 0;
+        padding: 2px;
+        background: var(--input);
+        cursor: pointer;
+        flex: none;
+      }
+      .switch i {
+        display: block;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--muted-foreground);
+        transition: translate 0.15s;
+      }
+      .switch[aria-checked="true"] {
+        background: var(--primary);
+      }
+      .switch[aria-checked="true"] i {
+        translate: 12px 0;
+        background: var(--background);
+      }
+      .switch:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .scrim {
+        position: absolute;
+        inset: 0;
+        background: rgb(0 0 0/62%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        z-index: 5;
+      }
+      .dialog {
+        width: 100%;
+        max-width: 512px;
+        max-height: 100%;
+        overflow: auto;
+        background: var(--popover);
+        border: 1px solid var(--input);
+        border-radius: 16px;
+        box-shadow: 0 24px 64px -24px #000;
+      }
+      .dialog > div {
+        padding: 16px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .dialog > div.foot {
+        flex-direction: row;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        border-top: 1px solid var(--border);
+        background: var(--muted);
+      }
+      .dialog h2 {
+        margin: 0;
+        font-size: 18px;
+      }
+      .graph {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: radial-gradient(circle, var(--accent-strong) 1px, transparent 1px) 0 0/22px 22px;
+      }
+      .graph svg {
+        width: 100%;
+        height: 380px;
+        stroke: none;
+      }
+      .graph line {
+        stroke: var(--input);
+        stroke-width: 1.5;
+      }
+      .graph .node {
+        cursor: pointer;
+      }
+      .graph .node rect {
+        fill: var(--card);
+        stroke: var(--input);
+      }
+      .graph .node.center rect {
+        stroke: var(--primary);
+        stroke-width: 2;
+      }
+      .graph text {
+        fill: var(--foreground);
+        font-size: 12px;
+      }
+      .graph text.dir {
+        fill: var(--muted-foreground);
+        font-size: 10.5px;
+      }
+      /* app behind the closed modal */
+      .app {
+        height: 760px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--background);
+        display: flex;
+        overflow: hidden;
+      }
+      .app aside {
+        width: 256px;
+        border-right: 1px solid var(--border);
+        padding: 12px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .flow {
+        max-width: 1280px;
+        margin: 16px auto;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px;
+        padding: 0 16px;
+      }
+      .flow .col {
+        border: 1px dashed #444;
+        border-radius: 12px;
+        padding: 12px;
+        align-content: start;
+      }
+      .flow button {
+        text-align: left;
+        border: 1px solid #444;
+        background: #161616;
+        border-radius: 8px;
+        padding: 8px 10px;
+        cursor: pointer;
+      }
+      .flow button:hover {
+        border-color: var(--primary);
+      }
+      .flow .arrow {
+        color: #888;
+        font-size: 12px;
+      }
+      /* narrow: the nav collapses to an icon rail, as Settings does below md */
+      .narrow .modal {
+        border-radius: 0;
+      }
+      .narrow .nav {
+        width: 56px;
+      }
+      .narrow .nav .label,
+      .narrow .nav h3,
+      .narrow .nav kbd,
+      .narrow .nav .count,
+      .narrow .nav .foot {
+        display: none;
+      }
+      .narrow .stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .narrow .cards {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .narrow .split {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .narrow .split.has-detail > .list,
+      .narrow .split:not(.has-detail) > .detail {
+        display: none;
+      }
+      .narrow .item {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      .narrow .item.click,
+      .narrow .item.keep {
+        flex-direction: row;
+        align-items: center;
+      }
+      .narrow .page {
+        padding: 16px 12px 40px;
+      }
+      .narrow .head {
+        padding-left: 12px;
+      }
+      .narrow .crumb .root,
+      .narrow .head .seg svg {
+        display: none;
+      }
+      .only-narrow {
+        display: none;
+      }
+      .narrow .only-narrow {
+        display: inline-flex;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wf" id="toolbar"></div>
+    <div id="root"></div>
+    <div class="wf-note" id="notes">
+      <h4>Sobre este wireframe</h4>
+      <p>
+        A barra tracejada no topo e este texto não fazem parte do produto. Dentro da moldura, tudo é
+        proposta de tela. Dados, nomes, horários e números são exemplos. Nada aqui está
+        implementado. <b>Status: aguardando aprovação do dono do design.</b>
+      </p>
+      <h4>Cenário (escrito aqui a partir dos critérios #1045/AC-1 a AC-3)</h4>
+      <p class="mono">
+        Given uma pessoa numa conversa, When ela abre a Memória pela barra lateral, pela paleta de
+        comandos ou por /memory, Then a Memória abre como modal no escopo Global, todas as
+        capacidades atuais estão a um clique, e fechar devolve a pessoa para onde estava.
+      </p>
+      <h4>Decisões que a aprovação confirma</h4>
+      <ul>
+        <li>
+          Moldura, navegação lateral, cabeçalho e fechar iguais aos de Configurações
+          (AppRouteModal).
+        </li>
+        <li>
+          O seletor Global / Projeto fica no cabeçalho e vale para Visão geral, Páginas, Grafo e
+          Revisão. Global é o padrão. A busca mostra os dois escopos, com selo, e permite filtrar
+          para um só.
+        </li>
+        <li>
+          A seção Configurações do modal passa a ser o único lugar dos controles de memória. A
+          entrada “Memória” em Configurações abre o modal nesta seção.
+        </li>
+        <li>
+          Com mais de um ambiente conectado, o ambiente é escolhido no cabeçalho. “Global” significa
+          global naquele ambiente.
+        </li>
+        <li>
+          Laranja é a cor de destaque pedida. O tema padrão do código usa azul; use o seletor “Tema”
+          acima para comparar. No código os componentes usam a cor do tema ativo, sem cor fixa.
+        </li>
+        <li>
+          Revogar uma fonte mantém as memórias já aceitas (#1044/AC-5). Hoje o texto do app diz o
+          contrário (“parar de usar as sugestões aceitas”), então aprovar isto muda o comportamento.
+        </li>
+        <li>
+          Fora deste wireframe: clientes mobile (apps/mobile e mobile-nitro) e Slack, Granola e
+          Fireflies (#433).
+        </li>
+      </ul>
+    </div>
+    <script>
+      "use strict";
+      const ICONS = {
+        overview:
+          '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+        pages:
+          '<path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
+        graph:
+          '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
+        activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+        review:
+          '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+        sources: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+        settings:
+          '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+        search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+        x: '<path d="M18 6 6 18M6 6l12 12"/>',
+        plus: '<path d="M12 5v14M5 12h14"/>',
+        mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10a7 7 0 0 1-14 0M12 17v5"/>',
+        globe:
+          '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20"/>',
+        folder:
+          '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>',
+        alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',
+        brain:
+          '<path d="M12 5a3 3 0 1 0-6 .1 4 4 0 0 0-2.5 5.8A4 4 0 0 0 6 18a4 4 0 0 0 6 .5zM12 5a3 3 0 1 1 6 .1 4 4 0 0 1 2.500 5.800A4 4 0 0 1 18 18a4 4 0 0 1-6 .5z"/>',
+        back: '<path d="m12 19-7-7 7-7M19 12H5"/>',
+      };
+      const icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+
+      const SCREENS = {
+        overview: "Visão geral",
+        pages: "Páginas",
+        graph: "Grafo",
+        activity: "Atividade",
+        review: "Revisão",
+        sources: "Fontes",
+        settings: "Configurações",
+      };
+      const EXTRA = {
+        import: "Importar conhecimento",
+        closed: "Modal fechado (app atrás)",
+        flow: "Mapa do fluxo",
+      };
+      const VARIANTS = {
+        overview: {
+          populated: "Com dados",
+          empty: "Vazio",
+          loading: "Carregando",
+          error: "Erro nas contagens",
+        },
+        pages: {
+          populated: "Leitura de página",
+          list: "Só a lista",
+          editor: "Editor com prévia",
+          search: "Busca",
+          noresult: "Busca sem resultado",
+          empty: "Vazio",
+          loading: "Carregando",
+          error: "Erro ao listar",
+          readonlypage: "Página somente leitura",
+          history: "Comparar versões",
+          del: "Excluir (confirmação)",
+          create: "Nova página",
+          markdown: "Importar Markdown",
+          mdpreview: "Prévia do Markdown (duplicada)",
+          conflict: "Conflito ao salvar",
+          fromchat: "Salvar uma mensagem do chat",
+        },
+        graph: {
+          populated: "Com links",
+          list: "Lista de links",
+          isolated: "Página sem links",
+          empty: "Sem páginas",
+          loading: "Carregando",
+          error: "Erro",
+        },
+        activity: {
+          populated: "Com eventos",
+          empty: "Vazio",
+          loading: "Carregando",
+          error: "Erro",
+        },
+        review: {
+          populated: "Uma sugestão por vez",
+          editing: "Editando",
+          conflict: "Conflito com memória",
+          superseded: "Substituída",
+          done: "Tudo revisado / vazio",
+          saving: "Salvando",
+          stale: "Sugestão mudou",
+          duplicate: "Página já existe",
+          unknown: "Resultado não confirmado",
+          loading: "Carregando",
+          error: "Erro",
+        },
+        sources: {
+          populated: "Provedores",
+          none: "Nada conectado",
+          loading: "Carregando",
+          error: "Erro",
+          revoke: "Revogar (confirmação)",
+          skipped: "Itens pulados",
+        },
+        import: {
+          source: "1. Fonte",
+          scope: "2. Escopo e filtros",
+          consent: "3. Autorização",
+          running: "4. Analisando",
+          limited: "4. Pausado por limite",
+          failed: "4. Falhou / cancelado",
+          complete: "5. Concluído",
+        },
+        settings: {
+          populated: "Modelo não instalado",
+          downloading: "Baixando modelo",
+          dlfailed: "Download falhou",
+          dlcancel: "Download cancelado",
+          installed: "Modelo instalado",
+          enabled: "Embeddings ligados",
+          removing: "Remover modelo (confirmação)",
+          shared: "Confirmar modo Compartilhada",
+          applyfail: "Aplicação não confirmada",
+        },
+      };
+      const SERVICE = {
+        ok: "Em execução",
+        loading: "Carregando",
+        restarting: "Reiniciando",
+        unavailable: "Indisponível",
+        off: "Desligada",
+        denied: "Sem permissão",
+        noenv: "Sem ambiente",
+        unsupported: "Ambiente sem memória",
+      };
+      const state = {
+        screen: "overview",
+        variant: "populated",
+        service: "ok",
+        scope: "global",
+        project: "ahrena-code",
+        theme: "orange",
+        width: globalThis.matchMedia?.("(max-width: 900px)").matches ? "narrow" : "wide",
+        filter: "both",
+      };
+
+      const scopeBadge = (s) =>
+        s === "global"
+          ? `<span class="badge global">${icon("globe")}Global</span>`
+          : `<span class="badge project">${icon("folder")}${state.project}</span>`;
+      const go = (screen, variant) => `data-go="${screen}${variant ? ":" + variant : ""}"`;
+      const btn = (label, attrs = "", cls = "") =>
+        `<button class="btn ${cls}" ${attrs}>${label}</button>`;
+      const alertBox = (text, action = "", cls = "") =>
+        `<div class="alert ${cls}" role="${cls === "info" ? "status" : "alert"}">${icon("alert")}<div class="grow">${text}</div>${action}</div>`;
+      const empty = (ic, title, text, actions = "") =>
+        `<div class="empty"><div class="media">${icon(ic)}</div><h2>${title}</h2><p>${text}</p><div class="row" style="justify-content:center">${actions}</div></div>`;
+      const skeleton = (n = 4) =>
+        `<div class="page" role="status" aria-label="Carregando"><div class="muted">Carregando…</div><div class="group">${Array.from({ length: n }, (_, i) => `<div class="item keep"><div class="col grow"><div class="skel" style="width:${60 - i * 7}%"></div><div class="skel" style="width:${35 + i * 5}%;height:8px"></div></div></div>`).join("")}</div></div>`;
+      const errorState = (what) =>
+        empty(
+          "alert",
+          `Não foi possível carregar ${what}`,
+          "O serviço de memória não respondeu em 10 segundos. Nada foi alterado.",
+          btn("Tentar novamente", go(state.screen), "primary"),
+        );
+      const section = (title, desc, rows, action = "") =>
+        `<section><div class="sect-head row spread"><div><h2 class="title">${title}</h2>${desc ? `<p class="muted small">${desc}</p>` : ""}</div>${action}</div><div class="group">${rows}</div></section>`;
+      const setting = (title, desc, control) =>
+        `<div class="item"><div class="grow"><h4>${title}</h4>${desc ? `<p class="muted small">${desc}</p>` : ""}</div>${control || ""}</div>`;
+      const sw = (label, on, disabled) =>
+        `<button class="switch" role="switch" aria-label="${label}" aria-checked="${on}" ${disabled ? "disabled" : ""}><i></i></button>`;
+      const newButtons = () =>
+        `${btn(icon("plus") + "Nova página", go("pages", "create"), "primary sm")}${btn("Importar Markdown", go("pages", "markdown"), "sm")}${btn("Importar conhecimento", go("import", "source"), "sm")}`;
+
+      const PAGES = [
+        ["Commits em inglês, tela em pt-BR", "global", "Preferência · hoje"],
+        ["Merge é do agente, não da pessoa", "global", "Decisão · ontem"],
+        ["Dev é single-origin: nunca definir VITE_WS_URL", "project", "Correção · 24/12"],
+        ["Testes: sem sleep nem polling", "project", "Lição · 22/12"],
+        ["Workstation primeiro para builds pesados", "global", "Decisão · 20/12"],
+      ];
+      const visiblePages = () => PAGES.filter((p) => p[1] === state.scope);
+
+      function overview(v) {
+        if (v === "loading") return skeleton(3);
+        if (v === "empty")
+          return empty(
+            "brain",
+            state.scope === "global"
+              ? "Sua memória global está vazia"
+              : `O projeto ${state.project} ainda não tem memória`,
+            "Traga o que você já decidiu em outras ferramentas, ou escreva a primeira página. Toda sugestão importada passa pela sua revisão antes de entrar.",
+            btn(icon("sources") + "Importar conhecimento", go("import", "source"), "primary") +
+              btn("Escrever uma página", go("pages", "create")) +
+              btn("Importar Markdown", go("pages", "markdown"), "ghost"),
+          );
+        const stat = (label, value, to) =>
+          `<div class="stat"><span class="muted small">${label}</span><strong>${value}</strong>${to ? `<button class="btn ghost sm" style="margin-left:-9px" ${go(to)}>Abrir</button>` : ""}</div>`;
+        const counts =
+          v === "error"
+            ? alertBox(
+                "Não foi possível carregar as contagens de páginas.",
+                btn("Tentar novamente", go("overview"), "sm"),
+                "bad",
+              )
+            : `<div class="stats">${stat("Páginas", state.scope === "global" ? "128" : "37", "pages")}${stat("Versões", state.scope === "global" ? "214" : "51")}${stat("Para revisar", "6", "review")}${stat("Fontes conectadas", "4", "sources")}</div>`;
+        return `<div class="page">
+  <div class="row spread"><div><h2 class="title">${state.scope === "global" ? "Memória global" : "Memória do projeto " + state.project}</h2><p class="muted small">${state.scope === "global" ? "Lida por todo agente em todo projeto deste ambiente. É o destino padrão do que for novo." : "Lida só por sessões deste projeto, junto com a global."}</p></div><div class="row">${newButtons()}</div></div>
+  <div class="group"><div class="item keep"><span class="badge ok">Em execução</span><span class="grow muted small">0 reinícios automáticos · modo de acesso Protegida</span>${btn("Configurações", go("settings"), "ghost sm")}</div></div>
+  ${counts}
+  ${section(
+    "Recentes",
+    "",
+    visiblePages()
+      .slice(0, 3)
+      .map(
+        (p) =>
+          `<button class="item click" ${go("pages", "populated")}>${icon("pages")}<span class="grow">${p[0]}</span>${scopeBadge(p[1])}</button>`,
+      )
+      .join(""),
+    btn("Ver todas", go("pages", "list"), "ghost sm"),
+  )}
+  ${section("Vizinhança da página mais recente", "Os links diretos, sem abrir o Grafo.", `<div class="item keep"><span class="grow">${visiblePages()[0][0]} · 3 links</span>${btn(icon("graph") + "Explorar", go("graph", "populated"), "sm")}</div>`)}
+ </div>`;
+      }
+
+      function pageList(v) {
+        const search = v === "search" || v === "noresult";
+        const query = v === "search" ? "commit" : v === "noresult" ? "kubernetes" : "";
+        let rows = search
+          ? PAGES.filter(
+              (p, i) =>
+                (i === 0 || i === 1 || i === 2) &&
+                (state.filter === "both" || p[1] === state.filter),
+            )
+          : visiblePages();
+        if (v === "noresult") rows = [];
+        return `<div class="list"><div class="tools">
+   <div class="row" style="flex-wrap:nowrap"><label class="field grow">${icon("search")}<input aria-label="Buscar na memória" placeholder="Buscar na memória" value="${query}"><kbd>/</kbd></label>${btn(icon("mic"), 'aria-label="Ditar busca"', "icon")}</div>
+   ${
+     search
+       ? `<div class="seg" aria-label="Escopo da busca">${[
+           ["both", "Os dois"],
+           ["global", "Global"],
+           ["project", "Projeto"],
+         ]
+           .map(
+             (f) =>
+               `<button aria-pressed="${state.filter === f[0]}" data-filter="${f[0]}">${f[1]}</button>`,
+           )
+           .join("")}</div>`
+       : ""
+   }
+   <div class="row">${btn(icon("plus") + "Nova página", go("pages", "create"), "sm")}${btn("Importar Markdown", go("pages", "markdown"), "sm ghost")}</div></div>
+   <div class="small muted" style="padding:8px 14px">${search ? rows.length + " resultados" : "Páginas recentes"}</div>
+   ${rows.map((p, i) => `<button class="list-item" aria-current="${i === 0 && v !== "list"}" ${go("pages", "populated")}><div>${p[0]}</div><div class="row small muted" style="margin-top:4px">${scopeBadge(p[1])}<span>${p[2]}</span></div></button>`).join("")}
+   ${v === "noresult" ? `<div class="empty" style="min-height:0"><p>Nenhuma página para “kubernetes” nos dois escopos.</p>${btn("Limpar busca", go("pages", "list"), "sm")}</div>` : ""}
+  </div>`;
+      }
+      const DOC = `<h1>Commits em inglês, tela em pt-BR</h1><p>Código, identificadores e mensagens de commit ficam em inglês. O que a pessoa vê na tela fica em <code>pt-BR</code>.</p><h3>Quando vale</h3><ul><li>Em todo repositório.</li><li>Também em briefs de subagente e revisão de PR.</li></ul>`;
+      function pages(v) {
+        if (v === "loading") return skeleton(5);
+        if (v === "error") return errorState("as páginas");
+        if (v === "empty")
+          return empty(
+            "pages",
+            state.scope === "global"
+              ? "Nenhuma página na memória global"
+              : `Nenhuma página no projeto ${state.project}`,
+            "Importe o que já existe no GitHub, Linear, Notion, Claude Code, Codex ou nas conversas do Ahrena, e aprove uma sugestão por vez.",
+            btn(icon("sources") + "Importar conhecimento", go("import", "source"), "primary") +
+              btn("Nova página", go("pages", "create")) +
+              btn("Importar Markdown", go("pages", "markdown"), "ghost"),
+          );
+        const readonly = v === "readonlypage";
+        let detail = `<div class="doc-bar"><button class="btn ghost icon only-narrow" aria-label="Voltar" ${go("pages", "list")}>${icon("back")}</button>${scopeBadge(readonly ? "project" : "global")}<span class="muted small grow">Origem · ${readonly ? "Sugestão" : "Manual"} · atualizada hoje 10:42</span>
+   ${btn("Grafo", go("graph", "populated"), "sm ghost")}${btn("Comparar versões", go("pages", "history"), "sm")}${readonly ? '<span class="badge">Somente leitura</span>' : btn("Editar", go("pages", "editor"), "sm") + btn("Excluir", go("pages", "del"), "sm ghost danger")}</div><article class="doc md">${DOC}</article>`;
+        if (v === "list")
+          detail = empty("pages", "Selecione uma página", "Ou crie uma nova pela lista ao lado.");
+        if (v === "editor" || v === "conflict")
+          detail = `<div class="doc-bar">${scopeBadge("global")}<span class="grow muted small">Editando</span>${btn("Cancelar", go("pages", "populated"), "sm ghost")}${btn("Salvar", go("pages", "populated"), "sm primary")}</div>
+   <div class="doc col" style="max-width:none">${v === "conflict" ? alertBox("Esta página mudou enquanto você editava. Feche e abra de novo antes de salvar.", btn("Recarregar", go("pages", "populated"), "sm"), "bad") : ""}
+   <label class="col small muted">Título<span class="field"><input value="Commits em inglês, tela em pt-BR"></span></label>
+   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px">
+    <div class="col"><div class="row spread"><span class="small muted">Conteúdo (Markdown)</span>${btn(icon("mic") + "Ditar", 'aria-label="Ditar conteúdo"', "sm ghost")}</div><textarea rows="12">Código, identificadores e mensagens de commit ficam em inglês. O que a pessoa vê na tela fica em \`pt-BR\`.
+
+### Quando vale
+- Em todo repositório.</textarea><span class="small muted">Até 64.000 caracteres.</span></div>
+    <div class="col"><span class="small muted">Prévia</span><div class="md card">${DOC}</div></div></div></div>`;
+        if (v === "history")
+          detail = `<div class="doc-bar"><strong class="grow">Comparar versões</strong>${btn("Fechar comparação", go("pages", "populated"), "sm")}</div><div class="doc col">${alertBox("O histórico mostra apenas os títulos. O texto anterior vem desta sessão.", "", "info")}<div class="card"><span class="badge ok" style="align-self:start">Atual</span><div class="md">${DOC}</div></div><div class="card"><span class="badge" style="align-self:start">Versão anterior</span><p>Commits sempre em inglês.</p></div><div class="card"><span class="muted">“Idioma dos commits” · somente o título está disponível.</span></div></div>`;
+        const list = [
+          "editor",
+          "history",
+          "conflict",
+          "populated",
+          "readonlypage",
+          "list",
+          "search",
+          "noresult",
+          "del",
+          "create",
+          "markdown",
+          "mdpreview",
+          "fromchat",
+        ];
+        const hasDetail = [
+          "populated",
+          "editor",
+          "history",
+          "conflict",
+          "readonlypage",
+          "del",
+        ].includes(v);
+        return `<div class="split ${hasDetail ? "has-detail" : ""}">${pageList(list.includes(v) ? v : "populated")}<div class="detail">${detail}</div></div>`;
+      }
+      const scopePicker = (
+        label = "Onde salvar",
+      ) => `<div class="col"><span class="small muted">${label}</span><div class="row" role="radiogroup" aria-label="${label}">
+  <label class="choice on" data-choice><input type="radio" name="target" checked><span><b>Global</b><br><span class="small muted">Todo projeto e todo agente leem.</span></span></label>
+  <label class="choice" data-choice><input type="radio" name="target"><span><b>Projeto</b><br><span class="small muted">Só sessões de <span class="field" style="height:24px;display:inline-flex"><select aria-label="Projeto"><option>ahrena-code</option><option>ahrena</option></select></span></span></span></label></div></div>`;
+      const dialog = (title, body, foot) =>
+        `<div class="scrim"><div class="dialog" role="dialog" aria-label="${title}"><div><h2>${title}</h2>${body}</div><div class="foot">${foot}</div></div></div>`;
+      const cancel = (to) => btn("Cancelar", go(...to), "ghost");
+
+      function graph(v) {
+        if (v === "loading") return skeleton(3);
+        if (v === "error") return errorState("o grafo");
+        if (v === "empty")
+          return empty(
+            "graph",
+            "Ainda não há o que ligar",
+            "O grafo aparece quando existirem páginas neste escopo.",
+            btn("Importar conhecimento", go("import", "source"), "primary"),
+          );
+        const links = [
+          ["Merge é do agente", "Link de saída", "global", 40, 60],
+          ["Workstation primeiro", "Link de saída", "global", 600, 60],
+          ["Testes: sem sleep", "Link de entrada", "project", 40, 290],
+          ["Dev é single-origin", "Link de entrada", "project", 600, 290],
+        ];
+        const node = (x, y, label, s, center) =>
+          `<g class="node ${center ? "center" : ""}" tabindex="0" ${go("pages", "populated")}><rect x="${x}" y="${y}" width="200" height="44" rx="8"/><text x="${x + 12}" y="${y + 19}">${label}</text><text class="dir" x="${x + 12}" y="${y + 35}">${s === "global" ? "Global" : state.project}</text></g>`;
+        let canvas = `<div class="graph"><svg viewBox="0 0 840 390" role="img" aria-label="Links da página selecionada">${v === "isolated" ? "" : links.map((l) => `<line x1="420" y1="197" x2="${l[3] + 100}" y2="${l[4] + 22}"/><text class="dir" x="${(420 + l[3] + 100) / 2 - 34}" y="${(197 + l[4] + 22) / 2}">${l[1]}</text>`).join("")}${v === "isolated" ? "" : links.map((l) => node(l[3], l[4], l[0], l[2])).join("")}${node(320, 175, "Commits em inglês", state.scope, true)}</svg></div>`;
+        if (v === "list")
+          canvas = `<div class="group">${links.map((l) => `<div class="item keep"><span class="muted small" style="width:110px">${l[1]}</span><span class="grow">${l[0]}</span>${scopeBadge(l[2])}${btn("Abrir", go("pages", "populated"), "sm ghost")}</div>`).join("")}</div>`;
+        return `<div class="page wide"><div class="row spread"><label class="field" style="min-width:280px">${icon("search")}<input aria-label="Buscar página para explorar" value="Commits em inglês, tela em pt-BR"></label>
+   <div class="seg"><button aria-pressed="${v !== "list"}" ${go("graph", "populated")}>Grafo</button><button aria-pressed="${v === "list"}" ${go("graph", "list")}>Lista de links</button></div></div>
+   ${canvas}${v === "isolated" ? '<p class="muted">Nenhum link encontrado para esta página.</p>' : '<p class="muted small">Mostra os links diretos da página no centro. Clique num nó para abrir a página. Acima de 50 links: “Somente os primeiros 50 links são mostrados.”</p>'}</div>`;
+      }
+      function activity(v) {
+        if (v === "loading") return skeleton(4);
+        if (v === "error") return errorState("a atividade");
+        const rows = (list) =>
+          v === "empty"
+            ? '<div class="item keep muted">Nenhuma atividade ainda.</div>'
+            : list
+                .map(
+                  (e) =>
+                    `<div class="item keep"><span class="grow mono">${e[0]}</span><span class="muted small">Páginas · ${e[1]}</span></div>`,
+                )
+                .join("");
+        return `<div class="page">${section(
+          "Páginas recuperadas",
+          "O que os agentes buscaram na memória.",
+          rows([
+            ["29/12 14:12:08", 4],
+            ["29/12 11:03:51", 2],
+            ["28/12 19:40:17", 7],
+          ]),
+        )}${section(
+          "Aceitas pelo adaptador",
+          "O que chegou ao provedor.",
+          rows([
+            ["29/12 14:12:09", 4],
+            ["29/12 11:03:52", 2],
+          ]),
+        )}</div>`;
+      }
+      function review(v) {
+        if (v === "loading") return skeleton(2);
+        if (v === "error") return errorState("as sugestões");
+        if (v === "done")
+          return empty(
+            "review",
+            "Nada para revisar",
+            "Sugestões dos agentes e das importações aparecem aqui antes de entrar na memória.",
+            btn("Importar conhecimento", go("import", "source"), "primary"),
+          );
+        const conflict = v === "conflict",
+          old = v === "superseded",
+          busy = v === "saving";
+        const banner =
+          v === "duplicate"
+            ? alertBox("Esta página já existe.", btn("Atualizar", go("review", "populated"), "sm"))
+            : v === "stale"
+              ? alertBox(
+                  "A sugestão mudou. Atualize e tente de novo.",
+                  btn("Atualizar", go("review", "populated"), "sm"),
+                )
+              : v === "unknown"
+                ? alertBox(
+                    "Não foi possível confirmar o resultado. Confira o estado antes de tentar de novo.",
+                    btn("Conferir", go("review", "populated"), "sm"),
+                    "bad",
+                  )
+                : busy
+                  ? alertBox("Salvando…", "", "info")
+                  : "";
+        return `<div class="page"><div class="row spread"><div class="seg"><button aria-pressed="true">Importações · 5</button><button aria-pressed="false">Agentes · 1</button></div><span class="muted small">Sugestão 2 de 6</span></div>
+  <div class="bar"><i style="width:28%"></i></div>${banner}
+  <article class="card" style="padding:20px;gap:14px">
+   <div class="row"><span class="badge">Correção</span>${scopeBadge("global")}${conflict ? '<span class="badge warn">Conflito</span>' : ""}${old ? '<span class="badge">Substituída</span>' : ""}<span class="muted small">GitHub · <span class="mono">ahrenatechnology/ahrena-code#1022</span> · 27/12 18:04</span></div>
+   ${v === "editing" ? '<textarea rows="3" aria-label="Editar sugestão">Registrar de novo o helper da VPN quando a versão instalada estiver velha.</textarea>' : '<p style="font-size:16px">Registrar de novo o helper da VPN quando a versão instalada estiver velha.</p>'}
+   ${conflict ? '<div class="alert"><div><b>Memória atual</b><br>O helper da VPN é registrado somente na primeira instalação.</div></div>' : ""}
+   ${old ? '<p class="muted">Uma memória mais nova já substitui esta sugestão. Só é possível descartar.</p>' : ""}
+   <div class="row">${old ? "" : btn(conflict ? "Aceitar como nova versão" : "Aceitar e salvar", go("review", "saving") + (busy ? " disabled" : ""), "primary") + btn(v === "editing" ? "Desfazer edição" : "Editar", go("review", v === "editing" ? "populated" : "editing"))}${btn("Descartar", go("review", "superseded"), "ghost danger")}<span class="grow"></span>${btn("Pular", go("review", "conflict"), "ghost")}</div>
+  </article>
+  <div class="row small muted">Salvar em <div class="seg"><button aria-pressed="true">Global</button><button aria-pressed="false">Projeto ${state.project}</button></div></div></div>`;
+      }
+      const PROVIDERS = [
+        {
+          id: "gh",
+          name: "GitHub",
+          what: "Issues, pull requests, discussions",
+          account: "@acme-dev",
+          state: ["ok", "Conectado"],
+          last: "Hoje, 09:12",
+          items: "342",
+          limit: "Orçamento: 500 itens por execução · 32 pulados",
+          skipped: true,
+        },
+        {
+          id: "li",
+          name: "Linear",
+          what: "Issues, projetos, comentários",
+          account: "time Plataforma",
+          state: ["warn", "Limite da API atingido"],
+          last: "Hoje, 14:02",
+          items: "180",
+          limit: "Pausado. Retoma às 14:30 de onde parou, sem duplicar.",
+        },
+        {
+          id: "no",
+          name: "Notion",
+          what: "Páginas, bancos de dados",
+          account: null,
+          state: ["", "Não conectado"],
+        },
+        {
+          id: "cl",
+          name: "Claude Code",
+          what: "Sessões locais",
+          account: "conta pessoal · ~/.claude",
+          state: ["ok", "Conectado"],
+          last: "27/12",
+          items: "96",
+          limit: "Arquivos locais, sem limite de API · orçamento 500",
+        },
+        {
+          id: "cx",
+          name: "Codex",
+          what: "Sessões locais",
+          account: null,
+          state: ["", "Não conectado"],
+        },
+        {
+          id: "ah",
+          name: "Conversas do Ahrena",
+          what: "Threads deste ambiente",
+          account: "este ambiente",
+          state: ["ok", "Disponível"],
+          last: "Nunca",
+          items: "0",
+          limit: "Orçamento: 500 itens por execução",
+        },
+        {
+          id: "gi",
+          name: "Git",
+          what: "Histórico do repositório",
+          account: "repositório de um projeto",
+          state: ["ok", "Disponível"],
+          last: "20/12",
+          items: "58",
+          limit: "Precisa de um projeto como origem",
+        },
+        {
+          id: "ad",
+          name: "ADRs",
+          what: "Decisões versionadas no repositório",
+          account: "repositório de um projeto",
+          state: ["ok", "Disponível"],
+          last: "20/12",
+          items: "11",
+          limit: "Precisa de um projeto como origem",
+        },
+      ];
+      function sources(v) {
+        if (v === "loading") return skeleton(5);
+        if (v === "error") return errorState("as fontes");
+        const none = v === "none";
+        return `<div class="page wide"><div class="row spread"><div><h2 class="title">Fontes de conhecimento</h2><p class="muted small">O Ahrena usa as conexões que você já tem. Nunca pede token no chat.</p></div>${btn("Importar conhecimento", go("import", "source"), "primary")}</div>
+  ${none ? alertBox("Nenhuma conta externa conectada. Conecte uma fonte ou importe das conversas do Ahrena.", "", "info") : ""}
+  <div class="cards">${PROVIDERS.map((p) => {
+    const on = p.account && !(none && ["gh", "li", "cl"].includes(p.id));
+    return `<div class="card" data-provider="${p.id}">
+   <div class="row" style="flex-wrap:nowrap"><span class="logo">${p.name.slice(0, 2)}</span><div class="grow"><h4>${p.name}</h4><div class="small muted">${p.what}</div></div><span class="badge ${on ? p.state[0] : ""}">${on ? p.state[1] : "Não conectado"}</span></div>
+   ${
+     on
+       ? `<div class="small muted">Conta: ${p.account}<br>Última importação: ${p.last} · Itens importados: ${p.items}</div><div class="small ${p.state[0] === "warn" ? "" : "muted"}">${p.limit}</div>
+   <div class="row" style="margin-top:auto">${btn("Importar", go("import", "scope"), "sm")}${p.skipped ? btn("Ver pulados", go("sources", "skipped"), "sm ghost") : ""}<span class="grow"></span>${p.id === "ah" ? "" : btn("Revogar", go("sources", "revoke"), "sm ghost danger")}</div>`
+       : `<div class="small muted">Conecte a conta em Configurações para ler desta fonte.</div><div class="row" style="margin-top:auto">${btn("Conectar em Configurações", 'data-note="Abre Configurações, na conexão desta fonte, e voltar traz para Fontes."', "sm")}</div>`
+   }
+  </div>`;
+  }).join("")}</div></div>`;
+      }
+      function importFlow(v) {
+        const step = ["source", "scope", "consent", "running", "complete"].indexOf(
+          v === "limited" || v === "failed" ? "running" : v,
+        );
+        const steps = `<div class="steps">${["Fonte", "Escopo e filtros", "Autorização", "Análise", "Revisão"].map((s, i) => `<span class="${i === step ? "on" : ""}">${i + 1}. ${s}</span>`).join("")}</div>`;
+        let body = "";
+        if (v === "source")
+          body = `<h2 class="title">De onde importar?</h2><p class="muted small">Uma fonte por análise.</p><div class="cards">${PROVIDERS.map((p, i) => `<label class="choice ${i === 0 ? "on" : ""}" data-choice><input type="radio" name="source" ${i === 0 ? "checked" : ""} ${p.account ? "" : "disabled"}><span><b>${p.name}</b><br><span class="small muted">${p.account ? p.what : "Não conectado"}</span></span></label>`).join("")}</div>
+   <div class="group"><div class="item keep"><span class="grow">Análises recentes</span>${btn("GitHub · hoje", go("import", "complete"), "sm")}${btn("Linear · hoje", go("import", "limited"), "sm")}</div></div><div class="row">${btn("Continuar", go("import", "scope"), "primary")}${btn("Cancelar", go("sources"), "ghost")}</div>`;
+        if (v === "scope")
+          body = `<h2 class="title">GitHub · o que analisar</h2>${scopePicker("Escopo das memórias aceitas")}
+   <div class="row"><label class="col small muted">Período<span class="field"><select aria-label="Período"><option>Últimos 30 dias</option><option>Últimos 7 dias</option><option>Últimos 90 dias</option></select></span></label><label class="col small muted">Análise<span class="field"><select aria-label="Análise"><option>Local</option></select></span></label><label class="col small muted">Repositório<span class="field"><select aria-label="Repositório"><option>acme/shop</option></select></span></label></div>
+   <fieldset class="group" style="margin:0;padding:12px 16px"><legend class="small muted">Categorias</legend><div class="row" style="gap:20px">${["Decisões", "Correções", "Lições", "Preferências", "Arquitetura"].map((c, i) => `<label class="check"><input type="checkbox" ${i < 3 ? "checked" : ""}>${c}</label>`).join("")}</div></fieldset>
+   <p class="muted small">Limite do GitHub: 500 itens por execução. O que passar disso aparece como pulado, com o motivo.</p><div class="row">${btn("Ver escopo", go("import", "consent"), "primary")}${btn("Voltar", go("import", "source"), "ghost")}</div>`;
+        if (v === "consent")
+          body = `<h2 class="title">Autorizar a leitura</h2><div class="group"><div class="item keep"><span class="grow muted">Conta</span>@acme-dev</div><div class="item keep"><span class="grow muted">Origem</span><span class="mono">acme/shop</span></div><div class="item keep"><span class="grow muted">Destino</span>${scopeBadge("global")}</div></div>
+   <label class="check"><input type="checkbox" checked>Confirmo esta conta e origem e ativo a fonte</label><label class="check"><input type="checkbox" checked>Autorizo a análise local deste escopo. Só o que eu aceitar entra na memória.</label><div class="row">${btn("Iniciar análise", go("import", "running"), "primary")}${btn("Voltar", go("import", "scope"), "ghost")}</div>`;
+        const progress = (badge, pct, text, actions) =>
+          `<h2 class="title">GitHub · análise</h2><div class="card">${badge}<div class="bar"><i style="width:${pct}%"></i></div><p class="small muted">${text}</p><div class="row">${actions}${btn("Revogar acesso", go("sources", "revoke"), "ghost danger sm")}</div></div>`;
+        if (v === "running")
+          body = progress(
+            '<span class="badge global" role="status" style="align-self:start">Analisando</span>',
+            45,
+            "Lote 3 · posição 226 de até 500 · 9 sugestões até agora. Pode fechar o modal: a análise continua no ambiente.",
+            btn("Cancelar análise", go("import", "failed"), "sm"),
+          );
+        if (v === "limited")
+          body = progress(
+            '<span class="badge warn" role="status" style="align-self:start">Pausado pelo limite do GitHub</span>',
+            62,
+            "Limite de requisições atingido. Retoma sozinho às 14:30 a partir da posição 310, sem duplicar.",
+            btn("Revisar as 12 prontas", go("review", "populated"), "sm"),
+          );
+        if (v === "failed")
+          body = progress(
+            '<span class="badge bad" role="status" style="align-self:start">Falhou</span>',
+            45,
+            "A análise parou na posição 226. Retomar continua desse ponto. Uma análise cancelada mostra “Cancelada”, com a mesma ação.",
+            btn("Retomar", go("import", "running"), "primary sm"),
+          );
+        if (v === "complete")
+          body = progress(
+            '<span class="badge ok" role="status" style="align-self:start">Concluída</span>',
+            100,
+            "500 itens lidos · 18 sugestões · 32 pulados pelo orçamento da execução.",
+            btn("Revisar sugestões (18)", go("review", "populated"), "primary sm") +
+              btn("Ver pulados", go("sources", "skipped"), "sm"),
+          );
+        return `<div class="page">${steps}${body}</div>`;
+      }
+      function settings(v) {
+        const installed = ["installed", "enabled", "removing"].includes(v),
+          on = v === "enabled";
+        let model = setting(
+          "Modelo local",
+          "all-MiniLM-L6-v2 · cerca de 91 MB · baixado neste ambiente, com checksum conferido.",
+          btn("Instalar modelo local", go("settings", "downloading"), "primary sm"),
+        );
+        if (v === "downloading")
+          model = `<div class="item"><div class="col grow"><h4>Baixando o modelo local</h4><div class="bar" role="progressbar" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100"><i style="width:42%"></i></div><span class="small muted">38 MB de 91 MB · 42%</span></div>${btn("Cancelar", go("settings", "dlcancel"), "sm")}</div>`;
+        if (v === "dlfailed")
+          model = setting(
+            "Modelo local",
+            '<span style="color:var(--danger)">O download falhou: o checksum não confere. Nada foi instalado.</span>',
+            btn("Tentar novamente", go("settings", "downloading"), "sm"),
+          );
+        if (v === "dlcancel")
+          model = setting(
+            "Modelo local",
+            "Download cancelado. Nada foi instalado.",
+            btn("Instalar modelo local", go("settings", "downloading"), "sm"),
+          );
+        if (installed)
+          model = setting(
+            "Modelo local",
+            '<span class="badge ok">Instalado</span> all-MiniLM-L6-v2 · 91 MB em disco',
+            btn("Remover", go("settings", "removing"), "sm ghost danger"),
+          );
+        const radio = (name, desc, checked) =>
+          `<label class="item keep check"><input type="radio" name="access" ${checked ? "checked" : ""}><span class="grow"><h4>${name}</h4><span class="small muted">${desc}</span></span></label>`;
+        return `<div class="page">
+  ${section(
+    "Memória do Ahrena",
+    "As alterações valem para todos os clientes conectados a este ambiente.",
+    setting("Estado", "", `<span class="badge ok" role="status">Em execução</span>`) +
+      setting("Reinícios", "Tentativas automáticas. Zera quando você reinicia.", "<span>0</span>") +
+      setting(
+        "Serviço",
+        "Desligar mantém os dados salvos.",
+        `<div class="row">${btn("Reiniciar", 'data-service="restarting"', "sm")}${btn("Desligar", 'data-service="off"', "sm")}</div>`,
+      ),
+  )}
+  ${section("Acesso à memória", "", radio("Protegida", "Padrão. Só provedores cujas chamadas de ferramenta o Ahrena consegue bloquear antes leem a memória.", v !== "shared") + radio("Compartilhada", '<span style="color:var(--warning)">Todo provedor, em todo projeto, pode ler a memória global inteira, além da memória do projeto. Ferramentas externas também podem receber. Mudar depois não desfaz o que já foi lido.</span>', v === "shared") + radio("Desativada", "Bloqueia novos acessos e mantém os dados.") + `<div class="item keep"><span class="grow small muted">A memória pode ficar indisponível por instantes durante o reinício.</span>${btn("Salvar", go("settings", "shared"), "sm")}</div>`)}
+  ${section(
+    "Embeddings locais",
+    "Busca por significado, rodando na CPU deste ambiente.",
+    model +
+      setting(
+        "Embeddings locais",
+        installed
+          ? "Usa CPU e memória deste ambiente. Desligar mantém os dados."
+          : "Instale o modelo local para habilitar.",
+        sw("Embeddings locais", on, !installed).replace(
+          "<button",
+          "<button " + go("settings", on ? "installed" : "enabled"),
+        ),
+      ) +
+      setting(
+        "Deduplicação semântica",
+        on
+          ? "Comparar memórias parecidas aumenta o trabalho de manutenção."
+          : "Disponível depois de ligar os embeddings locais.",
+        sw("Deduplicação semântica", false, !on),
+      ),
+  )}
+  ${section(
+    "Otimização e armazenamento",
+    "",
+    setting(
+      "Comprimir episódios antigos",
+      "Troca tempo de processamento por menos disco na manutenção.",
+      sw("Comprimir episódios antigos", false),
+    ) +
+      setting(
+        "Retenção de observações brutas",
+        "Exclusão automática indisponível. As observações são mantidas.",
+        "",
+      ) +
+      setting(
+        "Frequência de manutenção",
+        "Manual desliga a manutenção agendada.",
+        '<label class="field"><select aria-label="Frequência de manutenção"><option>Diária</option><option>Semanal</option><option>Manual</option></select></label>',
+      ) +
+      `<div class="item keep"><span class="grow small muted">Vale para o que for acessado daqui em diante.</span>${btn("Descartar", "", "sm ghost")}${btn("Aplicar", go("settings", "applyfail"), "sm primary")}</div>`,
+  )}
+  ${v === "applyfail" ? alertBox("Não foi possível confirmar o resultado. Confira o estado antes de tentar de novo.", btn("Atualizar", go("settings"), "sm"), "bad") : ""}
+ </div>`;
+      }
+      function overlays() {
+        const s = state.screen,
+          v = state.variant;
+        const md =
+          '<textarea rows="7" aria-label="Markdown"># Retry de checkout mantém o carrinho\n\nFalha no checkout não esvazia o carrinho.</textarea>';
+        if (s === "pages" && v === "create")
+          return dialog(
+            "Nova página",
+            `${scopePicker()}<label class="col small muted">Título<span class="field"><input aria-label="Título"></span></label><div class="row spread"><span class="small muted">Conteúdo (Markdown)</span>${btn(icon("mic") + "Ditar", "", "sm ghost")}</div><textarea rows="7" aria-label="Conteúdo"></textarea>`,
+            cancel(["pages", "populated"]) + btn("Salvar", go("pages", "populated"), "primary"),
+          );
+        if (s === "pages" && v === "markdown")
+          return dialog(
+            "Importar Markdown",
+            `${scopePicker()}<p class="small muted">Comece com # e um título, depois o conteúdo numa nova linha.</p>${md}`,
+            cancel(["pages", "populated"]) + btn("Prévia", go("pages", "mdpreview"), "primary"),
+          );
+        if (s === "pages" && v === "mdpreview")
+          return dialog(
+            "Prévia do Markdown",
+            `<div class="row">Destino ${scopeBadge("global")}</div><div class="card md"><h1>Retry de checkout mantém o carrinho</h1><p>Falha no checkout não esvazia o carrinho.</p></div>${alertBox("Esta página já existe.")}`,
+            btn("Voltar", go("pages", "markdown"), "ghost") +
+              btn("Importar", "disabled", "primary"),
+          );
+        if (s === "pages" && v === "del")
+          return dialog(
+            "Excluir a página?",
+            '<p>Commits em inglês, tela em pt-BR</p><p class="muted small">Ela deixa de ser lida por todo projeto.</p>',
+            cancel(["pages", "populated"]) +
+              btn("Confirmar exclusão", go("pages", "list"), "danger"),
+          );
+        if (s === "pages" && v === "fromchat")
+          return dialog(
+            "Salvar na memória",
+            `<p class="small muted">A partir de uma mensagem da conversa no projeto ${state.project}.</p>${scopePicker()}<label class="col small muted">Título<span class="field"><input aria-label="Título"></span></label><textarea rows="5" aria-label="Conteúdo">Use single-origin no dev: o Vite faz proxy de /ws.</textarea>`,
+            cancel(["closed"]) + btn("Salvar", go("closed"), "primary"),
+          );
+        if (s === "sources" && v === "revoke")
+          return dialog(
+            "Revogar o GitHub?",
+            "<p>O Ahrena para de ler desta fonte. As memórias que você já aceitou continuam.</p>",
+            btn("Voltar", go("sources", "populated"), "ghost") +
+              btn("Confirmar revogação", go("sources", "none"), "danger"),
+          );
+        if (s === "sources" && v === "skipped")
+          return dialog(
+            "GitHub · 32 itens pulados",
+            '<div class="group"><div class="item keep"><span class="grow">Orçamento de 500 itens da execução</span>27</div><div class="item keep"><span class="grow">Sem permissão de leitura</span>3</div><div class="item keep"><span class="grow">Conteúdo grande demais</span>2</div></div><p class="small muted">A próxima importação continua de onde o orçamento parou.</p>',
+            btn("Fechar", go("sources", "populated")) +
+              btn("Importar o restante", go("import", "scope"), "primary"),
+          );
+        if (s === "settings" && v === "removing")
+          return dialog(
+            "Remover o modelo local?",
+            "<p>Embeddings locais e deduplicação semântica serão desligados. As memórias são mantidas.</p>",
+            cancel(["settings", "installed"]) +
+              btn("Remover modelo", go("settings", "populated"), "danger"),
+          );
+        if (s === "settings" && v === "shared")
+          return dialog(
+            "Compartilhar a memória?",
+            "<p>Todo provedor, em todo projeto, poderá ler a <b>memória global inteira</b>, e não só a do projeto atual. Ferramentas externas também podem receber. Mudar depois não desfaz o que já foi lido.</p>",
+            cancel(["settings", "populated"]) +
+              btn("Compartilhar memória", go("settings", "populated"), "primary"),
+          );
+        return "";
+      }
+      function serviceState() {
+        const back = btn("Voltar ao estado normal", 'data-service="ok"', "sm ghost");
+        const s = state.service;
+        if (s === "loading") return skeleton(4);
+        if (s === "restarting")
+          return empty(
+            "brain",
+            "Reiniciando a memória…",
+            "Os dados estão preservados. A tela volta sozinha quando o serviço responder.",
+            back,
+          );
+        if (s === "unavailable")
+          return empty(
+            "alert",
+            "Serviço de memória indisponível",
+            "O serviço não conseguiu iniciar neste ambiente. Seus dados continuam salvos.",
+            btn("Tentar novamente", 'data-service="loading"', "primary") +
+              btn("Reiniciar", 'data-service="restarting"') +
+              back,
+          );
+        if (s === "off")
+          return empty(
+            "brain",
+            "A memória está desligada",
+            "Os dados foram mantidos. Ligue para ler e escrever de novo.",
+            btn("Ligar novamente", 'data-service="restarting"', "primary") + back,
+          );
+        if (s === "denied")
+          return empty(
+            "alert",
+            "Acesso negado",
+            "Somente leitura. A memória exige permissão de escrita neste ambiente.",
+            btn("Tentar novamente", 'data-service="loading"') + back,
+          );
+        if (s === "noenv")
+          return empty(
+            "alert",
+            "Selecione um ambiente",
+            "Escolha um ambiente conectado para abrir a memória.",
+            btn("Abrir Ambientes", 'data-note="Abre Configurações > Ambientes."', "primary") + back,
+          );
+        return empty(
+          "alert",
+          "Memória não disponível neste ambiente",
+          "Atualize o servidor deste ambiente para usar a memória.",
+          btn("Atualizar", 'data-service="loading"') + back,
+        );
+      }
+      const envPicker =
+        '<label class="field" style="height:28px"><select aria-label="Ambiente"><option>Este computador</option><option>workstation</option></select></label>';
+      function modal() {
+        const s = state.screen,
+          active = s === "import" ? "sources" : s,
+          ok = state.service === "ok";
+        const nav = (id) =>
+          `<button aria-current="${active === id ? "page" : "false"}" aria-label="${SCREENS[id]}" ${go(id)}>${icon(id)}<span class="label">${SCREENS[id]}</span>${id === "review" && ok ? '<span class="count">6</span>' : ""}</button>`;
+        const views = {
+          overview,
+          pages,
+          graph,
+          activity,
+          review,
+          sources,
+          import: importFlow,
+          settings,
+        };
+        const body = ok ? views[s](state.variant) : serviceState();
+        const scoped = ["overview", "pages", "graph", "review"].includes(s);
+        return `<div class="stage ${state.width === "narrow" ? "narrow" : ""}"><div class="modal" role="dialog" aria-label="Memória">
+   <nav class="nav" aria-label="Seções da memória"><div class="nav-search">${icon("search")}<span class="label">Buscar</span><kbd>/</kbd></div>
+     ${nav("overview")}${nav("pages")}${nav("graph")}<h3>Entrada</h3>${nav("review")}${nav("sources")}${nav("activity")}<h3>Sistema</h3>${nav("settings")}
+     <div class="foot">${icon("brain")}<span>${SERVICE[state.service]}</span></div></nav>
+   <div class="main"><header class="head"><div class="crumb"><span class="root">Memória&ensp;›&ensp;</span><b>${s === "import" ? "Fontes › Importar" : SCREENS[s]}</b></div>
+     <div class="end">${
+       scoped
+         ? `<div class="seg" role="group" aria-label="Escopo"><button aria-pressed="${state.scope === "global"}" data-scope="global">${icon("globe")}Global</button><button aria-pressed="${state.scope === "project"}" data-scope="project">${icon("folder")}Projeto</button></div>
+       ${state.scope === "project" ? `<label class="field" style="height:28px"><select aria-label="Projeto" data-project><option ${state.project === "ahrena-code" ? "selected" : ""}>ahrena-code</option><option ${state.project === "ahrena" ? "selected" : ""}>ahrena</option></select></label>` : ""}`
+         : ""
+     }
+       ${state.width === "narrow" ? "" : envPicker}
+       <button class="btn ghost icon" aria-label="Fechar (Esc)" title="Fechar (Esc)" ${go("closed")}>${icon("x")}</button></div></header>
+     ${state.width === "narrow" ? `<div class="row small muted" style="padding:6px 12px;border-bottom:1px solid var(--border)">Ambiente ${envPicker}</div>` : ""}
+     <div class="body">${body}</div></div>${ok ? overlays() : ""}</div></div>`;
+      }
+      function closed() {
+        return `<div class="stage"><div class="app"><aside><b style="padding:6px 8px">Ahrena Code</b>
+   ${btn(icon("search") + "Paleta de comandos · “Abrir memória”", go("overview"), "ghost")}${btn(icon("brain") + "Memória", go("overview"), "ghost")}${btn(icon("settings") + "Configurações › Memória", go("settings"), "ghost")}
+   <div class="muted small" style="padding:16px 8px">Conversas</div><div style="padding:6px 8px;background:var(--accent-strong);border-radius:8px">Wireframe do carrinho</div></aside>
+   <div class="col" style="flex:1;padding:24px;justify-content:flex-end"><p class="muted">A conversa continua como estava. Fechar o modal (×, Esc ou clique fora) volta exatamente para cá.</p>
+   <div class="card"><p>Use single-origin no dev: o Vite faz proxy de /ws.</p>${btn("Salvar na memória", go("pages", "fromchat"), "sm")}</div><div class="field" style="height:44px"><input placeholder="Peça qualquer coisa…"></div></div></div></div>`;
+      }
+      function flow() {
+        const col = (title, items) =>
+          `<div class="col"><b>${title}</b>${items.map((i) => `<button ${go(i[1], i[2])}>${i[0]}${i[3] ? `<div class="arrow">→ ${i[3]}</div>` : ""}</button>`).join("")}</div>`;
+        return `<div class="flow">${col("Entrada e saída", [
+          ["App atrás do modal", "closed", "", "barra lateral, paleta, /memory"],
+          ["Visão geral", "overview", "populated", "abre no escopo Global"],
+          ["Fechar (×, Esc, fora)", "closed", "", "volta para onde estava"],
+          ["Mensagem do chat", "pages", "fromchat", "Salvar na memória"],
+        ])}
+  ${col("Ler e escrever", [
+    ["Vazio", "pages", "empty", "Importar conhecimento"],
+    ["Páginas", "pages", "populated", "Editar, Comparar, Excluir, Grafo"],
+    ["Nova página", "pages", "create", "escolhe o escopo"],
+    ["Importar Markdown", "pages", "markdown", "Prévia → Importar"],
+    ["Grafo", "graph", "populated", "nó → página"],
+  ])}
+  ${col("Importar", [
+    ["Fontes", "sources", "populated", "Importar / Revogar / Conectar"],
+    ["1. Fonte", "import", "source"],
+    ["2. Escopo e filtros", "import", "scope"],
+    ["3. Autorização", "import", "consent"],
+    ["4. Análise", "import", "running", "limite → pausa → retoma"],
+    ["5. Revisão uma a uma", "review", "populated", "aceitar, editar, descartar"],
+  ])}
+  ${col("Sistema", [
+    ["Configurações", "settings", "populated", "Instalar modelo local"],
+    ["Baixando", "settings", "downloading", "cancelar ou concluir"],
+    ["Instalado", "settings", "installed", "ligar embeddings"],
+    ["Embeddings ligados", "settings", "enabled", "libera deduplicação"],
+    ["Modo Compartilhada", "settings", "shared", "confirmação"],
+  ])}</div>`;
+      }
+      function toolbar() {
+        const opts = (o, sel) =>
+          Object.entries(o)
+            .map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`)
+            .join("");
+        const v = VARIANTS[state.screen];
+        document.getElementById("toolbar").innerHTML =
+          `<b>WIREFRAME #1045</b><label>Tela <select data-ctl="screen">${opts({ ...SCREENS, ...EXTRA }, state.screen)}</select></label>
+  ${v ? `<label>Estado <select data-ctl="variant">${opts(v, state.variant)}</select></label>` : ""}
+  <label>Serviço <select data-ctl="service">${opts(SERVICE, state.service)}</select></label>
+  <label>Tema <select data-ctl="theme">${opts({ orange: "Escuro + laranja (pedido)", ember: "Ember escuro (tema do app)", stock: "Escuro padrão (azul)" }, state.theme)}</select></label>
+  <label>Largura <select data-ctl="width">${opts({ wide: "Janela", narrow: "Estreita" }, state.width)}</select></label>
+  <button ${go("flow")}>Mapa do fluxo</button><span id="note" role="status"></span>`;
+      }
+      function render() {
+        document.documentElement.dataset.theme = state.theme;
+        toolbar();
+        document.getElementById("root").innerHTML =
+          state.screen === "closed" ? closed() : state.screen === "flow" ? flow() : modal();
+      }
+      function navigate(target) {
+        const [screen, variant] = target.split(":");
+        state.screen = screen;
+        state.service = "ok";
+        state.variant = variant || Object.keys(VARIANTS[screen] || {})[0] || "";
+        history.replaceState(null, "", "#" + screen + (state.variant ? ":" + state.variant : ""));
+        render();
+      }
+      document.addEventListener("click", (e) => {
+        const t = e.target.closest(
+          "[data-go],[data-scope],[data-filter],[data-service],[data-note]",
+        );
+        if (!t || t.disabled) return;
+        if (t.dataset.go) navigate(t.dataset.go);
+        else if (t.dataset.scope) {
+          state.scope = t.dataset.scope;
+          render();
+        } else if (t.dataset.filter) {
+          state.filter = t.dataset.filter;
+          render();
+        } else if (t.dataset.service) {
+          state.service = t.dataset.service;
+          render();
+        } else document.getElementById("note").textContent = t.dataset.note;
+      });
+      document.addEventListener("change", (e) => {
+        const t = e.target;
+        if (t.matches("[data-ctl]")) {
+          if (t.dataset.ctl === "screen") return navigate(t.value);
+          state[t.dataset.ctl] = t.value;
+          render();
+        } else if (t.matches("[data-project]")) {
+          state.project = t.value;
+          render();
+        } else if (t.type === "radio") {
+          t.closest(".dialog,.page")
+            ?.querySelectorAll(`input[name="${t.name}"]`)
+            .forEach((r) => r.closest("[data-choice]")?.classList.toggle("on", r.checked));
+        }
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && state.screen !== "closed" && state.screen !== "flow")
+          navigate("closed");
+      });
+      if (location.hash.length > 1) navigate(location.hash.slice(1));
+      else render();
+    </script>
+  </body>
+</html>
