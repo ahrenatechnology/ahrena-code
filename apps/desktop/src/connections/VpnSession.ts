@@ -569,6 +569,17 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     }
     if (outcome.success.type === "error") {
       if (outcome.success.code === "busy") return "busy" as const;
+      // A retired helper that refuses a start even after the wait still holds a connected engine.
+      if (replaced && outcome.success.code === "helper_replaced") {
+        yield* reattach();
+        if (memory.session !== null) {
+          if (memory.session.profileId !== id) {
+            setConnection(id, DISCONNECTED);
+            memory.problem = "other-vpn-active";
+          }
+          return "started" as const;
+        }
+      }
       yield* onHelperError(id, outcome.success);
       return "failed" as const;
     }

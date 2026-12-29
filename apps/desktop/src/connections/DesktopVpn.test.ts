@@ -546,3 +546,31 @@ describe("DesktopVpn automatic reconnect", () => {
     ),
   );
 });
+
+describe("DesktopVpn after the app restarts", () => {
+  const TUNNEL = "172.16.100.40";
+  const recorded = {
+    profiles: [storedProfile({ hostsConfirmedAt: "2026-01-02T00:00:00.000Z" })],
+    activeProfileId: "atlas",
+  };
+
+  it.effect(
+    "#1015/AC-1 shows the live session on a retired helper as connected, with no refresh asked",
+    () => {
+      const h = makeHarness({ storedDocument: recorded });
+      h.control.report = { ...idleReport, state: "connected" };
+      h.control.errorOn = { start: "helper_replaced" };
+      h.control.addresses = new Set([TUNNEL]);
+      return Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        const connection = profileOf(yield* vpn.getState)?.connection;
+        assert.equal(connection?.phase, "connected");
+        assert.equal(connection?.phase === "connected" ? connection.ip : "", TUNNEL);
+        assert.equal(
+          h.requests.some((request) => request.type === "start" || request.type === "stop"),
+          false,
+        );
+      }).pipe(Effect.provide(h.layer));
+    },
+  );
+});

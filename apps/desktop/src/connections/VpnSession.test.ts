@@ -1031,6 +1031,43 @@ describe("VpnSession after the app restarts", () => {
     }),
   );
 
+  // The retired helper keeps a connected engine, so it never leaves and refuses every start.
+  it.effect("#1015/AC-2 follows the live session when a retired helper refuses the start", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: two("bravo"),
+        addresses: new Set([TUNNEL]),
+      });
+      fixture.helper.report = up;
+      fixture.helper.errorOn = { start: "helper_replaced" };
+      const connecting = yield* Effect.forkChild(fixture.session.connect("bravo"));
+      yield* settle;
+      yield* TestClock.adjust("15 seconds");
+      yield* Fiber.join(connecting);
+      const connection = fixture.session.connectionOf("bravo");
+      assert.equal(connection.phase, "connected");
+      assert.equal(connection.phase === "connected" ? connection.ip : "", TUNNEL);
+      assert.equal(fixture.memory.session?.profileId, "bravo");
+      assert.equal(stopsSent(fixture).length, 0);
+      assert.equal(fixture.memory.document?.activeProfileId, "bravo");
+    }),
+  );
+
+  it.effect("#1015/AC-2 leaves the other profile disconnected when it meets the live session", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: two("bravo") });
+      fixture.helper.report = up;
+      fixture.helper.errorOn = { start: "helper_replaced" };
+      const connecting = yield* Effect.forkChild(fixture.session.connect("atlas"));
+      yield* settle;
+      yield* TestClock.adjust("15 seconds");
+      yield* Fiber.join(connecting);
+      assert.equal(fixture.session.connectionOf("atlas").phase, "disconnected");
+      assert.equal(fixture.session.connectionOf("bravo").phase, "connected");
+      assert.equal(fixture.memory.problem, "other-vpn-active");
+    }),
+  );
+
   it.effect("#899/AC-3 keeps the error of an engine that did not start", () =>
     Effect.gen(function* () {
       const fixture = yield* makeSessionFixture({ storedDocument: confirmed });

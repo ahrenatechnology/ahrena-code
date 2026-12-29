@@ -8,6 +8,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as DesktopConnectionCatalogStore from "../../app/DesktopConnectionCatalogStore.ts";
+import * as ElectronApp from "../../electron/ElectronApp.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import * as AwsVpnClientProfiles from "../AwsVpnClientProfiles.ts";
 import * as DesktopVpn from "../DesktopVpn.ts";
@@ -89,6 +90,7 @@ export function makeHarness(options: HarnessOptions = {}): VpnHarness {
   );
   const environment = Layer.mergeAll(
     Layer.succeed(HostProcess.Platform, options.platform ?? "darwin"),
+    Layer.mock(ElectronApp.ElectronApp, { whenReady: Effect.void }),
     Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {
       get: Effect.succeedSome(
         JSON.stringify({ targets: [{ environmentId: "vpn-test", label: "Test environment" }] }),
