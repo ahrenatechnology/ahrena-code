@@ -74,7 +74,12 @@ import {
   type Words,
 } from "./answerShellWords.ts";
 import { expandHome } from "./protectedPaths.ts";
-import { parseShellCommands, type ShellCommand, type ShellWord } from "./readOnlyShell.ts";
+import {
+  abbreviatesLongOption,
+  parseShellCommands,
+  type ShellCommand,
+  type ShellWord,
+} from "./readOnlyShell.ts";
 import { contains, resolveReal } from "./readRoots.ts";
 
 export type { AnswerShellOptions, ShellVerdict };
@@ -536,4 +541,78 @@ export function judgeAnswerShell(command: unknown, options: AnswerShellOptions =
     judgeWords: (words, context) =>
       judgeCommand({ words, fed: false, redirects: [], writes: [] }, context),
   });
+}
+
+// Programs that print names, sizes and dates and read no file's contents.
+const METADATA_PROGRAMS = new Set(["ls", "du", "df", "stat", "find"]);
+
+// Programs that only filter what a pipe feeds them; a file operand is judged like any other.
+const PIPE_FILTERS = new Set(["sort", "head", "tail", "wc", "uniq", "cut", "tr", "grep", "column"]);
+
+// `find` actions that run a program, delete or write a file, and options of either program that
+// read a list of names or patterns from a file.
+const FIND_ACTIONS = /^-(?:exec|execdir|ok|okdir|delete|fls|fprint.*|files0-from)$/;
+const DU_FILE_OPTIONS = ["--files0-from", "--exclude-from"];
+// A word that starts as a path cannot expand into an option, unless the shell splits it.
+const STARTS_AS_PATH = /^(?:\/|~\/|\.{1,2}\/)/;
+
+// Builtins that change what a later program name runs, or run text this check does not read.
+const REDEFINES = new Set("alias hash enable builtin command source . eval function".split(" "));
+
+// A word the rebuilt command spells as the shell read it.
+const PLAIN_WORD = /^[\w./~:=@%+,*?[\]{}$^!#-]+$/;
+
+// Whatever expands a command into another one is not split here, nor a backslash, which a Windows
+// path spells as a separator and the shell reads as an escape.
+const UNSPLIT = /`|\$\(|[<>]\(|\\/;
+
+const readsOnlyMetadata = ({ words, redirects, writes }: ShellCommand): boolean => {
+  const [program, ...args] = words;
+  if (program === undefined || program.dynamic || !METADATA_PROGRAMS.has(program.text))
+    return false;
+  if (redirects.some((target) => target !== "/dev/null" || !writes.includes(target))) return false;
+  // A word the shell computes may become a `find` action or a `du` option.
+  if (program.text === "find")
+    return !args.some(({ text, dynamic }) => dynamic || FIND_ACTIONS.test(text));
+  return program.text !== "du" || !args.some(readsListFromFile);
+};
+
+const readsListFromFile = ({ text, dynamic, splits }: ShellWord): boolean =>
+  abbreviatesLongOption(text, DU_FILE_OPTIONS) ||
+  /^-[A-Za-z]*X/.test(text) ||
+  (dynamic && (splits === true || !STARTS_AS_PATH.test(text)));
+
+// True when the command may change what a program name runs on the rest of the line.
+const redefinesPrograms = ({ words }: ShellCommand): boolean => {
+  if (words.some(({ text }) => /^PATH\+?=/.test(text))) return true;
+  const head = words.find(
+    ({ text }) => text !== "time" && !RESERVED.has(text) && !/^\w+\+?=/.test(text),
+  );
+  return REDEFINES.has(head?.text ?? "");
+};
+
+const rebuilt = ({ words, redirects }: ShellCommand): string | null => {
+  const texts = [...words.map(({ text }) => text), ...redirects];
+  return texts.every((text) => PLAIN_WORD.test(text)) ? texts.join(" ") : null;
+};
+
+/**
+ * The commands of a line that may read file contents, one per line: none for a metadata-only line.
+ * Null when the line cannot be split safely, so the caller judges it whole.
+ */
+export function contentReadingCommands(line: string): ReadonlyArray<string> | null {
+  const source = line.replace(/\\\n/g, " ");
+  // `name()` defines a function.
+  if (UNSPLIT.test(source) || /\(\s*\)/.test(source)) return null;
+  const commands = parseShellCommands(source);
+  if (commands === null || commands.some(redefinesPrograms)) return null;
+  const others: Array<string> = [];
+  for (const command of commands) {
+    if (readsOnlyMetadata(command)) continue;
+    if (command.fed && !PIPE_FILTERS.has(command.words[0]?.text ?? "")) return null;
+    const spelled = rebuilt(command);
+    if (spelled === null) return null;
+    others.push(spelled);
+  }
+  return others;
 }

@@ -226,4 +226,15 @@ describe("web memory", () => {
     // A session with no folder searches from the server's.
     assert.isTrue(grepFrom(null, {}, NodePath.resolve("store")));
   });
+
+  it("#942/AC-4 still takes a metadata read that reaches a private store for private text", () => {
+    for (const command of [
+      "du -sh ~/* 2>/dev/null",
+      `ls ${projects}`,
+      "ls ~/.claude/projects/-w-repo",
+      "find ~ -maxdepth 1 -name '*.sh'",
+      `stat ${projects}/-w-repo/a.jsonl`,
+    ])
+      assert.isTrue(bash(command), command);
+  });
 });

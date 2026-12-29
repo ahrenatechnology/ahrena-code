@@ -26,7 +26,12 @@ import {
   unwrapShellInvocation,
   type ReadOnlyShellOptions,
 } from "./readOnlyShell.ts";
-import { judgeAnswerShell, type AnswerShellOptions, type ShellVerdict } from "./answerShell.ts";
+import {
+  contentReadingCommands,
+  judgeAnswerShell,
+  type AnswerShellOptions,
+  type ShellVerdict,
+} from "./answerShell.ts";
 import { namesProtectedPath } from "./protectedPaths.ts";
 import { judgeExport, makeWritePolicy, pathExists, type WriteRootOptions } from "./writeRoots.ts";
 import { isProtectedBuiltinRead } from "./builtinReads.ts";
@@ -370,7 +375,12 @@ export function isAutoSpecialistAction(
   const { answer } = options;
   if (item.type === "command_execution") {
     const command = unwrapShellInvocation(item.input) ?? item.input;
-    if (privateCall("Bash", { command }, options)) return true;
+    if (
+      answer === undefined
+        ? privateCall("Bash", { command }, options)
+        : answerPrivateCall("Bash", { command }, options)
+    )
+      return true;
     return answer === undefined
       ? !isAllowedAutoShellCommand(command, options)
       : isRefusedAnswer(judgeAnswerShell(command, options), answer.requestedOperationalAction);
@@ -669,6 +679,10 @@ export const AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT =
 export const AUTO_ANSWER_REFUSAL =
   "Refused: the person did not ask for this irreversible or outward-facing action in this request, so it did not run. Ask for their ok if they want it.";
 
+// A read of a private store refused on a direct answer: no ok lifts it, so the work goes on elsewhere.
+export const AUTO_ANSWER_PRIVATE_READ_REFUSAL =
+  "Refused: this call reads or writes a private store (Claude Code transcripts or agent memory), and no ok lifts that on a direct answer, so do not ask the person for one. Hand the work to a specialist with delegate_task in this turn.";
+
 export const AUTO_ANSWER_AGENT_REFUSAL =
   "Refused: on a direct answer the only agent you start is web-fetch, with run_in_background: false and without isolation, so this one did not start. Do the task with your own tools; for work that needs a specialist, use delegate_task.";
 
@@ -892,6 +906,17 @@ function privateCall(name: string, input: unknown, options: ReadOnlyShellOptions
       resultMayHoldMemory("Read", { file_path }, options),
     );
   return resultMayHoldMemory(name, fields, options);
+}
+
+// On a direct answer a command that lists only names, sizes and dates reads no private text, so only
+// the other commands of its line are judged. The web barrier still takes its result for private.
+function answerPrivateCall(name: string, input: unknown, options: ReadOnlyShellOptions): boolean {
+  const { command } = recordOf(input);
+  if (name !== "Bash" || typeof command !== "string" || options.claudeConfigDirs === null)
+    return privateCall(name, input, options);
+  const commands = contentReadingCommands(command);
+  if (commands === null) return privateCall(name, input, options);
+  return commands.some((line) => privateCall(name, { command: line }, options));
 }
 
 // Native results still feed the web barrier even when the gateway can serve the call.
@@ -1456,7 +1481,7 @@ export function makeAutoAnswerGuard(
     return answered;
   };
   return async (toolName, toolInput, askPerson) => {
-    if (privateCall(toolName, toolInput, shell)) return AUTO_ANSWER_REFUSAL;
+    if (answerPrivateCall(toolName, toolInput, shell)) return AUTO_ANSWER_PRIVATE_READ_REFUSAL;
     const call = judgeAnswerCall(toolName, toolInput, shell);
     if (isOutboundMessageCall(toolName, toolInput) && call !== "environment") {
       if (sendDraft === undefined || spent.has(requestId)) return AUTO_SEND_REFUSAL;
@@ -1926,7 +1951,7 @@ export function makeAutoWebBarrier(options: AutoWebBarrierOptions): AutoWebBarri
   return {
     guard: (inner) => async (toolName, toolInput, askPerson) => {
       if (inner === undefined && privateCall(toolName, toolInput, options))
-        return AUTO_ANSWER_REFUSAL;
+        return AUTO_ANSWER_PRIVATE_READ_REFUSAL;
       const verdict = inner === undefined ? null : await inner(toolName, toolInput, askPerson);
       if (typeof verdict === "string") return verdict;
       const input = verdict?.updatedInput ?? toolInput;
