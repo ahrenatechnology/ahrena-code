@@ -21,8 +21,9 @@ REPO = Path(__file__).resolve().parents[1]
 AGENTS_TS = "packages/contracts/src/frameworkAgents.ts"
 SKILLS_TS = "packages/contracts/src/frameworkSkills.ts"
 RUNTIME_TEST = "apps/server/src/ahrena/frameworkRuntime.test.ts"
+BUNDLE_TS = "apps/server/src/ahrena/frameworkBundle.ts"
 REGENERATED = (
-    "apps/server/src/ahrena/frameworkBundle.ts",
+    BUNDLE_TS,
     "apps/server/src/ahrena/__snapshots__/auto-instructions.main.txt",
     "apps/server/src/ahrena/__snapshots__/auto-coordination-prompt.main.txt",
     "apps/server/src/provider/agentContextBudget.json",
@@ -406,10 +407,12 @@ def step(label: str, command: list[str], cwd: Path) -> None:
 
 def regenerate(framework: Path) -> None:
     vp = vp_command()
-    step("formatting the catalogs", [vp, "fmt", AGENTS_TS, SKILLS_TS, RUNTIME_TEST], REPO)
     bundle = [sys.executable, str(REPO / "scripts/bundle-ahrena-framework.py"), str(framework)]
     step("the framework bundle and prompt export", bundle, REPO)
-    refresh = [vp, "test", "run", "-u", *SNAPSHOT_TESTS]
+    formatted = [vp, "fmt", AGENTS_TS, SKILLS_TS, RUNTIME_TEST, BUNDLE_TS]
+    step("formatting the catalogs and the bundle", formatted, REPO)
+    # Vitest reads a bare -u as `--update [type]`, which takes the first test file as its value.
+    refresh = [vp, "test", "run", "--update=all", *SNAPSHOT_TESTS]
     step("snapshot and context-budget refresh", refresh, REPO / "apps/server")
 
 
