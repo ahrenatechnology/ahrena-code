@@ -47,7 +47,6 @@ import {
 } from "../../../pullRequest/pullRequestTarget.ts";
 import {
   PULL_REQUEST_FEEDBACK_KINDS,
-  PullRequestFeedbackKind,
   readFeedbackPage,
 } from "../../../pullRequest/pullRequestFeedback.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
@@ -98,6 +97,9 @@ import {
   CHECKS_ALREADY_PASSED_WATCH_NEXT,
   snoozedUnwatchNext,
   CHILD_PULL_REQUEST_REPORT_NEXT,
+  FeedbackKinds,
+  FeedbackMaxItems,
+  FeedbackMaxPullRequests,
 } from "./tools.ts";
 
 const ReadCursor = Schema.Union([
@@ -135,9 +137,9 @@ const FeedbackCursor = Schema.Struct({
   state: PullRequestListState,
   author: Schema.optional(TrimmedNonEmptyString),
   resolved: Schema.optional(Schema.Boolean),
-  kinds: Schema.Array(PullRequestFeedbackKind),
-  maxPullRequests: PositiveInt,
-  maxItems: PositiveInt,
+  kinds: FeedbackKinds,
+  maxPullRequests: FeedbackMaxPullRequests,
+  maxItems: FeedbackMaxItems,
   after: Schema.NullOr(TrimmedNonEmptyString),
   skip: NonNegativeInt,
 });
