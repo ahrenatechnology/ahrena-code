@@ -770,6 +770,14 @@ export interface PullRequestProviderApi {
     },
   ) => Effect.Effect<ProviderChangeRequestSummary | void, PullRequestProviderError>;
 
+  /** The latest checks of a commit (a full SHA) or of a branch's head, with the SHA read. */
+  readonly getCommitChecks?: (
+    input: ProviderRepositoryRef & { readonly ref: string },
+  ) => Effect.Effect<
+    { readonly sha: string; readonly checks: ReadonlyArray<ProviderCheck> },
+    PullRequestProviderError
+  >;
+
   /** Tails of the named checks' logs. A check the host holds no log for gets a `detail`. */
   readonly getCheckLogs?: (
     input: ProviderRepositoryRef & {
