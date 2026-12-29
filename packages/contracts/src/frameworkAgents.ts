@@ -2,7 +2,7 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-export const FRAMEWORK_REVISION = "97ad331536e8fa60c9a81ab027fc36219a10e2d0";
+export const FRAMEWORK_REVISION = "69baa5bdfe40a10e2a82db5d4ece93527fab4bfe";
 export const FRAMEWORK_AGENTS = [
   {
     id: "ahrena-engineering-backend:apollo",
@@ -200,6 +200,7 @@ export const FRAMEWORK_AGENTS = [
 /** The framework revisions a selection may name: this one, then the older ones that read as it. */
 export const COMPATIBLE_FRAMEWORK_REVISIONS = [
   FRAMEWORK_REVISION,
+  "97ad331536e8fa60c9a81ab027fc36219a10e2d0",
   "18f880442c6e8757dcbff44f831155e3cabfc191",
   "116a84a87e22d50f5a482dbf5645dfa360f75edb",
   "7d8d7645efbd32931b1f51352ba35e8aa573853b",
