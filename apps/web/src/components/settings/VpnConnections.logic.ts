@@ -40,6 +40,10 @@ export interface VpnViewContext {
   readonly answering: readonly string[];
   /** The user name last answered per profile id, to refill after refused credentials. */
   readonly usernames: Readonly<Record<string, string>>;
+  /** Ids of the profiles with a connect on its way to the desktop. */
+  readonly connecting?: readonly string[];
+  /** When each profile's connect was last pressed, as an ISO instant. */
+  readonly attemptedAt?: Readonly<Record<string, string>>;
   readonly resolve?: MessageResolver;
 }
 
@@ -153,6 +157,7 @@ function rowOf(connection: DesktopVpnConnection, context: VpnViewContext): Row {
 
 function profileView(entry: DesktopVpnProfileEntry, context: VpnViewContext): VpnProfileView {
   const { phase, rest } = rowOf(entry.connection, context);
+  const attemptedAt = context.attemptedAt?.[entry.id];
   return {
     id: entry.id,
     name: entry.name,
@@ -166,6 +171,9 @@ function profileView(entry: DesktopVpnProfileEntry, context: VpnViewContext): Vp
     error: null,
     browserSignInNotFinished: false,
     previousUsername: context.usernames[entry.id] ?? null,
+    connectPending: context.connecting?.includes(entry.id) ?? false,
+    lastAttemptTime:
+      phase === "error" && attemptedAt !== undefined ? context.formatTime(attemptedAt) : null,
     ...rest,
   };
 }

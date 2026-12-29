@@ -613,3 +613,33 @@ describe("VpnSettingsSection remove profile (state 11)", () => {
     expect(actions.onRemoveProfile).not.toHaveBeenCalled();
   });
 });
+
+describe("VpnSettingsSection error alert close and retry", () => {
+  const failed = (overrides: Partial<VpnProfileView> = {}) =>
+    profile({ phase: "error", error: "connection-lost", ...overrides });
+  const section = (profiles: VpnProfileView[]) => (
+    <VpnSettingsSection view={view({ profiles })} actions={actionSpies()} />
+  );
+
+  it("closes the error alert, and shows it again on a new failure (#932/AC-1)", async () => {
+    await using screen = await render(section([failed()]), { locale: "pt-BR" });
+    await userEvent.click(button("Fechar alerta"));
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    await screen.rerender(section([profile({ phase: "connecting" })]));
+    await screen.rerender(section([failed({ lastAttemptTime: "14:10" })]));
+    await expect.element(page.getByRole("alert")).toBeVisible();
+  });
+
+  it("disables Try again with the spinner while pending, then shows the last attempt (#932/AC-2)", async () => {
+    await using screen = await render(section([failed({ connectPending: true })]), {
+      locale: "pt-BR",
+    });
+    const retry = page.getByRole("button", { name: /Tentar novamente/ });
+    await expect.element(retry).toBeDisabled();
+    await expect.element(retry.getByRole("status", { name: "Carregando" })).toBeVisible();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+    await screen.rerender(section([failed({ lastAttemptTime: "14:10" })]));
+    await expect.element(button("Tentar novamente")).toBeEnabled();
+    await expect.element(page.getByText("Última tentativa às 14:10.")).toBeVisible();
+  });
+});

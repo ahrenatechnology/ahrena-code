@@ -171,6 +171,7 @@ export interface MachineAwsEnvironmentAtoms<R, E> {
   readonly signIn: MachineAwsSignInCommand<R, E, typeof WS_METHODS.machineAwsSignInStart>;
   readonly waitForSignIn: MachineAwsSignInCommand<R, E, typeof WS_METHODS.machineAwsSignInWait>;
   readonly cancelSignIn: MachineAwsSignInCommand<R, E, typeof WS_METHODS.machineAwsSignInCancel>;
+  readonly signInAll: MachineAwsSignInCommand<R, E, typeof WS_METHODS.machineAwsSignInAll>;
 }
 
 type MachineAwsSignInCommand<
@@ -179,7 +180,8 @@ type MachineAwsSignInCommand<
   TTag extends
     | typeof WS_METHODS.machineAwsSignInStart
     | typeof WS_METHODS.machineAwsSignInWait
-    | typeof WS_METHODS.machineAwsSignInCancel,
+    | typeof WS_METHODS.machineAwsSignInCancel
+    | typeof WS_METHODS.machineAwsSignInAll,
 > = ReturnType<
   typeof createEnvironmentRpcCommand<
     EnvironmentRegistry | Persistence.EnvironmentCacheStore | R,
@@ -244,6 +246,19 @@ export function createMachineAwsEnvironmentAtoms<R, E>(
         requestGuarded(WS_METHODS.machineAwsSignInCancel, input).pipe(
           Effect.map(({ login }) => ({
             login: portals.judgeLogin(environmentId, input.session, login),
+          })),
+        ),
+      onSettled: (target, registry) =>
+        Effect.sync(() => registry.refresh(refresh(target.environmentId))),
+    }),
+    signInAll: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:machine-aws:sign-in-all",
+      tag: WS_METHODS.machineAwsSignInAll,
+      execute: (input, _registry, environmentId) =>
+        requestGuarded(WS_METHODS.machineAwsSignInAll, input).pipe(
+          Effect.map((started) => ({
+            ...started,
+            login: portals.judgeLogin(environmentId, input.session, started.login),
           })),
         ),
       onSettled: (target, registry) =>

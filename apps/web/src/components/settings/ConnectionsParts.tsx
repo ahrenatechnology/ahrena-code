@@ -1,7 +1,8 @@
-import { MoreVerticalIcon } from "lucide-react";
+import { MoreVerticalIcon, XIcon } from "lucide-react";
 import { useGT } from "gt-react";
-import type { ReactElement, ReactNode } from "react";
+import { useState, type ComponentProps, type ReactElement, type ReactNode } from "react";
 
+import { Alert, AlertAction } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
   AlertDialog,
@@ -70,6 +71,34 @@ export function DisabledReason({
       </TooltipTrigger>
       <TooltipPopup side="top">{reason}</TooltipPopup>
     </Tooltip>
+  );
+}
+
+/**
+ * An error alert the person can close. Closing lasts while it stays mounted: the caller keys it by
+ * the failure, so a new failure mounts a new alert that shows again.
+ */
+export function ClosableAlert({
+  children,
+  ...props
+}: ComponentProps<typeof Alert>): ReactElement | null {
+  const gt = useGT();
+  const [closed, setClosed] = useState(false);
+  if (closed) return null;
+  return (
+    <Alert {...props}>
+      {children}
+      <AlertAction>
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          aria-label={gt`Close alert`}
+          onClick={() => setClosed(true)}
+        >
+          <XIcon />
+        </Button>
+      </AlertAction>
+    </Alert>
   );
 }
 

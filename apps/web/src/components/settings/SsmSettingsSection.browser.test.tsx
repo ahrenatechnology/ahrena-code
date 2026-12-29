@@ -1577,3 +1577,23 @@ describe("SsmSettingsSection import from ~/.ssh/config (states 37 to 39)", () =>
     expect(actions.onOpenImport).toHaveBeenCalledOnce();
   });
 });
+
+describe("SsmSettingsSection error alert close", () => {
+  it("closes the error alert, and shows it again on a new failure (#932/AC-1)", async () => {
+    const { screen } = await renderSsm(view([downExpired]));
+    await using _screen = screen;
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await userEvent.click(button("Fechar alerta"));
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    await screen.rerender(
+      <SsmSettingsSection
+        view={view([{ ...downExpired, state: "starting" }])}
+        actions={actionSpies()}
+      />,
+    );
+    await screen.rerender(
+      <SsmSettingsSection view={view([downExpired])} actions={actionSpies()} />,
+    );
+    await expect.element(page.getByRole("alert")).toBeVisible();
+  });
+});

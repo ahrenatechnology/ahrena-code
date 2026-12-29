@@ -3,8 +3,9 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useContext } from "react";
+import { useContext, useEffect, useRef } from "react";
 
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { useEnvironments } from "../../state/environments";
@@ -12,7 +13,11 @@ import { machineAwsEnvironment } from "../../state/machineAws";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { MachineAwsEnvironmentsSource } from "./machineAwsEnvironments";
-import { listMachineAwsEnvironments } from "./machineAwsEnvironments.logic";
+import {
+  listMachineAwsEnvironments,
+  phasesOf,
+  reconnectedEnvironments,
+} from "./machineAwsEnvironments.logic";
 import { LOADING, machineAwsReadAtomFamily } from "./machineAwsRead.logic";
 
 const sessionsAtom = (environmentId: EnvironmentId) =>
@@ -41,13 +46,26 @@ export function useMachineAwsEnvironments(): MachineAwsEnvironmentsSource {
   const start = useAtomCommand(machineAwsEnvironment.signIn, QUIET);
   const wait = useAtomCommand(machineAwsEnvironment.waitForSignIn, QUIET);
   const cancel = useAtomCommand(machineAwsEnvironment.cancelSignIn, QUIET);
+  const signInAll = useAtomCommand(machineAwsEnvironment.signInAll, QUIET);
+  /** Each environment's connection phase at the last commit; only a change from it reads again. */
+  const phases = useRef<ReadonlyMap<EnvironmentId, EnvironmentConnectionPhase>>(new Map());
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- An environment's connection coming back is external; it is what asks for a new read of its sessions.
+  useEffect(() => {
+    for (const environmentId of reconnectedEnvironments(phases.current, listed)) {
+      registry.refresh(sessionsAtom(environmentId));
+    }
+    phases.current = phasesOf(listed);
+  }, [listed, registry]);
 
   return {
+    macEnvironmentId: localEnvironmentId,
     environments: listed.map((environment, index) => ({
       environmentId: environment.environmentId,
       label: environment.label,
       isLocal: false,
       read: reads[index] ?? LOADING,
+      connected: environment.connection.phase === "connected",
     })),
     refresh: (environmentId) => {
       const targets =
@@ -63,5 +81,7 @@ export function useMachineAwsEnvironments(): MachineAwsEnvironmentsSource {
     cancelSignIn: async (environmentId, session) => {
       answered(await cancel({ environmentId, input: { session } }));
     },
+    signInAll: async (environmentId, session) =>
+      answered(await signInAll({ environmentId, input: { session } })),
   };
 }

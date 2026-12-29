@@ -85,6 +85,7 @@ const actionSpies = () =>
     onOpenBrowser: vi.fn(),
     onCopyCode: vi.fn(),
     onRetryMachine: vi.fn(),
+    onSignInAll: vi.fn(),
   }) satisfies MachineAwsSessionsActions;
 
 async function renderSessions(sessionsView: MachineAwsSessionsView, actions = actionSpies()) {
@@ -390,5 +391,60 @@ describe("MachineAwsSessions actions", () => {
     expect(actions.onRetryMachine).toHaveBeenCalledExactlyOnceWith(RENDER);
     await userEvent.click(button("Atualizar"));
     expect(actions.onRefresh).toHaveBeenCalledOnce();
+  });
+});
+
+describe("MachineAwsSessions retry and sign in to all", () => {
+  it("closes the sign-in error alert of a row (#932/AC-1)", async () => {
+    const failed = session(RENDER, { state: "expired" }, { state: "expired", outcome: "failed" });
+    const { screen } = await renderSessions(view([failed]));
+    await using _screen = screen;
+    await userEvent.click(button("Fechar alerta"));
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("disables the retry with the spinner while pending, then shows the last attempt and why (#932/AC-2)", async () => {
+    const { screen } = await renderSessions(
+      view([macValid, { kind: "unreadable", key: "render", machine: RENDER, retrying: true }]),
+    );
+    await using _screen = screen;
+    const retry = page.getByRole("button", { name: /Tentar de novo/ });
+    await expect.element(retry).toBeDisabled();
+    await expect.element(retry.getByRole("status", { name: "Carregando" })).toBeVisible();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+    await screen.rerender(
+      <MachineAwsSessions
+        view={view([
+          macValid,
+          {
+            kind: "unreadable",
+            key: "render",
+            machine: RENDER,
+            retrying: false,
+            lastAttempt: { atTime: "14:10", reason: "not-connected" },
+          },
+        ])}
+        actions={actionSpies()}
+      />,
+    );
+    await expect.element(button("Tentar de novo")).toBeEnabled();
+    await expect
+      .element(page.getByText("Última tentativa às 14:10: Render scenarios não está conectado."))
+      .toBeVisible();
+  });
+
+  it("offers one Sign in to all for a session on several machines and signs that session in (#932/AC-4)", async () => {
+    const { screen, actions } = await renderSessions(
+      view([
+        session(MAC, { state: "expired" }, { state: "expired", signInAll: "offer" }),
+        session(RENDER, { state: "expired" }, { state: "expired", signInAll: "covered" }),
+      ]),
+    );
+    await using _screen = screen;
+    await expect.element(button("Entrar de novo")).not.toBeInTheDocument();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+    await userEvent.click(button("Entrar em todos"));
+    expect(actions.onSignInAll).toHaveBeenCalledExactlyOnceWith("acme");
+    expect(actions.onSignIn).not.toHaveBeenCalled();
   });
 });

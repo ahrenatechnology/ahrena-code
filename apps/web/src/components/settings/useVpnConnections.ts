@@ -45,6 +45,7 @@ export function useVpnConnections(
   const [pending, setPending] = useState<readonly string[]>([]);
   const [readFailed, setReadFailed] = useState(false);
   const [usernames, setUsernames] = useState<Readonly<Record<string, string>>>({});
+  const [attemptedAt, setAttemptedAt] = useState<Readonly<Record<string, string>>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
   const revision = useRef(0);
   const inFlight = useRef(new Set<string>());
@@ -182,7 +183,10 @@ export function useVpnConnections(
 
   const actions: VpnSectionActions = {
     onImportProfile: () => void send({ action: "import" }),
-    onConnect: (profileId) => void send({ action: "connect", profileId }),
+    onConnect: (profileId) => {
+      setAttemptedAt((current) => ({ ...current, [profileId]: new Date().toISOString() }));
+      void send({ action: "connect", profileId });
+    },
     onAnswer: (profileId, answer: VpnAnswer) => {
       const { username } = answer;
       if (username !== undefined)
@@ -234,6 +238,10 @@ export function useVpnConnections(
       .filter((key) => key.startsWith("answer:"))
       .map((key) => key.slice("answer:".length)),
     usernames,
+    connecting: pending
+      .filter((key) => key.startsWith("connect:"))
+      .map((key) => key.slice("connect:".length)),
+    attemptedAt,
   });
   const view = state === null && readFailed ? UNREADABLE_VPN_VIEW : mapped;
   return { view, actions };

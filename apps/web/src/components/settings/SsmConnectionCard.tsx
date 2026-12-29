@@ -9,7 +9,13 @@ import { MenuItem } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { AwsSignInPanel } from "./AwsSignInPanel";
-import { awsSessionPhrase, awsSessionWord, DisabledReason, RowMenu } from "./ConnectionsParts";
+import {
+  awsSessionPhrase,
+  awsSessionWord,
+  ClosableAlert,
+  DisabledReason,
+  RowMenu,
+} from "./ConnectionsParts";
 import type {
   SsmConnectionView,
   SsmJobStep,
@@ -308,7 +314,7 @@ function ReasonAlert({
   const outputTail = copy.outputTail ?? [];
   const signInAction = reason.kind === "sso-expired" && canLoginAndStart;
   return (
-    <Alert variant="error">
+    <ClosableAlert variant="error">
       <CircleAlertIcon />
       <AlertTitle>{copy.title}</AlertTitle>
       {copy.description === null && copy.source === null && outputTail.length === 0 ? null : (
@@ -348,7 +354,7 @@ function ReasonAlert({
           )}
         </AlertAction>
       ) : null}
-    </Alert>
+    </ClosableAlert>
   );
 }
 
@@ -613,6 +619,7 @@ export function SsmConnectionCard({
         ) : null}
         {connection.reason !== null && !running ? (
           <ReasonAlert
+            key={connection.reason.kind}
             reason={connection.reason}
             canLoginAndStart={available.loginAndStart}
             canReconnect={available.reconnect}
@@ -622,7 +629,7 @@ export function SsmConnectionCard({
           />
         ) : null}
         {connection.stopNotFinished && !running ? (
-          <Alert variant="error">
+          <ClosableAlert variant="error">
             <CircleAlertIcon />
             <AlertTitle>
               <T>The tunnel did not stop.</T>
@@ -639,7 +646,7 @@ export function SsmConnectionCard({
                 </Button>
               </AlertAction>
             ) : null}
-          </Alert>
+          </ClosableAlert>
         ) : null}
         {connection.state === "stopped" ? (
           <Alert variant="info">

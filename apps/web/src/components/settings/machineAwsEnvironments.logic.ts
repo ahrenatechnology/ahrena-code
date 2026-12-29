@@ -27,3 +27,34 @@ export function listMachineAwsEnvironments<T extends ListableEnvironment>(
     (environment) => environment.pinned,
   );
 }
+
+interface PhasedEnvironment {
+  readonly environmentId: EnvironmentId;
+  readonly connection: { readonly phase: EnvironmentConnectionPhase };
+}
+
+export function phasesOf(
+  environments: ReadonlyArray<PhasedEnvironment>,
+): ReadonlyMap<EnvironmentId, EnvironmentConnectionPhase> {
+  return new Map(
+    environments.map((environment) => [environment.environmentId, environment.connection.phase]),
+  );
+}
+
+/**
+ * The environments whose connection came back since `previous`: their AWS sessions were read while
+ * they were away, so they read as unreadable until read again. One seen for the first time is not one.
+ */
+export function reconnectedEnvironments(
+  previous: ReadonlyMap<EnvironmentId, EnvironmentConnectionPhase>,
+  environments: ReadonlyArray<PhasedEnvironment>,
+): ReadonlyArray<EnvironmentId> {
+  return environments.flatMap((environment) => {
+    const before = previous.get(environment.environmentId);
+    return before !== undefined &&
+      before !== "connected" &&
+      environment.connection.phase === "connected"
+      ? [environment.environmentId]
+      : [];
+  });
+}
