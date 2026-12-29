@@ -252,6 +252,10 @@ const decodeRemoteJsonOutput = <A, E>(
     ),
   );
 
+// The launch prints this alone when an update failed and its server did not come back.
+const REMOTE_UPDATE_FAILED_LINE = '{"update":"failed"}';
+const isSshCommandError = Schema.is(SshCommandError);
+
 const decodeRemoteLaunchOutput = (stdout: string) =>
   decodeRemoteJsonOutput(stdout, decodeRemoteLaunchResult);
 
@@ -985,6 +989,7 @@ run_service() {
     if [ "$SERVICE_WAITED" -ge @@AHRENA_READY_TIMEOUT_SECONDS@@ ]; then
       if [ "$SERVICE_UPDATE" = failed ]; then
         printf 'Updating the Ahrena Code background service to t3 %s failed, and its server did not come back. See %s.\\n' @@AHRENA_SERVICE_TARGET_VERSION@@ "$SERVICE_LOG_FILE" >&2
+        printf '{"update":"failed"}\\n'
       else
         printf 'The Ahrena Code background service serves %s but its server did not become ready, so no second server was started. See %s.\\n' "$DEFAULT_SERVER_HOME" "$SERVICE_LOG_FILE" >&2
       fi
@@ -1482,6 +1487,15 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
       ...sshRunnerLogFields(runner),
       stateKey,
     });
+    const targetVersion = runner?.archiveVersion?.trim() ?? "";
+    const failedUpdate =
+      targetVersion === ""
+        ? null
+        : {
+            status: "update-failed" as const,
+            targetVersion,
+            logPath: `~/.ahrena-code/ssh-launch/${stateKey}/service.log`,
+          };
     const result = yield* runSshCommand(target, {
       remoteCommandArgs: remoteLoginShellArgs(launchArgs),
       stdin: buildRemoteLaunchScript(runner),
@@ -1489,10 +1503,27 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
       timeoutMs: isNodeScriptRunner(runner)
         ? REMOTE_LAUNCH_TIMEOUT_MS
         : REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS + 2 * REMOTE_MIGRATION_GRACE_MS + REMOTE_SERVICE_WAIT_MS,
+      keepErrorOutputTail: true,
       ...(input?.authSecret === undefined ? {} : { authSecret: input.authSecret }),
       ...(input?.batchMode === undefined ? {} : { batchMode: input.batchMode }),
       ...(input?.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
-    });
+    }).pipe(
+      Effect.catchIf(
+        (error): error is SshCommandError =>
+          failedUpdate !== null &&
+          isSshCommandError(error) &&
+          getLastNonEmptyOutputLine(error.stdout ?? "") === REMOTE_UPDATE_FAILED_LINE,
+        (error) =>
+          Effect.fail(
+            new SshLaunchError({
+              message: error.message,
+              stdout: error.stdout ?? "",
+              cause: error,
+              remoteUpdate: failedUpdate ?? undefined,
+            }),
+          ),
+      ),
+    );
     if (!getLastNonEmptyOutputLine(result.stdout)) {
       return yield* new SshLaunchError({
         message: "SSH launch did not return a remote port.",
@@ -1515,11 +1546,7 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
         stdout: result.stdout,
       });
     }
-    const targetVersion = runner?.archiveVersion?.trim() ?? "";
-    const remoteUpdate =
-      parsed.update === "failed" && targetVersion !== ""
-        ? { status: "update-failed" as const, targetVersion }
-        : null;
+    const remoteUpdate = parsed.update === "failed" ? failedUpdate : null;
     yield* Effect.logInfo("ssh.remoteServer.launch.ready", {
       ...sshTargetLogFields(target),
       remotePort: parsed.remotePort,

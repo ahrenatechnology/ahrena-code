@@ -1,3 +1,4 @@
+import { DesktopRemoteUpdateFailed } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 export class SshHostDiscoveryError extends Schema.TaggedError<SshHostDiscoveryError>()(
@@ -28,6 +29,7 @@ export class SshLaunchError extends Schema.TaggedError<SshLaunchError>()("SshLau
   message: Schema.String,
   stdout: Schema.String,
   cause: Schema.optional(Schema.Defect()),
+  remoteUpdate: Schema.optional(DesktopRemoteUpdateFailed),
 }) {}
 
 export class SshPairingError extends Schema.TaggedError<SshPairingError>()("SshPairingError", {

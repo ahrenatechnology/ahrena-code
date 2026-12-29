@@ -337,6 +337,7 @@ ${script}`,
     return {
       status: result.status,
       stderr: result.stderr,
+      stdout: result.stdout,
       output: result.status === 0 ? JSON.parse(result.stdout.trim()) : undefined,
       events: NodeFS.readFileSync(NodePath.join(home, "events"), "utf8").trim().split("\n"),
       now: Number(NodeFS.readFileSync(NodePath.join(home, "clock"), "utf8")),

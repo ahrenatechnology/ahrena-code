@@ -11,7 +11,7 @@ import type {
   DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
 import * as NetService from "@t3tools/shared/Net";
-import { SshCommandError } from "@t3tools/ssh/errors";
+import { SshCommandError, SshLaunchError } from "@t3tools/ssh/errors";
 import * as SshTunnel from "@t3tools/ssh/tunnel";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -91,6 +91,10 @@ function setup(options: {
   readonly signIns?: ReadonlyArray<"valid" | "failed">;
   /** The button each dialog gets, in order: 0 is Entrar, 1 is Cancelar. */
   readonly answers?: ReadonlyArray<number>;
+  /** What each ssh launch comes to, in order, in place of the signed-in default. */
+  readonly launches?: ReadonlyArray<
+    Effect.Effect<DesktopSshEnvironmentBootstrap, SshLaunchError | SshCommandError>
+  >;
 }) {
   const home = NodeFS.mkdtempSync(
     NodePath.join(process.env.TMPDIR ?? NodeOS.tmpdir(), "ssh-environment-"),
@@ -103,6 +107,7 @@ function setup(options: {
   const events: string[] = [];
   const signIns = [...(options.signIns ?? ["valid"])];
   const answers = [...(options.answers ?? [])];
+  const launches = [...(options.launches ?? [])];
 
   const listeners: Array<(state: DesktopAwsState) => Effect.Effect<void>> = [];
   // The real cloud starts a sign-in and answers "signing-in"; how it ended arrives later, only through subscribe.
@@ -154,6 +159,8 @@ function setup(options: {
     ensureEnvironment: (requested) =>
       Effect.suspend(() => {
         events.push(`ssh:${requested.alias}`);
+        const launch = launches.shift();
+        if (launch !== undefined) return launch;
         return signedIn || requested.alias === "plain-box"
           ? Effect.succeed({
               target: requested,
@@ -264,6 +271,71 @@ describe("DesktopSshEnvironment.ensureEnvironment through an SSM ProxyCommand", 
           assert.deepStrictEqual(fixture.events, [`sign-in:${PROFILE}`, "dialog:Sign in|Cancel"]);
         }),
       );
+    },
+  );
+});
+
+describe("DesktopSshEnvironment keeps a failed remote update", () => {
+  const report = (targetVersion: string) =>
+    ({
+      status: "update-failed",
+      targetVersion,
+      logPath: "~/.ahrena-code/ssh-launch/state/service.log",
+    }) as const;
+  const connected = (remoteUpdate?: ReturnType<typeof report>) =>
+    Effect.succeed({
+      target: target("plain-box"),
+      httpBaseUrl: "http://127.0.0.1:1",
+      wsBaseUrl: "ws://127.0.0.1:1",
+      pairingToken: null,
+      ...(remoteUpdate === undefined ? {} : { remoteUpdate }),
+    } satisfies DesktopSshEnvironmentBootstrap);
+
+  it.effect(
+    "#1027/AC-3 keeps the latest report per environment until it connects on the target version",
+    () => {
+      const fixture = setup({
+        session: "valid",
+        launches: [
+          Effect.fail(
+            new SshLaunchError({
+              message: "Updating the background service failed, and its server did not come back.",
+              stdout: "",
+              remoteUpdate: report("1.2.3"),
+            }),
+          ),
+          Effect.fail(
+            new SshCommandError({
+              message: BANNER_TIMEOUT,
+              command: ["ssh"],
+              exitCode: 255,
+              stderr: BANNER_TIMEOUT,
+            }),
+          ),
+          connected(report("1.2.4")),
+          connected(),
+        ],
+      });
+      return Effect.gen(function* () {
+        const ssh = yield* DesktopSshEnvironment.DesktopSshEnvironment;
+        const box = target("plain-box");
+        const launch = ssh.ensureEnvironment(box).pipe(Effect.ignore);
+        assert.isNull(yield* ssh.remoteUpdateFailure(box));
+
+        yield* launch;
+        assert.deepStrictEqual(yield* ssh.remoteUpdateFailure(box), report("1.2.3"));
+        assert.isNull(yield* ssh.remoteUpdateFailure(target("ssm-box")));
+
+        // A host that cannot be reached tells nothing about the update.
+        yield* launch;
+        assert.deepStrictEqual(yield* ssh.remoteUpdateFailure(box), report("1.2.3"));
+
+        yield* launch;
+        assert.deepStrictEqual(yield* ssh.remoteUpdateFailure(box), report("1.2.4"));
+
+        yield* launch;
+        assert.isNull(yield* ssh.remoteUpdateFailure(box));
+      }).pipe(Effect.provide(fixture.layer));
     },
   );
 });

@@ -277,6 +277,7 @@ describe("ssh tunnel scripts", () => {
       assert.deepEqual(result.remoteUpdate, {
         status: "update-failed",
         targetVersion: ARCHIVE.archiveVersion,
+        logPath: `~/.ahrena-code/ssh-launch/${yield* remoteStateKey(target)}/service.log`,
       });
       assert.isTrue(
         isSshEnvironmentBootstrap({
@@ -296,6 +297,78 @@ describe("ssh tunnel scripts", () => {
           Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
         ),
       ),
+    );
+  });
+
+  describe("a failed remote update report", () => {
+    const target = { alias: "devbox", hostname: "devbox", username: null, port: null } as const;
+    const launchWith = (process: ChildProcessSpawner.ChildProcessHandle) =>
+      SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            Layer.succeed(
+              ChildProcessSpawner.ChildProcessSpawner,
+              ChildProcessSpawner.make(() => Effect.succeed(process)),
+            ),
+          ),
+        ),
+      );
+    const exitedWith = (code: number, stdout: string, stderr: string) => ({
+      ...makeSuccessfulProcess(stdout),
+      exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+      stderr: Stream.make(new TextEncoder().encode(stderr)),
+    });
+    const serviceLog = Effect.map(
+      remoteStateKey(target),
+      (stateKey) => `~/.ahrena-code/ssh-launch/${stateKey}/service.log`,
+    ).pipe(Effect.provide(NodeCrypto.layer));
+
+    it.effect("#1027/AC-1 names the remote service log beside the status and target version", () =>
+      Effect.gen(function* () {
+        const result = yield* launchWith(
+          makeSuccessfulProcess('{"remotePort":4888,"serverKind":"external","update":"failed"}\n'),
+        );
+        assert.deepEqual(result.remoteUpdate, {
+          status: "update-failed",
+          targetVersion: ARCHIVE.archiveVersion,
+          logPath: yield* serviceLog,
+        });
+      }),
+    );
+
+    it.effect(
+      "#1027/AC-2 fails a launch whose server did not come back with the failed-update report",
+      () =>
+        Effect.gen(function* () {
+          const error = yield* launchWith(
+            exitedWith(
+              1,
+              '{"update":"failed"}\n',
+              "Updating the Ahrena Code background service to t3 1.2.3 failed, and its server did not come back.\n",
+            ),
+          ).pipe(Effect.flip);
+          assert.strictEqual(error._tag, "SshLaunchError");
+          assert.include(error.message, "did not come back");
+          assert.deepEqual(error._tag === "SshLaunchError" ? error.remoteUpdate : undefined, {
+            status: "update-failed",
+            targetVersion: ARCHIVE.archiveVersion,
+            logPath: yield* serviceLog,
+          });
+        }),
+    );
+
+    it.effect("#1027/AC-4 a launch with no failed update carries no report", () =>
+      Effect.gen(function* () {
+        const result = yield* launchWith(makeSuccessfulProcess('{"remotePort":4888}\n'));
+        assert.isNull(result.remoteUpdate);
+        const error = yield* launchWith(exitedWith(1, "", "remote node is missing\n")).pipe(
+          Effect.flip,
+        );
+        assert.strictEqual(error._tag, "SshCommandError");
+        assert.notProperty(error, "remoteUpdate");
+      }),
     );
   });
 
@@ -1960,6 +2033,29 @@ describe("SSH launch on a home a boot service owns", () => {
       assert.deepEqual(result.output, {
         remotePort: 4888,
         serverKind: "external",
+        update: "failed",
+      });
+    }),
+  );
+
+  it.effect("#1027/AC-2 still reports a failed update when its server does not come back", () =>
+    Effect.gen(function* () {
+      const launcher = yield* captureLauncherFor({ archiveVersion: "1.2.3" });
+      // Waiting out the service's whole readiness budget proves nothing more than one probe does.
+      const oneProbe = launcher.replace(
+        '[ "$SERVICE_WAITED" -ge 60 ]',
+        '[ "$SERVICE_WAITED" -ge 1 ]',
+      );
+      assert.notEqual(oneProbe, launcher);
+      const result = runLauncher(oneProbe, {
+        archive: true,
+        bootService: { owner: "update", installFails: true },
+        allowFailure: true,
+      });
+      assert.notEqual(result.status, 0);
+      assert.deepEqual(served(result), []);
+      assert.include(result.stderr, "did not come back");
+      assert.deepEqual(JSON.parse(result.stdout.trim().split("\n").at(-1) ?? ""), {
         update: "failed",
       });
     }),

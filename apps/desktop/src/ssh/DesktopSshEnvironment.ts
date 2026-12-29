@@ -1,6 +1,7 @@
 import type {
   DesktopAwsState,
   DesktopDiscoveredSshHost,
+  DesktopRemoteUpdateFailed,
   DesktopSshEnvironmentBootstrap,
   DesktopSshEnvironmentTarget,
   DesktopSshEnvironmentEnsureOptions,
@@ -8,7 +9,7 @@ import type {
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 import * as NetService from "@t3tools/shared/Net";
 import * as SshAuth from "@t3tools/ssh/auth";
-import { resolveSshTarget } from "@t3tools/ssh/command";
+import { resolveSshTarget, targetConnectionKey } from "@t3tools/ssh/command";
 import { discoverSshHosts } from "@t3tools/ssh/config";
 import {
   SshCommandError,
@@ -76,6 +77,10 @@ export class DesktopSshEnvironment extends Context.Service<
       target: DesktopSshEnvironmentTarget,
       options?: DesktopSshEnvironmentEnsureOptions,
     ) => Effect.Effect<DesktopSshEnvironmentBootstrap, DesktopSshEnvironmentOperationError>;
+    /** The latest failed update of the environment, until it connects on the version it was moved to. */
+    readonly remoteUpdateFailure: (
+      target: DesktopSshEnvironmentTarget,
+    ) => Effect.Effect<DesktopRemoteUpdateFailed | null>;
     readonly finishTunnelClaim: (claim: string, retain: boolean) => Effect.Effect<void>;
     readonly disconnectEnvironment: (
       target: DesktopSshEnvironmentTarget,
@@ -133,6 +138,7 @@ function discoverDesktopSshHostsEffect(input?: { readonly homeDir?: string }) {
 }
 
 const isSshPasswordPromptError = Schema.is(SshPasswordPromptError);
+const isSshLaunchError = Schema.is(SshLaunchError);
 
 export function isDesktopSshPasswordPromptCancellation(
   error: unknown,
@@ -203,6 +209,7 @@ export const make = Effect.gen(function* () {
     states: awsStates,
     dialog,
   });
+  const remoteUpdateFailures = new Map<string, DesktopRemoteUpdateFailed>();
   const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   yield* powerMonitor.onSimpleEvent("resume", () => {
     runSync(manager.markTunnelsUnverified);
@@ -218,10 +225,28 @@ export const make = Effect.gen(function* () {
     ensureEnvironment: Effect.fn("desktop.ssh.ensureEnvironment")(
       function* (target, ensureOptions) {
         yield* ensureSsmSignIn(target);
-        return yield* manager.ensureEnvironment(target, ensureOptions);
+        const key = targetConnectionKey(target);
+        return yield* manager.ensureEnvironment(target, ensureOptions).pipe(
+          Effect.tap((bootstrap) =>
+            Effect.sync(() => {
+              if (bootstrap.remoteUpdate === undefined) remoteUpdateFailures.delete(key);
+              else remoteUpdateFailures.set(key, bootstrap.remoteUpdate);
+            }),
+          ),
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              if (isSshLaunchError(error) && error.remoteUpdate !== undefined) {
+                remoteUpdateFailures.set(key, error.remoteUpdate);
+              }
+            }),
+          ),
+        );
       },
       Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
       Effect.provide(runtimeContext),
+    ),
+    remoteUpdateFailure: Effect.fn("desktop.ssh.remoteUpdateFailure")((target) =>
+      Effect.sync(() => remoteUpdateFailures.get(targetConnectionKey(target)) ?? null),
     ),
     finishTunnelClaim: manager.finishTunnelClaim,
     disconnectEnvironment: Effect.fn("desktop.ssh.disconnectEnvironment")(
