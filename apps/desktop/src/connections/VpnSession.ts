@@ -20,6 +20,7 @@ import { inspectProfile } from "./VpnProfileImport.ts";
 import type { VpnProfiles } from "./VpnProfiles.ts";
 import type { VpnStoredDocument, VpnStoredProfile } from "./VpnProfileStore.ts";
 import {
+  helperRenewal,
   VpnFederatedSignInError,
   type VpnFederatedSignIn,
   type VpnFederatedSignInFailure,
@@ -80,6 +81,8 @@ export interface VpnSessionInput {
   readonly federated: VpnFederatedSignIn["Service"];
   readonly registration: VpnHelperRegistration["Service"];
   readonly confirmations: VpnConfirmations["Service"];
+  /** This app's version, which the running helper's must match. */
+  readonly appVersion: string;
   readonly mutex: Semaphore.Semaphore;
   readonly emit: Effect.Effect<void>;
   readonly scope: Scope.Scope;
@@ -102,7 +105,7 @@ const secret = (value: string | undefined) => (value === undefined ? null : Reda
 // only into a request to the helper; it is never stored here, logged, or put in the state.
 export function makeSession(input: VpnSessionInput): VpnSession {
   const { memory, profiles, helper, probe, federated, registration, confirmations } = input;
-  const { mutex, emit, scope } = input;
+  const { mutex, emit, scope, appVersion } = input;
   const connectionOf = (id: string) => memory.connections.get(id) ?? DISCONNECTED;
   const setConnection = (id: string, connection: DesktopVpnConnection) => {
     if (connection.phase === "disconnected") memory.connections.delete(id);
@@ -211,6 +214,26 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     );
   });
 
+  const renewHelper = Effect.gen(function* () {
+    memory.helperRenewal = "checked";
+    memory.helper = yield* registration.reregister;
+  });
+
+  // Once per run: a helper of another version, or one that names none, is replaced by this app's own.
+  const checkHelperVersion = Effect.fn("VpnSession.checkHelperVersion")(function* (
+    report: HelperStatusReport,
+  ) {
+    memory.helperVersion = report.version ?? null;
+    if (memory.helperRenewal === "checked") return;
+    const renewal = helperRenewal({
+      appVersion,
+      helperVersion: report.version,
+      tunnelUp: LIVE_STATES.has(report.state),
+    });
+    if (renewal === "reregister") return yield* renewHelper;
+    memory.helperRenewal = renewal === "wait" ? "waiting" : "checked";
+  });
+
   // A session that was up and ends in error dropped: it is reconnected when it can be, unless `retry`
   // is off. A re-attached session is never started again by this app on its own.
   const endSession = Effect.fn("VpnSession.end")(function* (
@@ -230,6 +253,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       setConnection(id, { ...connection, dropped: true });
     }
     if (browser !== null) yield* Fiber.interrupt(browser);
+    if (memory.helperRenewal === "waiting" && memory.engineMayRun === null) yield* renewHelper;
   });
   const failWith = (id: string, reason: ErrorConnection["reason"]) =>
     endSession(id, { phase: "error", reason });
@@ -415,6 +439,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     const outcome = yield* send({ type: "status" });
     if (outcome._tag === "Failure" || outcome.success.type !== "status") return;
     const report = outcome.success;
+    yield* checkHelperVersion(report);
     if (!LIVE_STATES.has(report.state)) {
       memory.strayEngine = false;
       if (memory.engineMayRun === null) yield* profiles.markActive(null);

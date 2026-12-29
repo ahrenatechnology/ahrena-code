@@ -104,9 +104,11 @@ export function makeSessionFixture(
       registration: {
         status: Effect.succeed(status),
         register: Effect.succeed(status),
+        reregister: Effect.succeed(status),
         openSettings: Effect.void,
       },
       confirmations,
+      appVersion: idleReport.version ?? "",
       mutex: yield* Semaphore.make(1),
       emit: Effect.void,
       scope: yield* Effect.scope,

@@ -15,6 +15,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as DesktopConnectionCatalogStore from "../app/DesktopConnectionCatalogStore.ts";
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import { AwsVpnClientProfiles } from "./AwsVpnClientProfiles.ts";
@@ -135,6 +136,7 @@ const make = Effect.gen(function* () {
   const catalog = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
   const registration = yield* VpnHelperRegistration;
   const electronApp = yield* ElectronApp.ElectronApp;
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const scope = yield* Scope.Scope;
   const changes = yield* PubSub.sliding<void>(1);
   const mutex = yield* Semaphore.make(1);
@@ -156,6 +158,7 @@ const make = Effect.gen(function* () {
     federated: yield* VpnFederatedSignIn,
     registration,
     confirmations,
+    appVersion: environment.appVersion,
     mutex,
     emit,
     scope,
@@ -192,6 +195,7 @@ const make = Effect.gen(function* () {
     return {
       status: "ready",
       helper: memory.helper,
+      ...(memory.helperVersion === null ? {} : { helperVersion: memory.helperVersion }),
       profiles: (document?.profiles ?? []).map((profile) => entryOf(profile, memory, session)),
       importRefusal: memory.importRefusal,
       problem: memory.problem ?? (memory.storageFailed ? "storage-unavailable" : null),

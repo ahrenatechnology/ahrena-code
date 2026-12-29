@@ -89,9 +89,26 @@ export class VpnHelperRegistration extends Context.Service<
   {
     readonly status: Effect.Effect<DesktopVpnHelperStatus>;
     readonly register: Effect.Effect<DesktopVpnHelperStatus>;
+    /** Unregisters the helper another copy or version registered, then registers this app's own. */
+    readonly reregister: Effect.Effect<DesktopVpnHelperStatus>;
     readonly openSettings: Effect.Effect<void>;
   }
 >()("@t3tools/desktop/connections/VpnPorts/VpnHelperRegistration") {}
+
+/**
+ * What the app does about the running helper: one of another version, or one that names none, is
+ * registered again from this app's bundle, but never while its tunnel is up.
+ */
+export type HelperRenewal = "keep" | "reregister" | "wait";
+
+export const helperRenewal = (input: {
+  readonly appVersion: string;
+  readonly helperVersion: string | undefined;
+  readonly tunnelUp: boolean;
+}): HelperRenewal => {
+  if (input.helperVersion === input.appVersion) return "keep";
+  return input.tunnelUp ? "wait" : "reregister";
+};
 
 const toHelperStatus = (status: ElectronLoginItems.LoginItemStatus): DesktopVpnHelperStatus => {
   if (status === "enabled") return "approved";
@@ -115,6 +132,14 @@ export const helperRegistrationLayer = Layer.effect(
       ),
       register: installed(
         items.registerDaemon(VPN_HELPER_SERVICE_NAME).pipe(Effect.map(toHelperStatus)),
+      ),
+      reregister: installed(
+        items
+          .unregisterDaemon(VPN_HELPER_SERVICE_NAME)
+          .pipe(
+            Effect.andThen(items.registerDaemon(VPN_HELPER_SERVICE_NAME)),
+            Effect.map(toHelperStatus),
+          ),
       ),
       openSettings: shell.openSystemSettings("login-items").pipe(Effect.asVoid),
     });

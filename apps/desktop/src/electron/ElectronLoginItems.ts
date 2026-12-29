@@ -21,6 +21,8 @@ export class ElectronLoginItems extends Context.Service<
     readonly daemonStatus: (serviceName: string) => Effect.Effect<LoginItemStatus>;
     /** Asks macOS to register the daemon; the person approves it in System Settings. */
     readonly registerDaemon: (serviceName: string) => Effect.Effect<LoginItemStatus>;
+    /** Asks macOS to unregister the daemon, whichever copy of the app registered it. */
+    readonly unregisterDaemon: (serviceName: string) => Effect.Effect<void>;
     /** Whether this process runs from a bundle directly in /Applications, the installed app. */
     readonly runsFromApplications: Effect.Effect<boolean>;
   }
@@ -66,6 +68,22 @@ export const make = ElectronLoginItems.of({
       Effect.option,
     );
     return Option.isNone(registered) ? ("not-found" as const) : yield* readStatus(serviceName);
+  }),
+  unregisterDaemon: Effect.fn("ElectronLoginItems.unregisterDaemon")(function* (serviceName) {
+    yield* Effect.try({
+      try: () =>
+        Electron.app.setLoginItemSettings({
+          type: "daemonService",
+          serviceName,
+          openAtLogin: false,
+        }),
+      catch: () => "not-found" as const,
+    }).pipe(
+      Effect.tapError(() =>
+        Effect.logWarning("Could not unregister the VPN helper's login item.", { serviceName }),
+      ),
+      Effect.ignore,
+    );
   }),
   runsFromApplications: Effect.sync(() => {
     try {

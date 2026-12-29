@@ -37,6 +37,7 @@ export const idleReport: HelperStatusReport = {
   failure: null,
   failure_detail: null,
   federated: false,
+  version: "0.14.0",
 };
 
 /** A profile as the store keeps it, before the person has connected or stored credentials. */

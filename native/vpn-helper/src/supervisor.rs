@@ -131,6 +131,7 @@ impl Session {
             failure: self.failure.map(|f| f.code),
             failure_detail: self.failure.map(|f| f.detail.to_owned()),
             federated: self.federated,
+            version: None,
         }
     }
 }

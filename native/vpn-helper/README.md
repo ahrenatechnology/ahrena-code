@@ -270,6 +270,10 @@ rejected the credentials), `engine_fatal` (the engine reported a fatal error),
 time) or `management_unavailable` (the helper could not use that connection).
 `failure_detail` is `null` unless `failure` is set.
 
+`status` also carries `"version"`, the `CFBundleShortVersionString` of the app
+bundle the helper runs from, when its `Info.plist` names one; the field is left
+out otherwise. The app re-registers a helper whose version is not its own.
+
 ### Text for the user
 
 The helper never ships prose meant for the user. `code` and `failure` are the

@@ -47,6 +47,21 @@ describe("ElectronLoginItems", () => {
     }).pipe(Effect.provide(ElectronLoginItems.layer)),
   );
 
+  it.effect("unregisters the daemon, and a refusal from macOS does not fail the call", () =>
+    Effect.gen(function* () {
+      const items = yield* ElectronLoginItems.ElectronLoginItems;
+      yield* items.unregisterDaemon(SERVICE);
+      setLoginItemSettingsMock.mockImplementation(() => {
+        throw new Error("refused");
+      });
+      yield* items.unregisterDaemon(SERVICE);
+      assert.deepEqual(setLoginItemSettingsMock.mock.calls, [
+        [{ type: "daemonService", serviceName: SERVICE, openAtLogin: false }],
+        [{ type: "daemonService", serviceName: SERVICE, openAtLogin: false }],
+      ]);
+    }).pipe(Effect.provide(ElectronLoginItems.layer)),
+  );
+
   it.effect("reports not-found when Electron throws or sends a status it does not know", () =>
     Effect.gen(function* () {
       const items = yield* ElectronLoginItems.ElectronLoginItems;

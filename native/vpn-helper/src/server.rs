@@ -11,8 +11,8 @@ use secrecy::ExposeSecret;
 use crate::log::Logger;
 use crate::peer::PeerPolicy;
 use crate::protocol::{
-    CONNECTION_BUSY_MESSAGE, ErrorCode, ProtocolError, Request, Response, read_request,
-    write_response,
+    CONNECTION_BUSY_MESSAGE, ErrorCode, ProtocolError, Request, Response, StatusReport,
+    read_request, write_response,
 };
 use crate::replacement::{ReplyHold, Retirement, StartOutcome};
 use crate::supervisor::{Supervisor, SupervisorError};
@@ -66,6 +66,7 @@ pub struct Server {
     supervisor: Arc<Supervisor>,
     logger: Logger,
     retirement: Option<Arc<Retirement>>,
+    version: Option<String>,
 }
 
 impl Server {
@@ -83,12 +84,19 @@ impl Server {
             supervisor,
             logger,
             retirement: None,
+            version: None,
         }
     }
 
     /// Leave for the current build once an update replaces this one.
     pub fn with_retirement(mut self, retirement: Arc<Retirement>) -> Self {
         self.retirement = Some(retirement);
+        self
+    }
+
+    /// Name this version in every status, so the app can tell a stale helper.
+    pub fn with_version(mut self, version: Option<String>) -> Self {
+        self.version = version;
         self
     }
 
@@ -187,7 +195,10 @@ impl Server {
                 self.logger.info("request: stop");
                 self.supervisor.stop().map(|()| Response::Ok)
             }
-            Request::Status {} => Ok(Response::Status(self.supervisor.status())),
+            Request::Status {} => Ok(Response::Status(StatusReport {
+                version: self.version.clone(),
+                ..self.supervisor.status()
+            })),
             Request::Answer {
                 prompt,
                 username,

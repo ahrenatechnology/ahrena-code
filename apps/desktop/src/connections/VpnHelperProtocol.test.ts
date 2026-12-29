@@ -39,6 +39,24 @@ describe("encodeHelperRequest", () => {
 });
 
 describe("decodeHelperResponse", () => {
+  it.effect("keeps the version a helper names in its status", () =>
+    Effect.gen(function* () {
+      const report = yield* decodeHelperResponse(
+        '{"type":"status","state":"idle","prompt":null,"failure":null,"failure_detail":null,"federated":false,"version":"0.14.0"}',
+      );
+      assert.strictEqual(report.type === "status" ? report.version : null, "0.14.0");
+    }),
+  );
+
+  it.effect("decodes the status of an older helper that names no version", () =>
+    Effect.gen(function* () {
+      const report = yield* decodeHelperResponse(
+        '{"type":"status","state":"idle","prompt":null,"failure":null,"failure_detail":null,"federated":false}',
+      );
+      assert.strictEqual(report.type === "status" ? report.version : null, undefined);
+    }),
+  );
+
   it.effect("decodes a status report, keeping a failure code a newer helper may add", () =>
     Effect.gen(function* () {
       const report = yield* decodeHelperResponse(

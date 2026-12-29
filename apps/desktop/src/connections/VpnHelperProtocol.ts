@@ -42,6 +42,8 @@ export const HelperStatusReport = Schema.Struct({
   failure: Schema.NullOr(Schema.String),
   failure_detail: Schema.NullOr(Schema.String),
   federated: Schema.Boolean,
+  /** The version of the app bundle the helper runs from. An older helper leaves it out. */
+  version: Schema.optionalKey(Schema.String),
 });
 export type HelperStatusReport = typeof HelperStatusReport.Type;
 

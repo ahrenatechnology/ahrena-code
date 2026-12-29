@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ahrena_vpn_helper::bundle_version::bundle_version;
 use ahrena_vpn_helper::config::{
     DEFAULT_ENGINE_IDENTIFIER, ENGINE_INSTALL_DIR, SOCKET_MODE, SOCKET_PATH, WORK_ROOT,
     built_client_pins, built_engine_pins, built_team_id,
@@ -93,8 +94,10 @@ fn run(logger: &Logger) -> Result<(), String> {
         logger.clone(),
     ));
     Arc::clone(&retirement).watch(REPLACEMENT_CHECK_INTERVAL);
-    let server = Server::new(listener, policy, supervisor, logger.clone());
-    Arc::new(server.with_retirement(retirement))
+    let server = Server::new(listener, policy, supervisor, logger.clone())
+        .with_retirement(retirement)
+        .with_version(bundle_version(&exe));
+    Arc::new(server)
         .run()
         .map_err(|e| format!("server stopped: {e}"))
 }
