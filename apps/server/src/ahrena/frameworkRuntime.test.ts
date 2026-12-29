@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import { describe, it, expect } from "vite-plus/test";
+import { it as effectIt } from "@effect/vitest";
 import {
   DEFAULT_FRAMEWORK_AGENT,
   ATHENA_FRAMEWORK_AGENT,
@@ -13,10 +14,15 @@ import {
   FRAMEWORK_SKILLS,
   FrameworkAgentSelection,
 } from "@t3tools/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { deriveServerPaths } from "../config.ts";
 import {
   frameworkInstructions,
   frameworkPersonFacingText,
+  frameworkStateDirectory,
+  serverDirectoriesOfAttachments,
   frameworkTurnText,
   resolveFrameworkLinks,
   turnNoteText,
@@ -419,6 +425,186 @@ describe("the bundled framework installed for Codex", () => {
       }
     } finally {
       await NodeFSP.rm(state, { recursive: true, force: true });
+    }
+  });
+});
+
+// The server config's baseDir with the paths deriveServerPaths gives it; AC-1 holds the two together.
+const serverPaths = (baseDir: string, folder: "userdata" | "dev" = "userdata") => {
+  const stateDir = NodePath.join(baseDir, folder);
+  return { baseDir, stateDir, attachmentsDir: NodePath.join(stateDir, "attachments") };
+};
+const temporaryBase = () =>
+  NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ahrena-framework-base-"));
+const exists = (path: string) =>
+  NodeFSP.lstat(path).then(
+    () => true,
+    () => false,
+  );
+const writeSnapshot = async (folder: string) => {
+  await NodeFSP.mkdir(folder, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(folder, ".bundle-sha256"), "old", { mode: 0o444 });
+  await NodeFSP.writeFile(NodePath.join(folder, "README.md"), "old", { mode: 0o444 });
+};
+
+describe("one framework root for every provider", () => {
+  effectIt.effect(
+    "#981/AC-1 #925/AC-1 builds the same root for Claude, Codex and the session manager",
+    () =>
+      Effect.gen(function* () {
+        for (const [devUrl, folder] of [
+          [undefined, "userdata"],
+          [new URL("http://127.0.0.1:5173"), "dev"],
+        ] as const) {
+          const config = serverPaths("/srv/ahrena-code", folder);
+          const derived = yield* deriveServerPaths(config.baseDir, devUrl);
+          expect(derived.stateDir).toBe(config.stateDir);
+          expect(derived.attachmentsDir).toBe(config.attachmentsDir);
+          // ProviderSessionManager and CodexAdapter pass the server config; ClaudeAdapter has attachmentsDir.
+          const sessionManager = frameworkStateDirectory(config);
+          const codex = frameworkStateDirectory(config);
+          const claudeDirectories = serverDirectoriesOfAttachments(config.attachmentsDir);
+          expect(sessionManager).toBe(NodePath.join(config.stateDir, "ahrena"));
+          expect(codex).toBe(sessionManager);
+          expect(frameworkStateDirectory(claudeDirectories)).toBe(sessionManager);
+          expect(claudeDirectories.baseDir).toBe(config.baseDir);
+        }
+        expect(frameworkStateDirectory(serverPaths("/srv/ahrena-code"))).not.toBe(
+          frameworkStateDirectory(serverPaths("/srv/ahrena-code", "dev")),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it("#981/AC-2 removes the old Codex snapshots once and leaves everything else", async () => {
+    const base = await temporaryBase();
+    const outside = await temporaryBase();
+    try {
+      const config = serverPaths(base);
+      const legacy = NodePath.join(base, "ahrena");
+      const legacyFramework = NodePath.join(legacy, "framework");
+      await writeSnapshot(NodePath.join(legacyFramework, "old-revision"));
+      await NodeFSP.mkdir(NodePath.join(legacyFramework, "notes"), { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(legacyFramework, "notes", "keep.md"), "mine");
+      await NodeFSP.writeFile(NodePath.join(legacy, "settings.json"), "{}");
+      await writeSnapshot(NodePath.join(outside, "linked"));
+      await NodeFSP.symlink(
+        NodePath.join(outside, "linked"),
+        NodePath.join(legacyFramework, "linked"),
+      );
+
+      await frameworkInstructions(
+        ATHENA_FRAMEWORK_AGENT,
+        frameworkStateDirectory(config),
+        "neutral",
+        undefined,
+        config.baseDir,
+      );
+
+      expect(await exists(NodePath.join(legacyFramework, "old-revision"))).toBe(false);
+      expect(
+        await NodeFSP.readFile(NodePath.join(legacyFramework, "notes", "keep.md"), "utf8"),
+      ).toBe("mine");
+      expect(await NodeFSP.readFile(NodePath.join(legacy, "settings.json"), "utf8")).toBe("{}");
+      expect((await NodeFSP.lstat(NodePath.join(legacyFramework, "linked"))).isSymbolicLink()).toBe(
+        true,
+      );
+      expect(await exists(NodePath.join(outside, "linked", ".bundle-sha256"))).toBe(true);
+      await installedRoot(frameworkStateDirectory(config));
+
+      await writeSnapshot(NodePath.join(legacyFramework, "second"));
+      await frameworkInstructions(
+        ATHENA_FRAMEWORK_AGENT,
+        frameworkStateDirectory(config),
+        "neutral",
+        undefined,
+        config.baseDir,
+      );
+      expect(await exists(NodePath.join(legacyFramework, "second"))).toBe(true);
+    } finally {
+      await NodeFSP.rm(base, { recursive: true, force: true });
+      await NodeFSP.rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("#981/AC-2 never follows a symlinked framework folder", async () => {
+    const base = await temporaryBase();
+    const outside = await temporaryBase();
+    try {
+      const config = serverPaths(base);
+      await writeSnapshot(NodePath.join(outside, "framework", "old-revision"));
+      await NodeFSP.mkdir(NodePath.join(base, "ahrena"), { recursive: true });
+      await NodeFSP.symlink(
+        NodePath.join(outside, "framework"),
+        NodePath.join(base, "ahrena", "framework"),
+      );
+      await frameworkInstructions(
+        ATHENA_FRAMEWORK_AGENT,
+        frameworkStateDirectory(config),
+        "neutral",
+        undefined,
+        config.baseDir,
+      );
+      expect(
+        await exists(NodePath.join(outside, "framework", "old-revision", ".bundle-sha256")),
+      ).toBe(true);
+    } finally {
+      await NodeFSP.rm(base, { recursive: true, force: true });
+      await NodeFSP.rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("#981/AC-2 skips the cleanup when the old folder is the new root", async () => {
+    const base = await temporaryBase();
+    try {
+      const root = NodePath.join(base, "ahrena");
+      await frameworkInstructions(ATHENA_FRAMEWORK_AGENT, root, "neutral", undefined, base);
+      const installed = await installedRoot(root);
+      expect(await exists(NodePath.join(installed, ".bundle-sha256"))).toBe(true);
+    } finally {
+      await NodeFSP.rm(base, { recursive: true, force: true });
+    }
+  });
+
+  it("#981/AC-3 #925/AC-6 keeps every role and Auto prompt identical apart from the root", async () => {
+    const base = await temporaryBase();
+    try {
+      const config = serverPaths(base);
+      const selections: FrameworkAgentSelection[] = [
+        DEFAULT_FRAMEWORK_AGENT,
+        ...FRAMEWORK_AGENTS.map((agent): FrameworkAgentSelection => ({
+          id: agent.id,
+          revision: FRAMEWORK_REVISION,
+        })),
+      ];
+      // main's Codex and Claude roots, then the unified one.
+      const codexMain = base + "/ahrena";
+      const claudeMain = config.attachmentsDir + "/../ahrena";
+      const unified = frameworkStateDirectory(config);
+      const prompts = async (stateDirectory: string, baseDirectory?: string) => {
+        const texts: string[] = [];
+        for (const selection of selections)
+          texts.push(
+            (await frameworkInstructions(
+              selection,
+              stateDirectory,
+              "neutral",
+              undefined,
+              baseDirectory,
+            )) ?? "",
+          );
+        return texts;
+      };
+      const codexBefore = await prompts(codexMain);
+      const codexRoot = await installedRoot(codexMain);
+      const claudeBefore = await prompts(claudeMain);
+      const after = await prompts(unified, config.baseDir);
+      const unifiedRoot = await installedRoot(unified);
+      expect(claudeBefore).toEqual(after);
+      expect(codexBefore.map((text) => text.replaceAll(codexRoot, "<root>"))).toEqual(
+        after.map((text) => text.replaceAll(unifiedRoot, "<root>")),
+      );
+    } finally {
+      await NodeFSP.rm(base, { recursive: true, force: true });
     }
   });
 });

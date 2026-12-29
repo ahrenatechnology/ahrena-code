@@ -239,7 +239,11 @@ import {
   relayedTool,
   autoSentDraftNote,
 } from "../../ahrena/autoOutcome.ts";
-import { frameworkInstructions } from "../../ahrena/frameworkRuntime.ts";
+import {
+  frameworkInstructions,
+  frameworkStateDirectory,
+  serverDirectoriesOfAttachments,
+} from "../../ahrena/frameworkRuntime.ts";
 import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
@@ -16399,9 +16403,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               turnInput.frameworkInstructions ??
               frameworkInstructions(
                 turnInput.appThread.agentSelection,
-                attachmentsDir + "/../ahrena",
+                frameworkStateDirectory(serverDirectoriesOfAttachments(attachmentsDir)),
                 autoVoice.persona,
                 autoVoice.name,
+                serverDirectoriesOfAttachments(attachmentsDir).baseDir,
               ),
           );
           const githubToolGuard =

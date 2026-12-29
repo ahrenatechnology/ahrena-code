@@ -153,7 +153,11 @@ import {
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as WindowsProcessEnvironment from "../../process/windowsProcessEnvironment.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
-import { frameworkInstructions, splitFrameworkContext } from "../../ahrena/frameworkRuntime.ts";
+import {
+  frameworkInstructions,
+  frameworkStateDirectory,
+  splitFrameworkContext,
+} from "../../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -9221,9 +9225,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 turnInput.frameworkInstructions ??
                 frameworkInstructions(
                   turnInput.appThread.agentSelection,
-                  serverConfig.baseDir + "/ahrena",
+                  frameworkStateDirectory(serverConfig),
                   autoPersona,
                   autoName,
+                  serverConfig.baseDir,
                 ),
             );
             const turnStartParams = yield* buildCodexTurnStartParams({
