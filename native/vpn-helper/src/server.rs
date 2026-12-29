@@ -226,7 +226,7 @@ impl Server {
     fn refuse_replaced(&self) -> Response {
         self.logger.info("start refused: the helper was updated");
         Response::error(
-            ErrorCode::EngineUnavailable,
+            ErrorCode::HelperReplaced,
             "the helper was updated; try again",
         )
     }

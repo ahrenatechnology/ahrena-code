@@ -128,10 +128,17 @@ impl Retirement {
         }
     }
 
-    /// Start a session, unless this helper has been replaced.
+    /// Start a session, unless this helper has been replaced. A replaced
+    /// helper refuses, and stops an engine that holds no tunnel, since the
+    /// caller wants a new session and only the current helper can start it.
     pub fn start(&self, profile: &str) -> StartOutcome<'_> {
         let mut watch = self.lock();
         if self.notice(&mut watch) {
+            if self.supervisor.stop_unless_connected() {
+                self.logger.info(
+                    "stopping an engine that is not connected so the current helper can start",
+                );
+            }
             watch.unanswered += 1;
             return StartOutcome::Refused(ReplyHold { retirement: self });
         }

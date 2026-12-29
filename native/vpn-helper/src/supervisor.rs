@@ -264,10 +264,18 @@ impl Supervisor {
         if !session.is_running() {
             return Err(SupervisorError::NotRunning);
         }
-        session.stop_requested = true;
-        session.phase = State::Stopping;
-        session.prompt = None;
+        request_stop(&mut session);
         Ok(())
+    }
+
+    /// Stop a running engine that holds no tunnel. Returns whether it asked.
+    pub fn stop_unless_connected(&self) -> bool {
+        let mut session = self.shared.lock();
+        if !session.is_running() || matches!(session.phase, State::Connected | State::Stopping) {
+            return false;
+        }
+        request_stop(&mut session);
+        true
     }
 
     /// Answer the prompt `status` reported, in memory only.
@@ -297,6 +305,12 @@ impl Supervisor {
         session.phase = State::Connecting;
         Ok(())
     }
+}
+
+fn request_stop(session: &mut Session) {
+    session.stop_requested = true;
+    session.phase = State::Stopping;
+    session.prompt = None;
 }
 
 /// The engine's arguments. The profile and the management socket are the

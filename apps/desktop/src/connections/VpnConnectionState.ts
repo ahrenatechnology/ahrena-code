@@ -14,6 +14,7 @@ const HELPER_REASONS: ReadonlySet<string> = new Set<DesktopVpnReason>([
   "no_prompt",
   "invalid_answer",
   "engine_unavailable",
+  "helper_replaced",
   "too_many_connections",
   "internal",
 ]);

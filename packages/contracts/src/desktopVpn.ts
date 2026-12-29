@@ -66,6 +66,7 @@ export const DesktopVpnReason = Schema.Literals([
   "no_prompt",
   "invalid_answer",
   "engine_unavailable",
+  "helper_replaced",
   "too_many_connections",
   "internal",
   "helper_unreachable",
@@ -100,6 +101,7 @@ export function isSignInNotFinished(reason: DesktopVpnReason): boolean {
     case "no_prompt":
     case "invalid_answer":
     case "engine_unavailable":
+    case "helper_replaced":
     case "too_many_connections":
     case "internal":
     case "helper_unreachable":

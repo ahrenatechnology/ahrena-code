@@ -127,7 +127,7 @@ describe("connectionFromReport", () => {
 });
 
 describe("reasonForHelperCode", () => {
-  it("maps every helper error code the contract names", () => {
+  it("maps every helper error code the contract names (#1013/AC-3)", () => {
     for (const code of [
       "unauthorized",
       "invalid_profile",
@@ -136,6 +136,7 @@ describe("reasonForHelperCode", () => {
       "no_prompt",
       "invalid_answer",
       "engine_unavailable",
+      "helper_replaced",
       "too_many_connections",
       "internal",
     ]) {

@@ -10,7 +10,7 @@ use ahrena_vpn_helper::redact::SecretRegistry;
 use ahrena_vpn_helper::replacement::{Retirement, StartOutcome};
 use ahrena_vpn_helper::supervisor::Supervisor;
 use common::replacement::{Exits, Image};
-use common::{profile, session_dirs, wait_for};
+use common::{federated_profile, profile, session_dirs, wait_for};
 
 struct Harness {
     supervisor: Arc<Supervisor>,
@@ -116,6 +116,40 @@ fn a_start_after_replacement_is_refused_and_exits_once_answered() {
     assert!(session_dirs(&h.work_root).is_empty());
 }
 
+/// #1013/AC-1
+#[test]
+fn a_start_after_replacement_stops_an_engine_stuck_reconnecting_and_exits() {
+    let h = harness();
+    let outcome = h.retirement.start(&profile("reconnecting.test"));
+    assert!(matches!(outcome, StartOutcome::Ran(Ok(()))));
+    wait_for(&h.supervisor, State::Connecting);
+    h.replace();
+    assert!(!h.retirement.exit_if_due(), "the engine still runs");
+    let outcome = h.retirement.start(&profile("connect.test"));
+    assert!(matches!(outcome, StartOutcome::Refused(_)));
+    drop(outcome);
+    wait_for(&h.supervisor, State::Idle);
+    assert!(h.retirement.exit_if_due());
+    assert_eq!(h.exits(), 1);
+    assert!(session_dirs(&h.work_root).is_empty());
+}
+
+#[test]
+fn a_start_after_replacement_stops_an_engine_waiting_for_a_sign_in_and_exits() {
+    let h = harness();
+    let outcome = h.retirement.start(&federated_profile("federated.test"));
+    assert!(matches!(outcome, StartOutcome::Ran(Ok(()))));
+    wait_for(&h.supervisor, State::AwaitingInput);
+    h.replace();
+    let outcome = h.retirement.start(&profile("connect.test"));
+    assert!(matches!(outcome, StartOutcome::Refused(_)));
+    drop(outcome);
+    wait_for(&h.supervisor, State::Idle);
+    assert!(h.retirement.exit_if_due());
+    assert_eq!(h.exits(), 1);
+}
+
+/// #1013/AC-2
 #[test]
 fn a_start_refused_during_a_session_leaves_the_session_alone() {
     let h = harness();

@@ -215,8 +215,11 @@ seconds, and on every `start`. When another file is at that path:
   current bundle;
 - with a session running, it waits for the session to end first, so an update
   never cuts a tunnel;
-- a `start` is refused with `engine_unavailable` ("the helper was updated; try
-  again"), and the helper exits once that reply is written, if idle.
+- a `start` is refused with `helper_replaced` ("the helper was updated; try
+  again"). An engine that holds no tunnel (starting, waiting for a sign-in or
+  reconnecting) is stopped first, since the caller wants a new session; a
+  connected one is kept. The helper exits once the reply is written and the
+  engine is gone.
 
 A missing executable is not a replacement: the helper stays until a file
 appears. A helper that was not replaced never exits because the engine fails
@@ -255,7 +258,7 @@ Answer it with a matching `answer`:
 
 Errors are `{"type":"error","code":..,"message":..}` with `code` one of
 `unauthorized`, `bad_request`, `invalid_profile`, `busy`, `not_running`,
-`no_prompt`, `invalid_answer`, `engine_unavailable`, `internal`,
+`no_prompt`, `invalid_answer`, `engine_unavailable`, `helper_replaced`, `internal`,
 `too_many_connections`. A refused peer gets one `unauthorized` and is disconnected. A line that is too long or not
 UTF-8 gets `bad_request` and is disconnected. Messages never repeat request
 content.
