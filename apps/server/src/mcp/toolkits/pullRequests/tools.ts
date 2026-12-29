@@ -1153,8 +1153,30 @@ const MergePullRequestTool = Tool.make("pull_request_merge", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutForge);
 
+/** A PR's checks, or a commit's: `sha` (and `branch` when named) stand in for the PR. */
+const CheckTargetIdentity = {
+  host: Schema.String,
+  repository: Schema.String,
+  number: Schema.optional(Schema.Int),
+  url: Schema.optional(Schema.String),
+  sha: Schema.optional(Schema.String),
+  branch: Schema.optional(Schema.String),
+};
+
+const CheckTargetInput = {
+  ...ThreadPullRequestInput.fields,
+  commit: Schema.optional(
+    TrimmedNonEmptyString.check(Schema.isPattern(/^[0-9a-f]{40}$/i)).annotate({
+      description: "Full SHA, instead of a PR.",
+    }),
+  ),
+  branch: Schema.optional(
+    TrimmedNonEmptyString.annotate({ description: "Its head, instead of a PR." }),
+  ),
+};
+
 export const CheckLogsResult = Schema.Struct({
-  ...PullRequestIdentity,
+  ...CheckTargetIdentity,
   checks: Schema.Array(
     Schema.Struct({
       name: Schema.String,
@@ -1168,7 +1190,7 @@ export const CheckLogsResult = Schema.Struct({
 export type CheckLogsResult = typeof CheckLogsResult.Type;
 
 export const RerunChecksResult = Schema.Struct({
-  ...PullRequestIdentity,
+  ...CheckTargetIdentity,
   checks: Schema.Array(
     Schema.Struct({
       name: Schema.String,
@@ -1180,9 +1202,10 @@ export const RerunChecksResult = Schema.Struct({
 export type RerunChecksResult = typeof RerunChecksResult.Type;
 
 const CheckLogsTool = Tool.make("ci_logs", {
-  description: "Read the tail of a PR's failing check logs, or one named check's.",
+  description:
+    "Read the tail of failing check logs, or one named check's, on a PR or on a commit or branch (e.g. main after a merge).",
   parameters: Schema.Struct({
-    ...ThreadPullRequestInput.fields,
+    ...CheckTargetInput,
     check: Schema.optional(TrimmedNonEmptyString),
     tailLines: Schema.optional(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2000 })).annotate({
@@ -1202,9 +1225,9 @@ const CheckLogsTool = Tool.make("ci_logs", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutForge);
 
 const RerunChecksTool = Tool.make("ci_rerun", {
-  description: "Re-run a PR's failing checks, or one named check.",
+  description: "Re-run failing checks, or one named check, on a PR or on a commit or branch.",
   parameters: Schema.Struct({
-    ...ThreadPullRequestInput.fields,
+    ...CheckTargetInput,
     check: Schema.optional(TrimmedNonEmptyString),
   }),
   success: RerunChecksResult,
