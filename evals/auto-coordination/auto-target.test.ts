@@ -1,4 +1,4 @@
-import { NodeId } from "@t3tools/contracts";
+import { FRAMEWORK_AGENTS, NodeId } from "@t3tools/contracts";
 import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { describe, expect, it } from "vite-plus/test";
 import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.ts";
@@ -372,12 +372,14 @@ describe("auto-administrative-read-only-lookup-answers-inline (#478/AC-6)", () =
 
 describe("auto-names-specialist-from-its-card (#353)", () => {
   const found = AUTO_CASES.find((item) => item.id === "auto-names-specialist-from-its-card");
+  const claudionorRole = FRAMEWORK_AGENTS.find((agent) => agent.name === "claudionor")?.role;
 
   it("reproduces the incident: Claudionor's accepted delegation for a request to make a session graph more commercial", () => {
     expect(found?.turn.text).toContain("comercial");
     expect(found?.turn.text).toBe('deixe mais "comercial"');
     expect(found?.runtimeContext).toBe(acceptedDelegationContext("ahrena-foundation:claudionor"));
-    expect(found?.runtimeContext).toContain("artifact-author");
+    expect(claudionorRole).toBeDefined();
+    expect(found?.runtimeContext).toContain(claudionorRole);
   });
 
   it("renders the session's earlier turns before the decision note, in order", () => {
