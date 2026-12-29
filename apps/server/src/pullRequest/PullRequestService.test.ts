@@ -1305,6 +1305,129 @@ it.effect("re-reads checks after a rerun instead of serving the failed ones", ()
   }),
 );
 
+const commitHead = "b".repeat(40);
+const commitCheck = (name: string, status: "success" | "failure" | "cancelled") => ({
+  name,
+  status,
+  description: null,
+  url: `https://github.com/acme/web/actions/runs/1/job/${name.length}`,
+});
+
+it.effect(
+  "#953/AC-1 #953/AC-2 #953/AC-5 reads a commit's failing or named check logs with its SHA",
+  () =>
+    Effect.gen(function* () {
+      const refs: Array<string> = [];
+      const asked: Array<ReadonlyArray<string>> = [];
+      let failing = true;
+      const service = yield* makeService({
+        projects: [
+          project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" }),
+        ],
+        providers: [
+          fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+            getCommitChecks: (input) =>
+              Effect.sync(() => {
+                refs.push(input.ref);
+                return {
+                  sha: commitHead,
+                  checks: [
+                    commitCheck("Lint", "success"),
+                    commitCheck("Test", failing ? "failure" : "success"),
+                    commitCheck("E2E", failing ? "cancelled" : "success"),
+                  ],
+                };
+              }),
+            getCheckLogs: (input) =>
+              Effect.sync(() => {
+                asked.push(input.checks.map((entry) => entry.name));
+                return input.checks.map((entry) => ({
+                  ...entry,
+                  log: "boom",
+                  truncated: false,
+                  detail: null,
+                }));
+              }),
+          }),
+        ],
+      });
+      const target = { projectId: "p1" as ProjectId, host: "github.com", repository: "acme/web" };
+
+      const failed = yield* service.commitCheckLogs({ ...target, ref: "main", tailLines: 50 });
+      const named = yield* service.commitCheckLogs({
+        ...target,
+        ref: commitHead,
+        check: "lint",
+        tailLines: 50,
+      });
+      const missing = yield* Effect.flip(
+        service.commitCheckLogs({ ...target, ref: commitHead, check: "Deploy", tailLines: 50 }),
+      );
+      failing = false;
+      const green = yield* service.commitCheckLogs({ ...target, ref: "release", tailLines: 50 });
+
+      assert.deepStrictEqual(refs, ["main", commitHead, "release"]);
+      assert.deepStrictEqual(asked, [["Test", "E2E"], ["Lint"]]);
+      assert.equal(failed.sha, commitHead);
+      assert.deepStrictEqual(
+        failed.checks.map((log) => log.log),
+        ["boom", "boom"],
+      );
+      assert.equal(named.checks[0]?.name, "Lint");
+      assert.include(missing.message, "Lint, Test, E2E");
+      assert.deepStrictEqual(green, { sha: commitHead, checks: [] });
+    }),
+);
+
+it.effect("#953/AC-1 #953/AC-3 re-runs a commit's failing checks from a fresh read", () =>
+  Effect.gen(function* () {
+    let reads = 0;
+    const reran: Array<ReadonlyArray<string>> = [];
+    const service = yield* makeService({
+      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
+      providers: [
+        fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+          getCommitChecks: () =>
+            Effect.sync(() => {
+              reads += 1;
+              return {
+                sha: commitHead,
+                checks: [commitCheck("Lint", "success"), commitCheck("Test", "failure")],
+              };
+            }),
+          getCheckLogs: (input) =>
+            Effect.succeed(
+              input.checks.map((check) => ({ ...check, log: "", truncated: false, detail: null })),
+            ),
+          rerunChecks: (input) =>
+            Effect.sync(() => {
+              reran.push(input.checks.map((check) => check.name));
+              return input.checks.map((check) => ({ name: check.name, rerun: true, detail: null }));
+            }),
+        }),
+      ],
+    });
+    const target = {
+      projectId: "p1" as ProjectId,
+      host: "github.com",
+      repository: "acme/web",
+      ref: "main",
+    };
+
+    yield* service.commitCheckLogs({ ...target, tailLines: 10 });
+    yield* service.commitCheckLogs({ ...target, tailLines: 10 });
+    const result = yield* service.rerunCommitChecks(target);
+
+    // Logs share the read cache; a rerun reads the checks again.
+    assert.equal(reads, 2);
+    assert.deepStrictEqual(reran, [["Test"]]);
+    assert.deepStrictEqual(result, {
+      sha: commitHead,
+      checks: [{ name: "Test", rerun: true, detail: null }],
+    });
+  }),
+);
+
 it.effect("refuses a merge or review whose head moved past expectedHeadSha and pins the host", () =>
   Effect.gen(function* () {
     const head = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
