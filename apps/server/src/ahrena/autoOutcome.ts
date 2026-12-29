@@ -721,7 +721,6 @@ const ANSWER_ALLOWED_AHRENA_TOOLS = new Set([
   "read_pull_request_guide",
   "pull_request_read",
   "pull_request_list",
-  "pull_request_feedback_search",
   "ci_logs",
   "github_quota",
   "list_scheduled_tasks",

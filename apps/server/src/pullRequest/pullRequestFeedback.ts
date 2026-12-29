@@ -17,6 +17,12 @@ export const PullRequestFeedbackKind = Schema.Literals([
 ]);
 export type PullRequestFeedbackKind = typeof PullRequestFeedbackKind.Type;
 export const PULL_REQUEST_FEEDBACK_KINDS = PullRequestFeedbackKind.literals;
+/** A thread already carries its comments, so they come flat only when asked for. */
+export const DEFAULT_PULL_REQUEST_FEEDBACK_KINDS: ReadonlyArray<PullRequestFeedbackKind> = [
+  "review",
+  "issue-comment",
+  "thread",
+];
 
 export interface PullRequestFeedbackFilters {
   readonly kinds: ReadonlyArray<PullRequestFeedbackKind>;

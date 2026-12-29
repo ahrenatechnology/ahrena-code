@@ -1286,10 +1286,8 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
             });
             expect(result.items.map((item) => item.kind)).toEqual([
               "thread",
-              "review-comment",
               "review",
               "issue-comment",
-              "review-comment",
             ]);
             expect(result.items[0]).toMatchObject({
               pullRequestNumber: 42,
@@ -1298,7 +1296,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
               isOutdated: false,
               comments: [{ author: "datadog-code-quality[bot]" }, { author: "agent" }],
             });
-            expect(result.items[2]).toMatchObject({
+            expect(result.items[1]).toMatchObject({
               state: "changes-requested",
               body: "Rename it",
             });
@@ -1333,6 +1331,26 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
             });
             expect(resolved.items).toEqual([]);
           }),
+      );
+
+      it.effect("#950/AC-2 returns each review comment once by default, flat only when asked", () =>
+        Effect.gen(function* () {
+          const harness = yield* searchHarness(() =>
+            Effect.succeed({ pullRequests: [feedbackPullRequest(42)], endCursor: null }),
+          );
+          const byDefault = yield* harness.call("pull_request_feedback_search", {});
+          expect(byDefault.items.map((item) => item.kind)).not.toContain("review-comment");
+          expect(byDefault.items.find((item) => item.kind === "thread")).toMatchObject({
+            comments: [{ body: "Unused" }, { body: "Removed" }],
+          });
+          const flat = yield* harness.call("pull_request_feedback_search", {
+            kinds: ["review-comment"],
+          });
+          expect(flat.items).toMatchObject([
+            { kind: "review-comment", body: "Unused" },
+            { kind: "review-comment", body: "Removed" },
+          ]);
+        }),
       );
 
       it.effect("#950/AC-3 pages with a cursor under its caps and says what they cut", () =>

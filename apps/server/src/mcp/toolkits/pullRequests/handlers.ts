@@ -46,7 +46,7 @@ import {
   type ResolvedTarget,
 } from "../../../pullRequest/pullRequestTarget.ts";
 import {
-  PULL_REQUEST_FEEDBACK_KINDS,
+  DEFAULT_PULL_REQUEST_FEEDBACK_KINDS,
   readFeedbackPage,
 } from "../../../pullRequest/pullRequestFeedback.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
@@ -1480,7 +1480,7 @@ const make = Effect.gen(function* () {
           state: input.state ?? "all",
           ...(input.author === undefined ? {} : { author: input.author }),
           ...(input.resolved === undefined ? {} : { resolved: input.resolved }),
-          kinds: input.kinds ?? PULL_REQUEST_FEEDBACK_KINDS,
+          kinds: input.kinds ?? DEFAULT_PULL_REQUEST_FEEDBACK_KINDS,
           maxPullRequests: input.maxPullRequests ?? FEEDBACK_PULL_REQUESTS,
           maxItems: input.maxItems ?? FEEDBACK_ITEMS,
           after: null,

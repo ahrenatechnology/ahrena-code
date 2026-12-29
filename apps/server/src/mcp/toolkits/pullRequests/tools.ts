@@ -864,7 +864,8 @@ const SearchPullRequestFeedbackTool = Tool.make("pull_request_feedback_search", 
     ),
     kinds: Schema.optional(
       FeedbackKinds.annotate({
-        description: "Default: all. review-comment is each thread comment, flat.",
+        description:
+          "Default: review, issue-comment, thread. review-comment: thread comments, flat.",
       }),
     ),
     maxPullRequests: Schema.optional(
