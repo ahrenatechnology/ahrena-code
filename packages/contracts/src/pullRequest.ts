@@ -136,6 +136,60 @@ export const PullRequestCheckAnnotation = Schema.Struct({
 });
 export type PullRequestCheckAnnotation = typeof PullRequestCheckAnnotation.Type;
 
+export const CodeScanningAlertState = Schema.Literals(["open", "dismissed", "fixed"]);
+export type CodeScanningAlertState = typeof CodeScanningAlertState.Type;
+
+/** A rule's security severity when it has one, else its plain severity. */
+export const CodeScanningAlertSeverity = Schema.Literals([
+  "critical",
+  "high",
+  "medium",
+  "low",
+  "error",
+  "warning",
+  "note",
+]);
+export type CodeScanningAlertSeverity = typeof CodeScanningAlertSeverity.Type;
+
+export const CodeScanningAlertLocation = Schema.Struct({
+  path: Schema.String,
+  startLine: Schema.NullOr(Schema.Int),
+  endLine: Schema.NullOr(Schema.Int),
+});
+export type CodeScanningAlertLocation = typeof CodeScanningAlertLocation.Type;
+
+/** Where an alert was seen on one ref. */
+export const CodeScanningAlertInstance = Schema.Struct({
+  ref: Schema.NullOr(Schema.String),
+  commitSha: Schema.NullOr(Schema.String),
+  state: Schema.NullOr(Schema.String),
+  location: Schema.NullOr(CodeScanningAlertLocation),
+  message: Schema.NullOr(Schema.String),
+});
+export type CodeScanningAlertInstance = typeof CodeScanningAlertInstance.Type;
+
+/** A code scanning alert; `ref` and `commitSha` are its most recent instance's. */
+export const CodeScanningAlert = Schema.Struct({
+  number: Schema.Int,
+  ruleId: Schema.String,
+  ruleDescription: Schema.NullOr(Schema.String),
+  toolName: Schema.String,
+  severity: Schema.NullOr(CodeScanningAlertSeverity),
+  state: CodeScanningAlertState,
+  location: Schema.NullOr(CodeScanningAlertLocation),
+  ref: Schema.NullOr(Schema.String),
+  commitSha: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  fixedAt: Schema.NullOr(Schema.String),
+  dismissedAt: Schema.NullOr(Schema.String),
+  dismissedReason: Schema.NullOr(Schema.String),
+  dismissedComment: Schema.NullOr(Schema.String),
+  url: Schema.String,
+  /** Present on a single-alert read. */
+  instances: Schema.optional(Schema.Array(CodeScanningAlertInstance)),
+});
+export type CodeScanningAlert = typeof CodeScanningAlert.Type;
+
 export const PullRequestCheck = Schema.Struct({
   name: TrimmedNonEmptyString,
   status: PullRequestCheckStatus,
