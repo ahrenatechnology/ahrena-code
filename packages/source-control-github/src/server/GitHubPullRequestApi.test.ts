@@ -1492,6 +1492,178 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
+  it.effect("#950/AC-5 searches an updated range as one qualifier, narrowed by the cursor", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValue(Effect.succeed(searchPage([])));
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const search = (cursor?: { readonly updatedBefore: string; readonly delivered: number }) =>
+        cli.searchPullRequests({
+          cwd: "/w",
+          host: "github.com",
+          repositories: ["acme/web"],
+          state: "open",
+          involvement: "all",
+          viewer: "bilal",
+          limit: 10,
+          filters: { updatedSince: "2026-12-01", updatedUntil: "2026-12-07" },
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+
+      yield* search();
+      yield* search({ updatedBefore: "2026-12-05T00:00:00Z", delivered: 10 });
+      yield* search({ updatedBefore: "2026-12-09T00:00:00Z", delivered: 10 });
+
+      assert.deepStrictEqual([0, 1, 2].map(searchQueryOfCall), [
+        "is:pr is:open updated:2026-12-01..2026-12-07 sort:updated-desc repo:acme/web",
+        "is:pr is:open updated:2026-12-01..2026-12-05T00:00:00Z sort:updated-desc repo:acme/web",
+        "is:pr is:open updated:2026-12-01..2026-12-07 sort:updated-desc repo:acme/web",
+      ]);
+    }),
+  );
+
+  it.effect("#950/AC-1 #950/AC-4 reads review feedback across pull requests in one search", () =>
+    Effect.gen(function* () {
+      const at = "2026-12-02T10:00:00Z";
+      mockedExecute.mockReturnValue(
+        Effect.succeed(
+          output(
+            encodeJson({
+              data: {
+                search: {
+                  pageInfo: { hasNextPage: true, endCursor: "page-2" },
+                  nodes: [
+                    {
+                      __typename: "PullRequest",
+                      number: 7,
+                      title: "Fix config",
+                      url: "https://github.com/acme/web/pull/7",
+                      state: "MERGED",
+                      updatedAt: "2026-12-03T00:00:00Z",
+                      reviews: {
+                        pageInfo: { hasPreviousPage: false },
+                        nodes: [
+                          {
+                            author: { __typename: "User", login: "alice" },
+                            state: "CHANGES_REQUESTED",
+                            body: "Please rename",
+                            createdAt: at,
+                            url: "https://github.com/acme/web/pull/7#pullrequestreview-1",
+                          },
+                        ],
+                      },
+                      comments: {
+                        pageInfo: { hasPreviousPage: true },
+                        nodes: [
+                          {
+                            author: { __typename: "Bot", login: "datadog-code-quality" },
+                            body: "2 violations",
+                            createdAt: at,
+                            url: "https://github.com/acme/web/pull/7#issuecomment-2",
+                          },
+                        ],
+                      },
+                      reviewThreads: {
+                        pageInfo: { hasPreviousPage: false },
+                        nodes: [
+                          {
+                            id: "PRRT_1",
+                            path: "src/config.ts",
+                            line: null,
+                            originalLine: 3,
+                            isResolved: false,
+                            isOutdated: true,
+                            comments: {
+                              pageInfo: { hasNextPage: true },
+                              nodes: [
+                                {
+                                  author: null,
+                                  body: "Unused import",
+                                  createdAt: at,
+                                  url: "https://github.com/acme/web/pull/7#discussion_r3",
+                                },
+                              ],
+                            },
+                          },
+                        ],
+                      },
+                    },
+                    {},
+                  ],
+                },
+              },
+            }),
+          ),
+        ),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const page = yield* cli.searchPullRequestFeedback({
+        cwd: "/w",
+        host: "github.com",
+        repository: "acme/web",
+        state: "all",
+        updatedSince: "2026-12-01",
+        updatedUntil: "2026-12-07",
+        first: 10,
+      });
+
+      assert.strictEqual(mockedExecute.mock.calls.length, 1);
+      assert.strictEqual(
+        searchQueryOfCall(0),
+        "is:pr updated:2026-12-01..2026-12-07 sort:updated-desc repo:acme/web",
+      );
+      expect(varsAt(0)).toMatchObject({ first: 10 });
+      expect(page).toEqual({
+        endCursor: "page-2",
+        pullRequests: [
+          {
+            number: 7,
+            title: "Fix config",
+            url: "https://github.com/acme/web/pull/7",
+            state: "merged",
+            updatedAt: "2026-12-03T00:00:00Z",
+            reviews: [
+              {
+                author: "alice",
+                state: "changes-requested",
+                body: "Please rename",
+                createdAt: at,
+                url: "https://github.com/acme/web/pull/7#pullrequestreview-1",
+              },
+            ],
+            comments: [
+              {
+                author: "datadog-code-quality[bot]",
+                body: "2 violations",
+                createdAt: at,
+                url: "https://github.com/acme/web/pull/7#issuecomment-2",
+              },
+            ],
+            threads: [
+              {
+                id: "PRRT_1",
+                path: "src/config.ts",
+                line: 3,
+                isResolved: false,
+                isOutdated: true,
+                comments: [
+                  {
+                    author: null,
+                    body: "Unused import",
+                    createdAt: at,
+                    url: "https://github.com/acme/web/pull/7#discussion_r3",
+                  },
+                ],
+                moreComments: true,
+              },
+            ],
+            truncated: true,
+          },
+        ],
+      });
+    }),
+  );
+
   it.effect("keeps a searched-for qualifier inside the phrase", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValue(Effect.succeed(searchPage([])));

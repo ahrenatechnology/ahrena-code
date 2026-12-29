@@ -1,0 +1,82 @@
+# Review feedback across a repository's pull requests: one search over the pull requests updated in
+# a range, each with its reviews, conversation comments and review threads. The newest `last` of
+# each list stay, since a range is usually recent; `hasPreviousPage` says the host held more.
+#
+# The bounds keep a page of ten pull requests near GitHub's node limit with room to spare:
+# 10 x (30 reviews + 30 comments + 50 threads x 30 comments) is about 16,000 nodes.
+
+fragment FeedbackAuthor on Actor {
+  __typename
+  login
+}
+
+query PullRequestFeedbackSearch($q: String!, $first: Int!, $after: String) {
+  search(query: $q, type: ISSUE, first: $first, after: $after) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      ... on PullRequest {
+        number
+        title
+        url
+        state
+        updatedAt
+        reviews(last: 30) {
+          pageInfo {
+            hasPreviousPage
+          }
+          nodes {
+            author {
+              ...FeedbackAuthor
+            }
+            state
+            body
+            createdAt
+            url
+          }
+        }
+        comments(last: 30) {
+          pageInfo {
+            hasPreviousPage
+          }
+          nodes {
+            author {
+              ...FeedbackAuthor
+            }
+            body
+            createdAt
+            url
+          }
+        }
+        reviewThreads(last: 50) {
+          pageInfo {
+            hasPreviousPage
+          }
+          nodes {
+            id
+            path
+            line
+            originalLine
+            isResolved
+            isOutdated
+            comments(first: 30) {
+              pageInfo {
+                hasNextPage
+              }
+              nodes {
+                author {
+                  ...FeedbackAuthor
+                }
+                body
+                createdAt
+                url
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

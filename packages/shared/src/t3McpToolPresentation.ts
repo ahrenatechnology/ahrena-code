@@ -220,6 +220,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "list-repo-prs",
     "pull-request",
   ),
+  pull_request_feedback_search: PULL_REQUEST_SEARCH,
   pull_request_create: tool(
     ["Open", "Opening", "Opened", "a pull request"],
     "create-pr",

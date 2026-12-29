@@ -684,6 +684,39 @@ describe("getChangeRequestActivity", () => {
     ),
   );
 
+  it.effect("#950/AC-4 fails a feedback search rate-limited when the quota is spent", () =>
+    Effect.gen(function* () {
+      const provider = yield* make;
+      const failure = yield* provider.searchChangeRequestFeedback!({
+        cwd: "/w",
+        repository: "acme/web",
+        host: "github.com",
+        state: "all",
+        first: 10,
+      }).pipe(Effect.flip);
+      expect(failure).toMatchObject({
+        reason: "rate-limited",
+        operation: "searchChangeRequestFeedback",
+        retryAt,
+        rateLimitResource: "graphql",
+      });
+    }).pipe(
+      Effect.provide(
+        mockApi({
+          searchPullRequestFeedback: () =>
+            Effect.fail(
+              new GitHubRequestPolicy.GitHubApiRateLimitError({
+                host: "github.com",
+                operation: "searchPullRequestFeedback",
+                resource: "graphql",
+                retryAt,
+              }),
+            ),
+        }),
+      ),
+    ),
+  );
+
   it.effect(
     "keeps activity with truncated threads when the review-thread read fails otherwise",
     () =>

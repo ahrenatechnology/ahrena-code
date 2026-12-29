@@ -36,6 +36,12 @@ const PullRequestQualifierValues = Schema.Array(PullRequestQualifierValue).check
   Schema.isMaxLength(10),
 );
 
+/** A date (`2026-12-01`, the whole day) or an ISO time, as a host search qualifier takes it. */
+export const PullRequestUpdatedBound = TrimmedNonEmptyString.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?)?$/),
+);
+export type PullRequestUpdatedBound = typeof PullRequestUpdatedBound.Type;
+
 export const PullRequestListFilters = Schema.Struct({
   draft: Schema.optional(Schema.Literals(["only", "hide"])),
   review: Schema.optional(
@@ -46,6 +52,8 @@ export const PullRequestListFilters = Schema.Struct({
   labels: Schema.optional(Schema.Array(PullRequestQualifierValues).check(Schema.isMaxLength(10))),
   excludedLabels: Schema.optional(PullRequestQualifierValues),
   author: Schema.optional(PullRequestQualifierValue),
+  updatedSince: Schema.optional(PullRequestUpdatedBound),
+  updatedUntil: Schema.optional(PullRequestUpdatedBound),
 });
 export type PullRequestListFilters = typeof PullRequestListFilters.Type;
 
@@ -422,6 +430,8 @@ export const PullRequestListInput = Schema.Struct({
     Schema.Array(ProjectId).check(Schema.isMaxLength(PULL_REQUEST_LIST_PROJECT_LIMIT)),
   ),
   host: Schema.optional(TrimmedNonEmptyString),
+  /** One repository, `owner/repo`; with `projectId` and `host`, one the project does not check out. */
+  repository: Schema.optional(TrimmedNonEmptyString),
   limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
   cursors: Schema.optional(PullRequestListCursors),
   query: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
