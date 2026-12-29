@@ -55,5 +55,7 @@ export const DESKTOP_UPDATE_IN_PROGRESS_TTL_MS = 60_000;
 export const DesktopRemoteUpdateFailed = Schema.Struct({
   status: Schema.Literal("update-failed"),
   targetVersion: TrimmedNonEmptyString,
+  // On the remote host, where the failed service install wrote its output.
+  logPath: TrimmedNonEmptyString,
 });
 export type DesktopRemoteUpdateFailed = typeof DesktopRemoteUpdateFailed.Type;

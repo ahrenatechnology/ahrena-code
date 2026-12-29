@@ -1234,6 +1234,10 @@ export interface DesktopBridge {
   ) => Promise<DesktopSshEnvironmentBootstrap>;
   releaseSshTunnelClaim: (claim: string) => Promise<void>;
   disconnectSshEnvironment: (target: DesktopSshEnvironmentTarget) => Promise<void>;
+  /** Kept from the latest SSH launch whose update failed, even one whose server did not come back. */
+  getSshEnvironmentRemoteUpdateFailure: (
+    target: DesktopSshEnvironmentTarget,
+  ) => Promise<DesktopRemoteUpdateFailed | null>;
   fetchSshEnvironmentDescriptor: (httpBaseUrl: string) => Promise<ExecutionEnvironmentDescriptor>;
   bootstrapSshBearerSession: (
     httpBaseUrl: string,

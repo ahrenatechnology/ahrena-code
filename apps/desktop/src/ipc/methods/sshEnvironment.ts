@@ -23,6 +23,7 @@ import {
   EnvironmentScopeRequiredError,
   AuthAccessTokenResult,
   AuthSessionState,
+  DesktopRemoteUpdateFailed,
 } from "@t3tools/contracts";
 import { SshHttpBridgeError } from "@t3tools/ssh/errors";
 import { resolveLoopbackSshHttpBaseUrl } from "@t3tools/ssh/tunnel";
@@ -190,6 +191,16 @@ export const disconnectSshEnvironment = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.sshEnvironment.disconnectEnvironment")(function* (target) {
     const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
     yield* sshEnvironment.disconnectEnvironment(target);
+  }),
+});
+
+export const getSshEnvironmentRemoteUpdateFailure = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.GET_SSH_ENVIRONMENT_REMOTE_UPDATE_FAILURE_CHANNEL,
+  payload: DesktopSshEnvironmentTargetSchema,
+  result: Schema.NullOr(DesktopRemoteUpdateFailed),
+  handler: Effect.fn("desktop.ipc.sshEnvironment.remoteUpdateFailure")(function* (target) {
+    const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
+    return yield* sshEnvironment.remoteUpdateFailure(target);
   }),
 });
 
