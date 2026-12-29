@@ -3,6 +3,8 @@ import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  isLocalDesktopBuildPackage,
+  resolveEarlyLinuxElectronOptions,
   restoreEarlyLinuxDeviceScaleFactor,
   resolveEarlyLinuxPasswordStorePreference,
   resolveLinuxDisableFeaturesSwitch,
@@ -23,6 +25,25 @@ describe("DesktopEarlyElectronStartup", () => {
     });
 
     assert.equal(preference, "kwallet6");
+  });
+
+  it("keeps a local build's Linux entry and settings apart from the release's (#1066/AC-1)", () => {
+    assert.isTrue(isLocalDesktopBuildPackage('{"name":"t3code","t3codeLocalBuild":true}'));
+    assert.isFalse(isLocalDesktopBuildPackage('{"name":"t3code"}'));
+    assert.isFalse(isLocalDesktopBuildPackage("not json"));
+    const readPaths: string[] = [];
+    const options = resolveEarlyLinuxElectronOptions({
+      env: {},
+      homeDirectory: "/home/user",
+      joinPath,
+      isLocalBuild: true,
+      readFileString: (path) => {
+        readPaths.push(path);
+        return "{}";
+      },
+    });
+    assert.equal(options.linuxDesktopEntryName, "technology.ahrena.code.Development.desktop");
+    assert.deepEqual(readPaths, ["/home/user/.ahrena-code-dev/userdata/desktop-settings.json"]);
   });
 
   it("falls back to auto when the early settings document is missing or invalid", () => {

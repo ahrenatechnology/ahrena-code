@@ -83,7 +83,7 @@ Restart `vp run dev --share` and open its printed pairing URL once per browser p
 
 ## Desktop artifacts
 
-Unsigned local builds write to `release/`:
+A build without `--build-version` (every release job passes one) is a local Dev build: it is named `Ahrena Code (Dev)`, uses the bundle id `technology.ahrena.code.dev`, the Dev profile and the `ahrena-code-dev` scheme, so it never shares state or a single-instance lock with the installed app. The packager writes it to `release/` and removes it when the run ends; pass `--keep-stage` to keep the staged app in the OS temp folder. An output folder inside an Applications folder is refused:
 
 ```sh
 vp run dist:desktop:dmg

@@ -41,6 +41,21 @@ it.effect.each(["ahrena-code", "Ahrena Code (Alpha)"])(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("gives a local build the Dev Electron profile (#1066/AC-1)", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-local-build-profile-" });
+    const resolved = yield* resolveUserDataPath({
+      appDataDirectory: directory,
+      isDevelopment: false,
+      isLocalBuild: true,
+      platform: "darwin",
+    });
+    assert.equal(resolved, path.join(directory, "ahrena-code-dev"));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 const gpuCacheDirectories = [
   "GPUCache",
   "GrShaderCache",

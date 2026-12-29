@@ -124,6 +124,7 @@ const layerDesktopEnvironment = Layer.unwrap(
       platform,
       processArch,
       ...metadata,
+      isLocalBuild: DesktopPreReadyPlatform.isLocalDesktopBuildFromProcess(),
     });
   }),
 );

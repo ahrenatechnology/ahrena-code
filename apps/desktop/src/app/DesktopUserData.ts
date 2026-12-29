@@ -36,6 +36,7 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     readonly appDataDirectory: string;
     readonly userDataDirectoryOverride?: string | undefined;
     readonly isDevelopment: boolean;
+    readonly isLocalBuild?: boolean | undefined;
     readonly platform: NodeJS.Platform;
   }) {
     const fs = yield* FileSystem.FileSystem;
@@ -43,7 +44,8 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     if (input.isDevelopment && input.userDataDirectoryOverride !== undefined) {
       return path.resolve(input.userDataDirectoryOverride);
     }
-    const names = input.isDevelopment
+    const usesDevProfile = input.isDevelopment || input.isLocalBuild === true;
+    const names = usesDevProfile
       ? { current: "ahrena-code-dev", legacy: "Ahrena Code (Dev)" }
       : { current: "ahrena-code-v2", legacy: "Ahrena Code (Alpha)" };
     const destinationPath = path.join(input.appDataDirectory, names.current);
@@ -56,7 +58,7 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
             DesktopUserDataInitializationError.fromFileSystem(cause, "inspect", resourcePath),
           ),
         );
-    if (input.isDevelopment) {
+    if (usesDevProfile) {
       return (yield* inspect(legacyPath)) ? legacyPath : destinationPath;
     }
     // Chromium databases require their own profile for each running version.
