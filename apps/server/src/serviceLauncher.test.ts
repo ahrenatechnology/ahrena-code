@@ -29,6 +29,7 @@ import {
   databaseBackupBlocker,
   Launcher,
   main,
+  migrateServiceHome,
   prepareServiceHome,
   readServiceEnvironment,
   readServiceState,
@@ -2010,7 +2011,7 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
     });
 
   it.effect.each(["unit", "plist"] as const)(
-    "#938/AC-10 #938/AC-5 #938/AC-6 migrates a legacy-home service (%s) once, before it starts a server",
+    "#1051/AC-6 migrates a legacy-home service (%s) once, before it starts a server, and leaves no ~/.t3",
     (render) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -2029,7 +2030,7 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
           yield* fs.readFileString(path.join(home, "userdata", "statev2.sqlite")),
           "legacy-db",
         );
-        assert.equal(yield* fs.realPath(legacy), home);
+        assert.isFalse(yield* fs.exists(legacy));
         const contents = yield* fs.readFileString(unit.path);
         assert.notInclude(contents, `${legacy}/`);
         assert.notInclude(contents, `${legacy}<`);
@@ -2044,6 +2045,39 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
         assert.equal(again, home);
         assert.equal(yield* fs.readFileString(unit.path), contents);
         assert.equal(unit.reloads, 1);
+      }),
+  );
+
+  it.effect(
+    "#1051/AC-4 resolves the SSH default home to ~/.ahrena-code while ~/.t3 is held, and keeps a unit that names ~/.t3 on it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const userHome = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-legacy-home-" }),
+        );
+        const { legacy, home, unit } = yield* legacyService(userHome, "unit");
+        const before = yield* fs.readFileString(unit.path);
+        const owner = new NodeSqlite.DatabaseSync(
+          path.join(legacy, "userdata", "server-owner.sqlite"),
+        );
+        owner.exec("BEGIN EXCLUSIVE;");
+        const { resolved, prepared } = yield* Effect.promise(async () => ({
+          resolved: await migrateServiceHome({ userHome, serviceUnits: [unit] }),
+          prepared: await prepareServiceHome({ baseDir: legacy, userHome, serviceUnits: [unit] }),
+        })).pipe(Effect.ensuring(Effect.sync(() => owner.close())));
+
+        assert.equal(resolved.status, "legacy-held");
+        assert.equal(resolved.home, home);
+        assert.equal(prepared, legacy);
+        assert.equal(
+          yield* fs.readFileString(path.join(legacy, "userdata", "statev2.sqlite")),
+          "legacy-db",
+        );
+        assert.isFalse(yield* fs.exists(path.join(home, ".legacy-home-migrated")));
+        assert.equal(yield* fs.readFileString(unit.path), before);
+        assert.equal(unit.reloads, 0);
       }),
   );
 

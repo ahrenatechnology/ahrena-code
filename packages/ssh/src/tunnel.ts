@@ -658,16 +658,17 @@ managed_server_running() {
   ! ps -ww -o args= -p "$$" >/dev/null 2>&1
 }`;
 
-// NFS-shared homes can link ~/.t3 to a directory that does not exist yet, and
+// NFS-shared homes can link ~/.ahrena-code to a directory that does not exist yet, and
 // mkdir -p fails with EEXIST on a dangling symlink, so create its target first.
 const REMOTE_ENSURE_AHRENA_HOME_SCRIPT = `if [ -L "$HOME/.ahrena-code" ] && [ ! -e "$HOME/.ahrena-code" ]; then
   (cd "$HOME" && mkdir -p "$(readlink .ahrena-code)")
 fi`;
 
 // A runtime that predates `__ssh-helper resolve-home` leaves the home to this rule, the one
-// the server's own resolver applies: ~/.ahrena-code once it holds state or ~/.t3 is gone.
+// the server's own resolver applies: ~/.ahrena-code once migrated, once it holds state or once
+// ~/.t3 is gone.
 const REMOTE_LEGACY_SERVER_HOME_SCRIPT = `legacy_server_home() {
-  if [ -e "$HOME/.ahrena-code/userdata/statev2.sqlite" ] || [ -e "$HOME/.ahrena-code/userdata/state.sqlite" ] || [ ! -e "$HOME/.t3" ]; then
+  if [ -e "$HOME/.ahrena-code/.legacy-home-migrated" ] || [ -e "$HOME/.ahrena-code/userdata/statev2.sqlite" ] || [ -e "$HOME/.ahrena-code/userdata/state.sqlite" ] || [ ! -e "$HOME/.t3" ]; then
     printf '%s' "$HOME/.ahrena-code"
   else
     printf '%s' "$HOME/.t3"

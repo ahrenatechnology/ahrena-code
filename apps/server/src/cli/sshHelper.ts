@@ -276,7 +276,6 @@ const resolveHome = Command.make("resolve-home").pipe(
           );
           return undefined;
         });
-      if (migration?.warning !== undefined) process.stderr.write(`${migration.warning}\n`);
       process.stdout.write(migration?.home ?? defaultHomeOf(userHome));
     }),
   ),

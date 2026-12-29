@@ -28,7 +28,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
-import { defaultHomeOf, isLegacyHome } from "./legacyHome.ts";
+import { defaultHomeOf, isLegacyHome, namedLegacyHomeOf } from "./legacyHome.ts";
 
 // A single-executable server resolves packages on disk only through `require`.
 const requireForKoffi = NodeModule.createRequire(import.meta.url);
@@ -334,12 +334,13 @@ export const expandHomePath = Effect.fn(function* (input: string) {
   return input;
 });
 
-/** No home, or the legacy `~/.t3`, resolves to the default home, which a migration may not have moved yet. */
+/** No home resolves to `~/.ahrena-code`; a named `~/.t3` serves from it until it is migrated. */
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
   const { resolve } = yield* Path.Path;
   const userHome = yield* HostProcess.HomeDirectory;
   const named = raw?.trim();
-  const baseDir = named ? resolve(yield* expandHomePath(named)) : undefined;
-  if (baseDir !== undefined && !isLegacyHome(userHome, baseDir)) return baseDir;
-  return yield* Effect.sync(() => defaultHomeOf(userHome));
+  if (!named) return defaultHomeOf(userHome);
+  const baseDir = resolve(yield* expandHomePath(named));
+  if (!isLegacyHome(userHome, baseDir)) return baseDir;
+  return yield* Effect.sync(() => namedLegacyHomeOf(userHome));
 });

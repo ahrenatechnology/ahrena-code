@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -325,6 +326,28 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
         { baseDir: sourceDir, source, projects: 5, threadsPerProject: 10 },
         { sharedHome: sourceDir },
       ).pipe(Effect.flip);
+      assert.equal(error._tag, "MigrateDevDbSharedHomeError");
+    }),
+  );
+
+  it.effect("#1051/AC-7 takes ~/.ahrena-code as the shared home by default", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const userHome = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-home-" });
+      const baseDir = path.join(userHome, ".ahrena-code");
+      const source = yield* createFixtureSource(baseDir);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => vi.stubEnv("HOME", userHome)),
+        () => Effect.sync(() => vi.unstubAllEnvs()),
+      );
+
+      const error = yield* runMigrateDevDb({
+        baseDir,
+        source,
+        projects: 5,
+        threadsPerProject: 10,
+      }).pipe(Effect.flip);
       assert.equal(error._tag, "MigrateDevDbSharedHomeError");
     }),
   );
