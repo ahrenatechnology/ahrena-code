@@ -22,7 +22,7 @@ See [Install Ahrena Code](./install.md#command-line) for installation (`curl -fs
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ahrena service`                      | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
 | `ahrena update [version]`             | Update `t3` and the service (`--channel nightly`, `--allow-downgrade`, `--yes`).                                                                    |
-| `ahrena install` / `ahrena uninstall` | Install or remove the `t3` launcher and background service (keeps `~/.t3/userdata`).                                                                |
+| `ahrena install` / `ahrena uninstall` | Install or remove the `t3` launcher and background service (keeps `~/.ahrena-code/userdata`).                                                       |
 
 ## Threads, projects, and workflows
 

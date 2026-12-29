@@ -5,7 +5,24 @@ import { CommandAvailability, WindowsShellEnvironment } from "@t3tools/shared/sh
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { fixPath, PosixShellProbeExecFile, refreshWindowsPath } from "./os-jank.ts";
+import { fixPath, PosixShellProbeExecFile, refreshWindowsPath, resolveBaseDir } from "./os-jank.ts";
+
+it.layer(NodeServices.layer)("default home", (it) => {
+  it.effect("#938/AC-1 #938/AC-7 resolves ~/.ahrena-code unless a home is named", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const userHome = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-default-home-" });
+      const resolve = (raw: string | undefined) =>
+        resolveBaseDir(raw).pipe(Effect.provideService(HostProcess.HomeDirectory, userHome));
+
+      assert.equal(yield* resolve(undefined), `${userHome}/.ahrena-code`);
+      assert.equal(yield* resolve("  "), `${userHome}/.ahrena-code`);
+      assert.equal(yield* resolve("~/.t3"), `${userHome}/.ahrena-code`);
+      assert.equal(yield* resolve("~/work/home"), `${userHome}/work/home`);
+      assert.equal(yield* resolve(`${userHome}/.ahrena-code`), `${userHome}/.ahrena-code`);
+    }),
+  );
+});
 
 it.effect("hydrates PATH when the desktop handoff is absent", () =>
   Effect.gen(function* () {

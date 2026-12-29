@@ -4,6 +4,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
 
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -13,7 +14,13 @@ import { Argument, Command } from "effect/cli";
 import packageJson from "../../package.json" with { type: "json" };
 import { compareExactServiceVersions, isExactServiceVersion } from "../cloud/serviceProtocol.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
-import { serviceLauncherIsServing, stateDirOwned } from "../serviceLauncher.ts";
+import { defaultHomeOf } from "../legacyHome.ts";
+import {
+  defaultServiceUnits,
+  migrateServiceHome,
+  serviceLauncherIsServing,
+  stateDirOwned,
+} from "../serviceLauncher.ts";
 
 const canBind = (port: number) =>
   new Promise<boolean>((resolve) => {
@@ -202,6 +209,25 @@ const homeOwned = Command.make("home-owned", {
   ),
 );
 
+/** Prints the home to serve from, after moving ~/.t3 into ~/.ahrena-code when nothing holds it. */
+const resolveHome = Command.make("resolve-home").pipe(
+  Command.withHandler(() =>
+    Effect.promise(async () => {
+      const userHome = NodeOS.homedir();
+      const migration = await defaultServiceUnits()
+        .then((serviceUnits) => migrateServiceHome({ userHome, serviceUnits }))
+        .catch((cause: unknown) => {
+          process.stderr.write(
+            `Could not move the legacy Ahrena Code home: ${cause instanceof Error ? cause.message : String(cause)}\n`,
+          );
+          return undefined;
+        });
+      if (migration?.warning !== undefined) process.stderr.write(`${migration.warning}\n`);
+      process.stdout.write(migration?.home ?? defaultHomeOf(userHome));
+    }),
+  ),
+);
+
 export const sshHelperCommand = Command.make("__ssh-helper").pipe(
   Command.unlisted,
   Command.withSubcommands([
@@ -211,5 +237,6 @@ export const sshHelperCommand = Command.make("__ssh-helper").pipe(
     updateRemaining,
     homeOwned,
     keepServer,
+    resolveHome,
   ]),
 );

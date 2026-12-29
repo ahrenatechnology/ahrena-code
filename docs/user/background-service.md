@@ -6,18 +6,19 @@ Run Ahrena Code as a background user service on Linux, macOS, or Windows so your
 
 Install the `t3` CLI first ([Command line](./install.md#command-line)), then run these commands on the host machine:
 
-| Task                                    | Command                                                       |
-| --------------------------------------- | ------------------------------------------------------------- |
-| Set up access from other devices        | `ahrena up`                                                   |
-| Check how other devices reach it        | `ahrena status`                                               |
-| Install and start (or repair)           | `ahrena service install`                                      |
-| Check status and log path               | `ahrena service status`                                       |
-| Update to a newer release               | `ahrena update`                                               |
-| Restart                                 | `ahrena service restart`                                      |
-| Stop and remove from startup            | `ahrena service uninstall`                                    |
-| Remove service, launcher, and downloads | `ahrena uninstall` (keeps `~/.t3/userdata` and `service.env`) |
+| Task                                    | Command                                                                |
+| --------------------------------------- | ---------------------------------------------------------------------- |
+| Set up access from other devices        | `ahrena up`                                                            |
+| Check how other devices reach it        | `ahrena status`                                                        |
+| Install and start (or repair)           | `ahrena service install`                                               |
+| Check status and log path               | `ahrena service status`                                                |
+| Update to a newer release               | `ahrena update`                                                        |
+| Restart                                 | `ahrena service restart`                                               |
+| Stop and remove from startup            | `ahrena service uninstall`                                             |
+| Remove service, launcher, and downloads | `ahrena uninstall` (keeps `~/.ahrena-code/userdata` and `service.env`) |
 
 - Pairing codes are never written to logs; run `ahrena pair` or `ahrena up` on the host to connect a device.
+- A host set up before Ahrena Code used `~/.ahrena-code` keeps its data in `~/.t3`. The first start with nothing running there moves it into `~/.ahrena-code`, points the service at the new home, and leaves `~/.t3` as a link to it. If both folders already hold data, nothing is merged: `~/.ahrena-code` is used and a warning names both.
 - `ahrena update` asks before restarting (pass `--yes` in scripts). Pin a version with `ahrena update 0.0.42`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`.
 
 ## Local network access
@@ -26,7 +27,7 @@ New services bind to localhost only. Run `ahrena up --lan` (sets `AHRENA_CODE_LA
 
 ## Configure the service environment
 
-Add `KEY=VALUE` entries to `service.env` in your Ahrena home directory (`~/.t3/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.
+Add `KEY=VALUE` entries to `service.env` in your Ahrena home directory (`~/.ahrena-code/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.
 
 ```dotenv
 AHRENA_CODE_PORT=3773
@@ -34,7 +35,7 @@ AHRENA_CODE_HOST=127.0.0.1
 ```
 
 - `PATH`, `AHRENA_CODE_HOME`, `T3_BOOT_SERVICE_UNIT`, and `T3_SERVICE_LAUNCHER_CONTEXT` cannot be overridden here.
-- Run `ahrena service restart` after editing (and `chmod 600 ~/.t3/service.env` if it holds secrets).
+- Run `ahrena service restart` after editing (and `chmod 600 ~/.ahrena-code/service.env` if it holds secrets).
 
 ## Platform support
 
