@@ -1434,6 +1434,155 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       );
     });
 
+    describe("ci_logs and ci_rerun on a commit", () => {
+      const sha = "c".repeat(40);
+      const log = (name: string) => ({
+        name,
+        url: `https://github.com/t3tools/t3code/actions/runs/1/job/${name.length}`,
+        log: "boom",
+        truncated: false,
+        detail: null,
+      });
+
+      it.effect("#953/AC-1 #953/AC-2 #953/AC-5 reads a named check's log on a commit", () =>
+        Effect.gen(function* () {
+          const asked: Array<
+            Parameters<PullRequestService.PullRequestService["Service"]["commitCheckLogs"]>[0]
+          > = [];
+          const harness = yield* makeHarness({
+            thread: branchThread,
+            pullRequests: {
+              commitCheckLogs: (input) =>
+                Effect.sync(() => asked.push(input)).pipe(
+                  Effect.as({ sha, checks: [log("Test")] }),
+                ),
+            },
+          });
+
+          const result = yield* harness.call("ci_logs", {
+            commit: sha.toUpperCase(),
+            check: "Test",
+            tailLines: 30,
+          });
+
+          expect(asked).toEqual([
+            {
+              projectId: PROJECT_ID,
+              host: "github.com",
+              repository: "t3tools/t3code",
+              ref: sha,
+              check: "Test",
+              tailLines: 30,
+            },
+          ]);
+          expect(result).toEqual({
+            host: "github.com",
+            repository: "t3tools/t3code",
+            sha,
+            checks: [log("Test")],
+          });
+        }),
+      );
+
+      it.effect("#953/AC-1 #953/AC-2 #953/AC-5 re-runs a branch head's failing checks", () =>
+        Effect.gen(function* () {
+          const asked: Array<string> = [];
+          const harness = yield* makeHarness({
+            thread: branchThread,
+            pullRequests: {
+              rerunCommitChecks: (input) =>
+                Effect.sync(() => asked.push(`${input.repository}@${input.ref}`)).pipe(
+                  Effect.as({ sha, checks: [{ name: "Test", rerun: true, detail: null }] }),
+                ),
+            },
+          });
+
+          const result = yield* harness.call("ci_rerun", {
+            repository: "https://github.com/acme/web",
+            branch: "main",
+          });
+
+          expect(asked).toEqual(["acme/web@main"]);
+          expect(result).toEqual({
+            host: "github.com",
+            repository: "acme/web",
+            sha,
+            branch: "main",
+            checks: [{ name: "Test", rerun: true, detail: null }],
+          });
+          expect(yield* Ref.get(harness.commands)).toEqual([]);
+        }),
+      );
+
+      it.effect("#953/AC-5 answers a commit with no failing checks with an empty list", () =>
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            thread: branchThread,
+            pullRequests: { commitCheckLogs: () => Effect.succeed({ sha, checks: [] }) },
+          });
+
+          const result = yield* harness.call("ci_logs", { branch: "main" });
+
+          expect(result).toMatchObject({ sha, branch: "main", checks: [] });
+        }),
+      );
+
+      it.effect("#953/AC-3 #953/AC-5 fails, not answers empty, when the quota is spent", () =>
+        Effect.gen(function* () {
+          const detail = "GitHub's REST quota is spent until 14:00.";
+          const harness = yield* makeHarness({
+            thread: branchThread,
+            pullRequests: {
+              commitCheckLogs: () =>
+                Effect.fail(
+                  new PullRequestOperationError({
+                    operation: "checkLogs",
+                    detail,
+                    cause: new PullRequestProviderError({
+                      provider: SourceControlProviderKind.make("github"),
+                      operation: "getCommitChecks",
+                      reason: "rate-limited",
+                      detail,
+                    }),
+                  }),
+                ),
+            },
+          });
+
+          const error = yield* harness.call("ci_logs", { commit: sha }).pipe(Effect.flip);
+
+          expect(error).toMatchObject({ _tag: "PullRequestForgeError", reason: "rate-limited" });
+          expect(error.message).toContain(detail);
+        }),
+      );
+
+      it.effect("#953/AC-1 #953/AC-2 keeps the PR path and refuses a PR with a commit", () =>
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            thread: branchThread,
+            pullRequests: {
+              checkLogs: () => Effect.succeed([log("Test")]),
+              commitCheckLogs: () => Effect.die("a PR call must not read a commit"),
+            },
+          });
+
+          const pullRequest = yield* harness.call("ci_logs", {});
+          const both = yield* harness
+            .call("ci_logs", { number: 42, branch: "main" })
+            .pipe(Effect.flip);
+
+          expect(pullRequest).toEqual({
+            host: "github.com",
+            repository: "t3tools/t3code",
+            number: 42,
+            url: "https://github.com/t3tools/t3code/pull/42",
+            checks: [log("Test")],
+          });
+          expect(both).toMatchObject({ _tag: "PullRequestForgeError" });
+        }),
+      );
+    });
+
     describe("pull_request_feedback_search", () => {
       const at = (day: number) => `2026-12-0${day}T10:00:00Z`;
       const feedbackPullRequest = (number: number, truncated = false) => ({

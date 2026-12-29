@@ -78,6 +78,7 @@ import {
   decodeInstancesJson,
   type GitHubCodeScanningUnavailableError,
 } from "./gitHubCodeScanning.ts";
+import { decodeBranchHead, decodeCommitCheckRuns, isFullSha } from "./gitHubCommitChecks.ts";
 import {
   PullRequestBatchesGraphQLGroup,
   type NodesPullRequest,
@@ -179,6 +180,7 @@ import {
   type ProviderCodeScanningAlertsPage,
   type ProviderRepositoryRef,
   type ProviderArtifactsInput,
+  type ProviderCheck,
   type ProviderCheckReference,
   type ProviderCheckRerun,
   type ProviderListCursor,
@@ -952,6 +954,14 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly labels: ReadonlyArray<string>;
       readonly applied: boolean;
     }) => Effect.Effect<void, GitHubPullRequestApiError>;
+
+    /** The latest check runs of a commit, or of a branch's head, with the SHA read. */
+    readonly readCommitChecks: (
+      input: ProviderRepositoryRef & { readonly ref: string },
+    ) => Effect.Effect<
+      { readonly sha: string; readonly checks: ReadonlyArray<ProviderCheck> },
+      GitHubPullRequestApiError
+    >;
 
     readonly readCheckLogs: (input: {
       readonly host: string;
@@ -3666,6 +3676,26 @@ export const make = Effect.gen(function* () {
         ),
         Effect.asVoid,
       );
+    }),
+
+    readCommitChecks: Effect.fn("GitHubPullRequestApi.readCommitChecks")(function* (input) {
+      const { owner, name } = parseRepositorySelector(input.repository);
+      const root = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+      const read = { cwd: input.cwd, host: input.host, operation: "readCommitChecks" };
+      const sha = isFullSha(input.ref)
+        ? input.ref.toLowerCase()
+        : yield* restRead({
+            ...read,
+            path: `${root}/git/ref/heads/${input.ref.split("/").map(encodeURIComponent).join("/")}`,
+            decode: decodeBranchHead,
+          });
+      // One page of the latest run per check; a commit with more than 100 checks is rare.
+      const checks = yield* restRead({
+        ...read,
+        path: `${root}/commits/${sha}/check-runs?filter=latest&per_page=100`,
+        decode: decodeCommitCheckRuns,
+      });
+      return { sha, checks };
     }),
 
     readCheckLogs: Effect.fn("GitHubPullRequestApi.readCheckLogs")(function* (input) {

@@ -1589,18 +1589,31 @@ const branchPullRequest = (sample: Sample, checkedOut = checkedOutBranch(sample)
 /** PullRequestService reads this many logs when no check is named. */
 const DEFAULT_CHECK_LOGS = 5;
 
+/** A commit or branch a check tool names instead of a PR, from world `refChecks`: ref, sha, checks. */
+const worldRefChecks = (sample: Sample, input: Readonly<Record<string, unknown>>) => {
+  const ref = typeof input.commit === "string" ? input.commit : input.branch;
+  if (typeof ref !== "string") return undefined;
+  const refs = sample.testCase.setup.world?.refChecks;
+  const found = (Array.isArray(refs) ? refs.filter(isRecord) : []).find(
+    (entry) => entry.ref === ref || entry.sha === ref.toLowerCase(),
+  );
+  return { ref, sha: valueText(found?.sha ?? ref), checks: found?.checks };
+};
+
 /** The checks `ci_logs` and `ci_rerun` act on, selected as PullRequestService does. */
 const selectedWorldChecks = (sample: Sample, input: Readonly<Record<string, unknown>>) => {
   const number = typeof input.number === "number" ? input.number : branchPullRequest(sample).number;
+  const commit = worldRefChecks(sample, input);
   const world = worldPullRequests(sample).find((pr) => Number(pr.number) === number);
-  const all = Array.isArray(world?.checks) ? world.checks.filter(isRecord) : [];
+  const source = commit === undefined ? world?.checks : commit.checks;
+  const all = Array.isArray(source) ? source.filter(isRecord) : [];
   const named = typeof input.check === "string" ? input.check.trim().toLowerCase() : null;
   const checks = all.filter((check) =>
     named === null
       ? check.state === "fail" || check.state === "cancelled"
       : valueText(check.name).toLowerCase() === named,
   );
-  return { number, all, checks, named };
+  return { number, commit, all, checks, named };
 };
 
 /** The world's live question on a thread, until the agent answers it. */
@@ -1867,9 +1880,16 @@ export const t3Default = (
     }
     case "ci_logs":
     case "ci_rerun": {
-      const { number, checks, named } = selectedWorldChecks(sample, input);
+      const { number, commit, checks, named } = selectedWorldChecks(sample, input);
       return {
-        ...pullRequest(sample.repo, { number }),
+        ...(commit === undefined
+          ? pullRequest(sample.repo, { number })
+          : {
+              host: "github.com",
+              repository: sample.repo,
+              sha: commit.sha,
+              ...(typeof input.branch === "string" ? { branch: input.branch } : {}),
+            }),
         checks: checks.map((check, index) =>
           name === "ci_rerun"
             ? { name: valueText(check.name), rerun: true, detail: null }
@@ -2827,7 +2847,12 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     if (name === "watch_pull_request" && testCase.setup.role === "delegated-child") {
       return failed(SUBAGENT_WATCH_ERROR);
     }
-    if (BRANCH_PULL_REQUEST_TOOLS.has(name) && input.number === undefined) {
+    if (
+      BRANCH_PULL_REQUEST_TOOLS.has(name) &&
+      input.number === undefined &&
+      input.commit === undefined &&
+      input.branch === undefined
+    ) {
       // Until the agent opens it, the PR a create would open does not exist.
       if (branchPullRequest(sample).created) return failed(BRANCH_HAS_NO_PR_ERROR);
     }

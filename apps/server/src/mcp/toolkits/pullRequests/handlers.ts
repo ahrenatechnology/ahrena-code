@@ -964,6 +964,29 @@ const make = Effect.gen(function* () {
     return yield* resolveRepository(repository, project);
   });
 
+  /** A commit or branch a check tool names instead of a PR, with its repository. */
+  const commitTargetOf = Effect.fn("PullRequestsToolkit.commitTargetOf")(function* (input: {
+    readonly number?: number | undefined;
+    readonly repository?: string | undefined;
+    readonly commit?: string | undefined;
+    readonly branch?: string | undefined;
+  }) {
+    if (input.commit === undefined && input.branch === undefined) return undefined;
+    if (input.number !== undefined || (input.commit !== undefined && input.branch !== undefined)) {
+      return yield* new PullRequestForgeError({
+        detail: "Name one target: a PR number, a commit or a branch.",
+      });
+    }
+    const thread = yield* requireThread(PullRequestForgeError, undefined);
+    const target = yield* repositoryOf(thread, input.repository);
+    return {
+      thread,
+      target,
+      ref: input.commit?.toLowerCase() ?? input.branch!,
+      identity: { ...target, ...(input.branch === undefined ? {} : { branch: input.branch }) },
+    };
+  });
+
   const identityOf = (target: ResolvedTarget) => ({
     host: target.host,
     repository: target.repository,
@@ -2060,6 +2083,19 @@ const make = Effect.gen(function* () {
     ),
     ci_logs: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
+        const commit = yield* commitTargetOf(input);
+        if (commit !== undefined) {
+          const read = yield* pullRequests
+            .commitCheckLogs({
+              projectId: commit.thread.projectId,
+              ...commit.target,
+              ref: commit.ref,
+              ...(input.check === undefined ? {} : { check: input.check }),
+              tailLines: input.tailLines ?? 200,
+            })
+            .pipe(Effect.mapError(forgeFailure));
+          return { ...commit.identity, sha: read.sha, checks: read.checks };
+        }
         const { target, ref } = yield* locate(input);
         const checks = yield* pullRequests
           .checkLogs({
@@ -2073,6 +2109,18 @@ const make = Effect.gen(function* () {
     ),
     ci_rerun: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
+        const commit = yield* commitTargetOf(input);
+        if (commit !== undefined) {
+          const rerun = yield* pullRequests
+            .rerunCommitChecks({
+              projectId: commit.thread.projectId,
+              ...commit.target,
+              ref: commit.ref,
+              ...(input.check === undefined ? {} : { check: input.check }),
+            })
+            .pipe(Effect.mapError(forgeFailure));
+          return { ...commit.identity, sha: rerun.sha, checks: rerun.checks };
+        }
         const { thread, target, ref } = yield* locate(input);
         const checks = yield* pullRequests
           .rerunChecks({ ...ref, ...(input.check === undefined ? {} : { check: input.check }) })

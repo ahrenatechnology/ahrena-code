@@ -1866,6 +1866,97 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
+  const commitSha = "a".repeat(40);
+  const commitCheckRun = (name: string, status: string, conclusion: string | null) => ({
+    id: name.length,
+    name,
+    status,
+    conclusion,
+    html_url: `https://github.com/acme/web/actions/runs/1/job/${name.length}`,
+    details_url: null,
+    output: { title: null },
+  });
+  const commitChecksReply = (call: GitHubRest.GitHubRestInput) =>
+    call.path.includes("/git/ref/")
+      ? { object: { sha: commitSha } }
+      : {
+          total_count: 4,
+          check_runs: [
+            commitCheckRun("Lint", "completed", "success"),
+            commitCheckRun("Test", "completed", "failure"),
+            commitCheckRun("E2E", "completed", "cancelled"),
+            commitCheckRun("Deploy", "in_progress", null),
+          ],
+        };
+
+  it.effect("#953/AC-1 #953/AC-5 reads a commit's latest check runs", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockImplementation((call) =>
+        Effect.succeed(output(encodeJson(call.kind === "rest" ? commitChecksReply(call) : {}))),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const read = yield* cli.readCommitChecks({
+        cwd: "/w",
+        host: "github.com",
+        repository: "acme/web",
+        ref: commitSha.toUpperCase(),
+      });
+
+      expect(restCallsTo("/git/ref/")).toEqual([]);
+      expect(restCallsTo("check-runs")[0]?.path).toBe(
+        `repos/acme/web/commits/${commitSha}/check-runs?filter=latest&per_page=100`,
+      );
+      expect(read.sha).toBe(commitSha);
+      expect(read.checks.map((check) => [check.name, check.status, check.url])).toEqual([
+        ["Lint", "success", "https://github.com/acme/web/actions/runs/1/job/4"],
+        ["Test", "failure", "https://github.com/acme/web/actions/runs/1/job/4"],
+        ["E2E", "cancelled", "https://github.com/acme/web/actions/runs/1/job/3"],
+        ["Deploy", "pending", "https://github.com/acme/web/actions/runs/1/job/6"],
+      ]);
+    }),
+  );
+
+  it.effect("#953/AC-1 #953/AC-5 resolves a branch to its head before reading its checks", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockImplementation((call) =>
+        Effect.succeed(output(encodeJson(call.kind === "rest" ? commitChecksReply(call) : {}))),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const read = yield* cli.readCommitChecks({
+        cwd: "/w",
+        host: "github.com",
+        repository: "acme/web",
+        ref: "release/1.0",
+      });
+
+      expect(restCallsTo("/git/ref/")[0]?.path).toBe("repos/acme/web/git/ref/heads/release/1.0");
+      expect(restCallsTo("check-runs")[0]?.path).toContain(`commits/${commitSha}/check-runs`);
+      expect(read.sha).toBe(commitSha);
+    }),
+  );
+
+  it.effect("#953/AC-3 #953/AC-5 fails a commit's check read when the quota is spent", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValue(
+        Effect.fail(
+          new GitHubRequestPolicy.GitHubApiRateLimitError({
+            host: "github.com",
+            operation: "readCommitChecks",
+          }),
+        ),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const failure = yield* cli
+        .readCommitChecks({ cwd: "/w", host: "github.com", repository: "acme/web", ref: "main" })
+        .pipe(Effect.flip);
+
+      expect(failure._tag).toBe("GitHubApiRateLimitError");
+    }),
+  );
+
   it.effect("#950/AC-1 #950/AC-4 reads review feedback across pull requests in one search", () =>
     Effect.gen(function* () {
       const at = "2026-12-02T10:00:00Z";

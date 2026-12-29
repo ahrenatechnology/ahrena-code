@@ -83,6 +83,7 @@ import {
   type PullRequestUpdateInput,
   type SourceControlProviderInfo,
   SourceControlProviderKind,
+  PullRequestCheck,
   type ThreadPullRequestKey,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -106,7 +107,9 @@ import {
   type ProviderChangeRequestDetail,
   type ProviderChangeRequestActivity,
   type ProviderRemarkCursor,
+  type ProviderCheck,
   type ProviderCheckLog,
+  type ProviderCheckReference,
   type ProviderCheckRerun,
   type ProviderDiffFilePaths,
   type ProviderFilterOptionPage,
@@ -237,6 +240,26 @@ export interface CodeScanningAlertsInput {
   readonly page: number;
   readonly perPage: number;
 }
+
+interface CommitChecksRef {
+  readonly projectId: ProjectId;
+  readonly host: string;
+  readonly repository: string;
+  /** A full SHA, or a branch read at its head. */
+  readonly ref: string;
+}
+
+interface CommitChecksOf<A> {
+  readonly sha: string;
+  readonly checks: ReadonlyArray<A>;
+}
+
+const CommitChecksCodec = Schema.Struct({
+  sha: Schema.String,
+  checks: Schema.Array(
+    Schema.Struct({ ...PullRequestCheck.fields, nativeId: Schema.optionalKey(Schema.String) }),
+  ),
+});
 
 /** What one agent-facing read of a pull request answers with. */
 export interface PullRequestReadSnapshot {
@@ -417,6 +440,14 @@ export class PullRequestService extends Context.Service<
     readonly rerunChecks: (
       input: PullRequestRef & { readonly check?: string },
     ) => Effect.Effect<ReadonlyArray<ProviderCheckRerun>, PullRequestError>;
+    /** `checkLogs` for a commit (a full SHA) or a branch's head, with the SHA it read. */
+    readonly commitCheckLogs: (
+      input: CommitChecksRef & { readonly check?: string; readonly tailLines: number },
+    ) => Effect.Effect<CommitChecksOf<ProviderCheckLog>, PullRequestError>;
+    /** `rerunChecks` for a commit (a full SHA) or a branch's head, with the SHA it read. */
+    readonly rerunCommitChecks: (
+      input: CommitChecksRef & { readonly check?: string },
+    ) => Effect.Effect<CommitChecksOf<ProviderCheckRerun>, PullRequestError>;
     readonly update: (input: PullRequestUpdateInput) => Effect.Effect<void, PullRequestError>;
     readonly comment: (input: PullRequestCommentInput) => Effect.Effect<void, PullRequestError>;
     readonly updateComment: (
@@ -877,6 +908,9 @@ function withRateLimitBackoff(
       ? {}
       : { getFileRevisions: wrap("getFileRevisions", api.getFileRevisions) }),
     runAction: interactive("runAction", api.runAction),
+    ...(api.getCommitChecks === undefined
+      ? {}
+      : { getCommitChecks: interactive("getCommitChecks", api.getCommitChecks) }),
     ...(api.getCheckLogs === undefined
       ? {}
       : { getCheckLogs: interactive("getCheckLogs", api.getCheckLogs) }),
@@ -5079,15 +5113,24 @@ const make = Effect.gen(function* () {
         ? project.api.getChangeRequest(ref)
         : project.api.getChangeRequestChecks(ref)
     ).pipe(Effect.mapError(toPullRequestError(operation)));
-    const named = input.check?.trim().toLowerCase();
+    return yield* pickChecks(checks, input.check, operation);
+  });
+
+  /** The failing or cancelled checks, or the one named; an unknown name fails with the names. */
+  const pickChecks = Effect.fn("PullRequestService.pickChecks")(function* (
+    checks: ReadonlyArray<ProviderCheck>,
+    check: string | undefined,
+    operation: string,
+  ) {
+    const named = check?.trim().toLowerCase();
     const matches =
       named === undefined
-        ? checks.filter((check) => check.status === "failure" || check.status === "cancelled")
-        : checks.filter((check) => check.name.toLowerCase() === named);
+        ? checks.filter((entry) => entry.status === "failure" || entry.status === "cancelled")
+        : checks.filter((entry) => entry.name.toLowerCase() === named);
     if (named !== undefined && matches.length === 0) {
       return yield* new PullRequestOperationError({
         operation,
-        detail: `No check is named ${input.check}. Checks: ${checks.map((check) => check.name).join(", ") || "none"}.`,
+        detail: `No check is named ${check}. Checks: ${checks.map((entry) => entry.name).join(", ") || "none"}.`,
       });
     }
     return matches.map(({ name, url, nativeId }) => ({
@@ -5346,6 +5389,21 @@ const make = Effect.gen(function* () {
       });
     }
     const checks = yield* selectChecks(project, input, "checkLogs");
+    return yield* readLogs(project, checks, input);
+  });
+
+  const readLogs = Effect.fn("PullRequestService.readLogs")(function* (
+    project: SupportedProject,
+    checks: ReadonlyArray<ProviderCheckReference>,
+    input: { readonly check?: string; readonly tailLines: number },
+  ) {
+    const read = project.api.getCheckLogs;
+    if (read === undefined) {
+      return yield* new PullRequestOperationError({
+        operation: "checkLogs",
+        detail: "This host cannot read check logs.",
+      });
+    }
     if (checks.length === 0) return [];
     // Many failing checks would flood the agent's context; the rest stay a name away.
     const [shown, rest] =
@@ -5369,6 +5427,71 @@ const make = Effect.gen(function* () {
         detail: "Not read, to keep the reply short. Ask for this check by name.",
       })),
     ];
+  });
+
+  const commitChecksOf = Effect.fn("PullRequestService.commitChecksOf")(function* (
+    input: CommitChecksRef & { readonly check?: string },
+    operation: string,
+    fresh: boolean,
+  ) {
+    const project = yield* requireProject({ ...input, number: 1 });
+    const read = project.api.getCommitChecks;
+    if (read === undefined) {
+      return yield* new PullRequestOperationError({
+        operation,
+        detail: "This host cannot read a commit's checks.",
+      });
+    }
+    const lookup = read({
+      cwd: project.project.workspaceRoot,
+      host: project.host,
+      repository: project.repository,
+      ref: input.ref,
+    }).pipe(Effect.mapError(toPullRequestError(operation)));
+    const found = fresh
+      ? yield* lookup
+      : yield* cachedRead(
+          project,
+          input.projectId,
+          ["commit-checks", input.ref],
+          CommitChecksCodec,
+          lookup,
+        );
+    const checks = yield* pickChecks(found.checks, input.check, operation);
+    return { project, sha: found.sha, checks };
+  });
+
+  const commitCheckLogs: PullRequestService["Service"]["commitCheckLogs"] = Effect.fn(
+    "PullRequestService.commitCheckLogs",
+  )(function* (input) {
+    const { project, sha, checks } = yield* commitChecksOf(input, "checkLogs", false);
+    return { sha, checks: yield* readLogs(project, checks, input) };
+  });
+
+  const rerunCommitChecks: PullRequestService["Service"]["rerunCommitChecks"] = Effect.fn(
+    "PullRequestService.rerunCommitChecks",
+  )(function* (input) {
+    // A cached failed run may have been retried since it was read.
+    const { project, sha, checks } = yield* commitChecksOf(input, "rerunChecks", true);
+    const rerun = project.api.rerunChecks;
+    if (rerun === undefined) {
+      return yield* new PullRequestOperationError({
+        operation: "rerunChecks",
+        detail: "This host cannot re-run checks.",
+      });
+    }
+    if (checks.length === 0) return { sha, checks: [] };
+    const repo = repoScopeKey(project);
+    const reran = yield* rerun({
+      cwd: project.project.workspaceRoot,
+      repository: project.repository,
+      host: project.host,
+      checks,
+    }).pipe(
+      Effect.mapError(toPullRequestError("rerunChecks")),
+      Effect.ensuring(repo === null ? Effect.void : readCache.invalidate(repo)),
+    );
+    return { sha, checks: reran };
   });
 
   const rerunChecks: PullRequestService["Service"]["rerunChecks"] = Effect.fn(
@@ -5675,6 +5798,8 @@ const make = Effect.gen(function* () {
     runAction: runActionAndInvalidate,
     checkLogs,
     rerunChecks,
+    commitCheckLogs,
+    rerunCommitChecks,
     update: invalidatedByMutation(update),
     comment: invalidatedByMutation(comment),
     updateComment: invalidatedByMutation(updateComment),
