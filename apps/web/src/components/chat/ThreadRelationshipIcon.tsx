@@ -59,6 +59,7 @@ export function ThreadRelationshipIcon({
   anyInstanceBadge = hasInstanceBadge(providerEntries),
   status,
   fallbackIcon: FallbackIcon = BotIcon,
+  agentName,
 }: {
   driver?: ProviderDriverKind | undefined;
   provider?: ServerProvider | undefined;
@@ -67,6 +68,8 @@ export function ThreadRelationshipIcon({
   anyInstanceBadge?: boolean;
   status: string | null;
   fallbackIcon?: LucideIcon;
+  /** A framework agent's name; its cartoon avatar replaces the provider icon. */
+  agentName?: string | undefined;
 }) {
   const iconClassName = "size-4 shrink-0 text-muted-foreground";
   const entry = driver
@@ -74,8 +77,19 @@ export function ThreadRelationshipIcon({
     : undefined;
   const showInstanceBadge = entry !== undefined && shouldShowInstanceBadge(entry, providerEntries);
   return (
-    <span className="relative inline-flex h-4 min-w-4 shrink-0 items-center justify-center">
-      {driver ? (
+    <span
+      className={cn(
+        "relative inline-flex shrink-0 items-center justify-center",
+        agentName ? "size-6" : "h-4 min-w-4",
+      )}
+    >
+      {agentName ? (
+        <img
+          src={`${import.meta.env.BASE_URL}agents/cartoon/${agentName}.jpg`}
+          alt=""
+          className="size-6 shrink-0 rounded-full object-cover"
+        />
+      ) : driver ? (
         <ProviderInstanceIcon
           driverKind={driver}
           displayName={entry?.displayName ?? provider?.displayName ?? driver}
@@ -92,8 +106,12 @@ export function ThreadRelationshipIcon({
       )}
       <span
         className={cn(
-          "absolute left-3 size-2 rounded-full border-2 border-card",
-          anyInstanceBadge ? "-top-1" : "-bottom-1",
+          "absolute size-2 rounded-full border-2 border-card",
+          agentName
+            ? "left-4.5 -bottom-0.5"
+            : anyInstanceBadge
+              ? "left-3 -top-1"
+              : "left-3 -bottom-1",
           status === "running" ||
             status === "in_progress" ||
             status === "pending" ||

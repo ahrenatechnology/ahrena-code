@@ -481,3 +481,72 @@ it.each([
     await expect.element(screen.getByText(label, { exact: true })).toBeVisible();
   },
 );
+
+it("shows a framework agent's avatar and name over the task title, and leaves other rows alone (#1030/AC-1 #1030/AC-2 #1030/AC-3)", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const environmentId = EnvironmentId.make("local");
+  const athenaChild = ThreadId.make("athena-child");
+  const subagent = (id: string, title: string, childThreadId: ThreadId) => ({
+    id: NodeId.make(id),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "codex",
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId,
+    nativeTaskRef: null,
+    prompt: title,
+    title,
+    model: null,
+    status: "running",
+    result: null,
+    startedAt: projection.thread.updatedAt,
+    completedAt: null,
+    updatedAt: projection.thread.updatedAt,
+  });
+  state.relatedShells = [
+    {
+      ...projection.thread,
+      id: athenaChild,
+      title: "Link the AWS account",
+      agentSelection: { id: "ahrena-engineering-development:athena" },
+      lineage: {
+        rootThreadId: projection.thread.id,
+        parentThreadId: projection.thread.id,
+        relationshipToParent: "subagent",
+      },
+    },
+  ];
+  state.projection = {
+    ...projection,
+    subagents: [
+      subagent("athena", "Link the AWS account", athenaChild),
+      subagent("plain", "Plain helper", ThreadId.make("plain-child")),
+    ],
+  };
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />,
+  );
+
+  const athena = screen.getByRole("button", { name: /^(?!Stop).*Link the AWS account/ });
+  await expect.element(athena).toBeVisible();
+  const avatar = athena.element().querySelector("img");
+  expect(avatar?.getAttribute("src")).toMatch(/agents\/cartoon\/athena\.jpg$/);
+  await expect.element(athena.getByText("Athena", { exact: true })).toBeVisible();
+  const title = athena.getByText("Link the AWS account", { exact: true });
+  await expect.element(title).toHaveClass("text-2xs");
+
+  const plain = screen.getByRole("button", { name: /^(?!Stop).*Plain helper/ });
+  await expect.element(plain).toBeVisible();
+  expect(plain.element().querySelector("img")).toBeNull();
+  await expect.element(plain.getByText("Plain helper", { exact: true })).toHaveClass("text-sm");
+});

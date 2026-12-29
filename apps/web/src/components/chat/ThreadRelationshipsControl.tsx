@@ -11,6 +11,7 @@ import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
 } from "@t3tools/client-runtime/state/subagentRuntime";
+import { splitAgentTitle } from "@t3tools/client-runtime/state/subagentTree";
 import {
   formatSubagentDisplayTitle,
   heavyRunQueue,
@@ -37,6 +38,7 @@ import {
   resolveLatestMergeBackRun,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import {
+  FRAMEWORK_AGENTS,
   isProviderNativeSubagentThread,
   NodeId,
   type EnvironmentId,
@@ -978,18 +980,27 @@ export function ThreadRelationshipsPanel(props: {
           ["pending", "running", "waiting"].includes(agent.nativeStatus))) &&
       agent.startedAt &&
       ["pending", "running", "waiting"].includes(agent.status);
-    const threadTitle = relationshipThreadTitle({
-      title:
-        workflowGroup?.workflow.workflowName ??
-        // Fresher than an archived snapshot's copy.
-        (Object.hasOwn(resolvedThreadTitles, threadId)
-          ? resolvedThreadTitles[threadId]
-          : undefined) ??
-        childThread?.title ??
-        agent?.title ??
-        threadId,
-      isSubagent,
-    });
+    const rawTitle =
+      workflowGroup?.workflow.workflowName ??
+      // Fresher than an archived snapshot's copy.
+      (Object.hasOwn(resolvedThreadTitles, threadId)
+        ? resolvedThreadTitles[threadId]
+        : undefined) ??
+      childThread?.title ??
+      agent?.title ??
+      threadId;
+    const threadTitle = relationshipThreadTitle({ title: rawTitle, isSubagent });
+    // The sidebar's subagent tree resolves the agent the same way.
+    const agentTitle =
+      isSubagent && !isParent && !workflowGroup
+        ? splitAgentTitle(rawTitle, childThread?.agentSelection?.id ?? null)
+        : null;
+    const frameworkAgent = FRAMEWORK_AGENTS.find(
+      (candidate) => candidate.id === agentTitle?.agentId,
+    );
+    const frameworkAgentName = frameworkAgent
+      ? frameworkAgent.name[0]!.toUpperCase() + frameworkAgent.name.slice(1)
+      : null;
     const childSelection = agent?.origin === "app_owned" ? childThread?.modelSelection : undefined;
     const providerInstanceId =
       childSelection?.instanceId ?? agent?.providerInstanceId ?? childThread?.providerInstanceId;
@@ -1031,23 +1042,8 @@ export function ThreadRelationshipsPanel(props: {
     ) : (
       <LineageTooltipContent title={threadTitle} hint={hint} />
     );
-    const relationshipContent = (
+    const relationshipTrailing = (
       <>
-        <ThreadRelationshipIcon
-          driver={isSubagent && !isParent ? providerDriver : undefined}
-          provider={provider}
-          providerEntries={providerEntries}
-          fallbackIcon={RelationshipIcon}
-          status={rowStatus}
-        />
-        <span className="min-w-0 flex-1">
-          <span
-            className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
-            dir={textDirection(threadTitle)}
-          >
-            {threadTitle}
-          </span>
-        </span>
         {agent ? null : (
           <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
         )}
@@ -1074,6 +1070,46 @@ export function ThreadRelationshipsPanel(props: {
         ) : null}
       </>
     );
+    const relationshipContent = (
+      <>
+        <ThreadRelationshipIcon
+          driver={isSubagent && !isParent ? providerDriver : undefined}
+          provider={provider}
+          providerEntries={providerEntries}
+          fallbackIcon={RelationshipIcon}
+          status={rowStatus}
+          agentName={frameworkAgent?.name}
+        />
+        {frameworkAgentName !== null && agentTitle !== null ? (
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span className="min-w-0 flex-1 truncate text-left text-sm font-medium leading-4 text-foreground/85">
+                {frameworkAgentName}
+              </span>
+              {relationshipTrailing}
+            </span>
+            <span
+              className="block truncate text-left text-2xs font-normal text-secondary-label"
+              dir={textDirection(agentTitle.title)}
+            >
+              {agentTitle.title}
+            </span>
+          </span>
+        ) : (
+          <>
+            <span className="min-w-0 flex-1">
+              <span
+                className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
+                dir={textDirection(threadTitle)}
+              >
+                {threadTitle}
+              </span>
+            </span>
+            {relationshipTrailing}
+          </>
+        )}
+      </>
+    );
     const relationshipLink = (
       <Tooltip>
         <TooltipTrigger
@@ -1083,6 +1119,7 @@ export function ThreadRelationshipsPanel(props: {
               size="sm"
               variant="ghost"
               part={workflowGroup ? "primary" : "row"}
+              className={frameworkAgentName === null ? undefined : "h-10"}
               {...openProps}
             />
           }
@@ -1113,7 +1150,13 @@ export function ThreadRelationshipsPanel(props: {
       );
     }
     return (
-      <li key={threadId} className="group relative flex h-8 items-center rounded-lg">
+      <li
+        key={threadId}
+        className={cn(
+          "group relative flex items-center rounded-lg",
+          frameworkAgentName === null ? "h-8" : "h-10",
+        )}
+      >
         {isMergeTarget ? (
           <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
             <Tooltip>

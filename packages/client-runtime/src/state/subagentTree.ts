@@ -49,7 +49,8 @@ type ChildShell = Pick<
 const toIso = (value: DateTime.Utc | null | undefined) =>
   value == null ? null : DateTime.formatIso(value);
 
-function splitAgentTitle(
+/** The child's framework agent, from its selection or an "Agent: title" prefix, and its title. */
+export function splitAgentTitle(
   raw: string,
   agentId: string | null,
 ): { readonly title: string; readonly agentId: string | null } {
