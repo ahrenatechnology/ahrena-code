@@ -1,5 +1,5 @@
-import { Cause } from "effect";
-import { AsyncResult } from "effect/reactivity";
+import { Cause, Effect } from "effect";
+import { AsyncResult, Atom } from "effect/reactivity";
 import {
   ProjectId,
   type OwnedMemoryRequest,
@@ -21,6 +21,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, fakeTimers, render } from "../../../test/render";
+import { serverEnvironment } from "../../state/server";
 import { SidebarProvider } from "../ui/sidebar";
 import { SidebarChromeFooter } from "./SidebarChrome";
 
@@ -1231,4 +1232,90 @@ it("#1045/AC-3 reads Global by default, switches to Project and writes to the pi
       layer: "project",
     }),
   );
+});
+
+it("#1045/AC-3 filters search by scope and badges each hit", async () => {
+  setupMemory();
+  memoryRpc.mockImplementation(async (action) => {
+    if (action.kind === "search")
+      return {
+        status: "hits",
+        hits: [
+          { path: "notes/a.md", title: "Shared rule", revision: "1", layer: "global" as const },
+          { path: "notes/b.md", title: "Local rule", revision: "1", layer: "project" as const },
+        ].filter((hit) => !action.layer || hit.layer === action.layer),
+      };
+    if (action.kind === "pages") return { status: "hits", hits: [] };
+    return null;
+  });
+  const { MemoryWorkspace } = await import("../MemoryWorkspace");
+  await using screen = await render(
+    <SidebarProvider>
+      <MemoryWorkspace initialSection="pages" />
+    </SidebarProvider>,
+  );
+  await screen.getByRole("searchbox", { name: "Search memory" }).fill("rule");
+  const filter = screen.getByRole("group", { name: "Search scope" });
+  await expect
+    .element(filter.getByRole("button", { name: "Both" }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect.element(screen.getByRole("button", { name: /Shared rule\s*Global/ })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /Local rule\s*Project/ })).toBeVisible();
+  await filter.getByRole("button", { name: "Project" }).click();
+  await expect.element(screen.getByRole("button", { name: /Shared rule/ })).not.toBeInTheDocument();
+  expect(memoryRpc).toHaveBeenCalledWith(
+    { kind: "search", query: "rule", layer: "project" },
+    expect.any(AbortSignal),
+  );
+});
+
+it("#1045/AC-3 renders page Markdown in the reader and the editor preview", async () => {
+  setupMemory();
+  const note = {
+    status: "page",
+    path: "notes/md.md",
+    title: "Rules",
+    revision: "1",
+    origin: "manual",
+    author: null,
+    editor: null,
+    layer: "global",
+    body: "# Rules\n\n## When it applies\n\n- Every repository",
+  } as const;
+  memoryRpc.mockImplementation(async (action) => {
+    if (action.kind === "pages") return { status: "hits", hits: [note] };
+    if (action.kind === "page") return note;
+    return null;
+  });
+  const { MemoryWorkspace } = await import("../MemoryWorkspace");
+  await using screen = await render(
+    <SidebarProvider>
+      <MemoryWorkspace initialSection="pages" />
+    </SidebarProvider>,
+  );
+  await screen.getByRole("button", { name: /Rules/ }).click();
+  const reader = screen.getByRole("article", { name: "Rules" });
+  await expect.element(reader.getByRole("heading", { name: "When it applies" })).toBeVisible();
+  await expect.element(reader.getByRole("listitem")).toHaveTextContent("Every repository");
+  await reader.getByRole("button", { name: "Edit" }).click();
+  const preview = page.getByRole("region", { name: "Preview" });
+  await expect.element(preview.getByRole("heading", { name: "When it applies" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Content" }).fill("## Changed");
+  await expect.element(preview.getByRole("heading", { name: "Changed" })).toBeVisible();
+});
+
+it("#1045 shows the memory service status in the navigation footer", async () => {
+  setupMemory();
+  const status = Atom.make(
+    Effect.succeed({ state: "ready", enabled: true, restartCount: 0, reason: null } as const),
+  ).pipe(Atom.keepAlive);
+  using _status = vi.spyOn(serverEnvironment, "ownedMemoryStatus").mockReturnValue(status);
+  const { MemoryWorkspace } = await import("../MemoryWorkspace");
+  await using screen = await render(
+    <SidebarProvider>
+      <MemoryWorkspace />
+    </SidebarProvider>,
+  );
+  const nav = screen.getByRole("navigation", { name: "Memory sections" });
+  await expect.element(nav.getByRole("status")).toHaveTextContent("Running");
 });

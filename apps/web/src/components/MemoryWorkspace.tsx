@@ -7,6 +7,8 @@ import { useThreadShell } from "../state/entities";
 import { useEnvironments } from "../state/environments";
 import type { EnvironmentId, OwnedMemoryLayer, ScopedThreadRef } from "@t3tools/contracts";
 import { createContext, useContext, useState, useEffect, useRef, type ReactNode } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react";
 import type { OwnedMemoryRequest, OwnedMemoryResult } from "@t3tools/contracts";
 import {
@@ -33,7 +35,9 @@ import {
 } from "../state/memory";
 import { cn } from "../lib/utils";
 import { AppRouteModal, AppRouteModalClose } from "./AppRouteModal";
-import { ServicesSettingsContent } from "./settings/OwnedMemorySection";
+import ChatMarkdown from "./ChatMarkdown";
+import { ServicesSettingsContent, useMemoryServiceLabel } from "./settings/OwnedMemorySection";
+import { serverEnvironment } from "../state/server";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -194,6 +198,14 @@ function MemoryFrame({
             </div>
           </SidebarGroup>
         </SidebarContent>
+        <div className="flex items-center gap-2 p-3 text-xs text-sidebar-muted-foreground max-md:hidden">
+          <BrainIcon className="size-4 shrink-0" />
+          {environmentId ? (
+            <MemoryServiceStatus key={environmentId} environmentId={environmentId} />
+          ) : (
+            <span role="status">{gt`No environment`}</span>
+          )}
+        </div>
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b ps-5 pe-2">
@@ -371,6 +383,7 @@ function Workspace({
   const { sources: sourceLabels } = useKnowledgeLabels();
   const [importing, setImporting] = useState(false);
   const [query, search] = useState("");
+  const [searchLayer, filterSearch] = useState<OwnedMemoryLayer | "both">("both");
   const [refresh, reload] = useState(0);
   const [editor, open] = useState<Editor | null>(null);
   const [reading, show] = useState<Page | null>(null);
@@ -408,7 +421,7 @@ function Workspace({
   const listed = section === "overview" || section === "pages" || section === "graph";
   const generation = refresh + overviewRetry;
   const overview = counts?.generation === generation ? counts.data : undefined;
-  const resultKey = JSON.stringify([section, layer, anchor, query, refresh]);
+  const resultKey = JSON.stringify([section, layer, anchor, query, searchLayer, refresh]);
   const result = responseState?.key === resultKey ? responseState.value : undefined;
   const input = useRef<HTMLInputElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the search shortcut only while the workspace is open
@@ -474,7 +487,11 @@ function Workspace({
         section === "graph" && anchor
           ? { kind: "relations", path: anchor, ...layered(anchorLayer) }
           : term
-            ? { kind: "search", query: term }
+            ? {
+                kind: "search",
+                query: term,
+                ...layered(searchLayer === "both" ? undefined : searchLayer),
+              }
             : { kind: "pages", layer },
       );
       if (!active) return;
@@ -486,7 +503,7 @@ function Workspace({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [request, query, section, layer, anchor, anchorLayer, resultKey, denied, listed]);
+  }, [request, query, section, layer, anchor, anchorLayer, searchLayer, resultKey, denied, listed]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh server counts after writes
   useEffect(() => {
     let active = true;
@@ -599,6 +616,27 @@ function Workspace({
               }}
             />
           </div>
+          {query.trim() && (
+            <div role="group" aria-label={gt`Search scope`} className="flex shrink-0 gap-0.5">
+              {(
+                [
+                  ["both", gt`Both`],
+                  ["global", gt`Global`],
+                  ["project", gt`Project`],
+                ] as const
+              ).map(([value, label]) => (
+                <Button
+                  key={value}
+                  size="sm"
+                  variant={searchLayer === value ? "outline" : "ghost"}
+                  aria-pressed={searchLayer === value}
+                  onClick={() => filterSearch(value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          )}
           <Dictate
             search
             apply={(text) => {
@@ -870,7 +908,7 @@ function PageReader({
       <p className="text-muted-foreground">
         {gt`Origin`} · <OriginLabel origin={page.origin} />
       </p>
-      <p className="whitespace-pre-wrap wrap-anywhere">{body}</p>
+      <MemoryMarkdown text={body} />
       {!editable && <p className="text-muted-foreground">{gt`Read only`}</p>}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={busy} onClick={compare}>
@@ -1031,6 +1069,14 @@ export function MemoryDialog({
                 onChange={(e) => setBody(e.target.value)}
               />
             </label>
+          )}
+          {writing && (
+            <section aria-label={gt`Preview`} className="space-y-1">
+              <h3 className="text-xs text-muted-foreground">{gt`Preview`}</h3>
+              <div className="rounded-lg border p-3">
+                <MemoryMarkdown text={body} />
+              </div>
+            </section>
           )}
           {writing && !busy && (
             <Dictate
@@ -1501,5 +1547,27 @@ function LayerPicker({
         ))}
       </RadioGroup>
     </fieldset>
+  );
+}
+
+// Memory pages may come from imports, so raw HTML stays text.
+function MemoryMarkdown({ text }: { text: string }) {
+  return (
+    <ChatMarkdown text={text} cwd={undefined} parseRawHtml={false} className="wrap-anywhere" />
+  );
+}
+
+function MemoryServiceStatus({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const label = useMemoryServiceLabel();
+  const result = useAtomValue(serverEnvironment.ownedMemoryStatus({ environmentId, input: {} }));
+  return (
+    <span role="status" className="truncate">
+      {AsyncResult.isSuccess(result)
+        ? label(result.value.state)
+        : AsyncResult.isFailure(result)
+          ? gt`Unavailable`
+          : gt`Loading…`}
+    </span>
   );
 }

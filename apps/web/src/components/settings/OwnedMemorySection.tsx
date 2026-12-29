@@ -32,7 +32,6 @@ import {
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Button } from "../ui/button";
 import { observeMemory, type MemoryControls } from "./ServicesSettingsPanel.logic";
-import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 
 const reasons = {
@@ -337,9 +336,48 @@ export function OwnedMemorySection({ view }: { view: OwnedMemoryView }): React.J
   );
 }
 
+/** Memory controls live in the Memory modal; Integrations only leads there. */
 export function ServicesSettingsPanel(): React.JSX.Element {
-  const { environments, search } = useSettingsScope();
-  return <ServicesSettingsContent environments={environments} machine={search.machine} />;
+  return (
+    <SettingsPageContainer>
+      <MemoryModalEntry />
+    </SettingsPageContainer>
+  );
+}
+
+export function MemoryModalEntry(): React.JSX.Element {
+  const gt = useGT();
+  const navigate = useNavigate();
+  return (
+    <SettingsSection id="ahrena-memory" title={gt`Ahrena memory`}>
+      <SettingsRow
+        title={gt`Memory settings`}
+        description={gt`Access, restarts and storage are in Memory.`}
+        control={
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void navigate({ to: "/memory", search: { section: "settings" } })}
+          >{gt`Open memory settings`}</Button>
+        }
+      />
+    </SettingsSection>
+  );
+}
+
+/** The service state as Memory's navigation shows it. */
+export function useMemoryServiceLabel(): (state: OwnedMemoryStatus["state"]) => string {
+  const m = useMessages();
+  return (state) =>
+    m(
+      {
+        ready: statuses.ready,
+        unavailable: statuses.unavailable,
+        disabled: statuses.disabled,
+        starting: statuses.starting,
+        restarting: statuses.restarting,
+      }[state],
+    );
 }
 
 export function ServicesSettingsContent({
