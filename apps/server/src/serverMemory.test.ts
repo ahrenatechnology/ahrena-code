@@ -226,7 +226,7 @@ it.effect(
       const { threadId, providerSessionId } = scope.thread;
       const deliver = yield* lookupAutoMemory(threadId, providerSessionId, "fixture");
       assert.isDefined(deliver);
-      expect(calls).toEqual(["memory_query", "memory_read_page"]);
+      expect(calls).toEqual(["memory_query", "memory_query", "memory_read_page"]);
       yield* registry.bindMemorySource(providerSessionId, undefined);
       expect(yield* registry.isActive(scope)).toBe(true);
       expect(Option.getOrThrow(yield* memory.getInstance)).toBe(instance);

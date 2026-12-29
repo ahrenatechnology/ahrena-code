@@ -765,13 +765,13 @@ export const lookupAutoMemory = Effect.fn("McpGateway.lookupAutoMemory")(functio
   const hits = yield* session.dispatch({ operation: "query", query: query.slice(0, 512) });
   if (hits.status !== "context-only") return;
   const pages: Array<{ path: string; text: string }> = [];
+  // A path in both layers names the project's page, as memory management resolves it.
   const found = new Map<string, (typeof hits.pages)[number]>();
   for (const hit of hits.pages) {
-    const key = `${hit.layer ?? "project"}:${hit.path}`;
-    if (!found.has(key)) found.set(key, hit);
-    if (found.size === 3) break;
+    const known = found.get(hit.path);
+    if (!known || (known.layer === "global" && hit.layer !== "global")) found.set(hit.path, hit);
   }
-  for (const hit of found.values()) {
+  for (const hit of [...found.values()].slice(0, 3)) {
     const { path } = hit;
     if (path.startsWith("imports/knowledge/")) {
       pages.push({ path, text: hit.text });
