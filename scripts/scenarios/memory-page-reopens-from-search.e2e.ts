@@ -15,9 +15,9 @@ test("A memory page is created, found by search and reopened", WEB, async ({ t3,
 
   await screen.getByRole("searchbox", "Search memory").fill("failed checkout");
   await expect(screen.getByText("Search results", { exact: true })).toBeVisible();
-  await screen.getByRole("button", "Keep the cart", { exact: true }).tap();
+  await screen.getByRole("button", "Keep the cart Global", { exact: true }).tap();
 
-  const page = screen.getByRole("dialog", "Keep the cart", { exact: true });
+  const page = screen.getByRole("article", "Keep the cart", { exact: true });
   await expect(page).toContainText("A failed checkout.");
   await app.screenshot("reopened");
 });

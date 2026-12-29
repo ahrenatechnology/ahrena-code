@@ -48,6 +48,7 @@ test(
     await create.getByRole("textbox", "Title", { exact: true }).fill("Keep the cart");
     await create.getByRole("textbox", "Content", { exact: true }).fill("A failed checkout.");
     await expect(create.getByRole("button", "Dictate content")).toBeVisible();
+    await app.screenshot("editor");
     await create.getByRole("button", "Save", { exact: true }).tap();
     await memory.getByText("Keep the cart", { exact: true }).first().tap();
     await expect(button("Edit")).toBeVisible();
@@ -55,6 +56,7 @@ test(
     await expect(button("Compare versions")).toBeVisible();
     await expect(memory.getByRole("searchbox", "Search memory")).toBeVisible();
     await expect(button("Dictate search")).toBeVisible();
+    await app.screenshot("pages");
 
     await button("Graph").first().tap();
     await expect(button("Link list")).toBeVisible();
