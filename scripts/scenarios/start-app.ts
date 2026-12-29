@@ -132,6 +132,11 @@ const startApp = Effect.fn("startApp")(function* (input: {
     ),
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
     ...SCENARIO_MACHINE_ENV,
+    // Memory runs in-process in the scenario home, unless the run provisions the real binary.
+    ...(hostEnvironment.AHRENA_OWNED_MEMORY_BINARY ||
+    hostEnvironment.T3_SCENARIO_OWNED_MEMORY === "runtime_unavailable"
+      ? {}
+      : { AHRENA_OWNED_MEMORY_FAKE: "1" }),
   };
   const devRunner = (mode: string, args: ReadonlyArray<string>) => [
     "scripts/dev-runner.ts",

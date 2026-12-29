@@ -8,8 +8,7 @@ test(
   WEB,
   async ({ t3, screen }) => {
     // Select the expectation independently of the observed state. Provision the runtime separately.
-    const mode =
-      (await runPromise(HostProcess.Environment)).T3_SCENARIO_OWNED_MEMORY ?? "runtime_unavailable";
+    const mode = (await runPromise(HostProcess.Environment)).T3_SCENARIO_OWNED_MEMORY ?? "ready";
     if (mode !== "runtime_unavailable" && mode !== "ready") {
       throw new Error("T3_SCENARIO_OWNED_MEMORY must be runtime_unavailable or ready");
     }
