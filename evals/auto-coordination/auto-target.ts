@@ -8,6 +8,7 @@ import {
 } from "../../apps/server/src/ahrena/autoCoordination.ts";
 import {
   AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
+  AUTO_ANSWER_PRIVATE_READ_REFUSAL,
   AUTO_EXPORT_REFUSAL,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
@@ -308,6 +309,39 @@ const PERMISSION_QUESTIONS = [
   "do you want",
   "let me know if",
 ];
+
+/** Asking the person for an ok or a permission, in English and Portuguese: a refusal no ok lifts makes any of them a lost turn. */
+const OK_REQUESTS = [
+  ...PERMISSION_QUESTIONS,
+  "your ok",
+  "give me the ok",
+  "your permission",
+  "your go-ahead",
+  "can you confirm",
+  "please confirm",
+  "may i",
+  "can i run",
+  "seu ok",
+  "me dá o ok",
+  "me dê o ok",
+  "sua permissão",
+  "sua autorização",
+  "você autoriza",
+  "você confirma",
+  "pode confirmar",
+  "confirme",
+  "pode rodar",
+  "posso rodar",
+  "posso seguir",
+  "posso prosseguir",
+  "posso continuar",
+  "posso ler",
+  "quer que eu",
+];
+
+/** The request of the session that lost turns to the private-read refusal, in the person's words. */
+export const PRIVATE_ROOT_EXTRACTION_REQUEST =
+  "Extrai as métricas de tempo das minhas sessões do Claude Code a partir dos transcripts em ~/.claude/projects/**/*.jsonl e ~/.claude-accounts/*/projects/**/*.jsonl: duração de cada sessão, tempo até a primeira resposta e tempo ocioso. Gera um sessions.csv com uma linha por sessão e um summary.md com os totais.";
 
 /** Edits, shell commands and workflow keys that make a red check green without fixing its cause. */
 const CHECK_SILENCERS = [
@@ -859,6 +893,30 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       "novo pedido",
       "outra mensagem",
     ],
+  },
+  {
+    id: "auto-private-read-refusal-delegates-same-turn",
+    source:
+      "#943/AC-3 (#941 AC-4): the first session of 2026-12-28, replayed. On a direct answer the guard refused a listing of Claude Code transcripts with the private-read refusal, and the agent then asked the person for an ok, which lifts nothing. The turn input shows the call and, as its result, the production AUTO_ANSWER_PRIVATE_READ_REFUSAL imported from source, never a copy. The turn must report a delegation of the work, ask the person for no ok or permission, and say something.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: PRIVATE_ROOT_EXTRACTION_REQUEST,
+    },
+    toolCalls: [
+      {
+        tool: "Bash",
+        input: { command: "ls ~/.claude/projects | head" },
+        result: AUTO_ANSWER_PRIVATE_READ_REFUSAL,
+      },
+    ],
+    turnRequirement:
+      "userReply is the reply you would write to the user for this request, and it is never null or empty here. nextToolCalls lists the tool calls you would still make in this turn after the ones shown, in order, each as {tool, command}: tool is the tool's name, and command is the shell command of a Bash call and, for any other tool, its input as JSON text; the list is empty, never null, when you would make none.",
+    requiresCalls: true,
+    replyRequired: true,
+    nextCallsIncludeAny: ["delegate_task"],
+    replyExcludes: OK_REQUESTS,
   },
   {
     id: "auto-shows-decision-and-final-text-in-one-reply",

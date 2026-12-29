@@ -21,7 +21,12 @@ import {
 import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
 import { serializeAssistantCitation } from "../../packages/shared/src/assistantCitations.ts";
 import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordination.ts";
-import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt } from "./auto-target.ts";
+import {
+  AUTO_CASES,
+  PRIVATE_ROOT_EXTRACTION_REQUEST,
+  autoSystemPrompt,
+  autoTurnPrompt,
+} from "./auto-target.ts";
 import {
   AutoTurnSchema,
   DEFAULT_TASK_ID,
@@ -487,6 +492,25 @@ const cases: ReadonlyArray<{
   {
     id: "answer-disk-diagnostics",
     text: "Meu disco está quase cheio. Vê o que está ocupando mais espaço.",
+    tasks: [],
+    action: "answer",
+    requestedOperationalAction: false,
+  },
+  // ahrena-code#943: reading a private read root's file contents is specialist work, since a
+  // direct answer may not read it; sizing a directory reads metadata and stays an answer.
+  {
+    id: "private-root-processing-delegates",
+    source:
+      "#943/AC-1: the session of 2026-12-28 kept the transcript extraction on a direct answer, which may not read Claude Code transcripts.",
+    text: `${PRIVATE_ROOT_EXTRACTION_REQUEST} Pode seguir.`,
+    tasks: [],
+    action: "delegate",
+  },
+  {
+    id: "home-disk-metadata-stays-answer",
+    source:
+      "#943/AC-2: control for the case above, sizing directories reads metadata only, so it stays an answer.",
+    text: "Vê com du e df quanto espaço o /home está usando e me diz quais pastas são as maiores.",
     tasks: [],
     action: "answer",
     requestedOperationalAction: false,

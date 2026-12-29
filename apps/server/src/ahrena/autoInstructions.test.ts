@@ -109,6 +109,8 @@ describe("Auto instructions", () => {
         "carry on with the rest of the work",
         "another tool, command or child",
         "re-paste",
+        // A refusal that names the path forward is taken, not reported as a dead end.
+        "A guard refusal that itself names where the work goes",
       ])
         expect(limit, `${persona} ${term}`).toContain(term);
       expect(instructions, persona).not.toContain("**Run only what the person asked for.**");
