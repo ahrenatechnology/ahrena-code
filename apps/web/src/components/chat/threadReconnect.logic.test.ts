@@ -1,5 +1,5 @@
 import type { DesktopSsmConnectionView, DesktopSsmState } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   latestToolConnectionFailure,
@@ -95,31 +95,58 @@ describe("threadReconnectNeed", () => {
   const link = (overrides: Partial<DesktopSsmConnectionView> = {}) =>
     ssmLinkForEnvironment(ssmState([connection(overrides)]), "http://localhost:3773");
 
-  it("#880/AC-3 raises the AWS card while the bound session is expiring", () => {
-    const expiring = link({
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("#958/AC-1 shows no card while the bound session is expiring and renews silently", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const nearEnd = link({
       cloud: { ...connection().cloud, expiresAt: "2100-01-01T12:10:00.000Z" },
     });
-    expect(threadReconnectNeed({ failure: null, link: expiring, nowMs: NOW })).toMatchObject({
+    const readsExpiring = link({ cloud: { ...connection().cloud, state: "expiring" } });
+    const starting = link({
+      state: "starting",
+      cloud: { ...connection().cloud, state: "expiring" },
+    });
+    expect(threadReconnectNeed({ failure: null, link: nearEnd })).toBeNull();
+    expect(threadReconnectNeed({ failure: null, link: readsExpiring })).toBeNull();
+    expect(threadReconnectNeed({ failure: null, link: starting })).toBeNull();
+  });
+
+  it("#958/AC-2 raises the AWS card once the bound session has expired", () => {
+    const expired = link({ cloud: { ...connection().cloud, state: "expired" } });
+    expect(threadReconnectNeed({ failure: null, link: expired })).toEqual({
       kind: "aws-login-expired",
       source: "session",
       connectionId: "workstation",
+      sessionId: "acme",
+      failureId: null,
     });
   });
 
-  it("#880/AC-3 raises the tunnel card while the bound tunnel is down", () => {
-    expect(
-      threadReconnectNeed({ failure: null, link: link({ state: "down" }), nowMs: NOW }),
-    ).toMatchObject({ kind: "tunnel-down", source: "session" });
+  it("#958/AC-3 raises the tunnel card while the bound tunnel is down or failing", () => {
+    for (const state of ["down", "failing"] as const) {
+      expect(threadReconnectNeed({ failure: null, link: link({ state }) })).toMatchObject({
+        kind: "tunnel-down",
+        source: "session",
+      });
+    }
+  });
+
+  it("#958/AC-3 shows no card while the bound tunnel is starting", () => {
+    expect(threadReconnectNeed({ failure: null, link: link({ state: "starting" }) })).toBeNull();
   });
 
   it("#880/AC-3 shows no card once the session is valid and the tunnel is up", () => {
     const failure = { itemId: "b", kind: "tunnel-down" } as const;
-    expect(threadReconnectNeed({ failure, link: link(), nowMs: NOW })).toBeNull();
+    expect(threadReconnectNeed({ failure, link: link() })).toBeNull();
   });
 
   it("#880/AC-1 raises the matching card from a tool result with no bound tunnel", () => {
     const failure = { itemId: "b", kind: "aws-login-expired" } as const;
-    expect(threadReconnectNeed({ failure, link: null, nowMs: NOW })).toEqual({
+    expect(threadReconnectNeed({ failure, link: null })).toEqual({
       kind: "aws-login-expired",
       source: "tool-result",
       connectionId: null,

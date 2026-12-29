@@ -77,7 +77,7 @@ export function useThreadReconnect(input: {
   const failure = latestToolConnectionFailure(lastToolItems(input.rows));
   const link = ssmLinkForEnvironment(ssm.state, input.httpBaseUrl);
   const openFailure = failure?.itemId === dismissedFailureId ? null : failure;
-  const need = threadReconnectNeed({ failure: openFailure, link, nowMs: aws.nowMs });
+  const need = threadReconnectNeed({ failure: openFailure, link });
 
   const { environmentId, threadId, runtimeMode, canOperate } = input;
   const healthy = link !== null && need === null;
