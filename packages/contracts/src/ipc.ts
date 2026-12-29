@@ -15,6 +15,7 @@ import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 import { SnapShotSource } from "./chatAttachment.ts";
 import { EnvironmentId, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
+import { DesktopRemoteUpdateFailed } from "./desktopBootstrap.ts";
 import type {
   BrowserImportResult,
   BrowserImportSource,
@@ -449,6 +450,7 @@ export interface DesktopSshEnvironmentBootstrap {
   tunnelClaim?: string;
   remotePort?: number;
   remoteServerKind?: "external" | "managed";
+  remoteUpdate?: DesktopRemoteUpdateFailed;
 }
 
 export const DesktopSshEnvironmentBootstrapSchema = Schema.Struct({
@@ -459,6 +461,7 @@ export const DesktopSshEnvironmentBootstrapSchema = Schema.Struct({
   tunnelClaim: Schema.optionalKey(Schema.String),
   remotePort: Schema.optionalKey(Schema.Number),
   remoteServerKind: Schema.optionalKey(Schema.Literals(["external", "managed"])),
+  remoteUpdate: Schema.optionalKey(DesktopRemoteUpdateFailed),
 });
 
 export interface DesktopSshPasswordPromptRequest {

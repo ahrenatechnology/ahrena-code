@@ -31,6 +31,10 @@ export const SERVICE_LAUNCHER_LOCK_FILE = "service-launcher.lock";
 /** Held by a launcher while it has, or is about to start, a server: an SSH launch waits for that
     server instead of starting its own. Released while the launcher idles. */
 export const SERVICE_SERVING_LOCK_FILE = "service-serving.lock";
+/** A launcher whose port another Ahrena Code server holds exits with this; its unit does not restart it. */
+export const SERVICE_EXIT_CODE_PORT_TAKEN = 75;
+/** `DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE` in contracts, which the Effect-free launcher cannot import. */
+export const UPDATE_IN_PROGRESS_MARKER_FILE = "desktop-update-in-progress";
 
 const unquoteSystemdValue = (raw: string) =>
   (raw.startsWith('"') && raw.endsWith('"')

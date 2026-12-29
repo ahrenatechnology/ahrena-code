@@ -3,6 +3,7 @@ import {
   DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
 } from "@t3tools/contracts";
 import type {
+  DesktopRemoteUpdateFailed,
   DesktopSshEnvironmentBootstrap,
   DesktopSshEnvironmentEnsureOptions,
   DesktopSshEnvironmentTarget,
@@ -97,6 +98,9 @@ const REMOTE_UPDATE_WAIT_MS =
 // last poll adds a reuse probe.
 const REMOTE_OWNER_WAIT_MS =
   REMOTE_READY_TIMEOUT_MS + REMOTE_REUSE_READY_TIMEOUT_MS + SSH_READY_PROBE_TIMEOUT_MS;
+// Moving a boot service to the runner's version stops it (up to 120s), checks the database,
+// restarts it, then waits for its server like an owner wait.
+const REMOTE_SERVICE_WAIT_MS = 180_000 + REMOTE_OWNER_WAIT_MS;
 // The lock covers two reuse probes, readiness, migration grace, three server exit waits,
 // the runtime record wait, the update wait and the owner wait. Each probe can overrun
 // its deadline by one request.
@@ -108,13 +112,15 @@ const REMOTE_LAUNCH_LOCK_WAIT_SECONDS = Math.ceil(
     REMOTE_RUNTIME_RECORD_WAIT_SECONDS * 1000 +
     5 * SSH_READY_PROBE_TIMEOUT_MS +
     REMOTE_UPDATE_WAIT_MS +
-    REMOTE_OWNER_WAIT_MS) /
+    REMOTE_OWNER_WAIT_MS +
+    REMOTE_SERVICE_WAIT_MS) /
     1000,
 );
 const REMOTE_LAUNCH_TIMEOUT_MS =
   REMOTE_LAUNCH_LOCK_WAIT_SECONDS * 1000 +
   REMOTE_UPDATE_WAIT_MS +
   REMOTE_OWNER_WAIT_MS +
+  REMOTE_SERVICE_WAIT_MS +
   REMOTE_MIGRATION_GRACE_MS +
   REMOTE_LAUNCH_BASE_TIMEOUT_MS;
 
@@ -136,6 +142,7 @@ interface SshTunnelEntry {
   readonly target: DesktopSshEnvironmentTarget;
   readonly remotePort: number;
   readonly remoteServerKind: "external" | "managed" | null;
+  readonly remoteUpdate: DesktopRemoteUpdateFailed | null;
   readonly localPort: number;
   readonly httpBaseUrl: string;
   readonly wsBaseUrl: string;
@@ -215,6 +222,7 @@ const RemoteLaunchResult = Schema.Struct({
   remotePort: Schema.Number,
   remoteHost: Schema.optional(Schema.Literals(["127.0.0.1", "::1"])),
   serverKind: Schema.optional(Schema.Literals(["external", "managed"])),
+  update: Schema.optional(Schema.Literal("failed")),
 });
 
 const RemotePairingResult = Schema.Struct({
@@ -950,6 +958,42 @@ try {
 } catch {}
 NODE
 }
+# A boot service that serves this home starts its server itself, so a launch never starts one
+# beside it. It prints update when the service runs an older version than this runner.
+service_owner() {
+  [ "$AHRENA_ARCHIVE_MODE" = "1" ] &&
+    "$RUNNER_FILE" __ssh-helper service-owner "$DEFAULT_SERVER_HOME" 2>/dev/null
+}
+SERVICE_LOG_FILE="$STATE_DIR/service.log"
+SERVICE_UPDATE=""
+# An install of this runner's version rewrites the unit and restarts it through the service
+# manager; a service already current only restarts. Either way the launch serves its server.
+run_service() {
+  rm -f "$SERVICE_LOG_FILE"
+  (umask 077 && : >"$SERVICE_LOG_FILE")
+  if [ "$1" = update ]; then
+    "$RUNNER_FILE" service install --base-dir "$DEFAULT_SERVER_HOME" >>"$SERVICE_LOG_FILE" 2>&1 </dev/null || SERVICE_UPDATE=failed
+  else
+    "$RUNNER_FILE" service restart --base-dir "$DEFAULT_SERVER_HOME" >>"$SERVICE_LOG_FILE" 2>&1 </dev/null || true
+  fi
+  ADOPTED_PID=""
+  SERVICE_WAITED=0
+  while ! adopt_default_server; do
+    REMOTE_PID=""
+    REMOTE_PORT=""
+    REMOTE_MANAGED=""
+    if [ "$SERVICE_WAITED" -ge @@AHRENA_READY_TIMEOUT_SECONDS@@ ]; then
+      if [ "$SERVICE_UPDATE" = failed ]; then
+        printf 'Updating the Ahrena Code background service to t3 %s failed, and its server did not come back. See %s.\\n' @@AHRENA_SERVICE_TARGET_VERSION@@ "$SERVICE_LOG_FILE" >&2
+      else
+        printf 'The Ahrena Code background service serves %s but its server did not become ready, so no second server was started. See %s.\\n' "$DEFAULT_SERVER_HOME" "$SERVICE_LOG_FILE" >&2
+      fi
+      exit 1
+    fi
+    sleep 1
+    SERVICE_WAITED=$((SERVICE_WAITED + 1))
+  done
+}
 REMOTE_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
 REMOTE_PORT="$(cat "$PORT_FILE" 2>/dev/null || true)"
 REMOTE_MANAGED="$(cat "$MANAGED_FILE" 2>/dev/null || true)"
@@ -1085,6 +1129,11 @@ else
   REMOTE_PORT=""
   REMOTE_MANAGED=""
 fi
+SERVICE_OWNER="$(service_owner)" || SERVICE_OWNER=""
+# A changed runner is the desktop's update; the service serving this home moves with it.
+if [ "$SERVICE_OWNER" = update ] && [ "$REMOTE_MANAGED" = "external" ] && [ "$RUNNER_CHANGED" -eq 1 ]; then
+  run_service update
+fi
 # The server may answer long before it publishes its runtime record, or never
 # publish one; another alias's launch record still names it. Only one server
 # owns the home, so the first live one decides.
@@ -1148,6 +1197,9 @@ while [ -z "$REMOTE_PORT" ] && ! managed_server_running "$(cat "$PID_FILE" 2>/de
   sleep 1
   OWNER_WAITED=$((OWNER_WAITED + 1))
 done
+if [ -z "$REMOTE_PORT" ] && [ -n "$SERVICE_OWNER" ]; then
+  run_service "$SERVICE_OWNER"
+fi
 if [ -z "$REMOTE_PORT" ]; then
   REMOTE_HOST="127.0.0.1"
   REMOTE_PORT="$(pick_port)" || true
@@ -1217,7 +1269,11 @@ REMOTE_HOST_FIELD=""
 if [ "$REMOTE_HOST" = "::1" ]; then
   REMOTE_HOST_FIELD='"remoteHost":"::1",'
 fi
-printf '{"remotePort":%s,%s"serverKind":"%s"}\\n' "$REMOTE_PORT" "$REMOTE_HOST_FIELD" "\${REMOTE_MANAGED:-managed}"
+REMOTE_UPDATE_FIELD=""
+if [ "$SERVICE_UPDATE" = failed ]; then
+  REMOTE_UPDATE_FIELD=',"update":"failed"'
+fi
+printf '{"remotePort":%s,%s"serverKind":"%s"%s}\\n' "$REMOTE_PORT" "$REMOTE_HOST_FIELD" "\${REMOTE_MANAGED:-managed}" "$REMOTE_UPDATE_FIELD"
 exit 0
 }
 `;
@@ -1344,6 +1400,7 @@ export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
     AHRENA_UPDATE_TTL_MS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS),
     AHRENA_UPDATE_TTL_SECONDS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS / 1000),
     AHRENA_ARCHIVE_MODE: isNodeScriptRunner(input) ? "0" : "1",
+    AHRENA_SERVICE_TARGET_VERSION: shellSingleQuote(input?.archiveVersion?.trim() ?? ""),
     AHRENA_NODE_ENV_SCRIPT: buildRemoteNodeEnvScript(input),
     AHRENA_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteT3RunnerScript(input)),
     AHRENA_PICK_PORT_SCRIPT: stripTrailingNewlines(REMOTE_PICK_PORT_SCRIPT),
@@ -1412,6 +1469,7 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
       readonly remotePort: number;
       readonly remoteHost: "127.0.0.1" | "::1";
       readonly remoteServerKind: "external" | "managed" | null;
+      readonly remoteUpdate: DesktopRemoteUpdateFailed | null;
     },
     SshCommandError | SshInvalidTargetError | SshLaunchError,
     ChildProcessSpawner.ChildProcessSpawner | Digest.Digest | FileSystem.FileSystem | Path.Path
@@ -1430,7 +1488,7 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
       // The fixed archive budget must cover migration grace for the lock holder and our launch.
       timeoutMs: isNodeScriptRunner(runner)
         ? REMOTE_LAUNCH_TIMEOUT_MS
-        : REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS + 2 * REMOTE_MIGRATION_GRACE_MS,
+        : REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS + 2 * REMOTE_MIGRATION_GRACE_MS + REMOTE_SERVICE_WAIT_MS,
       ...(input?.authSecret === undefined ? {} : { authSecret: input.authSecret }),
       ...(input?.batchMode === undefined ? {} : { batchMode: input.batchMode }),
       ...(input?.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
@@ -1457,16 +1515,23 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
         stdout: result.stdout,
       });
     }
+    const targetVersion = runner?.archiveVersion?.trim() ?? "";
+    const remoteUpdate =
+      parsed.update === "failed" && targetVersion !== ""
+        ? { status: "update-failed" as const, targetVersion }
+        : null;
     yield* Effect.logInfo("ssh.remoteServer.launch.ready", {
       ...sshTargetLogFields(target),
       remotePort: parsed.remotePort,
       remoteServerKind: parsed.serverKind ?? null,
+      remoteUpdate: remoteUpdate?.status ?? null,
       stateKey,
     });
     return {
       remotePort: parsed.remotePort,
       remoteHost: parsed.remoteHost ?? "127.0.0.1",
       remoteServerKind: parsed.serverKind ?? null,
+      remoteUpdate,
     };
   },
 );
@@ -1691,6 +1756,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   /** Forward through this live ControlMaster instead of signing in again. */
   readonly controlPath: string | null;
   readonly remoteServerKind: "external" | "managed" | null;
+  readonly remoteUpdate: DesktopRemoteUpdateFailed | null;
   readonly scope: Scope.Closeable;
 }): Effect.fn.Return<
   SshTunnelEntry,
@@ -1841,6 +1907,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     target: input.resolvedTarget,
     remotePort: input.remotePort,
     remoteServerKind: input.remoteServerKind,
+    remoteUpdate: input.remoteUpdate,
     localPort: input.localPort,
     httpBaseUrl: input.httpBaseUrl,
     wsBaseUrl: input.wsBaseUrl,
@@ -2221,6 +2288,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
             authOptions,
             controlPath,
             remoteServerKind: remoteLaunch.remoteServerKind,
+            remoteUpdate: remoteLaunch.remoteUpdate,
             scope: entryScope,
           });
         // A fresh login cannot answer a second factor such as Duo, but the user's signed-in
@@ -2487,6 +2555,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
           ...(claim === undefined ? {} : { tunnelClaim: claim }),
           remotePort: entry.remotePort,
           ...(entry.remoteServerKind ? { remoteServerKind: entry.remoteServerKind } : {}),
+          ...(entry.remoteUpdate ? { remoteUpdate: entry.remoteUpdate } : {}),
         };
       }),
     );
