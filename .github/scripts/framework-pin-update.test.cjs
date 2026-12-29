@@ -44,8 +44,8 @@ const runsProjectCode = (block) =>
   );
 
 function git(cwd, ...args) {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8" });
-  assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+  const result = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.error ?? result.stderr}`);
   return result.stdout.trim();
 }
 
@@ -349,6 +349,80 @@ test("#979/AC-3 the publish job runs only when the regeneration moved the pin", 
     step.includes("upload-artifact@"),
   );
   assert.match(upload, /if: steps\.stage\.outputs\.changed == 'true'/);
+});
+
+// A bundle whose staged diff is past Node's default 1 MiB child-process buffer, as the real one is.
+const BIG_BUNDLE = (revision) =>
+  `export const FRAMEWORK_BUNDLE = "${Buffer.alloc(1536 * 1024, revision).toString("base64")}";\n`;
+
+function regenerateBig(code, revision) {
+  regenerate(code, revision);
+  write(code, "apps/server/src/ahrena/frameworkBundle.ts", BIG_BUNDLE(revision));
+}
+
+// A textconv that fails makes `git diff` print part of the patch and then exit 128.
+function failDiffIn(code) {
+  write(code, ".git/info/attributes", "*.ts diff=refuse\n");
+  git(code, "config", "diff.refuse.textconv", "false");
+}
+
+test("#995/AC-1 a staged diff over 1 MiB is written whole and publish applies it and pushes the bump", () => {
+  const fx = fixture();
+  try {
+    regenerateBig(fx.code, NEW);
+    const patch = join(fx.root, "pin.patch");
+    pin().stage({ cwd: fx.code, patch });
+    const expected = spawnSync("git", ["diff", "--cached", "--binary"], {
+      cwd: fx.code,
+      maxBuffer: 64 * 1024 * 1024,
+    }).stdout;
+    assert.ok(expected.length > 1024 * 1024, "the fixture diff is not over 1 MiB");
+    assert.ok(readFileSync(patch).equals(expected), "the patch is not the whole staged diff");
+    const { result } = publishFrom(fx, patch, "");
+    assert.deepEqual(result, { number: "41", created: true });
+    assert.equal(
+      git(fx.origin, "show", `${BRANCH}:apps/server/src/ahrena/frameworkBundle.ts`),
+      BIG_BUNDLE(NEW).trim(),
+    );
+    assert.equal(git(fx.origin, "show", `${BRANCH}:${AGENTS_TS}`), agentsTs(NEW).trim());
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test("#995/AC-2 stage exits non-zero and writes no patch when git diff fails", () => {
+  const fx = fixture();
+  try {
+    regenerate(fx.code, NEW);
+    const patch = join(fx.root, "pin.patch");
+    failDiffIn(fx.code);
+    assert.throws(() => pin().stage({ cwd: fx.code, patch }), /git diff .*exit 128/);
+    assert.equal(existsSync(patch), false);
+    const cli = spawnSync(
+      process.execPath,
+      [join(__dirname, "framework-pin-update.cjs"), "stage", patch],
+      { cwd: fx.code, encoding: "utf8" },
+    );
+    assert.notEqual(cli.status, 0);
+    assert.equal(existsSync(patch), false);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test("#995/AC-2 stage exits non-zero and writes no patch when the diff exceeds what it can read", () => {
+  const fx = fixture();
+  try {
+    regenerateBig(fx.code, NEW);
+    const patch = join(fx.root, "pin.patch");
+    assert.throws(
+      () => pin().stage({ cwd: fx.code, patch, maxBuffer: 64 * 1024 }),
+      /git diff .*ENOBUFS/,
+    );
+    assert.equal(existsSync(patch), false);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
 });
 
 test("the workflow runs on a read-only token, one run at a time, with every job bounded", () => {

@@ -26,15 +26,27 @@ const TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>";
 const allowed = (path) =>
   PIN_FILES.includes(path) || new RegExp(`^${PROMPTS_DIR}/[0-9a-f]{40}/[^/]+$`).test(path);
 
-function run(command, args, { cwd, env, input } = {}) {
-  const result = spawnSync(command, args, { cwd, env, input, encoding: "utf8" });
+// Node's default child-process buffer is 1 MiB and the bundle's diff is larger; past the
+// limit spawnSync stops with ENOBUFS and hands back truncated output.
+const MAX_OUTPUT = 512 * 1024 * 1024;
+
+// The whole stdout of a command that exited 0, or an error: never a partial read.
+function capture(
+  command,
+  args,
+  { cwd, env, input, encoding = "utf8", maxBuffer = MAX_OUTPUT } = {},
+) {
+  const result = spawnSync(command, args, { cwd, env, input, encoding, maxBuffer });
+  const name = `${command} ${args[0]} ${args[1] ?? ""}`.trim();
+  if (result.error) throw new Error(`${name} failed: ${result.error.message}`);
   if (result.status !== 0) {
-    throw new Error(
-      `${command} ${args[0]} ${args[1] ?? ""} failed (exit ${result.status}): ${result.stderr.trim()}`,
-    );
+    const stderr = String(result.stderr ?? "").trim();
+    throw new Error(`${name} failed (exit ${result.status ?? result.signal}): ${stderr}`);
   }
-  return result.stdout.trim();
+  return result.stdout;
 }
+
+const run = (command, args, options) => capture(command, args, options).trim();
 
 function resolveRevision(requested) {
   if (requested === undefined || requested === "") return null;
@@ -58,22 +70,25 @@ const pinIn = (text) => {
   return found[1];
 };
 
-function stage({ cwd, patch }) {
-  const base = run("git", ["rev-parse", "HEAD"], { cwd });
-  const previous = pinIn(run("git", ["show", `HEAD:${AGENTS_TS}`], { cwd }));
+function stage({ cwd, patch, maxBuffer = MAX_OUTPUT }) {
+  const options = { cwd, maxBuffer };
+  const base = run("git", ["rev-parse", "HEAD"], options);
+  const previous = pinIn(run("git", ["show", `HEAD:${AGENTS_TS}`], options));
   const head = pinIn(readFileSync(join(cwd, AGENTS_TS), "utf8"));
   if (head === previous) return { changed: false, previous, head, base };
   // An install can touch other files; only the ones the pin script writes are staged.
-  const changed = spawnSync("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all"], {
-    cwd,
-    encoding: "utf8",
-  })
-    .stdout.split("\0")
+  const changed = capture(
+    "git",
+    ["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+    options,
+  )
+    .split("\0")
     .filter(Boolean)
     .map((entry) => entry.slice(3))
     .filter(allowed);
-  run("git", ["add", "-A", "--", ...changed], { cwd });
-  writeFileSync(patch, spawnSync("git", ["diff", "--cached", "--binary"], { cwd }).stdout);
+  run("git", ["add", "-A", "--", ...changed], options);
+  const diff = capture("git", ["diff", "--cached", "--binary"], { ...options, encoding: "buffer" });
+  writeFileSync(patch, diff);
   return { changed: true, previous, head, base };
 }
 
