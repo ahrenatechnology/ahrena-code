@@ -61,8 +61,28 @@ interface Dispatch {
   readonly registration: VpnHelperRegistration["Service"];
 }
 
+// The actions that talk to the helper's engine. A copy outside /Applications sends none of them:
+// the engine may be the installed app's tunnel.
+const ENGINE_ACTIONS: ReadonlySet<DesktopVpnAction["action"]> = new Set([
+  "connect",
+  "disconnect",
+  "answer",
+]);
+
 // Runs one action. The caller holds the lock and has cleared the previous problem.
 const dispatch = (parts: Dispatch, action: DesktopVpnAction): Effect.Effect<void> => {
+  if (!ENGINE_ACTIONS.has(action.action)) return run(parts, action);
+  return parts.registration.status.pipe(
+    Effect.flatMap((status) => {
+      if (status !== "outside-applications") return run(parts, action);
+      parts.memory.helper = status;
+      parts.memory.problem = "helper-not-approved";
+      return Effect.void;
+    }),
+  );
+};
+
+const run = (parts: Dispatch, action: DesktopVpnAction): Effect.Effect<void> => {
   const { memory, profiles, session, registration } = parts;
   switch (action.action) {
     case "import":
@@ -179,8 +199,8 @@ const make = Effect.gen(function* () {
   });
   const refresh = Effect.gen(function* () {
     if ((yield* gate) === null) {
-      yield* session.refresh;
       memory.helper = yield* registration.status;
+      if (memory.helper !== "outside-applications") yield* session.refresh;
     }
     yield* emit;
     return yield* snapshot;

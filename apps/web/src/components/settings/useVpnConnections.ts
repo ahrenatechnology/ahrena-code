@@ -93,6 +93,7 @@ export function useVpnConnections(
     "invalid-answer": gt`The sign-in answer was not accepted.`,
   };
   const helperMissingTitle = gt`The VPN helper is not installed in this build.`;
+  const outsideApplicationsTitle = gt`Open Ahrena Code from Applications to use the VPN.`;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native VPN actions also originate in the tray; subscribe while this panel is mounted and ignore a cached read overtaken by an event.
   useEffect(() => {
@@ -160,9 +161,13 @@ export function useVpnConnections(
     if (revision.current === initial) accept(value);
     if (value.problem !== null) {
       const title =
-        value.problem === "helper-not-approved" && value.helper === "not-installed"
-          ? helperMissingTitle
-          : problemTitles[value.problem];
+        value.problem !== "helper-not-approved"
+          ? problemTitles[value.problem]
+          : value.helper === "not-installed"
+            ? helperMissingTitle
+            : value.helper === "outside-applications"
+              ? outsideApplicationsTitle
+              : problemTitles[value.problem];
       toastManager.add({ type: "error", title });
     }
     return value;

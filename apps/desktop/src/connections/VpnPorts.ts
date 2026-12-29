@@ -79,7 +79,11 @@ export const federatedUnavailableLayer = Layer.succeed(VpnFederatedSignIn, {
 
 const VPN_HELPER_SERVICE_NAME = "technology.ahrena.code.vpn-helper.plist";
 
-/** Whether macOS has approved the privileged helper, and how the person is asked to. */
+/**
+ * Whether macOS has approved the privileged helper, and how the person is asked to. Only the app
+ * installed in /Applications reads or registers it: a test copy elsewhere must never replace the
+ * helper the installed app relies on, nor connect through it.
+ */
 export class VpnHelperRegistration extends Context.Service<
   VpnHelperRegistration,
   {
@@ -99,9 +103,19 @@ export const helperRegistrationLayer = Layer.effect(
   Effect.gen(function* () {
     const items = yield* ElectronLoginItems.ElectronLoginItems;
     const shell = yield* ElectronShell.ElectronShell;
+    const installed = (
+      read: Effect.Effect<DesktopVpnHelperStatus>,
+    ): Effect.Effect<DesktopVpnHelperStatus> =>
+      Effect.flatMap(items.runsFromApplications, (inside) =>
+        inside ? read : Effect.succeed<DesktopVpnHelperStatus>("outside-applications"),
+      );
     return VpnHelperRegistration.of({
-      status: items.daemonStatus(VPN_HELPER_SERVICE_NAME).pipe(Effect.map(toHelperStatus)),
-      register: items.registerDaemon(VPN_HELPER_SERVICE_NAME).pipe(Effect.map(toHelperStatus)),
+      status: installed(
+        items.daemonStatus(VPN_HELPER_SERVICE_NAME).pipe(Effect.map(toHelperStatus)),
+      ),
+      register: installed(
+        items.registerDaemon(VPN_HELPER_SERVICE_NAME).pipe(Effect.map(toHelperStatus)),
+      ),
       openSettings: shell.openSystemSettings("login-items").pipe(Effect.asVoid),
     });
   }),

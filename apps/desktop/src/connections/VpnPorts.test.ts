@@ -19,13 +19,21 @@ describe("tunnelAddresses", () => {
   });
 });
 
-const registration = (status: ElectronLoginItems.LoginItemStatus) =>
+const registration = (
+  status: ElectronLoginItems.LoginItemStatus,
+  options: { readonly inApplications?: boolean; readonly registered?: string[] } = {},
+) =>
   VpnPorts.helperRegistrationLayer.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(ElectronLoginItems.ElectronLoginItems, {
           daemonStatus: () => Effect.succeed(status),
-          registerDaemon: () => Effect.succeed("enabled" as const),
+          registerDaemon: (serviceName) =>
+            Effect.sync(() => {
+              options.registered?.push(serviceName);
+              return "enabled" as const;
+            }),
+          runsFromApplications: Effect.succeed(options.inApplications ?? true),
         }),
         // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- helper registration only needs the shell to open System Settings; the other shell calls are unused here.
         Layer.succeed(ElectronShell.ElectronShell, {
@@ -53,12 +61,24 @@ describe("VpnHelperRegistration", () => {
     }),
   );
 
-  it.effect("registers and reports the status afterwards", () =>
-    Effect.gen(function* () {
+  it.effect("#1003/AC-2 registers from /Applications and reports the status afterwards", () => {
+    const registered: string[] = [];
+    return Effect.gen(function* () {
       const port = yield* VpnPorts.VpnHelperRegistration;
       assert.equal(yield* port.register, "approved");
-    }).pipe(Effect.provide(registration("not-registered"))),
-  );
+      assert.deepStrictEqual(registered, ["technology.ahrena.code.vpn-helper.plist"]);
+    }).pipe(Effect.provide(registration("not-registered", { registered })));
+  });
+
+  it.effect("#1003/AC-2 never registers the helper from a copy outside /Applications", () => {
+    const registered: string[] = [];
+    return Effect.gen(function* () {
+      const port = yield* VpnPorts.VpnHelperRegistration;
+      assert.equal(yield* port.status, "outside-applications");
+      assert.equal(yield* port.register, "outside-applications");
+      assert.deepStrictEqual(registered, []);
+    }).pipe(Effect.provide(registration("enabled", { inApplications: false, registered })));
+  });
 });
 
 describe("VpnFederatedSignIn", () => {

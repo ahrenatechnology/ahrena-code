@@ -226,6 +226,22 @@ describe("DesktopVpn connection", () => {
     ),
   );
 
+  it.effect("#1003/AC-2 sends nothing to the helper from a copy outside /Applications", () =>
+    scenario({ helperStatus: "outside-applications" }, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn);
+        const connect = yield* vpn.control({ action: "connect", profileId: "atlas" });
+        assert.equal(connect.problem, "helper-not-approved");
+        assert.equal(connect.helper, "outside-applications");
+        yield* vpn.control({ action: "disconnect", profileId: "atlas" });
+        const refreshed = yield* vpn.refresh;
+        assert.equal(refreshed.helper, "outside-applications");
+        assert.deepStrictEqual(h.requests, []);
+      }),
+    ),
+  );
+
   it.effect("keeps one VPN at a time", () =>
     scenario({}, (h) =>
       Effect.gen(function* () {

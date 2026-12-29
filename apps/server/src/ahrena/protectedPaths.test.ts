@@ -23,6 +23,9 @@ describe("namesProtectedPath", () => {
     "~/.config/autostart/a.desktop",
     "~/.config/environment.d/a.conf",
     "~/.local/share/systemd/user/a.service",
+    "/Applications/Ahrena Code.app",
+    "/Applications/Ahrena Code.app/Contents/Resources/app.asar",
+    "~/Applications/Ahrena Code (Beta).app/Contents/MacOS/Ahrena Code",
   ])("protects %j", (path) => {
     expect(namesProtectedPath(path, options)).toBe(true);
   });
@@ -38,6 +41,8 @@ describe("namesProtectedPath", () => {
     "/Users/x/notes/settings.json",
     "~/.config/systemd/user-preset",
     "~/.config/autostart.bak/a",
+    "release/mac-arm64/Ahrena Code.app/Contents/Resources/app.asar",
+    "/Applications/Other.app/Contents/Info.plist",
   ])("leaves %j", (path) => {
     expect(namesProtectedPath(path, options)).toBe(false);
   });

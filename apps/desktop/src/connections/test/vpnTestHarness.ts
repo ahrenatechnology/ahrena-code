@@ -1,5 +1,9 @@
 // A fake privileged helper and the ports around it, so the VPN module runs without macOS.
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentId } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type DesktopVpnHelperStatus,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -29,7 +33,7 @@ export { VALID_PROFILE, idleReport } from "./vpnFakes.ts";
 export interface HarnessOptions {
   readonly enabled?: boolean;
   readonly platform?: NodeJS.Platform;
-  readonly helperStatus?: "approved" | "approval-pending" | "not-installed";
+  readonly helperStatus?: DesktopVpnHelperStatus;
   readonly federated?: Layer.Layer<VpnPorts.VpnFederatedSignIn>;
   readonly storedDocument?: VpnStoredDocument;
   readonly saveFails?: boolean;
@@ -39,7 +43,7 @@ export interface HarnessOptions {
 /** What a test turns to steer the fakes: the helper's report, the dialogs, the tunnel addresses. */
 export interface HarnessControl extends DialogControl, HelperControl {
   addresses: Set<string>;
-  helperStatus: "approved" | "approval-pending" | "not-installed";
+  helperStatus: DesktopVpnHelperStatus;
   settingsOpened: number;
 }
 

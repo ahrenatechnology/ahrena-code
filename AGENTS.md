@@ -45,11 +45,12 @@ Of note: Most Ahrena Code contributions will come from Ahrena Code itself, often
 - **you** = the agent reading this file. **we / us / maintainers** = the Ahrena maintainers. **user** = person driving coding agents in Ahrena Code. **agent** = coding agent running inside Ahrena Code.
 - Domain terms (environment, project, thread, turn, provider, checkpoint, etc.): [00_glossary.md](docs/internals/00_glossary.md).
 
-## The three ways to hurt yourself
+## The four ways to hurt yourself
 
 1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
 2. **Writing to the live install.** `~/.t3/userdata` is the developer's real Ahrena Code database, in use while you work. Do not read or copy live data without explicit task authorization. Never start a server against it, never open it read-write, never clean it up.
 3. **Baking in origins.** Never set `VITE_HTTP_URL` or `VITE_WS_URL` for dev. Dev is single-origin and Vite proxies `/api`, `/ws`, `/oauth`, and `/.well-known`. Setting them bakes localhost into the bundle and silently breaks every remote browser.
+4. **Overwriting the installed app.** `/Applications/Ahrena Code*.app` (and `~/Applications`) is the app the developer is running. Never `cp`, `ditto`, `rsync`, `mv`, `rm` or `codesign` anything inside it, `app.asar` included. Every test or local build stays in its own output folder (this worktree or the scratchpad) and runs from there with its own user data; only the official release and its updater change the installed app. Only the copy in `/Applications` registers the VPN helper and connects the VPN.
 
 ## Hit every surface
 

@@ -306,6 +306,12 @@ describe("useVpnConnections actions", () => {
     await vi.waitFor(() =>
       expect(titles(toast).at(-1)).toBe("Approve the VPN helper in macOS first."),
     );
+
+    reply = vpnState({ problem: "helper-not-approved", helper: "outside-applications" });
+    await act(async () => actionsOf(mounted.hooked).onConnect("empresa-prod"));
+    await vi.waitFor(() =>
+      expect(titles(toast).at(-1)).toBe("Open Ahrena Code from Applications to use the VPN."),
+    );
   });
 
   it("never shows the text of a rejection", async () => {

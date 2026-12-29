@@ -45,6 +45,8 @@ const stateLabel = (profile: DesktopVpnProfileEntry): string => {
 const headerFor = (state: DesktopVpnState): string => {
   const phases = state.profiles.map((profile) => profile.connection.phase);
   if (state.helper === "approval-pending") return m(msg("VPN: approval pending in macOS"));
+  if (state.helper === "outside-applications")
+    return m(msg("VPN: open Ahrena Code from Applications"));
   if (phases.includes("awaiting-browser")) return m(msg("VPN: waiting for browser sign-in"));
   if (phases.includes("reconnecting")) return m(msg("VPN: reconnecting"));
   if (phases.includes("connected")) return m(msg("VPN: connected"));
@@ -119,7 +121,8 @@ function profileItem(
       ? m(msg`${{ profile: profile.name }}: Waiting for sign-in`)
       : `${profile.name}: ${stateLabel(profile)}`;
   const submenu = submenuFor(profile, handlers);
-  return { label, enabled: state.helper !== "approval-pending" && submenu.length > 0, submenu };
+  const usable = state.helper !== "approval-pending" && state.helper !== "outside-applications";
+  return { label, enabled: usable && submenu.length > 0, submenu };
 }
 
 /** The VPN block of the tray menu, then the shortcut to the Connections screen. */

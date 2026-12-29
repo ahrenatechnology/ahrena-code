@@ -170,11 +170,13 @@ export const DesktopVpnProblem = Schema.Literals([
 ]);
 export type DesktopVpnProblem = typeof DesktopVpnProblem.Type;
 
+/** `outside-applications`: this copy does not run from /Applications, so it neither registers the helper nor connects. */
 export const DesktopVpnHelperStatus = Schema.Literals([
   "unknown",
   "approved",
   "approval-pending",
   "not-installed",
+  "outside-applications",
 ]);
 export type DesktopVpnHelperStatus = typeof DesktopVpnHelperStatus.Type;
 

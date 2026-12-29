@@ -342,10 +342,27 @@ function HelperAlert({ actions }: { readonly actions: VpnSectionActions }): Reac
   );
 }
 
+function OutsideApplicationsAlert(): ReactElement {
+  return (
+    <Alert variant="warning">
+      <TriangleAlertIcon />
+      <AlertTitle>
+        <T>Open Ahrena Code from Applications to use the VPN</T>
+      </AlertTitle>
+      <AlertDescription>
+        <T>
+          This copy of Ahrena Code does not run from the Applications folder, so it does not connect
+          and leaves the network helper as it is. Importing profiles still works.
+        </T>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function ProfileRow({
   profile,
   others,
-  helperPending,
+  helper,
   showHelperAlert,
   actions,
   onStartConnect,
@@ -353,7 +370,7 @@ function ProfileRow({
 }: {
   readonly profile: VpnProfileView;
   readonly others: readonly VpnProfileView[];
-  readonly helperPending: boolean;
+  readonly helper: VpnSectionView["helper"];
   readonly showHelperAlert: boolean;
   readonly actions: VpnSectionActions;
   readonly onStartConnect: (profile: VpnProfileView) => void;
@@ -361,11 +378,14 @@ function ProfileRow({
 }): ReactElement {
   const gt = useGT();
   const busyOther = others.find((other) => BUSY_PHASES.includes(other.phase));
-  const connectReason = helperPending
-    ? gt`Approve the network helper in System Settings first.`
-    : busyOther
-      ? gt`Disconnect ${{ name: busyOther.name }} first.`
-      : null;
+  const connectReason =
+    helper === "pending"
+      ? gt`Approve the network helper in System Settings first.`
+      : helper === "outside-applications"
+        ? gt`Open Ahrena Code from Applications to use the VPN.`
+        : busyOther
+          ? gt`Disconnect ${{ name: busyOther.name }} first.`
+          : null;
   const removable = profile.phase === "idle" || profile.phase === "error";
   const detail = ((): string => {
     switch (profile.phase) {
@@ -443,7 +463,13 @@ function ProfileRow({
         </div>
       }
     >
-      {showHelperAlert ? <HelperAlert actions={actions} /> : null}
+      {showHelperAlert ? (
+        helper === "outside-applications" ? (
+          <OutsideApplicationsAlert />
+        ) : (
+          <HelperAlert actions={actions} />
+        )
+      ) : null}
       <ProfileAlert
         profile={profile}
         retryReason={connectReason}
@@ -550,8 +576,8 @@ export function VpnSettingsSection({
               key={profile.id}
               profile={profile}
               others={view.profiles.filter((other) => other !== profile)}
-              helperPending={view.helper === "pending"}
-              showHelperAlert={view.helper === "pending" && index === 0}
+              helper={view.helper}
+              showHelperAlert={view.helper !== "approved" && index === 0}
               actions={actions}
               onStartConnect={startConnect}
               onAskRemove={setRemoving}

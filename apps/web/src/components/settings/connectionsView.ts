@@ -77,8 +77,11 @@ export interface VpnEnvironmentLinkView {
 
 export interface VpnSectionView {
   readonly platform: "supported" | "unsupported";
-  /** `pending` only while macOS has not approved the helper; any other status leaves Connect enabled. */
-  readonly helper: "approved" | "pending";
+  /**
+   * `pending` while macOS has not approved the helper; `outside-applications` when this copy does not
+   * run from /Applications and so never connects. Any other status leaves Connect enabled.
+   */
+  readonly helper: "approved" | "pending" | "outside-applications";
   readonly profiles: readonly VpnProfileView[];
   readonly environments: readonly VpnEnvironmentLinkView[];
   /** The file picker the desktop opened is waiting for the person. */

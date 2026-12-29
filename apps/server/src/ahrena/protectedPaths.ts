@@ -15,6 +15,10 @@ export const expandHome = (word: string, home: string = NodeOS.homedir()): strin
 
 const ANYWHERE = new Set([".git", ".ssh", "launchagents", "launchdaemons"]);
 
+// The installed Ahrena Code app, in /Applications or ~/Applications, and everything inside it: a copy
+// over it replaces the app the person is running. Test builds run from their own output folder.
+const INSTALLED_APP = /^ahrena code[^/]*\.app$/;
+
 const HOME_FILES = new Set(
   (
     ".zshrc .zshenv .zprofile .zlogin .zlogout .bashrc .bash_profile .bash_login .bash_logout " +
@@ -52,6 +56,7 @@ function isProtected(
   return (
     claude ||
     names.some((name) => ANYWHERE.has(name)) ||
+    names.some((name, index) => names[index - 1] === "applications" && INSTALLED_APP.test(name)) ||
     names.at(-1) === ".mcp.json" ||
     homes.some((home) => {
       const relative = NodePath.relative(home.toLowerCase(), lower);
