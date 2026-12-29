@@ -1,4 +1,4 @@
-// Opt in with T3CODE_STARTUP_PROFILE_DIR=/absolute/path NODE_OPTIONS="--no-node-snapshot --import=/absolute/path/to/this/file".
+// Opt in with AHRENA_CODE_STARTUP_PROFILE_DIR=/absolute/path NODE_OPTIONS="--no-node-snapshot --import=/absolute/path/to/this/file".
 import * as NodeFS from "node:fs";
 import * as NodeInspector from "node:inspector";
 import * as NodeChildProcess from "node:child_process";
@@ -147,7 +147,7 @@ if (isLauncher) {
       stdio: "inherit",
       env: {
         ...process.env,
-        T3CODE_STARTUP_PROFILE_DIR: output,
+        AHRENA_CODE_STARTUP_PROFILE_DIR: output,
         // Node 26's snapshotted loader cannot accept the debugger breakpoint used by this profiler.
         NODE_OPTIONS:
           `${process.env.NODE_OPTIONS ?? ""} --no-node-snapshot --import=${import.meta.url}`.trim(),

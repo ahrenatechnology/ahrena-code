@@ -50,11 +50,11 @@
   "a7cd80781293a798": "Ahrena Code använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",
   "e75e1b7dc0ea739a": "Faller tillbaka på Windows-backend så att Ahrena Code kan öppnas. Aktivera WSL-backend igen i Inställningar > Delning och åtkomst när WSL-distributionen är åtgärdad.",
-  "a2c19cf35075639e": "En annan Ahrena Code-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `ahrena update`. Om den äldre startaren inte kan uppdatera kör du `ahrena service uninstall` och installerar eventuellt om med `ahrena service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens Ahrena Code-hemkatalog till varje kommando. Öppna sedan Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs.",
+  "a2c19cf35075639e": "En annan Ahrena Code-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `ahrena update`. Om den äldre startaren inte kan uppdatera kör du `ahrena service uninstall` och installerar eventuellt om med `ahrena service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens Ahrena Code-hemkatalog till varje kommando. Öppna sedan Ahrena Code igen. Du kan också ange en separat AHRENA_CODE_HOME och parkoppla med servern som körs.",
   "e7f3c3c8a1367eae": [
     "En annan Ahrena Code-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `ahrena update`. Om den äldre startaren inte kan uppdatera kör du `ahrena service uninstall` och installerar eventuellt om med `ahrena service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `",
     ["flag"],
-    "` till varje kommando. Öppna sedan Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+    "` till varje kommando. Öppna sedan Ahrena Code igen. Du kan också ange en separat AHRENA_CODE_HOME och parkoppla med servern som körs."
   ],
   "82fff8fd0b719aac": [
     "Ahrena Codes bakgrundstjänst använder den här Ahrena Code-hemkatalogen (PID ",
@@ -65,7 +65,7 @@
     ["version"],
     "). Stoppa den med `",
     ["command"],
-    "` och öppna Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+    "` och öppna Ahrena Code igen. Du kan också ange en separat AHRENA_CODE_HOME och parkoppla med servern som körs."
   ],
   "1668f8b698459e79": [
     "Ahrena Codes bakgrundstjänst använder den här Ahrena Code-hemkatalogen (PID ",
@@ -74,7 +74,7 @@
     ["port"],
     "). Stoppa den med `",
     ["command"],
-    "` och öppna Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+    "` och öppna Ahrena Code igen. Du kan också ange en separat AHRENA_CODE_HOME och parkoppla med servern som körs."
   ],
   "d0fbc4e64a597ec2": [
     "En annan Ahrena Code-server (till exempel `ahrena serve` eller en som startats över SSH) använder den här Ahrena Code-hemkatalogen (PID ",
@@ -83,14 +83,14 @@
     ["port"],
     ", version ",
     ["version"],
-    "). Om en Ahrena Code-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+    "). Om en Ahrena Code-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Ahrena Code igen. Du kan också ange en separat AHRENA_CODE_HOME och parkoppla med servern som körs."
   ],
   "835f4f55c3c2bc56": [
     "En annan Ahrena Code-server (till exempel `ahrena serve` eller en som startats över SSH) använder den här Ahrena Code-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Om en Ahrena Code-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+    "). Om en Ahrena Code-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Ahrena Code igen. Du kan också ange en separat AHRENA_CODE_HOME och parkoppla med servern som körs."
   ],
   "5fc39e81d8249875": "Environments",
   "e3c934558953f8ae": "Sharing & access",

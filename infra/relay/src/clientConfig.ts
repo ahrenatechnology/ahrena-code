@@ -10,7 +10,6 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 export interface RelayClientConfig {
   readonly url: string | undefined;
@@ -35,13 +34,13 @@ export class RelayUrlUnavailableError extends Schema.TaggedError<RelayUrlUnavail
 
 const relayClientConfigEnv = (config: RelayClientConfig & { readonly url: string }) =>
   ({
-    T3CODE_RELAY_URL: config.url,
-    T3CODE_MOBILE_OTLP_TRACES_URL: config.mobileTracingUrl,
-    T3CODE_MOBILE_OTLP_TRACES_DATASET: config.mobileTracingDataset,
-    T3CODE_MOBILE_OTLP_TRACES_TOKEN: Redacted.value(config.mobileTracingToken),
-    T3CODE_RELAY_CLIENT_OTLP_TRACES_URL: config.clientTracingUrl,
-    T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: config.clientTracingDataset,
-    T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN: Redacted.value(config.clientTracingToken),
+    AHRENA_CODE_RELAY_URL: config.url,
+    AHRENA_CODE_MOBILE_OTLP_TRACES_URL: config.mobileTracingUrl,
+    AHRENA_CODE_MOBILE_OTLP_TRACES_DATASET: config.mobileTracingDataset,
+    AHRENA_CODE_MOBILE_OTLP_TRACES_TOKEN: Redacted.value(config.mobileTracingToken),
+    AHRENA_CODE_RELAY_CLIENT_OTLP_TRACES_URL: config.clientTracingUrl,
+    AHRENA_CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: config.clientTracingDataset,
+    AHRENA_CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN: Redacted.value(config.clientTracingToken),
   }) as const;
 
 export class EnvValueNotSingleLineError extends Schema.TaggedError<EnvValueNotSingleLineError>()(
@@ -102,10 +101,9 @@ export const PublishClientConfig = Alchemy.Action(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const override = yield* withLegacyBrandConfig(
-      Config.String("AHRENA_CODE_RELAY_CLIENT_CONFIG_ENV"),
-      () => Config.String("T3CODE_RELAY_CLIENT_CONFIG_ENV"),
-    ).pipe(Config.option);
+    const override = yield* Config.String("AHRENA_CODE_RELAY_CLIENT_CONFIG_ENV").pipe(
+      Config.option,
+    );
     const repoRootEnv = path.fromFileUrl(new URL("../../../.env", import.meta.url));
     const target = Option.isSome(override) ? override.value : yield* repoRootEnv;
     return Effect.fn(function* (input: RelayClientConfig) {

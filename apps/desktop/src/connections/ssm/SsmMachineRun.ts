@@ -31,7 +31,7 @@ export type MachineRunOutcome =
 
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 const LATE_OUTPUT = "1 second";
-const APP_VARIABLES = ["T3CODE_", "AHRENA_CODE_", "ELECTRON_"] as const;
+const APP_VARIABLES = ["AHRENA_CODE_", "ELECTRON_"] as const;
 
 /** The app's environment minus its own variables: a machine command is the person's, not the app's. */
 export const machineEnvironment = (

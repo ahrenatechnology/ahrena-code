@@ -31,7 +31,7 @@ New services bind to localhost only. Run `ahrena up --lan` (sets `AHRENA_CODE_LA
 Add `KEY=VALUE` entries to `service.env` in your Ahrena home directory (`~/.ahrena-code/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.
 
 ```dotenv
-AHRENA_CODE_PORT=3773
+AHRENA_CODE_PORT=3780
 AHRENA_CODE_HOST=127.0.0.1
 ```
 

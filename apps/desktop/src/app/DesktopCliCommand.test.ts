@@ -397,7 +397,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
           yield* fs.makeDirectory(path.join(runtimes, id), { recursive: true });
           yield* fs.writeFileString(
             path.join(runtimes, id, "t3"),
-            `#!/bin/sh\necho "$0 $* via $T3CODE_CLI_PATH"\n`,
+            `#!/bin/sh\necho "$0 $* via $AHRENA_CODE_CLI_PATH"\n`,
             { mode: 0o755 },
           );
           yield* fs.remove(path.join(runtimes, "current")).pipe(Effect.ignore);

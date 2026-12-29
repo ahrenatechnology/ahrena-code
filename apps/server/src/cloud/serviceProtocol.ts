@@ -82,8 +82,16 @@ export const disabledServiceTask = (taskXml: string): string =>
 
 export function serviceUnitEnvironmentValueOf(
   contents: string,
-  name: "T3CODE_HOME" | "T3CODE_INSTALL_BIN_DIR",
+  name: "AHRENA_CODE_HOME" | "AHRENA_CODE_INSTALL_BIN_DIR",
 ): string | undefined {
+  // A unit an older Ahrena wrote names T3 Code's variables; reading them is how it is adopted.
+  return (
+    serviceUnitVariableOf(contents, name) ??
+    serviceUnitVariableOf(contents, name.replace(/^AHRENA_CODE_/, "T3CODE_"))
+  );
+}
+
+function serviceUnitVariableOf(contents: string, name: string): string | undefined {
   const systemd = new RegExp(`^Environment=${name}=(.*)$`, "m").exec(contents)?.[1];
   if (systemd !== undefined) return unquoteSystemdValue(systemd.trim());
   const plist = new RegExp(`<key>${name}</key>\\s*<string>([^<]*)</string>`).exec(contents)?.[1];
@@ -91,7 +99,7 @@ export function serviceUnitEnvironmentValueOf(
 }
 
 export function serviceUnitBaseDirOf(contents: string): string | undefined {
-  const unix = serviceUnitEnvironmentValueOf(contents, "T3CODE_HOME");
+  const unix = serviceUnitEnvironmentValueOf(contents, "AHRENA_CODE_HOME");
   if (unix !== undefined) return unix;
   const task = /<Arguments>[^<]* "--base-dir" "([^"]*)"/.exec(contents)?.[1];
   return task === undefined ? undefined : unquoteWindowsArgument(task);

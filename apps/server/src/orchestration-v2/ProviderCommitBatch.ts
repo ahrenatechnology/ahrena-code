@@ -11,7 +11,6 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import { withoutParentSpan } from "../serverActivation.ts";
-import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 import { estimateSerializedBytes } from "./LiveStreamBudget.ts";
 
 const MAX_EVENTS = 64;
@@ -23,10 +22,10 @@ const STARVATION_MILLIS = 30_000;
 // Bounds snapshots held across stream queues; a full backlog makes streams wait to read more.
 const MAX_QUEUED = 4 * MAX_EVENTS;
 
-export const enabled = withLegacyBrandConfig(
-  Config.Boolean("AHRENA_CODE_PROVIDER_COMMIT_BATCHING"),
-  () => Config.Boolean("T3CODE_PROVIDER_COMMIT_BATCHING"),
-).pipe(Config.withDefault(true), Effect.orDie);
+export const enabled = Config.Boolean("AHRENA_CODE_PROVIDER_COMMIT_BATCHING").pipe(
+  Config.withDefault(true),
+  Effect.orDie,
+);
 
 type Snapshot =
   | {

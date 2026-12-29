@@ -146,7 +146,6 @@ import {
   SecretExpect,
   secretDiagnostics,
 } from "./secret-grading.ts";
-import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 /** Agent models by id, with the display name a harness gives them. */
 const MODELS = {
   "claude-haiku-5-5": "Haiku 5.5",
@@ -3317,10 +3316,9 @@ const postModel = Effect.fn("evaluateMcpToolUse.postModel")(function* (
       times: 8,
     }),
   );
-  const anthropicUrl = yield* withLegacyBrandConfig(
-    Config.String("AHRENA_CODE_EVAL_ANTHROPIC_URL"),
-    () => Config.String("T3CODE_EVAL_ANTHROPIC_URL"),
-  ).pipe(Config.withDefault("https://api.anthropic.com/v1"));
+  const anthropicUrl = yield* Config.String("AHRENA_CODE_EVAL_ANTHROPIC_URL").pipe(
+    Config.withDefault("https://api.anthropic.com/v1"),
+  );
   const response = yield* HttpClientRequest.post(
     `${(proxy?.url ?? anthropicUrl).replace(/\/+$/, "")}/${responses ? "responses" : "messages"}`,
   ).pipe(

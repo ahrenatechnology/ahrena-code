@@ -395,7 +395,7 @@ async function pathExists(target: string): Promise<boolean> {
 
 const MANAGED_SERVICE_ENV_NAMES = new Set([
   "PATH",
-  "T3CODE_HOME",
+  "AHRENA_CODE_HOME",
   "T3_BOOT_SERVICE_UNIT",
   SERVICE_LAUNCHER_CONTEXT_ENV,
 ]);
@@ -2370,7 +2370,7 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
   const configuredBaseDir =
     options.baseDir ?? brandEnvironmentValue(process.env, "AHRENA_CODE_HOME");
   if (configuredBaseDir === undefined || configuredBaseDir.trim() === "") {
-    throw new Error("T3CODE_HOME is required by the Ahrena Code service launcher.");
+    throw new Error("AHRENA_CODE_HOME is required by the Ahrena Code service launcher.");
   }
   const output =
     options.logFile === undefined ? undefined : NodeFS.openSync(options.logFile, "a", 0o600);
@@ -2392,7 +2392,7 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
     });
     // What the service manager started the launcher with. It locates the unit; service.env
     // changes only what the server gets.
-    const managerEnvironment = { ...unitEnvironment, T3CODE_HOME: baseDir };
+    const managerEnvironment = { ...unitEnvironment, AHRENA_CODE_HOME: baseDir };
     const environment = await readServiceEnvironment(baseDir, managerEnvironment);
     const statePath = NodePath.join(baseDir, "runtime", SERVICE_STATE_FILE);
     const serviceUnit = await serviceUnitFromEnvironment(managerEnvironment);

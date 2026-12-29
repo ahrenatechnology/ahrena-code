@@ -337,7 +337,7 @@ jobs:
     env:
       RELEASE_VERSION: ${{ inputs.version }}
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-      T3CODE_DESKTOP_UPDATE_REPOSITORY: ahrenatechnology/ahrena-code
+      AHRENA_CODE_DESKTOP_UPDATE_REPOSITORY: ahrenatechnology/ahrena-code
       AHRENA_CODE_TELEMETRY_KEY: ${{ vars.AHRENA_ANALYTICS_PROJECT_TOKEN }}
       AHRENA_CODE_TELEMETRY_HOST: https://us.i.posthog.com
     steps:
@@ -394,8 +394,8 @@ jobs:
           echo "APPLE_API_KEY=$key_path" >> "$GITHUB_ENV"
           profile_path="$RUNNER_TEMP/ahrena.provisionprofile"
           printf '%s' "$MACOS_PROVISIONING_PROFILE" | base64 -D > "$profile_path"
-          echo "T3CODE_MACOS_PROVISIONING_PROFILE=$profile_path" >> "$GITHUB_ENV"
-          echo "T3CODE_APPLE_TEAM_ID=$APPLE_TEAM_ID" >> "$GITHUB_ENV"
+          echo "AHRENA_CODE_MACOS_PROVISIONING_PROFILE=$profile_path" >> "$GITHUB_ENV"
+          echo "AHRENA_CODE_APPLE_TEAM_ID=$APPLE_TEAM_ID" >> "$GITHUB_ENV"
       - name: Select Xcode for Apple Speech
         shell: bash
         run: |
@@ -570,7 +570,7 @@ jobs:
         shell: bash
     env:
       RELEASE_VERSION: ${{ inputs.version }}
-      T3CODE_DESKTOP_UPDATE_REPOSITORY: ahrenatechnology/ahrena-code
+      AHRENA_CODE_DESKTOP_UPDATE_REPOSITORY: ahrenatechnology/ahrena-code
       AHRENA_CODE_TELEMETRY_KEY: ${{ vars.AHRENA_ANALYTICS_PROJECT_TOKEN }}
       AHRENA_CODE_TELEMETRY_HOST: https://us.i.posthog.com
     steps:

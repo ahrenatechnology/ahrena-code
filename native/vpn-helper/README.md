@@ -138,7 +138,7 @@ another. The helper therefore runs a copy in a directory only root can write:
 ### Build-time team id
 
 `build.rs` reads `AHRENA_VPN_HELPER_TEAM_ID`, falling back to
-`T3CODE_APPLE_TEAM_ID` (the variable the desktop packaging already uses). A team
+`AHRENA_CODE_APPLE_TEAM_ID` (the variable the desktop packaging already uses). A team
 id is public and is not a secret. Without one the helper builds but refuses to
 start, since it would have nobody to accept.
 

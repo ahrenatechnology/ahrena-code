@@ -50,7 +50,7 @@ const LOGIN_SHELL_ENV_NAMES = [
   "__MISE_DIFF",
   "FNM_MULTISHELL_PATH",
   "JAVA_HOME",
-  "T3CODE_FEATURE_FLAGS",
+  "AHRENA_CODE_FEATURE_FLAGS",
 ] as const;
 const LOGIN_SHELL_TIMEOUT = Duration.seconds(5);
 const SLOW_LOGIN_SHELL_TIMEOUT_MS = 20_000;
@@ -118,7 +118,10 @@ function applyLoginShellEnvironment(
     brandEnvironmentValue(env, "AHRENA_CODE_FEATURE_FLAGS") === undefined &&
     brandEnvironmentValue(shellEnvironment, "AHRENA_CODE_FEATURE_FLAGS")
   ) {
-    env.T3CODE_FEATURE_FLAGS = brandEnvironmentValue(shellEnvironment, "AHRENA_CODE_FEATURE_FLAGS");
+    env.AHRENA_CODE_FEATURE_FLAGS = brandEnvironmentValue(
+      shellEnvironment,
+      "AHRENA_CODE_FEATURE_FLAGS",
+    );
   }
 }
 

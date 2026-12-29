@@ -44,7 +44,9 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 
 const projectRoot = brandEnvironmentValue(process.env, "AHRENA_CODE_PROJECT_ROOT");
 if (!projectRoot) {
-  throw new Error("T3CODE_PROJECT_ROOT is not set. Run this through the t3.json setup action.");
+  throw new Error(
+    "AHRENA_CODE_PROJECT_ROOT is not set. Run this through the t3.json setup action.",
+  );
 }
 
 // Use the shell for Windows vp shims. Unattended installs need pnpm's confirmation

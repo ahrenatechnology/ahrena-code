@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 describe("loadRepoEnv", () => {
-  it("prefers canonical public config and emits aliases for existing build consumers", () => {
+  it("#1053/AC-1 reads only AHRENA_CODE_ public config", () => {
     const repoRoot = makeTemporaryDirectory();
     expect(
       loadRepoEnv({
@@ -27,45 +27,43 @@ describe("loadRepoEnv", () => {
       }),
     ).toMatchObject({
       AHRENA_CODE_RELAY_URL: "https://canonical.example.test",
-      T3CODE_RELAY_URL: "https://canonical.example.test",
       VITE_AHRENA_CODE_RELAY_URL: "https://canonical.example.test",
-      VITE_T3CODE_RELAY_URL: "https://canonical.example.test",
     });
   });
   it("applies process, root local, and root precedence in that order", () => {
     const repoRoot = makeTemporaryDirectory();
     NodeFS.writeFileSync(
       NodePath.join(repoRoot, ".env"),
-      "T3CODE_CLERK_PUBLISHABLE_KEY=pk_root\nT3CODE_CLERK_JWT_TEMPLATE=template_root\nT3CODE_CLERK_CLI_OAUTH_CLIENT_ID=oauth_root\nT3CODE_RELAY_URL=https://root.example.test\n",
+      "AHRENA_CODE_CLERK_PUBLISHABLE_KEY=pk_root\nAHRENA_CODE_CLERK_JWT_TEMPLATE=template_root\nAHRENA_CODE_CLERK_CLI_OAUTH_CLIENT_ID=oauth_root\nAHRENA_CODE_RELAY_URL=https://root.example.test\n",
     );
     NodeFS.writeFileSync(
       NodePath.join(repoRoot, ".env.local"),
-      "T3CODE_CLERK_PUBLISHABLE_KEY=pk_local\nT3CODE_CLERK_JWT_TEMPLATE=template_local\nT3CODE_CLERK_CLI_OAUTH_CLIENT_ID=oauth_local\nT3CODE_RELAY_URL=https://local.example.test\n",
+      "AHRENA_CODE_CLERK_PUBLISHABLE_KEY=pk_local\nAHRENA_CODE_CLERK_JWT_TEMPLATE=template_local\nAHRENA_CODE_CLERK_CLI_OAUTH_CLIENT_ID=oauth_local\nAHRENA_CODE_RELAY_URL=https://local.example.test\n",
     );
 
-    expect(loadRepoEnv({ baseEnv: {}, repoRoot }).T3CODE_RELAY_URL).toBe(
+    expect(loadRepoEnv({ baseEnv: {}, repoRoot }).AHRENA_CODE_RELAY_URL).toBe(
       "https://local.example.test",
     );
     expect(
       loadRepoEnv({
         baseEnv: {
-          T3CODE_CLERK_PUBLISHABLE_KEY: "pk_ci",
-          T3CODE_CLERK_JWT_TEMPLATE: "template_ci",
-          T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_ci",
-          T3CODE_RELAY_URL: "https://ci.example.test",
+          AHRENA_CODE_CLERK_PUBLISHABLE_KEY: "pk_ci",
+          AHRENA_CODE_CLERK_JWT_TEMPLATE: "template_ci",
+          AHRENA_CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_ci",
+          AHRENA_CODE_RELAY_URL: "https://ci.example.test",
         },
         repoRoot,
       }),
     ).toMatchObject({
-      T3CODE_CLERK_PUBLISHABLE_KEY: "pk_ci",
-      T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_ci",
+      AHRENA_CODE_CLERK_PUBLISHABLE_KEY: "pk_ci",
+      AHRENA_CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_ci",
       VITE_CLERK_PUBLISHABLE_KEY: "pk_ci",
       EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_ci",
-      T3CODE_CLERK_JWT_TEMPLATE: "template_ci",
+      AHRENA_CODE_CLERK_JWT_TEMPLATE: "template_ci",
       VITE_CLERK_JWT_TEMPLATE: "template_ci",
       EXPO_PUBLIC_CLERK_JWT_TEMPLATE: "template_ci",
-      T3CODE_RELAY_URL: "https://ci.example.test",
-      VITE_T3CODE_RELAY_URL: "https://ci.example.test",
+      AHRENA_CODE_RELAY_URL: "https://ci.example.test",
+      VITE_AHRENA_CODE_RELAY_URL: "https://ci.example.test",
     });
   });
 });

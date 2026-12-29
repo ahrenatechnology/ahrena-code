@@ -34,7 +34,6 @@ import {
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { baseDirFlag } from "./config.ts";
-import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 import { resolveHostCliHint } from "./invocation.ts";
 
 const SparseSettings = Schema.Record(Schema.String, Schema.Unknown);
@@ -186,9 +185,7 @@ export class ThemeTargetMissingError extends Schema.TaggedError<ThemeTargetMissi
   }
 }
 
-const envT3Home = withLegacyBrandConfig(Config.String("AHRENA_CODE_HOME"), () =>
-  Config.String("T3CODE_HOME"),
-).pipe(Config.option);
+const envT3Home = Config.String("AHRENA_CODE_HOME").pipe(Config.option);
 const DEV_STATE_PLACEHOLDER_URL = new URL("http://localhost");
 
 const hasLiveServer = (statePath: string) =>

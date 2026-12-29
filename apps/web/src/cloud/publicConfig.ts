@@ -10,7 +10,7 @@ import { isHostedStaticApp } from "../hostedPairing";
 export class CloudPublicConfigMissingError extends Schema.TaggedError<CloudPublicConfigMissingError>()(
   "CloudPublicConfigMissingError",
   {
-    key: Schema.Literal("T3CODE_CLERK_JWT_TEMPLATE"),
+    key: Schema.Literal("AHRENA_CODE_CLERK_JWT_TEMPLATE"),
   },
 ) {
   override get message(): string {
@@ -47,7 +47,7 @@ function resolveConnectConfig() {
   const clerkJwtTemplate = trimNonEmpty(import.meta.env.VITE_CLERK_JWT_TEMPLATE);
   const relayUrl = trimNonEmpty(
     (import.meta.env.VITE_AHRENA_CODE_RELAY_URL as string | undefined) ??
-      (import.meta.env.VITE_T3CODE_RELAY_URL as string | undefined),
+      (import.meta.env.VITE_AHRENA_CODE_RELAY_URL as string | undefined),
   );
 
   // Keep each deployment's Clerk identity and relay together, even with a partial override.
@@ -141,7 +141,7 @@ export function hasCloudPublicConfig(config = resolveCloudPublicConfig()): boole
 export function resolveRelayClerkTokenOptions() {
   const { clerkJwtTemplate } = resolveCloudPublicConfig();
   if (!clerkJwtTemplate) {
-    throw new CloudPublicConfigMissingError({ key: "T3CODE_CLERK_JWT_TEMPLATE" });
+    throw new CloudPublicConfigMissingError({ key: "AHRENA_CODE_CLERK_JWT_TEMPLATE" });
   }
   return relayClerkTokenOptions(clerkJwtTemplate);
 }

@@ -1,6 +1,6 @@
 //! Reads the Apple Developer Team ID the helper trusts, at build time.
 //!
-//! `AHRENA_VPN_HELPER_TEAM_ID` wins; `T3CODE_APPLE_TEAM_ID`, which the desktop
+//! `AHRENA_VPN_HELPER_TEAM_ID` wins; `AHRENA_CODE_APPLE_TEAM_ID`, which the desktop
 //! packaging already uses, is the fallback. A team id is public (it is in every
 //! signed app's certificate), so it is not a secret. Left empty, the helper
 //! builds but refuses to start. With a team id, the cdhash pins are required.
@@ -9,7 +9,7 @@
 mod release_check;
 
 fn main() {
-    let names = ["AHRENA_VPN_HELPER_TEAM_ID", "T3CODE_APPLE_TEAM_ID"];
+    let names = ["AHRENA_VPN_HELPER_TEAM_ID", "AHRENA_CODE_APPLE_TEAM_ID"];
     for name in names {
         println!("cargo:rerun-if-env-changed={name}");
     }

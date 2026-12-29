@@ -2287,7 +2287,7 @@ export const openCodexAppServerClient: (
   );
   yield* trackAgentProcess(agentScope, scope, handle.pid, "codex");
   if (unit !== undefined) yield* agentScope.hold(unit, handle.pid);
-  // Its shells carry each thread's T3CODE_THREAD_ID, so port discovery reads listeners' threads.
+  // Its shells carry each thread's AHRENA_CODE_THREAD_ID, so port discovery reads listeners' threads.
   yield* Effect.acquireRelease(Effect.sync(portDiscovery.trackAgent), (release) =>
     Effect.sync(release),
   );
@@ -2328,7 +2328,7 @@ export const openCodexAppServerClient: (
     windowsShellThreads: Effect.gen(function* () {
       const binding = yield* WindowsProcessEnvironment.NativeBinding;
       if (binding === null) return [];
-      // MCP servers also inherit T3CODE_THREAD_ID. Codex stamps CODEX_THREAD_ID on its shells.
+      // MCP servers also inherit AHRENA_CODE_THREAD_ID. Codex stamps CODEX_THREAD_ID on its shells.
       const processes = WindowsProcessEnvironment.readNativeWindowsProcessEnvironments(
         binding,
         jobPids(unit),

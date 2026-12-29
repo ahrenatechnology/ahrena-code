@@ -1,4 +1,3 @@
-import { withBrandEnvironmentAliases } from "@t3tools/shared/brandEnvironment";
 import * as Brand from "effect/Brand";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -94,7 +93,7 @@ export interface BackendReadinessProbe {
 export interface DesktopBackendStartConfig extends BackendProcessContext {
   readonly args: ReadonlyArray<string>;
   readonly env: Record<string, string | undefined>;
-  /** False passes env verbatim, preventing the Windows T3CODE_HOME from leaking into WSL. */
+  /** False passes env verbatim, preventing the Windows AHRENA_CODE_HOME from leaking into WSL. */
   readonly extendEnv: boolean;
   readonly bootstrap: DesktopBackendBootstrapValue;
   readonly bootstrapDelivery: DesktopBackendBootstrapDelivery;
@@ -522,7 +521,7 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
   }
   const command = ChildProcess.make(options.executablePath, options.args, {
     cwd: options.cwd,
-    env: withBrandEnvironmentAliases(options.env),
+    env: options.env,
     extendEnv: options.extendEnv,
     stdin: options.bootstrapDelivery === "stdin" ? bootstrapStream : "ignore",
     stdout: options.captureOutput ? "pipe" : "inherit",

@@ -17,7 +17,7 @@ const CARGO = `#!/bin/bash
 bin=""
 prev=""
 for arg in "$@"; do [[ "$prev" == "--bin" ]] && bin="$arg"; prev="$arg"; done
-printf '%s|%s|%s|%s|%s\\n' "$*" "\${AHRENA_VPN_HELPER_TEAM_ID-unset}" "\${T3CODE_APPLE_TEAM_ID-unset}" "\${AHRENA_VPN_ENGINE_CDHASH-unset}" "\${AHRENA_VPN_CLIENT_CDHASH-unset}" >> "$STUB_LOG"
+printf '%s|%s|%s|%s|%s\\n' "$*" "\${AHRENA_VPN_HELPER_TEAM_ID-unset}" "\${AHRENA_CODE_APPLE_TEAM_ID-unset}" "\${AHRENA_VPN_ENGINE_CDHASH-unset}" "\${AHRENA_VPN_CLIENT_CDHASH-unset}" >> "$STUB_LOG"
 if [[ "$1" == "build" ]]; then
   mkdir -p "$CARGO_TARGET_DIR/release"
   printf 'binary %s' "$bin" > "$CARGO_TARGET_DIR/release/$bin"
@@ -85,7 +85,7 @@ const SIGN = [...ARCH, "--sign-identity", "IDENTITY", "--keychain", "KEYCHAIN"];
 const PINS = {
   AHRENA_VPN_ENGINE_CDHASH: "engine-cdhash-for-test",
   AHRENA_VPN_CLIENT_CDHASH: "client-cdhash-for-test",
-  T3CODE_APPLE_TEAM_ID: "TEAM1234",
+  AHRENA_CODE_APPLE_TEAM_ID: "TEAM1234",
 };
 const sha256 = (path: string) =>
   NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(path)).digest("hex");
@@ -135,7 +135,7 @@ describe("native/vpn-helper/build-release.sh build modes", () => {
   for (const [name, pins] of [
     ["engine cdhash", { ...PINS, AHRENA_VPN_ENGINE_CDHASH: "  " }],
     ["client cdhash", { ...PINS, AHRENA_VPN_CLIENT_CDHASH: "" }],
-    ["team id", { ...PINS, T3CODE_APPLE_TEAM_ID: " " }],
+    ["team id", { ...PINS, AHRENA_CODE_APPLE_TEAM_ID: " " }],
   ] as const) {
     it.skipIf(!onMac)(`refuses to build the helper with a blank ${name}`, () => {
       const { run, calls } = setup();

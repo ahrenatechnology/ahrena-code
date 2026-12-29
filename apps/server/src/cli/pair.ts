@@ -49,7 +49,6 @@ import {
 import { authScopesFlag } from "./authScopes.ts";
 import { baseDirFlag, DurationFromString } from "./config.ts";
 import { hostShellWord, resolveHostCliCommand, resolveHostCliHint } from "./invocation.ts";
-import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 const WELL_KNOWN_ENVIRONMENT_PATH = "/.well-known/t3/environment";
 const PAIR_PROBE_TIMEOUT = Duration.millis(2_500);
@@ -288,9 +287,7 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
       bases.push(worktreeHome);
       inLinkedWorktree = true;
     } else {
-      const envHome = yield* withLegacyBrandConfig(Config.String("AHRENA_CODE_HOME"), () =>
-        Config.String("T3CODE_HOME"),
-      ).pipe(Config.option);
+      const envHome = yield* Config.String("AHRENA_CODE_HOME").pipe(Config.option);
       bases.push(yield* resolveBaseDir(Option.getOrUndefined(envHome)));
     }
   }

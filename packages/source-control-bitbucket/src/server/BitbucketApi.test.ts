@@ -143,9 +143,9 @@ function makeLayer(input: {
       ConfigProvider.layer(
         ConfigProvider.fromEnv({
           env: input.env ?? {
-            T3CODE_BITBUCKET_API_BASE_URL: "https://api.test.local/2.0",
-            T3CODE_BITBUCKET_EMAIL: "user@example.com",
-            T3CODE_BITBUCKET_API_TOKEN: "token",
+            AHRENA_CODE_BITBUCKET_API_BASE_URL: "https://api.test.local/2.0",
+            AHRENA_CODE_BITBUCKET_EMAIL: "user@example.com",
+            AHRENA_CODE_BITBUCKET_API_TOKEN: "token",
           },
         }),
       ),
@@ -462,8 +462,8 @@ it.effect("sends a self-hosted Bitbucket remote nowhere unless an API base url i
       remoteUrl,
     };
     const cloudEnv = {
-      T3CODE_BITBUCKET_EMAIL: "user@example.com",
-      T3CODE_BITBUCKET_API_TOKEN: "t",
+      AHRENA_CODE_BITBUCKET_EMAIL: "user@example.com",
+      AHRENA_CODE_BITBUCKET_API_TOKEN: "t",
     };
     const response = (request: HttpClientRequest.HttpClientRequest) =>
       Response.json(request.url.endsWith("/branching-model") ? {} : repositoryJson);
@@ -901,7 +901,7 @@ it.effect.each([401, 403] as const)(
   "reports anonymous HTTP %s as authentication required without pausing public reads",
   (status) => {
     const { execute, layer } = makeLayer({
-      env: { T3CODE_BITBUCKET_API_BASE_URL: "https://api.test.local/2.0" },
+      env: { AHRENA_CODE_BITBUCKET_API_BASE_URL: "https://api.test.local/2.0" },
       response: (request) =>
         request.url.endsWith("/public")
           ? Response.json({ id: 42 })
@@ -951,7 +951,7 @@ it.effect(
   "pauses background reads after an anonymous 429 and keeps the authentication error",
   () => {
     const { execute, layer } = makeLayer({
-      env: { T3CODE_BITBUCKET_API_BASE_URL: "https://api.test.local/2.0" },
+      env: { AHRENA_CODE_BITBUCKET_API_BASE_URL: "https://api.test.local/2.0" },
       response: (request) =>
         request.url.endsWith("/public")
           ? Response.json({ id: 42 })
@@ -1003,7 +1003,7 @@ it.effect.each([false, true])(
   "uses the saved token during an anonymous pause (credentialed rate limit: %s)",
   (credentialedRateLimit) => {
     const { execute, layer } = makeLayer({
-      env: { T3CODE_BITBUCKET_API_BASE_URL: "https://api.test.local/2.0" },
+      env: { AHRENA_CODE_BITBUCKET_API_BASE_URL: "https://api.test.local/2.0" },
       response: (request) =>
         request.headers.authorization === undefined
           ? new Response(null, { status: 429, headers: { "retry-after": "60" } })

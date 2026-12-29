@@ -17,13 +17,13 @@ it("enables Connect from the canonical AHRENA_CODE_* variables", () => {
   );
 });
 
-it("falls back to the legacy T3CODE_* variables when the canonical ones are absent", () => {
+it("falls back to the legacy AHRENA_CODE_* variables when the canonical ones are absent", () => {
   assert.isTrue(
     resolveHasCloudPublicConfig(
       {
-        T3CODE_RELAY_URL: "https://relay.example.test",
-        T3CODE_CLERK_PUBLISHABLE_KEY: "pk_test_legacy",
-        T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_legacy",
+        AHRENA_CODE_RELAY_URL: "https://relay.example.test",
+        AHRENA_CODE_CLERK_PUBLISHABLE_KEY: "pk_test_legacy",
+        AHRENA_CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_legacy",
       },
       NO_FALLBACKS,
     ),

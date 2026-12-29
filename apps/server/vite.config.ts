@@ -45,7 +45,7 @@ const telemetryChannel =
   brandEnvironmentValue(process.env, "AHRENA_CODE_TELEMETRY_CHANNEL")?.trim() || "dev";
 if (!TELEMETRY_CHANNELS.includes(telemetryChannel)) {
   throw new Error(
-    `T3CODE_TELEMETRY_CHANNEL must be one of ${TELEMETRY_CHANNELS.join(", ")}, got "${telemetryChannel}".`,
+    `AHRENA_CODE_TELEMETRY_CHANNEL must be one of ${TELEMETRY_CHANNELS.join(", ")}, got "${telemetryChannel}".`,
   );
 }
 
@@ -75,7 +75,7 @@ if (packExecutable && !packExecutableTarget && process.versions.node !== cliNode
 }
 if (packExecutableTarget && !Object.hasOwn(SEA_TARGETS, packExecutableTarget)) {
   throw new Error(
-    `T3CODE_PACK_EXE_TARGET must be one of ${Object.keys(SEA_TARGETS).join(", ")}, got "${packExecutableTarget}".`,
+    `AHRENA_CODE_PACK_EXE_TARGET must be one of ${Object.keys(SEA_TARGETS).join(", ")}, got "${packExecutableTarget}".`,
   );
 }
 const packExecutableTargets = packExecutableTarget
@@ -177,31 +177,31 @@ export default mergeConfig(
         __AHRENA_AUTO_SKILLS__: JSON.stringify(autoSkills),
         // The server drafts workflows from the skill, and packaged builds carry no repo.
         __AHRENA_WORKFLOWS_SKILL__: JSON.stringify(NodeFS.readFileSync(workflowsSkillPath, "utf8")),
-        __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
-        __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
+        __AHRENA_CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
+        __AHRENA_CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
         __AHRENA_CODE_TELEMETRY_KEY__: JSON.stringify(
           brandEnvironmentValue(repoEnv, "AHRENA_CODE_TELEMETRY_KEY")?.trim() ?? "",
         ),
         __AHRENA_CODE_TELEMETRY_HOST__: JSON.stringify(
           brandEnvironmentValue(repoEnv, "AHRENA_CODE_TELEMETRY_HOST")?.trim() ?? "",
         ),
-        __T3CODE_BUILD_RELAY_URL__: JSON.stringify(
+        __AHRENA_CODE_BUILD_RELAY_URL__: JSON.stringify(
           brandEnvironmentValue(repoEnv, "AHRENA_CODE_RELAY_URL")?.trim() ?? "",
         ),
-        __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
+        __AHRENA_CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
           brandEnvironmentValue(repoEnv, "AHRENA_CODE_CLERK_PUBLISHABLE_KEY")?.trim() ?? "",
         ),
-        __T3CODE_BUILD_CLERK_CLI_OAUTH_CLIENT_ID__: JSON.stringify(
+        __AHRENA_CODE_BUILD_CLERK_CLI_OAUTH_CLIENT_ID__: JSON.stringify(
           brandEnvironmentValue(repoEnv, "AHRENA_CODE_CLERK_CLI_OAUTH_CLIENT_ID")?.trim() ?? "",
         ),
-        __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_URL__: JSON.stringify(
+        __AHRENA_CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_URL__: JSON.stringify(
           brandEnvironmentValue(repoEnv, "AHRENA_CODE_RELAY_CLIENT_OTLP_TRACES_URL")?.trim() ?? "",
         ),
-        __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_DATASET__: JSON.stringify(
+        __AHRENA_CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_DATASET__: JSON.stringify(
           brandEnvironmentValue(repoEnv, "AHRENA_CODE_RELAY_CLIENT_OTLP_TRACES_DATASET")?.trim() ??
             "",
         ),
-        __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_TOKEN__: JSON.stringify(
+        __AHRENA_CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_TOKEN__: JSON.stringify(
           brandEnvironmentValue(repoEnv, "AHRENA_CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN")?.trim() ??
             "",
         ),

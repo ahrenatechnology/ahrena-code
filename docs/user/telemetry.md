@@ -2,7 +2,7 @@
 
 Ahrena Code sends lightweight product usage events and relay connection traces to keep the app reliable and fast. Prompts, responses, file contents, and credentials are never included (unless you explicitly approve an [agent feedback](#agent-feedback) card with conversation text attached).
 
-Official Ahrena Code release builds send usage events to Ahrena's own PostHog project (US ingest host `https://us.i.posthog.com`); the project token is set at build time. Agent feedback uses that configured analytics destination as well. Operators can override the destination with `AHRENA_CODE_TELEMETRY_HOST` and `AHRENA_CODE_TELEMETRY_KEY`; the corresponding legacy `T3CODE_` inputs remain supported, with Ahrena names taking precedence. A build or run with no key configured, such as a development build or a fork, sends no usage events at all, and never falls back to another project.
+Official Ahrena Code release builds send usage events to Ahrena's own PostHog project (US ingest host `https://us.i.posthog.com`); the project token is set at build time. Agent feedback uses that configured analytics destination as well. Operators can override the destination with `AHRENA_CODE_TELEMETRY_HOST` and `AHRENA_CODE_TELEMETRY_KEY`; T3 Code's `T3CODE_` variables are not read. A build or run with no key configured, such as a development build or a fork, sends no usage events at all, and never falls back to another project.
 
 ## Product usage events
 

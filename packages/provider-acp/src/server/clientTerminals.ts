@@ -260,7 +260,7 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
               ([name]) =>
                 !name.toUpperCase().startsWith("AHRENA_ACP_MCP_") &&
                 !name.toUpperCase().startsWith("T3_ACP_MCP_") &&
-                name.toUpperCase() !== "T3CODE_THREAD_ID",
+                name.toUpperCase() !== "AHRENA_CODE_THREAD_ID",
             ),
           );
           const sessionEnvironment = options.environmentForSession?.(request.sessionId);

@@ -28,7 +28,6 @@ import { Argument, Command } from "effect/cli";
 
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
 import { baseDirFlag } from "./config.ts";
-import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 const CLI_RESPONSE_TIMEOUT_MS = 17_000;
 const SOCKET_RETRY_MS = 200;
@@ -205,9 +204,7 @@ async function sendDesktopAppActivationRequest(
 }
 
 const appEnvironment = Config.all({
-  t3Home: withLegacyBrandConfig(Config.String("AHRENA_CODE_HOME"), () =>
-    Config.String("T3CODE_HOME"),
-  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  t3Home: Config.String("AHRENA_CODE_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
   sshConnection: Config.String("SSH_CONNECTION").pipe(Config.option),
   sshTty: Config.String("SSH_TTY").pipe(Config.option),
 });

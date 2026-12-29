@@ -15,7 +15,7 @@ import * as NodeNet from "node:net";
 
 import * as HeadlessChrome from "./headlessChrome.ts";
 
-const TEST_BROWSER_ENV = "T3CODE_TEST_HEADLESS_SHELL";
+const TEST_BROWSER_ENV = "AHRENA_CODE_TEST_HEADLESS_SHELL";
 const LEAK_HOST = "leaked-data-7f3a.attacker.example";
 
 // Every way a page can name a host without a script: connection hints, a subresource, a frame.

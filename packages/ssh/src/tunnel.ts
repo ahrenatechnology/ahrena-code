@@ -62,7 +62,7 @@ import {
   SshReadinessError,
 } from "./errors.ts";
 
-const DEFAULT_REMOTE_PORT = 3773;
+const DEFAULT_REMOTE_PORT = 3780;
 const REMOTE_PORT_SCAN_WINDOW = 200;
 const SSH_READY_TIMEOUT_MS = 20_000;
 const SSH_READY_PROBE_TIMEOUT_MS = 1_000;
@@ -583,7 +583,7 @@ if ! ahrena_runtime_ready; then
     elif command -v wget >/dev/null 2>&1; then wget -q --timeout=30 --tries=1 "$1" -O "$2"
     else printf 'Remote host needs curl or wget to download %s.\\n' "$AHRENA_ARCHIVE" >&2; exit 1
     fi || {
-      printf 'Could not download t3 %s from %s. If this host cannot reach it, install the Ahrena Code server archive for version %s on it (requested version %s; T3CODE_RELEASE_BASE_URL selects a mirror).\\n' "$AHRENA_ARCHIVE_VERSION" "$AHRENA_RELEASE_BASE_URL_SHOWN" "$AHRENA_ARCHIVE_VERSION" "$AHRENA_ARCHIVE_VERSION" >&2
+      printf 'Could not download t3 %s from %s. If this host cannot reach it, install the Ahrena Code server archive for version %s on it (requested version %s; AHRENA_CODE_RELEASE_BASE_URL selects a mirror).\\n' "$AHRENA_ARCHIVE_VERSION" "$AHRENA_RELEASE_BASE_URL_SHOWN" "$AHRENA_ARCHIVE_VERSION" "$AHRENA_ARCHIVE_VERSION" >&2
       exit 1
     }
   }
@@ -1221,7 +1221,7 @@ if [ -z "$REMOTE_PORT" ]; then
   # earlier launch can still hold the old log open and keep writing to it.
   rm -f "$LOG_FILE"
   (umask 077 && : >"$LOG_FILE")
-  nohup env AHRENA_CODE_NO_BROWSER=1 T3CODE_NO_BROWSER=1 "$RUNNER_FILE" serve --host 127.0.0.1 --port "$REMOTE_PORT" --base-dir "$DEFAULT_SERVER_HOME" >>"$LOG_FILE" 2>&1 < /dev/null &
+  nohup env AHRENA_CODE_NO_BROWSER=1 "$RUNNER_FILE" serve --host 127.0.0.1 --port "$REMOTE_PORT" --base-dir "$DEFAULT_SERVER_HOME" >>"$LOG_FILE" 2>&1 < /dev/null &
   REMOTE_PID="$!"
   printf '%s\\n' "$REMOTE_PID" >"$PID_FILE"
   printf '%s\\n' "$REMOTE_PORT" >"$PORT_FILE"
