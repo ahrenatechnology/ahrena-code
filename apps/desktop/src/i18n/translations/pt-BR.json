@@ -46,13 +46,13 @@
   "a7cd80781293a798": "O Ahrena Code vai usar o backend do Windows nesta execução e tentar o WSL de novo na próxima vez que o app iniciar.",
   "1d2cdba7f33a334f": "O backend do WSL não pôde iniciar",
   "e75e1b7dc0ea739a": "Usando o backend do Windows para que o Ahrena Code possa abrir. Reative o backend do WSL em Configurações > Compartilhamento e acesso quando a distro do WSL for corrigida.",
-  "a2c19cf35075639e": "Outro servidor do Ahrena Code, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `ahrena update`. Se o inicializador mais antigo não conseguir atualizar, execute `ahrena service uninstall` e, se quiser, reinstale com `ahrena service install` a partir de uma CLI atual. Use `npx t3@latest` se o `t3` estiver ausente ou desatualizado e passe `--base-dir` com o Ahrena Code home do serviço em cada comando. Depois, reabra o Ahrena Code. Você também pode definir um AHRENA_CODE_HOME separado e parear com o servidor em execução.",
-  "e7f3c3c8a1367eae": [
+  "5213371e8a59250f": "Outro servidor do Ahrena Code, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `ahrena update`. Se o inicializador mais antigo não conseguir atualizar, execute `ahrena service uninstall` e, se quiser, reinstale com `ahrena service install` a partir de uma CLI atual. Use `npx t3@latest` se o `t3` estiver ausente ou desatualizado e passe `--base-dir` com o Ahrena Code home do serviço em cada comando. Depois, reabra o Ahrena Code. Você também pode definir um AHRENA_CODE_HOME separado e parear com o servidor em execução.",
+  "4a8cd6e82c9aadcc": [
     "Outro servidor do Ahrena Code, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `ahrena update`. Se o inicializador mais antigo não conseguir atualizar, execute `ahrena service uninstall` e, se quiser, reinstale com `ahrena service install` a partir de uma CLI atual. Use `npx t3@latest` se o `t3` estiver ausente ou desatualizado e passe `",
     ["flag"],
     "` em cada comando. Depois, reabra o Ahrena Code. Você também pode definir um AHRENA_CODE_HOME separado e parear com o servidor em execução."
   ],
-  "82fff8fd0b719aac": [
+  "e258f17989434b6f": [
     "O serviço em segundo plano do Ahrena Code está usando este Ahrena Code home (PID ",
     ["pid"],
     ", porta ",
@@ -63,7 +63,7 @@
     ["command"],
     "` e reabra o Ahrena Code. Você também pode definir um AHRENA_CODE_HOME separado e parear com o servidor em execução."
   ],
-  "1668f8b698459e79": [
+  "c5ae480dcbd4a8f4": [
     "O serviço em segundo plano do Ahrena Code está usando este Ahrena Code home (PID ",
     ["pid"],
     ", porta ",
@@ -72,7 +72,7 @@
     ["command"],
     "` e reabra o Ahrena Code. Você também pode definir um AHRENA_CODE_HOME separado e parear com o servidor em execução."
   ],
-  "d0fbc4e64a597ec2": [
+  "1c803a4a7ee0a9b7": [
     "Outro servidor do Ahrena Code (por exemplo, `ahrena serve` ou um iniciado por SSH) está usando este Ahrena Code home (PID ",
     ["pid"],
     ", porta ",
@@ -81,7 +81,7 @@
     ["version"],
     "). Se um app do Ahrena Code em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o Ahrena Code. Você também pode definir um AHRENA_CODE_HOME separado e parear com o servidor em execução."
   ],
-  "835f4f55c3c2bc56": [
+  "c97bc32a062d917b": [
     "Outro servidor do Ahrena Code (por exemplo, `ahrena serve` ou um iniciado por SSH) está usando este Ahrena Code home (PID ",
     ["pid"],
     ", porta ",

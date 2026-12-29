@@ -26,6 +26,7 @@ import {
   disabledServiceTask,
   parseServiceState,
   serviceTaskIsDisabled,
+  serviceUnitBaseDirOf,
   SERVICE_ENV_FILE,
   SERVICE_EXIT_CODE_PORT_TAKEN,
   SERVICE_LAUNCHER_PROTOCOL,
@@ -74,6 +75,28 @@ it("#939/AC-3 keeps systemd from restarting a launcher that found its port taken
   const lines = unit.split("\n");
   expect(lines).toContain(`RestartPreventExitStatus=${SERVICE_EXIT_CODE_PORT_TAKEN}`);
   expect(lines).toContain(`SuccessExitStatus=${SERVICE_EXIT_CODE_PORT_TAKEN}`);
+});
+
+it("#1053/AC-4 writes units and agents that name only AHRENA_CODE_ variables, and adopts an old T3CODE_HOME unit", () => {
+  const plan = {
+    program: ["/home/theo/.ahrena-code/runtime/versions/1.2.3/t3", "__service-launcher"],
+    baseDir: "/home/theo/.ahrena-code",
+    logPath: "/log",
+    unitPath: "",
+    installBinDir: "/home/theo/.local/bin",
+  };
+  const unit = BootService.renderBootServiceUnit(plan);
+  const plist = BootService.renderBootServicePlist(plan, {
+    homeDir: "/home/theo",
+    environmentPath: "",
+  });
+  for (const rendered of [unit, plist]) {
+    expect(rendered).toContain("AHRENA_CODE_HOME");
+    expect(rendered).toContain("AHRENA_CODE_INSTALL_BIN_DIR");
+    expect(rendered).not.toContain("T3CODE_");
+    expect(serviceUnitBaseDirOf(rendered)).toBe(plan.baseDir);
+  }
+  expect(serviceUnitBaseDirOf(unit.replaceAll("AHRENA_CODE_", "T3CODE_"))).toBe(plan.baseDir);
 });
 
 const macInstallerPath =
