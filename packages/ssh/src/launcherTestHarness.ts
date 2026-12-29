@@ -92,7 +92,7 @@ export function runLauncher(
     // Writing a lock owner fails after the file is created (a full disk) until this clock time.
     readonly lockWritesFailUntil?: number;
     // A legacy ~/.t3 holding server state, and whether ~/.ahrena-code holds some too.
-    readonly legacyHome?: { readonly ahrenaState?: boolean };
+    readonly legacyHome?: { readonly ahrenaState?: boolean; readonly migrated?: boolean };
     // The remote runtime predates `__ssh-helper resolve-home`.
     readonly withoutResolveHome?: boolean;
     // A boot service serves the home: on an older version than the runner (`update`) or not.
@@ -200,6 +200,10 @@ fi`,
       for (const name of homes) {
         NodeFS.mkdirSync(NodePath.join(home, name, "userdata"), { recursive: true });
         NodeFS.writeFileSync(NodePath.join(home, name, "userdata", "statev2.sqlite"), name);
+      }
+      if (options.legacyHome.migrated) {
+        NodeFS.mkdirSync(NodePath.join(home, ".ahrena-code"), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(home, ".ahrena-code", ".legacy-home-migrated"), "");
       }
     }
     // The test process stands in for a recorded server; report the serve command it would run.
@@ -343,10 +347,8 @@ ${script}`,
       now: Number(NodeFS.readFileSync(NodePath.join(home, "clock"), "utf8")),
       markerExists: NodeFS.existsSync(markerPath),
       breakLockExists: NodeFS.existsSync(NodePath.join(sshLaunchDir, ".launch.lock.break")),
-      legacyLinked:
-        NodeFS.lstatSync(NodePath.join(home, ".t3"), {
-          throwIfNoEntry: false,
-        })?.isSymbolicLink() === true,
+      legacyPresent:
+        NodeFS.lstatSync(NodePath.join(home, ".t3"), { throwIfNoEntry: false }) !== undefined,
       home,
     };
   } finally {

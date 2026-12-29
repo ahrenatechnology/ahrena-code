@@ -2010,7 +2010,7 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
     });
 
   it.effect.each(["unit", "plist"] as const)(
-    "#938/AC-10 #938/AC-5 #938/AC-6 migrates a legacy-home service (%s) once, before it starts a server",
+    "#1051/AC-6 migrates a legacy-home service (%s) once, before it starts a server, and leaves no ~/.t3",
     (render) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -2029,7 +2029,7 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
           yield* fs.readFileString(path.join(home, "userdata", "statev2.sqlite")),
           "legacy-db",
         );
-        assert.equal(yield* fs.realPath(legacy), home);
+        assert.isFalse(yield* fs.exists(legacy));
         const contents = yield* fs.readFileString(unit.path);
         assert.notInclude(contents, `${legacy}/`);
         assert.notInclude(contents, `${legacy}<`);

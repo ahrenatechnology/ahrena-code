@@ -2288,7 +2288,7 @@ export async function defaultServiceUnits(
   return unit === undefined ? [] : [unit];
 }
 
-// Best effort: the ~/.t3 link keeps a unit that still names it working.
+// Best effort: a unit left naming ~/.t3 still serves from ~/.ahrena-code through prepareServiceHome.
 async function moveServiceUnitHome(unit: ServiceUnit, legacy: string, home: string) {
   if (!NodeFS.existsSync(unit.path)) return;
   try {
@@ -2322,7 +2322,7 @@ export async function migrateServiceHome(input: {
   readonly serviceUnits: ReadonlyArray<ServiceUnit>;
 }): Promise<LegacyHomeMigration> {
   const migration = await migrateLegacyHome({ userHome: input.userHome, legacyHeld: homeHeld });
-  if (migration.status === "migrated" || migration.status === "already-migrated") {
+  if (migration.status !== "legacy-held") {
     for (const unit of input.serviceUnits) {
       await moveServiceUnitHome(unit, migration.legacy, migration.home);
     }
@@ -2330,21 +2330,14 @@ export async function migrateServiceHome(input: {
   return migration;
 }
 
-/**
- * The home a launcher started on `baseDir` serves from. A unit that names `~/.t3` migrates it
- * first; when both homes hold state, the launcher stays with the runtime its unit names.
- */
+/** The home a launcher started on `baseDir` serves from. A unit that names `~/.t3` migrates it first. */
 export async function prepareServiceHome(input: {
   readonly baseDir: string;
   readonly userHome: string;
   readonly serviceUnits: ReadonlyArray<ServiceUnit>;
 }): Promise<string> {
   if (!isLegacyHome(input.userHome, input.baseDir)) return input.baseDir;
-  const migration = await migrateServiceHome(input);
-  if (migration.warning !== undefined) {
-    process.stderr.write(`[service-launcher] ${migration.warning}\n`);
-  }
-  return migration.status === "kept-both" ? input.baseDir : migration.home;
+  return (await migrateServiceHome(input)).home;
 }
 
 /** Task Scheduler cannot set variables or redirect output, so a Windows task passes them as flags. */

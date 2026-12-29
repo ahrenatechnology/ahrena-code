@@ -1909,34 +1909,51 @@ describe("SSH launch on a host with a legacy ~/.t3", () => {
       .filter((event) => event.startsWith("serve "))
       .map((event) => event.split(" ").at(-1));
 
-  it.effect("#938/AC-1 migrates ~/.t3 through the runtime and serves from ~/.ahrena-code", () =>
-    Effect.gen(function* () {
-      const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
-        archive: true,
-        legacyHome: {},
-      });
-      assert.deepEqual(served(result), [`${result.home}/.ahrena-code`]);
-      assert.isTrue(result.legacyLinked);
-    }),
+  it.effect(
+    "#1051/AC-1 migrates ~/.t3 through the runtime, serves from ~/.ahrena-code and leaves no ~/.t3",
+    () =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
+          archive: true,
+          legacyHome: {},
+        });
+        assert.deepEqual(served(result), [`${result.home}/.ahrena-code`]);
+        assert.isFalse(result.legacyPresent);
+      }),
   );
 
   it.effect.each([
-    { launch: "a runtime without the home helper", archive: true, ahrenaState: false, home: ".t3" },
+    {
+      launch: "a runtime without the home helper",
+      archive: true,
+      ahrenaState: false,
+      migrated: false,
+      home: ".t3",
+    },
     {
       launch: "a launch without the archive runtime",
       archive: false,
       ahrenaState: false,
+      migrated: false,
       home: ".t3",
     },
     {
       launch: "a launch without the archive runtime",
       archive: false,
       ahrenaState: true,
+      migrated: false,
+      home: ".ahrena-code",
+    },
+    {
+      launch: "a launch without the archive runtime",
+      archive: false,
+      ahrenaState: false,
+      migrated: true,
       home: ".ahrena-code",
     },
   ] as const)(
-    "#938/AC-11 falls back to the shell's home rule for $launch (~/.ahrena-code state: $ahrenaState)",
-    ({ archive, ahrenaState, home }) =>
+    "#1051/AC-3 falls back to the shell's home rule for $launch (~/.ahrena-code state: $ahrenaState, migrated: $migrated)",
+    ({ archive, ahrenaState, migrated, home }) =>
       Effect.gen(function* () {
         const script = archive
           ? yield* captureLauncherFor({ archiveVersion: "1.2.3" })
@@ -1944,7 +1961,7 @@ describe("SSH launch on a host with a legacy ~/.t3", () => {
         const result = runLauncher(script, {
           archive,
           withoutResolveHome: archive,
-          legacyHome: { ahrenaState },
+          legacyHome: { ahrenaState, migrated },
         });
         assert.deepEqual(served(result), [`${result.home}/${home}`]);
         assert.isTrue(
@@ -1952,7 +1969,7 @@ describe("SSH launch on a host with a legacy ~/.t3", () => {
             `runtime-file ${result.home}/${home}/userdata/server-runtime.json`,
           ),
         );
-        assert.isFalse(result.legacyLinked);
+        assert.isTrue(result.legacyPresent);
       }),
   );
 

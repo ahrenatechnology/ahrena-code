@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 const AHRENA_HOME_DIRECTORY = ".ahrena-code";
 const LEGACY_HOME_DIRECTORY = ".t3";
 export const LEGACY_HOME_JOURNAL_FILE = ".legacy-home-migration.json";
+export const LEGACY_HOME_MIGRATED_FILE = ".legacy-home-migrated";
 const PRE_MIGRATION_DIRECTORY = ".pre-migration";
 const MIGRATION_LOCK_FILE = ".legacy-home-migration.lock";
 const MIGRATION_LOCK_WAIT_MS = 60_000;
@@ -24,12 +25,13 @@ const homeHasServerState = (directory: string): boolean =>
   SERVER_STATE_FILES.some((file) => NodeFS.existsSync(NodePath.join(directory, "userdata", file)));
 
 /**
- * The default home without migrating: `~/.ahrena-code` when it holds server state or no legacy
- * home exists, otherwise `~/.t3`. The SSH launch script applies the same rule.
+ * The default home without migrating: `~/.ahrena-code` once migrated, when it holds server state
+ * or when no legacy home exists, otherwise `~/.t3`. The SSH launch script applies the same rule.
  */
 export function defaultHomeOf(userHome: string): string {
   const { home, legacy } = homeDirectoriesOf(userHome);
   if (
+    NodeFS.existsSync(NodePath.join(home, LEGACY_HOME_MIGRATED_FILE)) ||
     homeHasServerState(home) ||
     NodeFS.existsSync(NodePath.join(home, LEGACY_HOME_JOURNAL_FILE)) ||
     !NodeFS.existsSync(legacy)
@@ -61,7 +63,6 @@ export type LegacyHomeMigrationStatus =
   | "no-legacy-home"
   | "already-migrated"
   | "migrated"
-  | "kept-both"
   | "legacy-held";
 
 export interface LegacyHomeMigration {
@@ -69,7 +70,6 @@ export interface LegacyHomeMigration {
   /** The home to serve from. */
   readonly home: string;
   readonly legacy: string;
-  readonly warning?: string;
 }
 
 export interface LegacyHomeMigrationOptions {
@@ -89,6 +89,7 @@ async function lstatOrUndefined(target: string): Promise<NodeFS.Stats | undefine
 }
 
 // An exclusive SQLite transaction: the OS drops it when its holder dies, so a crash never blocks.
+// The journal stays in memory, so a lock file the migration moves leaves no journal behind.
 async function tryAcquireSqliteLock(
   lockPath: string,
   busyTimeoutMs: number,
@@ -96,7 +97,9 @@ async function tryAcquireSqliteLock(
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(lockPath);
   try {
-    db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}; BEGIN EXCLUSIVE;`);
+    db.exec(
+      `PRAGMA busy_timeout = ${busyTimeoutMs}; PRAGMA journal_mode = MEMORY; BEGIN EXCLUSIVE;`,
+    );
     return db;
   } catch (cause) {
     db.close();
@@ -171,49 +174,41 @@ async function writeJournal(journalPath: string, legacy: string, home: string): 
   await NodeFSP.rename(staging, journalPath);
 }
 
-async function linkLegacyHome(legacy: string, home: string): Promise<void> {
-  const link = await lstatOrUndefined(legacy);
-  if (link?.isSymbolicLink()) await NodeFSP.unlink(legacy);
-  else if (link !== undefined) await NodeFSP.rmdir(legacy);
-  // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launcher has no Effect runtime.
-  await NodeFSP.symlink(home, legacy, process.platform === "win32" ? "junction" : "dir");
+async function recordMigrated(home: string): Promise<void> {
+  await NodeFSP.mkdir(home, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(home, LEGACY_HOME_MIGRATED_FILE), "");
 }
 
 /**
- * Moves `~/.t3` into `~/.ahrena-code` once and leaves `~/.t3` as a link to it. It runs only while
- * no server or boot service holds `~/.t3`, under that home's ownership lock, and a journal
- * written before the first move lets the next start finish an interrupted run.
+ * Moves every entry of `~/.t3` into `~/.ahrena-code` once, removes the emptied `~/.t3`, and
+ * records the migration so no later start looks at `~/.t3` again. It runs only while no server or
+ * boot service holds `~/.t3`, under that home's ownership lock, and a journal written before the
+ * first move lets the next start finish an interrupted run.
  */
 export async function migrateLegacyHome(
   options: LegacyHomeMigrationOptions,
 ): Promise<LegacyHomeMigration> {
   const { home, legacy } = homeDirectoriesOf(options.userHome);
   const journalPath = NodePath.join(home, LEGACY_HOME_JOURNAL_FILE);
-  const outcome = (status: LegacyHomeMigrationStatus, served = home, warning?: string) => ({
+  const outcome = (status: LegacyHomeMigrationStatus, served = home) => ({
     status,
     home: served,
     legacy,
-    ...(warning === undefined ? {} : { warning }),
   });
+  const finish = async (status: LegacyHomeMigrationStatus) => {
+    await recordMigrated(home);
+    await NodeFSP.rm(journalPath, { force: true });
+    return outcome(status);
+  };
   const pending = async () => {
-    const link = await lstatOrUndefined(legacy);
-    const journaled = (await lstatOrUndefined(journalPath)) !== undefined;
-    if (link?.isSymbolicLink() && sameDirectory(legacy, home)) {
-      // A run that stopped after linking only has its journal left to remove.
-      if (journaled) await NodeFSP.rm(journalPath, { force: true });
+    if ((await lstatOrUndefined(NodePath.join(home, LEGACY_HOME_MIGRATED_FILE))) !== undefined) {
+      await NodeFSP.rm(journalPath, { force: true });
       return outcome("already-migrated");
     }
-    if (!journaled) {
-      if (link === undefined) return outcome("no-legacy-home");
-      if (homeHasServerState(home)) {
-        return homeHasServerState(legacy)
-          ? outcome(
-              "kept-both",
-              home,
-              `Both ${legacy} and ${home} hold Ahrena Code server state. Using ${home}; ${legacy} was left untouched and nothing was merged.`,
-            )
-          : outcome("no-legacy-home");
-      }
+    if ((await lstatOrUndefined(journalPath)) === undefined && !NodeFS.existsSync(legacy)) {
+      const link = await lstatOrUndefined(legacy);
+      if (link !== undefined) await NodeFSP.unlink(legacy);
+      return finish("no-legacy-home");
     }
     return undefined;
   };
@@ -231,16 +226,19 @@ export async function migrateLegacyHome(
     const finished = await pending();
     if (finished !== undefined) return finished;
     const link = await lstatOrUndefined(legacy);
-    if (link !== undefined && (await options.legacyHeld(legacy))) {
-      return outcome("legacy-held", legacy);
+    if (link === undefined) return await finish("migrated");
+    // A link an earlier version left to this home holds nothing of its own.
+    if (link.isSymbolicLink() && sameDirectory(legacy, home)) {
+      await NodeFSP.unlink(legacy);
+      return await finish("migrated");
     }
-    const source = link === undefined ? undefined : await NodeFSP.realpath(legacy);
-    const ownerLockDir = source === undefined ? undefined : NodePath.join(source, "userdata");
-    let ownerLock =
-      ownerLockDir !== undefined && NodeFS.existsSync(ownerLockDir)
-        ? await tryAcquireSqliteLock(NodePath.join(ownerLockDir, "server-owner.sqlite"), 0)
-        : undefined;
-    if (ownerLockDir !== undefined && NodeFS.existsSync(ownerLockDir) && ownerLock === undefined) {
+    if (await options.legacyHeld(legacy)) return outcome("legacy-held", legacy);
+    const source = await NodeFSP.realpath(legacy);
+    const ownerLockDir = NodePath.join(source, "userdata");
+    let ownerLock = NodeFS.existsSync(ownerLockDir)
+      ? await tryAcquireSqliteLock(NodePath.join(ownerLockDir, "server-owner.sqlite"), 0)
+      : undefined;
+    if (NodeFS.existsSync(ownerLockDir) && ownerLock === undefined) {
       return outcome("legacy-held", legacy);
     }
     try {
@@ -251,16 +249,13 @@ export async function migrateLegacyHome(
         ownerLock?.close();
         ownerLock = undefined;
       }
-      if (source !== undefined && source !== home) {
-        await mergeInto(source, home, NodePath.join(home, PRE_MIGRATION_DIRECTORY), "");
-        if (source !== legacy) await NodeFSP.rmdir(source).catch(() => undefined);
-      }
-      await linkLegacyHome(legacy, home);
+      await mergeInto(source, home, NodePath.join(home, PRE_MIGRATION_DIRECTORY), "");
+      if (link.isSymbolicLink()) await NodeFSP.unlink(legacy);
+      await NodeFSP.rmdir(source);
     } finally {
       ownerLock?.close();
     }
-    await NodeFSP.rm(journalPath, { force: true });
-    return outcome("migrated");
+    return await finish("migrated");
   } finally {
     migrationLock.close();
   }
