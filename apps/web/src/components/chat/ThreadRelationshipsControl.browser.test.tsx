@@ -482,7 +482,7 @@ it.each([
   },
 );
 
-it("shows a framework agent's avatar and name over the task title, and leaves other rows alone (#1030/AC-1 #1030/AC-2 #1030/AC-3)", async () => {
+it("shows a framework agent's avatar and name over the task title, and leaves other rows alone, with the stop button on line one (#1030/AC-1 #1030/AC-2 #1030/AC-3 #1040/AC-1 #1040/AC-2 #1040/AC-3)", async () => {
   setup();
   const projection = makeThreadProjectionFixture();
   const environmentId = EnvironmentId.make("local");
@@ -549,4 +549,17 @@ it("shows a framework agent's avatar and name over the task title, and leaves ot
   await expect.element(plain).toBeVisible();
   expect(plain.element().querySelector("img")).toBeNull();
   await expect.element(plain.getByText("Plain helper", { exact: true })).toHaveClass("text-sm");
+
+  // The stop button sits where the elapsed time it replaces sits: line one of a two-line agent
+  // row, the middle of a one-line row.
+  const middle = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    return box.top + box.height / 2;
+  };
+  const athenaStop = screen.getByRole("button", { name: "Stop subagent Link the AWS account" });
+  const athenaName = athena.getByText("Athena", { exact: true }).element();
+  expect(Math.abs(middle(athenaStop.element()) - middle(athenaName))).toBeLessThanOrEqual(1);
+  const plainStop = screen.getByRole("button", { name: "Stop subagent Plain helper" });
+  const plainRow = plain.element().closest("li")!;
+  expect(Math.abs(middle(plainStop.element()) - middle(plainRow))).toBeLessThanOrEqual(1);
 });
