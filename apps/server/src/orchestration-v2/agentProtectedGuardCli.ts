@@ -11,20 +11,17 @@ const decodeCall = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
       cwd: Schema.optional(Schema.String),
+      tool_name: Schema.optional(Schema.String),
       tool_input: Schema.Struct({ command: Schema.optional(Schema.Unknown) }),
     }),
   ),
 );
 const encodeVerdict = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-/** The answer that refuses a shell call writing a file no agent writes in any mode, or nothing. */
-export function protectedPathVerdict(
-  command: unknown,
-  options: ProtectedPathOptions,
-): PushGateVerdict {
-  if (typeof command !== "string") return {};
-  const named = shellWritesNaming(command, namesDeniedPath, options);
-  return named.length === 0
+const PATCH_TARGET = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
+
+const refusal = (named: ReadonlyArray<string>): PushGateVerdict =>
+  named.length === 0
     ? {}
     : {
         hookSpecificOutput: {
@@ -33,13 +30,29 @@ export function protectedPathVerdict(
           permissionDecisionReason: `Ahrena Code refused this command: it writes ${named.join(", ")}, which no agent may change.`,
         },
       };
+
+/** The answer that refuses a shell call writing a file no agent writes in any mode, or nothing. */
+export function protectedPathVerdict(
+  command: unknown,
+  options: ProtectedPathOptions,
+): PushGateVerdict {
+  if (typeof command !== "string") return {};
+  return refusal(shellWritesNaming(command, namesDeniedPath, options));
+}
+
+/** The same answer for an `apply_patch` call, judged by the files its headers name. */
+export function protectedPatchVerdict(
+  patch: unknown,
+  options: ProtectedPathOptions,
+): PushGateVerdict {
+  if (typeof patch !== "string") return {};
+  const targets = Array.from(patch.matchAll(PATCH_TARGET), (match) => match[1]!.trim());
+  return refusal(targets.filter((target) => namesDeniedPath(target, options)));
 }
 
 export async function runAgentProtectedGuard(): Promise<void> {
   const call = decodeCall(await NodeStreamConsumers.text(process.stdin));
-  const verdict = protectedPathVerdict(
-    call.tool_input.command,
-    call.cwd === undefined ? {} : { cwd: call.cwd },
-  );
+  const judge = call.tool_name === "apply_patch" ? protectedPatchVerdict : protectedPathVerdict;
+  const verdict = judge(call.tool_input.command, call.cwd === undefined ? {} : { cwd: call.cwd });
   if (verdict.hookSpecificOutput) process.stdout.write(encodeVerdict(verdict));
 }

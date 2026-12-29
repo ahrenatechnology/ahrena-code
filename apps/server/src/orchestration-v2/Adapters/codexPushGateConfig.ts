@@ -11,20 +11,22 @@ import { shellQuote } from "../agentPushGateScripts.ts";
 
 const hookKey = (group: number) => `/<session-flags>/config.toml:pre_tool_use:${group}:0`;
 const MATCHER = "^Bash$";
+// A patch writes files too, so the protected guard also sees `apply_patch` calls.
+const GUARD_MATCHER = "^(Bash|apply_patch)$";
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 /** Codex hashes the hook as canonical JSON, keys sorted and its defaults filled in. */
-export function codexHookHash(command: string): string {
+export function codexHookHash(command: string, matcher: string = MATCHER): string {
   const identity = {
     event_name: "pre_tool_use",
     hooks: [{ async: false, command, timeout: 600, type: "command" }],
-    matcher: MATCHER,
+    matcher,
   };
   return `sha256:${NodeCrypto.createHash("sha256").update(encodeJson(identity)).digest("hex")}`;
 }
 
-const hookEntry = (command: string) => ({
-  matcher: MATCHER,
+const hookEntry = ({ command, matcher }: { command: string; matcher: string }) => ({
+  matcher,
   hooks: [{ type: "command", command }],
 });
 
@@ -39,15 +41,20 @@ export function codexPushGateConfig(
   const guard = environment.AHRENA_PUSH_GATE_GUARD;
   const protectedGuard = environment.AHRENA_PROTECTED_GUARD;
   const commands = [
-    ...(check && guard ? [`${shellQuote(guard)} ${shellQuote(check)}`] : []),
-    ...(protectedGuard ? [shellQuote(protectedGuard)] : []),
+    ...(check && guard
+      ? [{ command: `${shellQuote(guard)} ${shellQuote(check)}`, matcher: MATCHER }]
+      : []),
+    ...(protectedGuard ? [{ command: shellQuote(protectedGuard), matcher: GUARD_MATCHER }] : []),
   ];
   if (commands.length === 0) return {};
   return {
     "features.hooks": true,
     "hooks.PreToolUse": commands.map(hookEntry),
     "hooks.state": Object.fromEntries(
-      commands.map((command, index) => [hookKey(index), { trusted_hash: codexHookHash(command) }]),
+      commands.map(({ command, matcher }, index) => [
+        hookKey(index),
+        { trusted_hash: codexHookHash(command, matcher) },
+      ]),
     ),
   };
 }
