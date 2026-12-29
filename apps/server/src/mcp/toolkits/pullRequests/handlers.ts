@@ -17,6 +17,8 @@ import {
   type PullRequestState,
   PullRequestUpdatedBound,
   PullRequestCheckAnnotationLevel,
+  CodeScanningAlertSeverity,
+  CodeScanningAlertState,
   type PullRequestWatchUntil,
   type OrchestrationV2ThreadShell,
   type SourceControlFailureReason,
@@ -52,6 +54,7 @@ import {
 } from "../../../pullRequest/pullRequestFeedback.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import { annotateChecks, readAnnotationsPage } from "../../../pullRequest/checkAnnotations.ts";
+import { readCodeScanningAlertsPage } from "../../../pullRequest/codeScanningAlerts.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import { reviewPositionInPatch } from "../../../pullRequest/pullRequestReviewPosition.ts";
 import {
@@ -100,6 +103,7 @@ import {
   snoozedUnwatchNext,
   CHILD_PULL_REQUEST_REPORT_NEXT,
   FeedbackKinds,
+  CodeScanningMaxAlerts,
   FeedbackMaxItems,
   FeedbackMaxPullRequests,
   AnnotationShas,
@@ -169,6 +173,24 @@ const AnnotationsCursorJson = Schema.fromJsonString(AnnotationsCursor);
 const encodeAnnotationsCursorJson = Schema.encodeSync(AnnotationsCursorJson);
 const decodeAnnotationsCursorJson = Schema.decodeUnknownEffect(AnnotationsCursorJson);
 
+/** A code scanning read's filters and cap, and where its next page starts. */
+const CodeScanningCursor = Schema.Struct({
+  host: TrimmedNonEmptyString,
+  repository: TrimmedNonEmptyString,
+  ref: Schema.optional(TrimmedNonEmptyString),
+  state: Schema.optional(CodeScanningAlertState),
+  rule: Schema.optional(TrimmedNonEmptyString),
+  tool: Schema.optional(TrimmedNonEmptyString),
+  severity: Schema.optional(CodeScanningAlertSeverity),
+  maxAlerts: CodeScanningMaxAlerts,
+  page: PositiveInt,
+  skip: NonNegativeInt,
+});
+type CodeScanningCursor = typeof CodeScanningCursor.Type;
+const CodeScanningCursorJson = Schema.fromJsonString(CodeScanningCursor);
+const encodeCodeScanningCursorJson = Schema.encodeSync(CodeScanningCursorJson);
+const decodeCodeScanningCursorJson = Schema.decodeUnknownEffect(CodeScanningCursorJson);
+
 const ReadCursorJson = Schema.fromJsonString(ReadCursor);
 const ListCursorJson = Schema.fromJsonString(ListCursor);
 const FeedbackCursorJson = Schema.fromJsonString(FeedbackCursor);
@@ -205,6 +227,16 @@ const feedbackCursors = {
     ),
 };
 
+const codeScanningCursors = {
+  encode: (value: CodeScanningCursor) => Base64Url.encode(encodeCodeScanningCursorJson(value)),
+  decode: (cursor: string) =>
+    decodeCursorText(cursor).pipe(
+      Effect.flatMap(decodeCodeScanningCursorJson),
+      // oxlint-disable-next-line t3code/require-error-cause -- tool failure is encoded to the agent; a malformed cursor's decode detail adds nothing
+      Effect.mapError(() => new PullRequestCursorInvalidError({})),
+    ),
+};
+
 const annotationsCursors = {
   encode: (value: AnnotationsCursor) => Base64Url.encode(encodeAnnotationsCursorJson(value)),
   decode: (cursor: string) =>
@@ -220,6 +252,11 @@ const ANNOTATION_COMMITS = 10;
 const ANNOTATIONS = 50;
 const ANNOTATION_PAGES = 3;
 const ANNOTATION_LEVELS = PullRequestCheckAnnotationLevel.literals;
+
+/** Alerts one result holds by default, alerts per host page, and host pages one call reads. */
+const CODE_SCANNING_ALERTS = 30;
+const CODE_SCANNING_PER_PAGE = 100;
+const CODE_SCANNING_PAGES = 3;
 
 /** PRs one feedback search reads, items one result holds, and searches one call runs. */
 const FEEDBACK_PULL_REQUESTS = 10;
@@ -1527,6 +1564,59 @@ const make = Effect.gen(function* () {
             Object.keys(listed.nextCursors).length === 0
               ? null
               : listCursors.encode({ cursors: listed.nextCursors, ...target, ...range }),
+        };
+      }),
+    ),
+    code_scanning_alerts: McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const cursor =
+          input.cursor === undefined ? undefined : yield* codeScanningCursors.decode(input.cursor);
+        const thread = yield* requireThread(PullRequestForgeError, undefined);
+        if (cursor === undefined && input.number !== undefined) {
+          const target = yield* repositoryOf(thread, input.repository);
+          const alert = yield* pullRequests
+            .codeScanningAlert({ projectId: thread.projectId, ...target, number: input.number })
+            .pipe(Effect.mapError(forgeFailure));
+          return { ...target, alerts: [alert], truncated: false, nextCursor: null };
+        }
+        const read: CodeScanningCursor = cursor ?? {
+          ...(yield* repositoryOf(thread, input.repository)),
+          ...(input.ref === undefined ? {} : { ref: input.ref }),
+          ...(input.state === undefined ? {} : { state: input.state }),
+          ...(input.rule === undefined ? {} : { rule: input.rule }),
+          ...(input.tool === undefined ? {} : { tool: input.tool }),
+          ...(input.severity === undefined ? {} : { severity: input.severity }),
+          maxAlerts: input.maxAlerts ?? CODE_SCANNING_ALERTS,
+          page: 1,
+          skip: 0,
+        };
+        const page = yield* readCodeScanningAlertsPage({
+          start: { page: read.page, skip: read.skip },
+          rule: read.rule,
+          maxAlerts: read.maxAlerts,
+          maxPages: CODE_SCANNING_PAGES,
+          read: (at) =>
+            pullRequests
+              .codeScanningAlerts({
+                projectId: thread.projectId,
+                host: read.host,
+                repository: read.repository,
+                ref: read.ref,
+                state: read.state,
+                toolName: read.tool,
+                severity: read.severity,
+                page: at,
+                perPage: CODE_SCANNING_PER_PAGE,
+              })
+              .pipe(Effect.mapError(forgeFailure)),
+        });
+        return {
+          host: read.host,
+          repository: read.repository,
+          alerts: page.alerts,
+          truncated: page.next !== null,
+          nextCursor:
+            page.next === null ? null : codeScanningCursors.encode({ ...read, ...page.next }),
         };
       }),
     ),

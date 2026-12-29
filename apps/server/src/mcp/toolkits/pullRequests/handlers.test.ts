@@ -1263,6 +1263,154 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
+    describe("code_scanning_alerts", () => {
+      const scanAlert = (number: number, ruleId = "js/sql-injection") => ({
+        number,
+        ruleId,
+        ruleDescription: "Query from user input",
+        toolName: "CodeQL",
+        severity: "high" as const,
+        state: "dismissed" as const,
+        location: { path: "src/db.ts", startLine: number, endLine: number },
+        ref: "refs/heads/main",
+        commitSha: "c".repeat(40),
+        createdAt: "2026-12-01T00:00:00Z",
+        fixedAt: null,
+        dismissedAt: "2026-12-02T00:00:00Z",
+        dismissedReason: "false positive",
+        dismissedComment: "Sanitized upstream.",
+        url: `https://github.com/t3tools/t3code/security/code-scanning/${number}`,
+      });
+
+      it.effect("#952/AC-1 #952/AC-5 pages alerts, and the cursor keeps the filters", () =>
+        Effect.gen(function* () {
+          const asked: Array<PullRequestService.CodeScanningAlertsInput> = [];
+          const harness = yield* makeHarness({
+            thread: branchThread,
+            pullRequests: {
+              codeScanningAlerts: (input) =>
+                Effect.sync(() => asked.push(input)).pipe(
+                  Effect.as({
+                    alerts: [scanAlert(1), scanAlert(2, "js/xss"), scanAlert(3), scanAlert(4)],
+                    nextPage: null,
+                  }),
+                ),
+            },
+          });
+
+          const first = yield* harness.call("code_scanning_alerts", {
+            ref: "refs/heads/main",
+            state: "dismissed",
+            tool: "CodeQL",
+            severity: "high",
+            rule: "sql",
+            maxAlerts: 2,
+          });
+          const second = yield* harness.call("code_scanning_alerts", {
+            cursor: first.nextCursor!,
+            state: "open",
+          });
+
+          expect(asked[0]).toMatchObject({
+            ref: "refs/heads/main",
+            state: "dismissed",
+            toolName: "CodeQL",
+            severity: "high",
+            page: 1,
+          });
+          expect(asked[1]).toMatchObject({ state: "dismissed", page: 1 });
+          expect(first.alerts.map((alert) => alert.number)).toEqual([1, 3]);
+          expect(first.truncated).toBe(true);
+          expect(second.alerts.map((alert) => alert.number)).toEqual([4]);
+          expect(second).toMatchObject({ truncated: false, nextCursor: null });
+        }),
+      );
+
+      it.effect("#952/AC-5 answers a repository without alerts with an empty list", () =>
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            thread: branchThread,
+            pullRequests: {
+              codeScanningAlerts: () => Effect.succeed({ alerts: [], nextPage: null }),
+            },
+          });
+
+          const result = yield* harness.call("code_scanning_alerts", {});
+
+          expect(result).toMatchObject({ alerts: [], truncated: false, nextCursor: null });
+        }),
+      );
+
+      it.effect("#952/AC-2 #952/AC-5 reads one alert by number with its instances", () =>
+        Effect.gen(function* () {
+          const asked: Array<number> = [];
+          const instance = {
+            ref: "refs/pull/3/merge",
+            commitSha: "d".repeat(40),
+            state: "open",
+            location: { path: "src/db.ts", startLine: 5, endLine: 5 },
+            message: "Query from user input.",
+          };
+          const harness = yield* makeHarness({
+            thread: branchThread,
+            pullRequests: {
+              codeScanningAlert: (input) =>
+                Effect.sync(() => asked.push(input.number)).pipe(
+                  Effect.as({ ...scanAlert(input.number), instances: [instance] }),
+                ),
+            },
+          });
+
+          const result = yield* harness.call("code_scanning_alerts", { number: 7 });
+
+          expect(asked).toEqual([7]);
+          expect(result.alerts).toEqual([{ ...scanAlert(7), instances: [instance] }]);
+          expect(result.nextCursor).toBeNull();
+        }),
+      );
+
+      it.effect.each([
+        {
+          label: "not enabled",
+          reason: "not-found",
+          detail: "Code scanning is not enabled for t3tools/t3code.",
+        },
+        {
+          label: "spent quota",
+          reason: "rate-limited",
+          detail: "GitHub's REST quota is spent until 14:00.",
+        },
+      ] as const)(
+        "#952/AC-3 #952/AC-5 fails, not answers empty, when $label",
+        ({ reason, detail }) =>
+          Effect.gen(function* () {
+            const harness = yield* makeHarness({
+              thread: branchThread,
+              pullRequests: {
+                codeScanningAlerts: () =>
+                  Effect.fail(
+                    new PullRequestOperationError({
+                      operation: "code-scanning",
+                      detail,
+                      cause: new PullRequestProviderError({
+                        provider: SourceControlProviderKind.make("github"),
+                        operation: "listCodeScanningAlerts",
+                        reason,
+                        detail,
+                      }),
+                    }),
+                  ),
+              },
+            });
+
+            const error = yield* harness.call("code_scanning_alerts", {}).pipe(Effect.flip);
+
+            expect(error).toMatchObject({ _tag: "PullRequestForgeError", reason });
+            expect(error.message).toContain(detail);
+          }),
+      );
+    });
+
     describe("pull_request_feedback_search", () => {
       const at = (day: number) => `2026-12-0${day}T10:00:00Z`;
       const feedbackPullRequest = (number: number, truncated = false) => ({
