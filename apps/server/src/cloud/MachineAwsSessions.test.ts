@@ -363,7 +363,62 @@ it.layer(NodeServices.layer)("MachineAwsSessions", (it) => {
       }),
     ),
   );
+
+  it.effect(
+    "#959/AC-5 a network failure leaves renewal silent and calls again on the cadence",
+    () =>
+      keepsRetryingAfter({
+        code: 255,
+        stderr: 'Could not connect to the endpoint URL: "https://sts.us-east-2.amazonaws.com/"',
+      }),
+  );
+
+  it.effect("#959/AC-6 a timed-out call leaves renewal silent and calls again on the cadence", () =>
+    keepsRetryingAfter({ code: 0, stderr: "", hang: true }),
+  );
+
+  it.effect("#959/AC-7 a missing or v1 CLI is not needs-login and is retried on the cadence", () =>
+    Effect.forEach(
+      [null, "aws-cli/1.29.0 Python/3.11.6"],
+      (version) =>
+        withMachine({ version }, (fake, service, logs, _rewrite, setOpsExpiry) =>
+          Effect.gen(function* () {
+            yield* expireIn(setOpsExpiry, -67 * 60_000);
+            yield* minutesUntil(3, () => renewalsEnded(logs) === 1);
+            assert.strictEqual((yield* service.view).sessions[1]?.renewal, "silent");
+            yield* minutes(13);
+            assert.strictEqual(renewalsEnded(logs), 1, "no second attempt inside the interval");
+            yield* minutesUntil(5, () => renewalsEnded(logs) === 2);
+            assert.strictEqual(fake.probesOf().length, 0, "nothing to call without a v2 CLI");
+            assert.strictEqual(fake.loginsOf().length, 0);
+          }),
+        ),
+      { discard: true },
+    ),
+  );
 });
+
+/** A transient failure raises no sign-in card, and the next call comes a full interval later. */
+const keepsRetryingAfter = (probe: { code: number; stderr: string; hang?: boolean }) =>
+  withMachine({ version: "aws-cli/2.22.1" }, (fake, service, logs, _rewrite, setOpsExpiry) =>
+    Effect.gen(function* () {
+      fake.probeCodes.set("ops-admin", probe);
+      yield* expireIn(setOpsExpiry, -67 * 60_000);
+      // A timed-out call ends a clock tick after its spawn, so each wait allows a few ticks.
+      yield* minutesUntil(5, () => renewalsEnded(logs) === 1);
+      const ops = (yield* service.view).sessions[1];
+      assert.deepStrictEqual([ops?.renewal, ops?.login.state], ["silent", "idle"]);
+      assert.strictEqual(opsCalls(fake).length, 1, "the view reuses the renewal's fresh result");
+      yield* minutes(13);
+      assert.strictEqual(opsCalls(fake).length, 1, "no second call inside the interval");
+      yield* minutesUntil(6, () => renewalsEnded(logs) === 2);
+      assert.strictEqual(opsCalls(fake).length, 2);
+      assert.strictEqual(fake.loginsOf().length, 0, "no browser and no device code");
+    }),
+  );
+const isOpsRenewalEnd = (line: string) =>
+  line.includes("machine aws renewal ended") && line.includes('"ops"');
+const renewalsEnded = (logs: ReadonlyArray<string>) => logs.filter(isOpsRenewalEnd).length;
 
 /** The renewal loop reads real files: each minute of test time gets a few real milliseconds. */
 const livePause = TestClock.withLive(Effect.sleep("5 millis"));

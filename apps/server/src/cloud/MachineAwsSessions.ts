@@ -363,9 +363,11 @@ const make = Effect.gen(function* () {
       }
     }
     state.probes.set(session.name, { result, atMs: yield* Clock.currentTimeMillis });
-    const outcome = result === "ok" ? "renewed" : "needs-login";
+    // Only the provider's expired answer needs a sign-in; a transient failure (network, timeout,
+    // no v2 CLI) is retried on the cadence.
+    const outcome = result === "ok" ? "renewed" : result === "expired" ? "needs-login" : "retry";
     if (outcome === "renewed") state.needsLogin.delete(session.name);
-    else state.needsLogin.add(session.name);
+    else if (outcome === "needs-login") state.needsLogin.add(session.name);
     yield* Effect.logInfo("machine aws renewal ended", { session: session.name, outcome });
     return outcome;
   });

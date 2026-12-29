@@ -57,7 +57,8 @@ export interface FakeOptions {
 export interface Fake {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   readonly calls: ReadonlyArray<Call>;
-  readonly probeCodes: Map<string, { code: number; stderr: string }>;
+  /** `hang`: the call never exits, so only the service's own timeout ends it. */
+  readonly probeCodes: Map<string, { code: number; stderr: string; hang?: boolean }>;
   readonly probesOf: () => ReadonlyArray<Call>;
   readonly loginsOf: () => ReadonlyArray<Call>;
   readonly loginExit: Deferred.Deferred<number>;
@@ -70,7 +71,7 @@ export const SPAWN_FAILURE_TEXT = "SPAWN-FAILURE-TEXT /secret/path";
 const makeFake = (options: FakeOptions): Effect.Effect<Fake> =>
   Effect.gen(function* () {
     const calls: Call[] = [];
-    const probeCodes = new Map<string, { code: number; stderr: string }>([
+    const probeCodes = new Map<string, { code: number; stderr: string; hang?: boolean }>([
       ["dev-admin", { code: 0, stderr: "" }],
       ["ops-admin", { code: 255, stderr: "Error loading SSO Token: Token for ops does not exist" }],
     ]);
@@ -87,6 +88,21 @@ const makeFake = (options: FakeOptions): Effect.Effect<Fake> =>
         stdin: Sink.drain,
         stdout,
         stderr: Stream.make(encode(stderr)),
+        all: Stream.empty,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+      });
+    const hangingHandle = () =>
+      ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(3),
+        exitCode: Effect.never,
+        exitStatus: Effect.never,
+        isRunning: Effect.succeed(true),
+        kill: () => Effect.void,
+        unref: Effect.succeed(Effect.void),
+        stdin: Sink.drain,
+        stdout: Stream.empty,
+        stderr: Stream.empty,
         all: Stream.empty,
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
@@ -143,6 +159,7 @@ const makeFake = (options: FakeOptions): Effect.Effect<Fake> =>
         if (args[0] === "--version") return finished(0, Stream.make(encode(options.version)));
         if (args[0] === "sts") {
           const probe = probeCodes.get(args[3] ?? "") ?? { code: 1, stderr: "" };
+          if (probe.hang === true) return hangingHandle();
           return finished(
             probe.code,
             Stream.make(encode('{"Account":"111111111111"}')),
