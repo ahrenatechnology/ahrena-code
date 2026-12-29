@@ -4273,6 +4273,22 @@ describe("#942 a direct answer runs metadata reads and refuses private reads tru
     "find ~/.claude/projects -fprint /tmp/list",
     "ls ~/.claude/projects > /tmp/list",
     "ls ~/cleanup-*.sh && cat ~/.claude/projects/x.jsonl",
+    // du takes any unambiguous prefix of a long option.
+    "du --files0-fr ~/.claude/projects/x.jsonl",
+    "du --f=~/.claude/projects/x.jsonl",
+    // A word the shell computes may become an action or an option.
+    "find ~/.claude/projects -name '*.jsonl' {-exec,cat} {} +",
+    "E=-exec; find ~/.claude/projects -name '*.jsonl' $E cat {} +",
+    // The line redefines what a program name runs.
+    'ls() { cat "$@"; }; ls ~/.claude/projects/x.jsonl',
+    "function ls { cat ~/.claude/projects/x.jsonl; }; ls ~/.claude/projects",
+    "hash -p /bin/cat ls; ls ~/.claude/projects/x.jsonl",
+    "alias ls=cat; ls ~/.claude/projects/x.jsonl",
+    "PATH=~/bin; ls ~/.claude/projects/x.jsonl",
+    "export PATH=~/bin; ls ~/.claude/projects/x.jsonl",
+    "eval 'ls() { cat $1; }'; ls ~/.claude/projects/x.jsonl",
+    "source ~/defs.sh; ls ~/.claude/projects/x.jsonl",
+    ". ~/defs.sh; ls ~/.claude/projects/x.jsonl",
   ];
 
   it("#942/AC-1 refuses a private read with the private-read refusal, which never asks for an ok", async () => {

@@ -74,7 +74,12 @@ import {
   type Words,
 } from "./answerShellWords.ts";
 import { expandHome } from "./protectedPaths.ts";
-import { parseShellCommands, type ShellCommand, type ShellWord } from "./readOnlyShell.ts";
+import {
+  abbreviatesLongOption,
+  parseShellCommands,
+  type ShellCommand,
+  type ShellWord,
+} from "./readOnlyShell.ts";
 import { contains, resolveReal } from "./readRoots.ts";
 
 export type { AnswerShellOptions, ShellVerdict };
@@ -547,7 +552,12 @@ const PIPE_FILTERS = new Set(["sort", "head", "tail", "wc", "uniq", "cut", "tr",
 // `find` actions that run a program, delete or write a file, and options of either program that
 // read a list of names or patterns from a file.
 const FIND_ACTIONS = /^-(?:exec|execdir|ok|okdir|delete|fls|fprint.*|files0-from)$/;
-const DU_FILE_OPTIONS = /^(?:--(?:files0-from|exclude-from)(?:=.*)?|-[A-Za-z]*X.*)$/;
+const DU_FILE_OPTIONS = ["--files0-from", "--exclude-from"];
+// A word that starts as a path cannot expand into an option, unless the shell splits it.
+const STARTS_AS_PATH = /^(?:\/|~\/|\.{1,2}\/)/;
+
+// Builtins that change what a later program name runs, or run text this check does not read.
+const REDEFINES = new Set("alias hash enable builtin command source . eval function".split(" "));
 
 // A word the rebuilt command spells as the shell read it.
 const PLAIN_WORD = /^[\w./~:=@%+,*?[\]{}$^!#-]+$/;
@@ -561,8 +571,24 @@ const readsOnlyMetadata = ({ words, redirects, writes }: ShellCommand): boolean 
   if (program === undefined || program.dynamic || !METADATA_PROGRAMS.has(program.text))
     return false;
   if (redirects.some((target) => target !== "/dev/null" || !writes.includes(target))) return false;
-  if (program.text === "find") return !args.some(({ text }) => FIND_ACTIONS.test(text));
-  return program.text !== "du" || !args.some(({ text }) => DU_FILE_OPTIONS.test(text));
+  // A word the shell computes may become a `find` action or a `du` option.
+  if (program.text === "find")
+    return !args.some(({ text, dynamic }) => dynamic || FIND_ACTIONS.test(text));
+  return program.text !== "du" || !args.some(readsListFromFile);
+};
+
+const readsListFromFile = ({ text, dynamic, splits }: ShellWord): boolean =>
+  abbreviatesLongOption(text, DU_FILE_OPTIONS) ||
+  /^-[A-Za-z]*X/.test(text) ||
+  (dynamic && (splits === true || !STARTS_AS_PATH.test(text)));
+
+// True when the command may change what a program name runs on the rest of the line.
+const redefinesPrograms = ({ words }: ShellCommand): boolean => {
+  if (words.some(({ text }) => /^PATH\+?=/.test(text))) return true;
+  const head = words.find(
+    ({ text }) => text !== "time" && !RESERVED.has(text) && !/^\w+\+?=/.test(text),
+  );
+  return REDEFINES.has(head?.text ?? "");
 };
 
 const rebuilt = ({ words, redirects }: ShellCommand): string | null => {
@@ -571,16 +597,15 @@ const rebuilt = ({ words, redirects }: ShellCommand): string | null => {
 };
 
 /**
- * The commands of a shell line that may read a file's contents, each spelled as a line of its own,
- * so a line that only lists names, sizes and dates yields none. Null when the line cannot be split
- * that way: it does not parse, it substitutes a command or holds a backslash, a command other than a filter reads what a
- * pipe or a file feeds it, or a word cannot be spelled back plainly.
+ * The commands of a line that may read file contents, one per line: none for a metadata-only line.
+ * Null when the line cannot be split safely, so the caller judges it whole.
  */
 export function contentReadingCommands(line: string): ReadonlyArray<string> | null {
   const source = line.replace(/\\\n/g, " ");
-  if (UNSPLIT.test(source)) return null;
+  // `name()` defines a function.
+  if (UNSPLIT.test(source) || /\(\s*\)/.test(source)) return null;
   const commands = parseShellCommands(source);
-  if (commands === null) return null;
+  if (commands === null || commands.some(redefinesPrograms)) return null;
   const others: Array<string> = [];
   for (const command of commands) {
     if (readsOnlyMetadata(command)) continue;
