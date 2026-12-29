@@ -9218,6 +9218,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   mcpSession,
                   mcpServerNames: names,
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
+                  // Its environment carries the protected guard; the saved cwd stays.
+                  runtimePolicy: { ...turnInput.runtimePolicy, cwd: null },
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
             }
