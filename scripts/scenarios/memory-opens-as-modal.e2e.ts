@@ -32,7 +32,7 @@ test(
 
     // Command palette.
     const palette = screen.getByRole("dialog", "Command palette");
-    await browser.keyboard.press("Control+k");
+    await browser.keyboard.press("ControlOrMeta+k");
     await palette.getByRole("combobox").fill("> Open memory");
     await palette.getByText("Open memory", { exact: true }).tap();
     await expect(memory).toBeVisible();
