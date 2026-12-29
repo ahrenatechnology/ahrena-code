@@ -21,6 +21,10 @@ import {
 } from "./claudeContextBreakdown.ts";
 import { cdBeforeGitDenialReason, findCdBeforeGit } from "./claudeCdGitGuard.ts";
 import { claudePushGateHooks } from "./claudePushGateGuard.ts";
+import {
+  CLAUDE_PROTECTED_PATH_DENY_RULES,
+  claudeProtectedPathHooks,
+} from "./claudeProtectedPathGuard.ts";
 import { findGhApiUse, ghApiGuardApplies, ghApiGuardRules } from "./claudeGhApiGuard.ts";
 import {
   commandDescription,
@@ -3010,6 +3014,8 @@ export function makeClaudeQueryOptions(input: {
   readonly resume: boolean;
   readonly resumeSessionAt?: string;
   readonly cwd: string | null;
+  /** The home `~` stands for in the protected-file check; the process home when absent. */
+  readonly home?: string;
   /** Looks a directory below `cwd` up on disk; without it, `gh` there is left alone. */
   readonly isOtherCheckout?: (root: string, directory: string) => Promise<boolean>;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
@@ -3126,7 +3132,7 @@ export function makeClaudeQueryOptions(input: {
             compiledSelection.pinnedAlias,
         };
   // A settings file path cannot take extra keys, so it goes through unchanged.
-  const effectiveQuerySettings =
+  const envQuerySettings =
     (input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
       autoCompactWindow === undefined) ||
@@ -3146,6 +3152,13 @@ export function makeClaudeQueryOptions(input: {
               : { ENABLE_TOOL_SEARCH: input.toolSearchOverride }),
           },
         } as ClaudeSdkSettings);
+  // In every mode: a deny rule outranks allow rules and bypassPermissions.
+  const effectiveQuerySettings =
+    typeof envQuerySettings === "string"
+      ? envQuerySettings
+      : mergeClaudeSdkSettings(envQuerySettings, {
+          permissions: { deny: [...CLAUDE_PROTECTED_PATH_DENY_RULES] },
+        });
   const browserInstructions =
     input.mcpServers !== undefined && input.browserToolsAvailable === true;
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
@@ -3264,6 +3277,12 @@ export function makeClaudeQueryOptions(input: {
             PostToolUseFailure: [{ hooks: [reportToolResult(input.autoToolObserver)] }],
           }),
       PreToolUse: [
+        ...claudeProtectedPathHooks({
+          ...(input.home === undefined ? {} : { home: input.home }),
+          ...(input.environment?.CLAUDE_CONFIG_DIR
+            ? { claudeConfigDirs: [input.environment.CLAUDE_CONFIG_DIR] }
+            : {}),
+        }),
         { matcher: "Bash", hooks: [denyCdBeforeGit] },
         ...claudePushGateHooks(input.environment),
         ...(input.nativeSpawnGuard === undefined
@@ -16436,6 +16455,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             resume: shouldResume,
             ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
             cwd: turnInput.runtimePolicy.cwd,
+            home: frameworkLevelRoots.home,
             isOtherCheckout: (root, directory) =>
               runPromise(mayBeOtherCheckout(fileSystem, path, root, directory)),
             ...(turnInput.runtimePolicy.workspace === undefined

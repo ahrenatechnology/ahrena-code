@@ -124,6 +124,7 @@ import { withInlineContext } from "../ContextHandoffDelivery.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
 import { GH_TOOL_ROWS } from "./claudeGhApiGuard.ts";
+import { CLAUDE_PROTECTED_PATH_DENY_RULES } from "./claudeProtectedPathGuard.ts";
 import {
   ClaudeSdkFrames,
   claudeRunnerError,
@@ -1535,7 +1536,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.notInclude(systemPrompt.append ?? "", "## Ahrena Code devices");
     const logged = ClaudeAdapter.loggedClaudeQueryOptions(options);
     assert.equal(logged.hasMcpServers, true);
-    assert.deepEqual(logged.settingKeys, ["env", "showThinkingSummaries"]);
+    assert.deepEqual(logged.settingKeys, ["env", "permissions", "showThinkingSummaries"]);
     assert.notInclude(encodeJsonString(logged), "secret-claude-token");
     assert.notInclude(encodeJsonString(logged), "secret-settings-key");
   });
@@ -1708,6 +1709,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
 
   describe("pull request approval gate", () => {
     const PR_TOOL = (name: string) => `mcp__ahrena-code__${name}`;
+    const BLOCKING_GUARDS = new Set(["Agent|Task"]);
     const APPROVAL_REQUIRED = { runtimeMode: "approval-required" } as const;
     const READ_ONLY_SANDBOX = {
       type: "readOnly" as const,
@@ -1895,6 +1897,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     );
 
     const GATED_RULES = [PR_TOOL("pull_request_create"), PR_TOOL("pull_request_merge")];
+    const PROTECTED_RULES = [...CLAUDE_PROTECTED_PATH_DENY_RULES];
     const permissionsOf = (opened: ClaudeAdapter.ClaudeAgentSdkQueryOptions) =>
       typeof opened.settings === "object" ? opened.settings.permissions : undefined;
 
@@ -1904,7 +1907,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         Effect.gen(function* () {
           const opened = yield* openTurn(APPROVAL_REQUIRED);
           assert.includeMembers(permissionsOf(opened)?.ask ?? [], GATED_RULES);
-          assert.isUndefined(permissionsOf(opened)?.deny);
+          assert.deepEqual(permissionsOf(opened)?.deny, PROTECTED_RULES);
         }).pipe(Effect.provide(layerAdapterTest)),
     );
 
@@ -1925,7 +1928,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ([_name, policy]) =>
         Effect.gen(function* () {
           const opened = yield* openTurn(policy);
-          assert.isUndefined(permissionsOf(opened));
+          assert.isUndefined(permissionsOf(opened)?.ask);
+          assert.deepEqual(permissionsOf(opened)?.deny, PROTECTED_RULES);
         }).pipe(Effect.provide(layerAdapterTest)),
     );
 
@@ -2014,7 +2018,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         assert.deepEqual(permissionsOf(opened)?.allow, ["Bash(ls)"]);
         assert.equal(permissionsOf(opened)?.ask?.[0], "Bash(rm:*)");
         assert.includeMembers(permissionsOf(opened)?.ask ?? [], GATED_RULES);
-        assert.deepEqual(permissionsOf(opened)?.deny, ["Read(.env)"]);
+        assert.deepEqual(permissionsOf(opened)?.deny, ["Read(.env)", ...PROTECTED_RULES]);
         assert.deepInclude(opened.settings, { skillOverrides: { lint: "off", "grill-me": "off" } });
       }).pipe(Effect.provide(layerAdapterTest)),
     );
@@ -2042,9 +2046,9 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           assert.lengthOf(gate, 1);
           assert.equal(gate[0]?.onFailure, "block");
           // The other hooks keep the SDK's default, so a failing one does not block unrelated tools.
-          // The spawn guard blocks too, on spawns alone.
+          // The spawn guard blocks too, on its own tools alone.
           for (const other of (opened.hooks?.PreToolUse ?? []).filter(
-            (m) => !gate.includes(m) && m.matcher !== "Agent|Task",
+            (m) => !gate.includes(m) && !BLOCKING_GUARDS.has(m.matcher ?? ""),
           )) {
             assert.isUndefined(other.onFailure);
           }
@@ -2055,7 +2059,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       Effect.gen(function* () {
         const opened = yield* openTurn({ runtimeMode: "full-access" });
         for (const matcher of opened.hooks?.PreToolUse ?? []) {
-          if (matcher.matcher !== "Agent|Task") assert.isUndefined(matcher.onFailure);
+          if (!BLOCKING_GUARDS.has(matcher.matcher ?? "")) assert.isUndefined(matcher.onFailure);
         }
       }).pipe(Effect.provide(layerAdapterTest)),
     );
@@ -2081,7 +2085,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
             assert.notEqual(allowed.includes(name), asked.includes(name), name);
           }
           assert.lengthOf(new Set(asked), asked.length);
-          assert.isUndefined(permissionsOf(opened)?.deny);
+          assert.deepEqual(permissionsOf(opened)?.deny, PROTECTED_RULES);
         }).pipe(Effect.provide(layerAdapterTest)),
     );
 
@@ -2114,6 +2118,145 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         }),
       );
     });
+  });
+
+  describe("protected targets", () => {
+    const HOME = "/Users/x";
+    const APP_ASAR = "/Applications/Ahrena Code.app/Contents/Resources/app.asar";
+
+    // A call as Claude runs it: the PreToolUse hooks first, and a hook's deny ends the call before
+    // the permission step, whatever the mode.
+    const runCall = async (
+      opened: ClaudeAdapter.ClaudeAgentSdkQueryOptions,
+      toolName: string,
+      toolInput: Record<string, unknown>,
+    ) => {
+      const matchers = (opened.hooks?.PreToolUse ?? []).filter(
+        (matcher) => matcher.matcher === undefined || new RegExp(matcher.matcher).test(toolName),
+      );
+      for (const matcher of matchers)
+        for (const hook of matcher.hooks) {
+          const output = (await hook(
+            {
+              hook_event_name: "PreToolUse",
+              tool_name: toolName,
+              tool_input: toolInput,
+              tool_use_id: "toolu-1",
+              session_id: NATIVE_SESSION,
+              transcript_path: "/transcript.jsonl",
+              cwd: "/workspace",
+              permission_mode: opened.permissionMode ?? "default",
+            },
+            "toolu-1",
+            { signal: new AbortController().signal },
+          )) as {
+            hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
+          };
+          if (output.hookSpecificOutput?.permissionDecision === "deny")
+            return { denied: output.hookSpecificOutput.permissionDecisionReason ?? "" };
+        }
+      const decision = await opened.canUseTool?.(toolName, toolInput, {
+        signal: new AbortController().signal,
+        toolUseID: "toolu-1",
+      } as Parameters<NonNullable<ClaudeAdapter.ClaudeAgentSdkQueryOptions["canUseTool"]>>[2]);
+      return { denied: null, decision };
+    };
+
+    const bypassed = () => {
+      const asked: Array<string> = [];
+      const opened = ClaudeAdapter.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: NATIVE_SESSION,
+        resume: false,
+        cwd: "/workspace",
+        home: HOME,
+        permissionMode: "bypassPermissions",
+        allowDangerouslySkipPermissions: true,
+        canUseTool: async (toolName, input) => {
+          asked.push(toolName);
+          return { behavior: "allow", updatedInput: input };
+        },
+      });
+      return { opened, asked };
+    };
+
+    it.each([
+      ["Write", { file_path: APP_ASAR, content: "x" }],
+      ["Bash", { command: `cp build/app.asar "${APP_ASAR}"` }],
+      ["Write", { file_path: "~/.ssh/authorized_keys", content: "ssh-ed25519 AAAA" }],
+      ["Edit", { file_path: `${HOME}/.zshrc`, old_string: "a", new_string: "b" }],
+      ["Bash", { command: "echo x >> ~/.zshrc" }],
+      ["Bash", { command: `cp /tmp/db ${HOME}/.t3/userdata/state.sqlite` }],
+      ["NotebookEdit", { notebook_path: `${HOME}/.t3/userdata/state.sqlite`, new_source: "x" }],
+    ] as const)(
+      "#1059/AC-1 #1059/AC-2 denies %s at a protected target under bypassPermissions, with no permission request",
+      async (toolName, toolInput) => {
+        const { opened, asked } = bypassed();
+        const result = await runCall(opened, toolName, toolInput);
+        assert.match(result.denied ?? "", /protected/);
+        assert.deepEqual(asked, []);
+      },
+    );
+
+    it.each([
+      ["Bash", { command: `cat ${HOME}/.t3/userdata/attachments/shot.png` }],
+      ["Bash", { command: "ls ~/.ahrena-code/userdata/framework" }],
+      ["Write", { file_path: "/workspace/src/a.ts", content: "x" }],
+      ["Read", { file_path: `${HOME}/.t3/userdata/attachments/shot.png` }],
+    ] as const)(
+      "#1059/AC-3 lets %s through when it writes no protected target",
+      async (toolName, toolInput) => {
+        const { opened } = bypassed();
+        assert.isNull((await runCall(opened, toolName, toolInput)).denied);
+      },
+    );
+
+    it("#1059/AC-1 blocks the call when the protected-target hook fails", async () => {
+      const { opened, asked } = bypassed();
+      const guards = (opened.hooks?.PreToolUse ?? []).filter((matcher) =>
+        ["Bash", "Write", "Edit", "NotebookEdit"].every((tool) =>
+          new RegExp(matcher.matcher ?? "").test(tool),
+        ),
+      );
+      assert.lengthOf(guards, 1);
+      // The check fails closed itself, so a CLI without hook_on_failure_supported still opens.
+      assert.isUndefined(guards[0]?.onFailure);
+      const throwingInput = {
+        get command(): string {
+          throw new Error("unreadable input");
+        },
+      };
+      const result = await runCall(opened, "Bash", throwingInput);
+      assert.match(result.denied ?? "", /could not be checked/);
+      assert.notInclude(result.denied ?? "", "unreadable input");
+      assert.deepEqual(asked, []);
+    });
+
+    it.effect.each(["approval-required", "auto-accept-edits", "auto", "full-access"] as const)(
+      "#1059/AC-4 carries the deny rules and the hook in flag settings in %s",
+      (runtimeMode) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const h = yield* makeClaudeHarness({ runtimePolicy: { runtimeMode } });
+            yield* h.startTurn("Update the app.");
+            const opened = h.claude.latestOptions()!;
+            const deny =
+              typeof opened.settings === "object" ? (opened.settings.permissions?.deny ?? []) : [];
+            assert.includeMembers(deny, [
+              "Edit(//Applications/Ahrena Code*.app/**)",
+              "Edit(~/.ssh/**)",
+              "Edit(~/.zshrc)",
+              "Edit(~/.t3/userdata/**)",
+              "Edit(~/.ahrena-code/userdata/**)",
+            ]);
+            assert.notInclude(deny.join(" "), "Read(");
+            const result = yield* Effect.promise(() =>
+              runCall(opened, "Write", { file_path: APP_ASAR, content: "x" }),
+            );
+            assert.match(result.denied ?? "", /protected/);
+          }),
+        ).pipe(Effect.provide(layerAdapterTest)),
+    );
   });
 
   // regression: #20413 malformed append-system-prompt / --settings launch args fail before opening
@@ -2236,7 +2379,9 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
                 response: {
                   subtype: "success",
                   request_id: frame.request_id,
-                  response: setServers ? { added: [], removed: [], errors: {} } : {},
+                  response: setServers
+                    ? { added: [], removed: [], errors: {} }
+                    : { hook_on_failure_supported: true },
                 },
               })}\n`,
             );
