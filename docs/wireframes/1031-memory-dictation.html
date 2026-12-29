@@ -1,0 +1,747 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wireframe: memory dictation (#1031)</title>
+    <style>
+      /* Tokens: Ahrena stock dark palette, apps/web/src/index.css */
+      :root {
+        color-scheme: dark;
+        --bg: #17171b;
+        --card: #1e1e24;
+        --popover: #28282f;
+        --fg: #d7d7d9;
+        --muted-fg: #a6a6aa;
+        --border: #3a3a44;
+        --primary: #f47720;
+        --primary-fg: #17171b;
+        --destructive: #df285d;
+        --error-fg: #f57094;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #101013;
+        color: var(--fg);
+        font:
+          14px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Inter Variable",
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+        padding: 32px 24px 64px;
+      }
+      main {
+        max-width: 1120px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 16px;
+        margin: 40px 0 12px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+      p.lead {
+        margin: 0;
+        color: var(--muted-fg);
+        max-width: 780px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(500px, 1fr));
+        gap: 20px;
+        align-items: start;
+      }
+      @media (max-width: 600px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        margin: 0 0 8px;
+      }
+      figcaption b {
+        font-size: 13px;
+      }
+      figcaption span {
+        display: block;
+        color: var(--muted-fg);
+        font-size: 12px;
+      }
+      .stage {
+        background: #0b0b0d;
+        border-radius: 12px;
+        padding: 16px;
+      }
+      /* DialogPopup: max-w-lg, rounded-2xl, border white/8 */
+      .dialog {
+        position: relative;
+        background: var(--bg);
+        border: 1px solid rgb(255 255 255/8%);
+        border-radius: 16px;
+        box-shadow: 0 24px 64px -24px rgb(0 0 0/65%);
+        max-width: 512px;
+        margin: 0 auto;
+        overflow: hidden;
+      }
+      .head {
+        padding: 24px 24px 12px;
+      }
+      .title {
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 1.3;
+      }
+      .sub {
+        color: var(--muted-fg);
+        margin-top: 4px;
+      }
+      .close {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+      }
+      .panel {
+        padding: 4px 24px 20px;
+      }
+      .foot {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        padding: 16px 24px;
+        border-top: 1px solid var(--border);
+        background: rgb(40 40 47/72%);
+      }
+      /* mini composer: transcript + level + controls */
+      .composer {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 12px 12px 8px;
+        box-shadow: 0 14px 32px -18px rgb(0 0 0/75%);
+      }
+      .composer.rec {
+        border-color: color-mix(in srgb, var(--destructive) 45%, var(--border));
+      }
+      .composer.bad {
+        border-color: color-mix(in srgb, var(--destructive) 70%, var(--border));
+      }
+      .text {
+        min-height: 88px;
+        padding: 2px 4px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .text.short {
+        min-height: 44px;
+      }
+      .ph {
+        color: #76767d;
+      }
+      .live {
+        color: var(--muted-fg);
+      }
+      .text.edit {
+        outline: 2px solid color-mix(in srgb, var(--primary) 55%, transparent);
+        border-radius: 8px;
+        padding: 6px 8px;
+      }
+      .level {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 32px;
+        margin: 4px 0;
+        overflow: hidden;
+        -webkit-mask-image: linear-gradient(90deg, transparent, #000 28%, #000 94%, transparent);
+        mask-image: linear-gradient(90deg, transparent, #000 28%, #000 94%, transparent);
+      }
+      .level i {
+        width: 2px;
+        border-radius: 2px;
+        background: var(--fg);
+        flex: none;
+      }
+      .level.dim {
+        opacity: 0.5;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 36px;
+        margin-top: 4px;
+      }
+      .status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted-fg);
+        font-size: 13px;
+        min-width: 0;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--destructive);
+        box-shadow: 0 0 0 4px color-mix(in srgb, var(--destructive) 22%, transparent);
+      }
+      .time {
+        color: var(--fg);
+        font-variant-numeric: tabular-nums;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-left: auto;
+      }
+      /* VoiceInputPill */
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        border-radius: 99px;
+        padding: 2px;
+        background: rgb(40 40 47/48%);
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+      .pill.error {
+        background: rgb(223 40 93/6%);
+        box-shadow: inset 0 0 0 1px rgb(223 40 93/24%);
+        color: var(--error-fg);
+        font-weight: 500;
+      }
+      .pill .msg {
+        padding: 0 10px 0 2px;
+        color: var(--muted-fg);
+        white-space: nowrap;
+      }
+      /* Button variants */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 11px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        font: 500 14px/1 inherit;
+        font-family: inherit;
+        color: var(--fg);
+        background: transparent;
+        white-space: nowrap;
+      }
+      .btn.primary {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: var(--primary-fg);
+      }
+      .btn.outline {
+        border-color: var(--border);
+        background: var(--popover);
+      }
+      .btn.icon {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+      }
+      .btn.sm {
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 99px;
+        font-size: 13px;
+      }
+      .btn[disabled] {
+        opacity: 0.5;
+      }
+      svg.ic {
+        width: 16px;
+        height: 16px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .note {
+        font-size: 13px;
+        color: var(--muted-fg);
+        margin: 10px 4px 0;
+      }
+      .note a {
+        color: var(--fg);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .alert {
+        font-size: 13px;
+        color: var(--error-fg);
+        margin: 10px 4px 0;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .counter {
+        font-variant-numeric: tabular-nums;
+      }
+      .flow {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px;
+        overflow-x: auto;
+      }
+      .flow svg {
+        display: block;
+        min-width: 900px;
+        width: 100%;
+        height: auto;
+      }
+      .flow rect {
+        fill: var(--popover);
+        stroke: var(--border);
+      }
+      .flow rect.err {
+        stroke: var(--destructive);
+      }
+      .flow rect.go {
+        stroke: var(--primary);
+      }
+      .flow text {
+        fill: var(--fg);
+        font-size: 13px;
+        text-anchor: middle;
+      }
+      .flow text.e {
+        fill: var(--muted-fg);
+        font-size: 11px;
+      }
+      .flow path {
+        fill: none;
+        stroke: #77777f;
+        stroke-width: 1.3;
+        marker-end: url(#a);
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 13px;
+      }
+      td,
+      th {
+        border: 1px solid var(--border);
+        padding: 6px 10px;
+        text-align: left;
+        vertical-align: top;
+      }
+      .entry {
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px;
+      }
+      .input {
+        flex: 1;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        height: 32px;
+        padding: 5px 10px;
+        color: #76767d;
+      }
+      .bar {
+        height: 4px;
+        border-radius: 9px;
+        background: var(--popover);
+        overflow: hidden;
+      }
+      .bar b {
+        display: block;
+        height: 100%;
+        background: var(--primary);
+        width: 42%;
+      }
+      .model {
+        border: 1px solid var(--border);
+        background: var(--card);
+        border-radius: 8px;
+        padding: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Ditado da Memória com a cara da entrada de voz do chat (#1031)</h1>
+      <p class="lead">
+        Proposta de estrutura, estados e fluxo, ainda sem aprovação. O diálogo passa a ter um
+        mini-composer: o texto em cima, o nível da voz no meio e o controle embaixo, com as peças
+        que o chat já usa. Os quadros são estáticos: no produto, as barras seguem o microfone e o
+        indicador de carregamento gira.
+      </p>
+
+      <h2>Fluxo entre os estados</h2>
+      <div class="flow">
+        <svg
+          viewBox="0 0 1000 300"
+          role="img"
+          aria-label="Fluxo: pronto, iniciando, gravando, transcrevendo, revisão; com desvios para baixar modelo, nada ouvido, erro e texto longo"
+        >
+          <defs>
+            <marker
+              id="a"
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto"
+            >
+              <path d="M0 0 10 5 0 10z" style="fill: #77777f; stroke: none; marker: none" />
+            </marker>
+          </defs>
+          <rect x="10" y="120" width="130" height="44" rx="10" />
+          <text x="75" y="147">1 Pronto</text>
+          <rect x="210" y="120" width="130" height="44" rx="10" />
+          <text x="275" y="147">3 Iniciando</text>
+          <rect class="go" x="410" y="120" width="130" height="44" rx="10" />
+          <text x="475" y="147">4 Gravando</text>
+          <rect x="610" y="120" width="140" height="44" rx="10" />
+          <text x="680" y="147">5 Transcrevendo</text>
+          <rect class="go" x="840" y="120" width="140" height="44" rx="10" />
+          <text x="910" y="147">6 Revisão</text>
+          <rect x="210" y="20" width="160" height="44" rx="10" />
+          <text x="290" y="47">2 Baixando modelo</text>
+          <rect x="610" y="236" width="140" height="44" rx="10" />
+          <text x="680" y="263">7 Nada ouvido</text>
+          <rect class="err" x="260" y="236" width="180" height="44" rx="10" />
+          <text x="350" y="263">8 Erro / indisponível</text>
+          <rect class="err" x="840" y="20" width="140" height="44" rx="10" />
+          <text x="910" y="47">9 Texto longo</text>
+          <path d="M140 142H208" />
+          <text class="e" x="174" y="135">microfone</text>
+          <path d="M340 142H408" />
+          <path d="M540 142H608" />
+          <text class="e" x="574" y="135">parar</text>
+          <path d="M750 142H838" />
+          <text class="e" x="794" y="135">com texto</text>
+          <path d="M95 120Q110 42 208 42" />
+          <text class="e" x="105" y="62">falta modelo</text>
+          <path d="M290 64Q260 100 120 119" />
+          <text class="e" x="300" y="94">pronto ou cancelado</text>
+          <path d="M680 164V234" />
+          <text class="e" x="722" y="204">sem fala</text>
+          <path d="M610 270Q120 300 60 166" />
+          <text class="e" x="540" y="282">some em 2,5 s</text>
+          <path d="M290 164Q300 200 330 234" />
+          <path d="M460 164Q440 210 400 234" />
+          <path d="M630 164Q540 230 442 248" />
+          <text class="e" x="420" y="207">falha</text>
+          <path d="M260 258Q110 250 80 166" />
+          <text class="e" x="160" y="232">dispensar ou gravar de novo</text>
+          <path d="M890 120V66" />
+          <text class="e" x="848" y="96">passou do limite</text>
+          <path d="M930 64V118" />
+          <text class="e" x="962" y="96">encurtar</text>
+          <path d="M880 164Q680 215 475 166" />
+          <text class="e" x="790" y="212">gravar de novo</text>
+        </svg>
+      </div>
+      <p class="note">
+        Em qualquer estado, fechar, Cancelar ou Esc descarta a gravação. “Usar transcrição” fecha o
+        diálogo e leva o texto para o campo de origem.
+      </p>
+
+      <h2>Onde começa: os dois botões que já existem</h2>
+      <div class="grid">
+        <figure>
+          <figcaption>
+            <b>Busca</b><span>Botão de microfone ao lado da busca abre “Ditar busca”.</span>
+          </figcaption>
+          <div class="entry" style="display: flex; gap: 8px">
+            <div class="input">Pesquisar na memória</div>
+            <button
+              class="btn outline"
+              style="width: 32px; padding: 0"
+              aria-label="Ditar busca"
+              data-i="mic"
+            ></button>
+          </div>
+        </figure>
+        <figure>
+          <figcaption>
+            <b>Conteúdo</b><span>Botão abaixo do campo de conteúdo abre “Ditar conteúdo”.</span>
+          </figcaption>
+          <div class="entry">
+            <div class="input" style="height: 72px; margin-bottom: 8px">Conteúdo</div>
+            <button
+              class="btn outline"
+              style="width: 32px; padding: 0"
+              aria-label="Ditar conteúdo"
+              data-i="mic"
+            ></button>
+          </div>
+        </figure>
+      </div>
+
+      <h2>Ditar conteúdo</h2>
+      <div class="grid" id="content"></div>
+
+      <h2>Ditar busca</h2>
+      <p class="lead" style="margin-bottom: 12px">
+        Mesma estrutura, com campo menor e limite de 256 caracteres. Os demais estados são iguais
+        aos de conteúdo.
+      </p>
+      <div class="grid" id="search"></div>
+
+      <h2>Como o local da transcrição aparece</h2>
+      <table>
+        <tr>
+          <th>Destino escolhido nos ajustes de voz</th>
+          <th>Linha abaixo do título (depois do nome do projeto)</th>
+        </tr>
+        <tr>
+          <td>Ambiente que roda nesta máquina</td>
+          <td>Transcrição local, nesta máquina</td>
+        </tr>
+        <tr>
+          <td>Reconhecimento de fala do aparelho (Apple)</td>
+          <td>Transcrição local, neste aparelho</td>
+        </tr>
+        <tr>
+          <td>Outro ambiente conectado</td>
+          <td>Transcrição em um ambiente remoto</td>
+        </tr>
+        <tr>
+          <td>Serviço de nuvem</td>
+          <td>Transcrição na nuvem, com OpenAI (ou o provedor escolhido)</td>
+        </tr>
+        <tr>
+          <td>Nenhum</td>
+          <td>Transcrição não configurada</td>
+        </tr>
+      </table>
+      <p class="note">
+        Nomes de máquina e identificadores de ambiente, conta ou aparelho não aparecem. A linha
+        mantém só o nome do projeto.
+      </p>
+    </main>
+
+    <script>
+      const P = {
+        mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/>',
+        x: '<path d="M18 6 6 18M6 6l12 12"/>',
+        alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',
+        spin: '<path d="M21 12a9 9 0 1 1-6.2-8.6"/>',
+        stop: '<rect x="6" y="6" width="12" height="12" rx="2.5" style="fill:#df285d;stroke:none"/>',
+      };
+      const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+      const icbtn = (n, label, extra = "") =>
+        `<button class="btn icon ${extra}" aria-label="${label}" title="${label}">${ic(n)}</button>`;
+      const H = [
+        4, 7, 5, 12, 18, 9, 6, 14, 24, 20, 11, 8, 16, 27, 22, 13, 7, 4, 3, 9, 19, 29, 23, 15, 10,
+        18, 26, 17, 8, 5, 11, 21, 30, 25, 14, 9, 13, 22, 16, 7, 5, 12, 20, 28, 19, 10, 15, 24, 18,
+        9, 6, 13, 21, 11, 7, 16, 25, 29, 20, 12, 8, 5, 10, 17, 23, 14, 9, 19, 27, 21, 13, 8, 11, 15,
+        9, 6,
+      ];
+      const level = (dim) =>
+        `<div class="level ${dim ? "dim" : ""}" aria-hidden="true">${H.map((h) => `<i style="height:${h}px"></i>`).join("")}</div>`;
+      const mic = (label = "Iniciar entrada de voz") => icbtn("mic", label);
+      const local = "barte (workstation) · Transcrição local, nesta máquina";
+      function frame(o) {
+        const t = o.search ? "Ditar busca" : "Ditar conteúdo";
+        return `<figure><figcaption><b>${o.name}</b><span>${o.desc}</span></figcaption><div class="stage"><div class="dialog">
+ <div class="close">${icbtn("x", "Fechar")}</div>
+ <div class="head"><div class="title">${t}</div><div class="sub">${o.sub || local}</div></div>
+ <div class="panel"><div class="composer ${o.cls || ""}">
+  <div class="text ${o.search ? "short" : ""} ${o.edit ? "edit" : ""}">${o.text}</div>
+  ${o.level || ""}
+  <div class="row"><div class="status">${o.left || ""}</div><div class="actions">${o.right}</div></div>
+ </div>${o.after || ""}</div>
+ <div class="foot"><button class="btn outline">Cancelar</button><button class="btn primary" ${o.ok ? "" : "disabled"}>Usar transcrição</button></div>
+ </div></div></figure>`;
+      }
+      const ph = '<span class="ph">A transcrição aparece aqui</span>';
+      const phs = '<span class="ph">Diga o que você quer encontrar</span>';
+      const rec = (time) =>
+        `<span class="dot"></span><span>Gravando</span><span class="time">${time}</span>`;
+      const errPill = (label, action) =>
+        `<div class="pill error">${icbtn("x", "Dispensar")}${ic("alert")}<span style="white-space:nowrap">${label}</span>${action ? `<button class="btn outline sm">${action}</button>` : '<span style="width:6px"></span>'}</div>`;
+      const link = '<a href="#">Abrir ajustes de voz</a>';
+      const sample =
+        "Decidimos manter a transcrição local por padrão. A nuvem só entra quando a pessoa escolhe um provedor nos ajustes de voz.";
+      const content = [
+        {
+          name: "1 Pronto para começar (vazio)",
+          desc: "Nada grava até o toque no microfone.",
+          text: ph,
+          left: "Toque no microfone para falar",
+          right: mic(),
+        },
+        {
+          name: "2a Baixando o modelo de fala",
+          desc: "Primeiro uso nesta máquina. Ao terminar, volta ao estado 1 e avisa “Entrada de voz está pronta”.",
+          text: ph,
+          right: `<div class="pill">${icbtn("x", "Cancelar download")}${ic("spin")}<span class="msg">Baixando modelo 42%</span></div>`,
+        },
+        {
+          name: "3 Iniciando",
+          desc: "Abrindo o microfone.",
+          text: ph,
+          left: "Iniciando…",
+          right: `<button class="btn icon" aria-label="Iniciando" disabled>${ic("spin")}</button>`,
+        },
+        {
+          name: "4 Gravando",
+          desc: "Ponto vermelho, tempo decorrido e nível da voz. O texto parcial aparece quando o motor o envia; sem ele, o campo fica com a frase de espera.",
+          cls: "rec",
+          text: `<span class="live">Decidimos manter a transcrição local por padrão. A nuvem só…</span>`,
+          level: level(false),
+          left: rec("0:14"),
+          right: icbtn("stop", "Parar entrada de voz"),
+          after: '<p class="note">Esc fecha o diálogo e descarta a gravação.</p>',
+        },
+        {
+          name: "5 Transcrevendo",
+          desc: "As barras param na última forma, esmaecidas.",
+          text: `<span class="live">Decidimos manter a transcrição local por padrão. A nuvem só entra quando a pessoa escolhe…</span>`,
+          level: level(true),
+          left: "Transcrevendo…",
+          right: `<button class="btn icon" aria-label="Transcrevendo" disabled>${ic("spin")}</button>`,
+        },
+        {
+          name: "6 Transcrição pronta para revisar",
+          desc: "Campo editável. Gravar de novo substitui o texto.",
+          edit: 1,
+          text: sample,
+          left: "Revise e edite antes de usar",
+          right: `<button class="btn sm">${ic("mic")}Gravar de novo</button>`,
+          ok: 1,
+        },
+        {
+          name: "7 Nada ouvido",
+          desc: "Aviso discreto que some em 2,5 s e volta ao estado anterior. Não é tratado como erro.",
+          text: ph,
+          right: `<div class="pill"><span class="msg" style="padding-left:10px">Nenhuma fala detectada</span></div>${mic()}`,
+        },
+        {
+          name: "8a Erro: microfone bloqueado",
+          desc: "Mesma cápsula de erro do chat.",
+          cls: "bad",
+          text: ph,
+          right: errPill("Microfone bloqueado", "Gravar de novo"),
+          after: `<p class="alert"><span>Permita o acesso ao microfone no navegador ou no sistema.</span><span class="note" style="margin:0;white-space:nowrap">${link}</span></p>`,
+        },
+        {
+          name: "8b Erro: nenhum microfone",
+          desc: "A ação da cápsula leva aos ajustes.",
+          cls: "bad",
+          text: ph,
+          right: errPill("Nenhum microfone", "Ajustes"),
+        },
+        {
+          name: "8c Erro: a transcrição falhou",
+          desc: "O áudio fica guardado enquanto o diálogo está aberto. Texto anterior não se perde.",
+          cls: "bad",
+          text: sample,
+          right: errPill("Falha na transcrição", "Tentar de novo"),
+          ok: 1,
+          after: `<p class="note">${link}</p>`,
+        },
+        {
+          name: "8d Entrada de voz indisponível",
+          desc: "Sem destino de transcrição, ambiente sem suporte ou navegador sem captura de áudio.",
+          sub: "barte (workstation) · Transcrição não configurada",
+          text: '<span class="ph">Você pode digitar o texto aqui</span>',
+          left: `${ic("alert")}<span>Entrada de voz indisponível</span>`,
+          right: '<button class="btn outline sm">Abrir ajustes de voz</button>',
+          after: '<p class="note">Abrir os ajustes sai da tela de Memória.</p>',
+        },
+        {
+          name: "8e Microfone em uso em outro lugar",
+          desc: "Há um só microfone: outro rascunho está gravando.",
+          text: ph,
+          left: "Já há uma gravação em andamento",
+          right: `<button class="btn icon" aria-label="Iniciar entrada de voz" disabled>${ic("mic")}</button>`,
+        },
+        {
+          name: "9 Transcrição longa demais",
+          desc: "O botão de usar fica desabilitado até o texto caber.",
+          edit: 1,
+          cls: "bad",
+          text: sample + " " + sample + " [o texto continua]",
+          left: "Revise e edite antes de usar",
+          right: `<button class="btn sm">${ic("mic")}Gravar de novo</button>`,
+          after:
+            '<p class="alert"><span>Encurte a transcrição antes de continuar.</span><span class="counter">64.212 / 64.000</span></p>',
+        },
+      ];
+      const search = [
+        {
+          search: 1,
+          name: "1 Pronto",
+          desc: "Entrada “Ditar busca”.",
+          text: phs,
+          left: "Toque no microfone para falar",
+          right: mic(),
+        },
+        {
+          search: 1,
+          name: "4 Gravando",
+          desc: "Mesmo indicador e mesmo nível.",
+          cls: "rec",
+          text: '<span class="live">política de retenção de…</span>',
+          level: level(false),
+          left: rec("0:03"),
+          right: icbtn("stop", "Parar entrada de voz"),
+        },
+        {
+          search: 1,
+          name: "6 Revisão",
+          desc: "“Usar transcrição” preenche a busca.",
+          edit: 1,
+          text: "política de retenção de sessões",
+          left: "Revise e edite antes de usar",
+          right: `<button class="btn sm">${ic("mic")}Gravar de novo</button>`,
+          ok: 1,
+        },
+        {
+          search: 1,
+          name: "9 Longa demais",
+          desc: "Limite de 256 caracteres.",
+          edit: 1,
+          cls: "bad",
+          text: "quero encontrar aquela decisão que tomamos sobre a política de retenção de sessões, a que fala de quanto tempo guardamos o histórico, quem pode apagar, o que acontece com as sugestões pendentes e também o que vale para os ambientes remotos quando a conexão cai no meio",
+          right: `<button class="btn sm">${ic("mic")}Gravar de novo</button>`,
+          after:
+            '<p class="alert"><span>Encurte a transcrição antes de continuar.</span><span class="counter">268 / 256</span></p>',
+        },
+      ];
+      // 2b: the composer's existing setup wizard, shown when the model is missing on a remote environment.
+      const wizard = `<figure><figcaption><b>2b Modelo ausente em ambiente remoto</b><span>Abre por cima o mesmo assistente do chat (VoiceInputSetup), com a barra de progresso. Ao concluir, volta a este diálogo.</span></figcaption><div class="stage"><div class="dialog">
+<div class="close">${icbtn("x", "Fechar")}</div><div class="head"><div class="title">Configurar entrada de voz</div><div class="sub">Baixe o modelo de fala uma vez. O áudio é transcrito no ambiente remoto.</div></div>
+<div class="panel"><div class="model"><b>Modelo recomendado</b><p class="note" style="margin:6px 0">Inclui um detector de silêncio de 1,2 MB.</p><div class="bar"><b></b></div><p class="note" style="margin:6px 0 0">42% baixados</p></div></div>
+<div class="foot"><button class="btn" style="margin-right:auto">Outros modelos</button><button class="btn outline">Cancelar download</button><button class="btn primary" disabled>Baixando…</button></div></div></div></figure>`;
+      const c = content.map(frame);
+      c.splice(2, 0, wizard);
+      document.getElementById("content").innerHTML = c.join("");
+      document.getElementById("search").innerHTML = search.map(frame).join("");
+      document.querySelectorAll("[data-i]").forEach((e) => (e.innerHTML = ic(e.dataset.i)));
+    </script>
+  </body>
+</html>
