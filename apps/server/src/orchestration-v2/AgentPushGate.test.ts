@@ -187,7 +187,7 @@ it.layer(layerGate)("AgentPushGate with real git", (it) => {
             Logger.layer([Logger.make(({ message }) => void messages.push(String(message)))]),
           ),
         );
-      assert.deepStrictEqual(variables, {});
+      assert.deepStrictEqual(Object.keys(variables), ["AHRENA_PROTECTED_GUARD"]);
       assert.isTrue(messages.some((message) => message.includes("not gated")));
     }),
   );

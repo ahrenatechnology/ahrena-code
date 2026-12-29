@@ -82,6 +82,9 @@ if (
   } else if (process.argv[2] === "__agent-push-guard") {
     const { runAgentPushGuard } = await import("./orchestration-v2/agentPushGuardCli.ts");
     await runAgentPushGuard(process.argv[3] ?? "");
+  } else if (process.argv[2] === "__agent-protected-guard") {
+    const { runAgentProtectedGuard } = await import("./orchestration-v2/agentProtectedGuardCli.ts");
+    await runAgentProtectedGuard();
   } else {
     const { runCliCommand } = await loadCliMain();
     await runCliCommand();

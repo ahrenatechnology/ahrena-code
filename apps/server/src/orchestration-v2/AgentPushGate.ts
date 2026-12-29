@@ -10,7 +10,12 @@ import * as Redacted from "effect/Redacted";
 
 import * as ServerConfig from "../config.ts";
 import { gitConfigEntriesEnv } from "../vcs/VcsProcess.ts";
-import { guardScript, HOOK_NAMES, HOOK_SCRIPT } from "./agentPushGateScripts.ts";
+import {
+  guardScript,
+  HOOK_NAMES,
+  HOOK_SCRIPT,
+  protectedGuardScript,
+} from "./agentPushGateScripts.ts";
 
 const CHECK_BEFORE_PUSH = [
   /\bbefore\s+(?:you\s+)?push(?:ing)?\b[*_]*[,:]?\s+(?:always\s+)?run\s+`([^`\n]+)`/i,
@@ -101,7 +106,9 @@ const installScripts = Effect.fn("AgentPushGate.installScripts")(function* (stat
   const entry = (yield* HostProcess.IsExecutable) ? [] : (yield* HostProcess.Arguments).slice(1, 2);
   const guard = path.join(root, "agent-push-guard");
   yield* writeExecutable(guard, guardScript([executable, ...entry]));
-  return { hooks, guard };
+  const protectedGuard = path.join(root, "agent-protected-guard");
+  yield* writeExecutable(protectedGuard, protectedGuardScript([executable, ...entry]));
+  return { hooks, guard, protectedGuard };
 });
 
 export const layer = Layer.effect(
@@ -126,8 +133,12 @@ export const layer = Layer.effect(
     const reported = new Set<string>();
 
     const gate = Effect.fnUntraced(function* (cwd: string, environment: NodeJS.ProcessEnv) {
+      const { hooks, guard, protectedGuard } = yield* install.pipe(
+        Effect.tapError(() => forgetInstall),
+      );
+      const guarded: Variables = { AHRENA_PROTECTED_GUARD: Redacted.make(protectedGuard) };
       const checkout = yield* findCheckout(cwd);
-      if (checkout === null) return UNGATED;
+      if (checkout === null) return guarded;
       const agentsMd = yield* fs
         .readFileString(path.join(checkout.top, "AGENTS.md"))
         .pipe(Effect.orElseSucceed(() => ""));
@@ -140,9 +151,8 @@ export const layer = Layer.effect(
             { checkout: checkout.top },
           );
         }
-        return UNGATED;
+        return guarded;
       }
-      const { hooks, guard } = yield* install.pipe(Effect.tapError(() => forgetInstall));
       const variables = {
         ...gitConfigEntriesEnv(environment, [["core.hooksPath", hooks]], platform),
         AHRENA_PUSH_GATE_CHECK: check,
@@ -152,11 +162,12 @@ export const layer = Layer.effect(
           environment.AHRENA_PUSH_GATE_CONFIG_COUNT ?? (environment.GIT_CONFIG_COUNT || "0"),
         AHRENA_PUSH_GATE_GUARD: guard,
       };
-      return Object.fromEntries(
-        Object.entries(variables).flatMap(([name, value]) =>
+      return Object.fromEntries([
+        ...Object.entries(guarded),
+        ...Object.entries(variables).flatMap(([name, value]) =>
           value === undefined ? [] : [[name, Redacted.make(value)] as const],
         ),
-      );
+      ]);
     });
 
     return AgentPushGate.of({

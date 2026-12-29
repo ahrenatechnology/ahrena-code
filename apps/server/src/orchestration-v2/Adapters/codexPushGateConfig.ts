@@ -9,7 +9,7 @@ import * as NodeCrypto from "node:crypto";
 
 import { shellQuote } from "../agentPushGateScripts.ts";
 
-const HOOK_KEY = "/<session-flags>/config.toml:pre_tool_use:0:0";
+const hookKey = (group: number) => `/<session-flags>/config.toml:pre_tool_use:${group}:0`;
 const MATCHER = "^Bash$";
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -23,17 +23,31 @@ export function codexHookHash(command: string): string {
   return `sha256:${NodeCrypto.createHash("sha256").update(encodeJson(identity)).digest("hex")}`;
 }
 
-/** The thread config entries of a gated session; none otherwise. */
+const hookEntry = (command: string) => ({
+  matcher: MATCHER,
+  hooks: [{ type: "command", command }],
+});
+
+/**
+ * The thread config entries of a session's hooks: the push gate when the checkout is gated, and
+ * the protected-target guard, which full access has no other way to refuse; none otherwise.
+ */
 export function codexPushGateConfig(
   environment: Readonly<Record<string, string>>,
 ): Readonly<Record<string, Schema.Json>> {
   const check = environment.AHRENA_PUSH_GATE_CHECK;
   const guard = environment.AHRENA_PUSH_GATE_GUARD;
-  if (!check || !guard) return {};
-  const command = `${shellQuote(guard)} ${shellQuote(check)}`;
+  const protectedGuard = environment.AHRENA_PROTECTED_GUARD;
+  const commands = [
+    ...(check && guard ? [`${shellQuote(guard)} ${shellQuote(check)}`] : []),
+    ...(protectedGuard ? [shellQuote(protectedGuard)] : []),
+  ];
+  if (commands.length === 0) return {};
   return {
     "features.hooks": true,
-    "hooks.PreToolUse": [{ matcher: MATCHER, hooks: [{ type: "command", command }] }],
-    "hooks.state": { [HOOK_KEY]: { trusted_hash: codexHookHash(command) } },
+    "hooks.PreToolUse": commands.map(hookEntry),
+    "hooks.state": Object.fromEntries(
+      commands.map((command, index) => [hookKey(index), { trusted_hash: codexHookHash(command) }]),
+    ),
   };
 }
