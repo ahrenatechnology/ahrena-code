@@ -405,6 +405,48 @@ describe("#771/AC-1 every port a machine's tunnel forwards", () => {
   );
 });
 
+describe("#1073/AC-1 the Workstation from ssh config alone", () => {
+  it.live("#1073/AC-1 starts and stops the alias that carries the forwards", () =>
+    run({ session: "valid" }, (h) =>
+      Effect.gen(function* () {
+        h.removeFile();
+        NodeFS.writeFileSync(
+          NodePath.join(h.home, ".ssh", "ahrena-workstation.conf"),
+          [
+            "Host ahrena-tunnel",
+            "  SessionType none",
+            "  ControlPath ~/.ssh/cm-%n",
+            "  LocalForward 14720 127.0.0.1:4720",
+            "  LocalForward 18080 127.0.0.1:8080",
+            "",
+            INCLUDED,
+          ].join("\n"),
+        );
+        const { ssm, until } = yield* h.open;
+        const listed = machine(yield* ssm.refresh, "sc-ahrena-tunnel");
+        assert.equal(listed?.port, 14720);
+        assert.deepEqual(
+          listed?.ports.map((port) => [port.localPort, port.remotePort]),
+          [
+            [14720, 4720],
+            [18080, 8080],
+          ],
+        );
+        assert.equal(listed?.cloud?.sessionId, "ahrena-workstation");
+        h.answerAfterStart();
+        yield* ssm.control(act({ action: "start", id: "sc-ahrena-tunnel" }));
+        yield* until(jobIs("sc-ahrena-tunnel", "succeeded"));
+        yield* ssm.control(act({ action: "stop", id: "sc-ahrena-tunnel" }));
+        yield* until(is("sc-ahrena-tunnel", "stopped"));
+        assert.deepEqual(
+          h.spawned.map((entry) => entry.argv),
+          [START, STOP],
+        );
+      }),
+    ),
+  );
+});
+
 describe("#520/AC-1 a machines.json entry with a refused label", () => {
   it.live("#520/AC-1 lists the other machines and warns with the index, never the label", () => {
     const secretLabel = "label-with-tab\tsentinel-text";

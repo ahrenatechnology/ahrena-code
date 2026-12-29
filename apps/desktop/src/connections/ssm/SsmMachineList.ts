@@ -40,6 +40,21 @@ const idOf = (prefix: string, name: string): string =>
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/^-+|-+$/g, "")}`.slice(0, DESKTOP_SSM_MACHINE_ID_MAX_LENGTH);
 
+type ForwardingAlias = { readonly name: string; readonly forwards: ReadonlyArray<SshForward> };
+
+/** The safe alias whose ssh host carries the most forwards, the first on a tie. */
+function forwardingAlias(
+  aliases: ReadonlyArray<string>,
+  sshConfig: string,
+): ForwardingAlias | undefined {
+  let best: ForwardingAlias | undefined;
+  for (const name of aliases.filter((candidate) => SAFE_ALIAS.test(candidate))) {
+    const { forwards } = sshHostNamed(sshConfig, [name], name);
+    if (best === undefined || forwards.length > best.forwards.length) best = { name, forwards };
+  }
+  return best;
+}
+
 /**
  * The machines of one reading: machines.json entries first, then the detected ssh hosts the file
  * does not already name. A detected host's commands are the fixed ssh argv with its alias as the
@@ -97,14 +112,15 @@ export function buildMachines(input: {
   for (const host of input.detected) {
     if (host.aliases.some((alias) => named.has(alias))) continue;
     if (host.target !== null && input.savedTargets.has(host.target)) continue;
-    const alias = host.aliases.find((candidate) => SAFE_ALIAS.test(candidate));
+    const alias = forwardingAlias(host.aliases, input.sshConfig ?? "");
     if (alias === undefined) continue;
+    const port = host.port ?? alias.forwards[0]?.localPort ?? null;
     place({
-      id: idOf("sc", alias),
-      label: alias.slice(0, DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH),
+      id: idOf("sc", alias.name),
+      label: alias.name.slice(0, DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH),
       source: "ssh-config",
-      port: host.port,
-      ...sshFields([alias], alias, host.port),
+      port,
+      ...sshFields([alias.name], alias.name, port),
       start: {
         argv: [
           input.sshPath,
@@ -114,11 +130,11 @@ export function buildMachines(input: {
           "ControlPersist=no",
           "-o",
           "ConnectTimeout=120",
-          alias,
+          alias.name,
         ],
         timeoutSeconds: START_TIMEOUT_SECONDS,
       },
-      stop: { argv: [input.sshPath, "-O", "exit", alias], timeoutSeconds: null },
+      stop: { argv: [input.sshPath, "-O", "exit", alias.name], timeoutSeconds: null },
       profile: host.profile,
       region: host.region,
     });
