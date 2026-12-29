@@ -15,6 +15,48 @@ import {
 import { FRAMEWORK_BUNDLE, FRAMEWORK_BUNDLE_SHA256 } from "./frameworkBundle.ts";
 
 const installations = new Map<string, Promise<string>>();
+/** The one folder every provider installs the bundled framework snapshot in: `<stateDir>/ahrena`. */
+export function frameworkStateDirectory(config: { readonly stateDir: string }): string {
+  return NodePath.join(config.stateDir, "ahrena");
+}
+/** The base and state folders above an attachments folder, as `deriveServerPaths` lays them out. */
+export function serverDirectoriesOfAttachments(attachmentsDir: string): {
+  readonly baseDir: string;
+  readonly stateDir: string;
+} {
+  const stateDir = NodePath.dirname(attachmentsDir);
+  return { baseDir: NodePath.dirname(stateDir), stateDir };
+}
+/**
+ * Best effort: removes the snapshots Codex installed at `<baseDir>/ahrena/framework` before every
+ * provider shared one folder. Only real folders holding `.bundle-sha256` go; symlinks are never followed.
+ */
+async function removeLegacySnapshots(baseDirectory: string, stateDirectory: string): Promise<void> {
+  const legacy = NodePath.join(baseDirectory, "ahrena");
+  if (NodePath.resolve(legacy) === NodePath.resolve(stateDirectory)) return;
+  const framework = NodePath.join(legacy, "framework");
+  try {
+    const [legacyStat, frameworkStat] = [
+      await NodeFSP.lstat(legacy),
+      await NodeFSP.lstat(framework),
+    ];
+    if (!legacyStat.isDirectory() || !frameworkStat.isDirectory()) return;
+    for (const entry of await NodeFSP.readdir(framework, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const snapshot = NodePath.join(framework, entry.name);
+      const marker = await NodeFSP.lstat(NodePath.join(snapshot, ".bundle-sha256")).catch(
+        () => undefined,
+      );
+      if (marker?.isFile()) await NodeFSP.rm(snapshot, { recursive: true, force: true });
+    }
+    await NodeFSP.rmdir(framework).catch(() => undefined);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (code === "ENOENT") return;
+    // oxlint-disable-next-line effecttsgo/global-console -- Promise-only installer; no Effect logger is in scope.
+    console.warn("Ahrena framework: old snapshot cleanup failed", { code: code ?? "unknown" });
+  }
+}
 export function unpack(): Record<string, string> {
   const raw = NodeZlib.gunzipSync(Buffer.from(FRAMEWORK_BUNDLE, "base64"));
   if (NodeCrypto.createHash("sha256").update(raw).digest("hex") !== FRAMEWORK_BUNDLE_SHA256)
@@ -122,6 +164,7 @@ export async function frameworkInstructions(
   stateDirectory: string,
   persona: AutoPersona = "neutral",
   autoName?: string,
+  baseDirectory?: string,
 ): Promise<string | undefined> {
   if (selection === undefined) return undefined;
   if (selection === null)
@@ -131,10 +174,15 @@ export async function frameworkInstructions(
     throw new Error("Unsupported framework agent revision");
   let pending = installations.get(stateDirectory);
   if (!pending) {
-    pending = install(stateDirectory).catch((error) => {
-      installations.delete(stateDirectory);
-      throw error;
-    });
+    pending = install(stateDirectory)
+      .then(async (root) => {
+        if (baseDirectory) await removeLegacySnapshots(baseDirectory, stateDirectory);
+        return root;
+      })
+      .catch((error) => {
+        installations.delete(stateDirectory);
+        throw error;
+      });
     installations.set(stateDirectory, pending);
   }
   const root = await pending;

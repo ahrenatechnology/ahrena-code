@@ -22,6 +22,7 @@ import { personTextsOf } from "../ahrena/personTexts.ts";
 import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import {
   frameworkInstructions,
+  frameworkStateDirectory,
   frameworkTurnText,
   turnNoteText,
   PER_PROCESS_INSTRUCTION_DRIVER,
@@ -968,9 +969,10 @@ export const layerWithOptions = (
           try: () =>
             frameworkInstructions(
               selection,
-              Option.isSome(frameworkConfig) ? frameworkConfig.value.stateDir + "/ahrena" : "",
+              Option.isSome(frameworkConfig) ? frameworkStateDirectory(frameworkConfig.value) : "",
               voice.persona,
               voice.name,
+              Option.isSome(frameworkConfig) ? frameworkConfig.value.baseDir : undefined,
             ),
           catch: refused,
         });
