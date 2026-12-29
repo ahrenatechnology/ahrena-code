@@ -11,6 +11,7 @@ import {
   LOGIN_OUTPUT,
   PORTAL_HOST,
   withMachine,
+  type Fake,
 } from "../../testkit/MachineAwsHarness.ts";
 import type * as MachineAwsSessions from "./MachineAwsSessions.ts";
 
@@ -292,7 +293,132 @@ it.layer(NodeServices.layer)("MachineAwsSessions", (it) => {
       `${OPS_CONFIG}\n[profile ops-read]\nsso_session = ops\nsso_account_id = 222222222222\nsso_role_name = Read\n`,
     ),
   );
+
+  it.effect("#959/AC-1 calls again after the throttle while the token stays past its expiry", () =>
+    withMachine({ version: "aws-cli/2.22.1" }, (fake, _service, _logs, _rewrite, setOpsExpiry) =>
+      Effect.gen(function* () {
+        fake.probeCodes.set("ops-admin", { code: 0, stderr: "" });
+        yield* expireIn(setOpsExpiry, -67 * 60_000);
+        yield* minutesUntil(2, () => opsCalls(fake).length === 1);
+        yield* minutes(13);
+        assert.strictEqual(opsCalls(fake).length, 1, "no second call inside the throttle");
+        yield* minutesUntil(5, () => opsCalls(fake).length === 2);
+        assert.strictEqual(fake.loginsOf().length, 0, "no browser and no device code");
+      }),
+    ),
+  );
+
+  it.effect("#959/AC-2 calls for one session are never closer than the throttle", () =>
+    withMachine({ version: "aws-cli/2.22.1" }, (fake, _service, _logs, _rewrite, setOpsExpiry) =>
+      Effect.gen(function* () {
+        fake.probeCodes.set("ops-admin", { code: 0, stderr: "" });
+        yield* expireIn(setOpsExpiry, 9 * 60_000);
+        yield* minutesUntil(2, () => opsCalls(fake).length === 1);
+        yield* minutes(50);
+        const at = opsCalls(fake).map((call) => call.atMs);
+        assert.isAtLeast(at.length, 3, "the call keeps coming while the token is not refreshed");
+        for (const [index, ms] of at.slice(1).entries()) {
+          assert.isAtLeast(ms - (at[index] ?? 0), RETRY_EVERY_MS);
+        }
+      }),
+    ),
+  );
+
+  it.effect("#959/AC-3 an expired failure stops silent calls until a successful probe", () =>
+    withMachine({ version: "aws-cli/2.22.1" }, (fake, service, _logs, _rewrite, setOpsExpiry) =>
+      Effect.gen(function* () {
+        fake.probeCodes.set("ops-admin", {
+          code: 255,
+          stderr: "Token has expired and refresh failed",
+        });
+        yield* expireIn(setOpsExpiry, -67 * 60_000);
+        yield* minutesUntil(2, () => opsCalls(fake).length === 1);
+        yield* minutes(60);
+        assert.strictEqual(opsCalls(fake).length, 1, "no silent call after needs-login");
+        assert.strictEqual((yield* service.view).sessions[1]?.renewal, "needs-login");
+        assert.strictEqual(opsCalls(fake).length, 2, "the view's own probe");
+
+        fake.probeCodes.set("ops-admin", { code: 0, stderr: "" });
+        yield* minutes(5);
+        assert.strictEqual((yield* service.view).sessions[1]?.renewal, "silent");
+        assert.strictEqual(opsCalls(fake).length, 3);
+        yield* minutesUntil(3, () => opsCalls(fake).length === 4);
+        assert.strictEqual(fake.loginsOf().length, 0);
+      }),
+    ),
+  );
+
+  it.effect("#959/AC-4 once expiresAt moves forward, the next call waits for the new window", () =>
+    withMachine({ version: "aws-cli/2.22.1" }, (fake, _service, _logs, _rewrite, setOpsExpiry) =>
+      Effect.gen(function* () {
+        fake.probeCodes.set("ops-admin", { code: 0, stderr: "" });
+        yield* expireIn(setOpsExpiry, -67 * 60_000);
+        yield* minutesUntil(2, () => opsCalls(fake).length === 1);
+        const refreshedMs = yield* expireIn(setOpsExpiry, 8 * 60 * 60_000);
+        yield* minutes(60);
+        assert.strictEqual(opsCalls(fake).length, 1, "nothing runs far from the new expiry");
+        yield* TestClock.setTime(refreshedMs - 12 * 60_000);
+        yield* minutesUntil(5, () => opsCalls(fake).length === 2);
+        assert.isAtLeast(opsCalls(fake)[1]?.atMs ?? 0, refreshedMs - 10 * 60_000);
+      }),
+    ),
+  );
+
+  it.effect(
+    "#959/AC-5 a network failure leaves renewal silent and calls again on the cadence",
+    () =>
+      keepsRetryingAfter({
+        code: 255,
+        stderr: 'Could not connect to the endpoint URL: "https://sts.us-east-2.amazonaws.com/"',
+      }),
+  );
+
+  it.effect("#959/AC-6 a timed-out call leaves renewal silent and calls again on the cadence", () =>
+    keepsRetryingAfter({ code: 0, stderr: "", hang: true }),
+  );
+
+  it.effect("#959/AC-7 a missing or v1 CLI is not needs-login and is retried on the cadence", () =>
+    Effect.forEach(
+      [null, "aws-cli/1.29.0 Python/3.11.6"],
+      (version) =>
+        withMachine({ version }, (fake, service, logs, _rewrite, setOpsExpiry) =>
+          Effect.gen(function* () {
+            yield* expireIn(setOpsExpiry, -67 * 60_000);
+            yield* minutesUntil(3, () => renewalsEnded(logs) === 1);
+            assert.strictEqual((yield* service.view).sessions[1]?.renewal, "silent");
+            yield* minutes(13);
+            assert.strictEqual(renewalsEnded(logs), 1, "no second attempt inside the interval");
+            yield* minutesUntil(5, () => renewalsEnded(logs) === 2);
+            assert.strictEqual(fake.probesOf().length, 0, "nothing to call without a v2 CLI");
+            assert.strictEqual(fake.loginsOf().length, 0);
+          }),
+        ),
+      { discard: true },
+    ),
+  );
 });
+
+/** A transient failure raises no sign-in card, and the next call comes a full interval later. */
+const keepsRetryingAfter = (probe: { code: number; stderr: string; hang?: boolean }) =>
+  withMachine({ version: "aws-cli/2.22.1" }, (fake, service, logs, _rewrite, setOpsExpiry) =>
+    Effect.gen(function* () {
+      fake.probeCodes.set("ops-admin", probe);
+      yield* expireIn(setOpsExpiry, -67 * 60_000);
+      // A timed-out call ends a clock tick after its spawn, so each wait allows a few ticks.
+      yield* minutesUntil(5, () => renewalsEnded(logs) === 1);
+      const ops = (yield* service.view).sessions[1];
+      assert.deepStrictEqual([ops?.renewal, ops?.login.state], ["silent", "idle"]);
+      assert.strictEqual(opsCalls(fake).length, 1, "the view reuses the renewal's fresh result");
+      yield* minutes(13);
+      assert.strictEqual(opsCalls(fake).length, 1, "no second call inside the interval");
+      yield* minutesUntil(6, () => renewalsEnded(logs) === 2);
+      assert.strictEqual(opsCalls(fake).length, 2);
+      assert.strictEqual(fake.loginsOf().length, 0, "no browser and no device code");
+    }),
+  );
+const isOpsRenewalEnd = (line: string) =>
+  line.includes("machine aws renewal ended") && line.includes('"ops"');
+const renewalsEnded = (logs: ReadonlyArray<string>) => logs.filter(isOpsRenewalEnd).length;
 
 /** The renewal loop reads real files: each minute of test time gets a few real milliseconds. */
 const livePause = TestClock.withLive(Effect.sleep("5 millis"));
@@ -302,13 +428,28 @@ const minutes = (count: number) =>
     () => TestClock.adjust("1 minute").pipe(Effect.andThen(livePause)),
     { discard: true },
   );
-const until = (settled: () => boolean) =>
+/** Advances the clock a minute at a time, at most `limit` minutes, until `settled` holds. */
+const minutesUntil = (limit: number, settled: () => boolean) =>
+  Effect.gen(function* () {
+    for (let minute = 0; minute < limit && !settled(); minute += 1) yield* minutes(1);
+    yield* until(settled, `not settled within ${limit} minutes`);
+  });
+const until = (settled: () => boolean, failure = "the awaited renewal did not come") =>
   Effect.gen(function* () {
     for (let tick = 0; tick < 400 && !settled(); tick += 1) yield* livePause;
-    assert.isTrue(settled(), "the awaited renewal did not come");
+    assert.isTrue(settled(), failure);
   });
 
 const OPS_EXPIRES_MS = Date.parse("2026-01-01T00:00:00Z");
+const RETRY_EVERY_MS = 15 * 60_000;
+/** Sets the ops token to expire `offsetMs` from now; the test clock only moves forward. */
+const expireIn = (setOpsExpiry: (expiresAt: string) => Effect.Effect<void>, offsetMs: number) =>
+  Effect.gen(function* () {
+    const expiresMs = (yield* Clock.currentTimeMillis) + offsetMs;
+    yield* setOpsExpiry(DateTime.formatIso(DateTime.makeUnsafe(expiresMs)));
+    return expiresMs;
+  });
+const opsCalls = (fake: Fake) => fake.probesOf().filter((call) => call.args[3] === "ops-admin");
 const OPS_CONFIG = `[sso-session ops]
 sso_start_url = https://${PORTAL_HOST}/start
 sso_region = us-east-2
