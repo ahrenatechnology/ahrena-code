@@ -1,0 +1,67 @@
+# Check-run annotations of a commit's check suites, or of the head commits of a repository's pull
+# requests updated in a range. The bounds keep a page of ten heads under GitHub's node limit:
+# 10 x 10 suites x 20 runs x 20 annotations is about 40,000 nodes.
+
+fragment CommitAnnotations on Commit {
+  oid
+  checkSuites(first: 10) {
+    nodes {
+      app {
+        name
+      }
+      checkRuns(first: 20) {
+        nodes {
+          name
+          annotations(first: 20) {
+            totalCount
+            nodes {
+              path
+              annotationLevel
+              message
+              title
+              location {
+                start {
+                  line
+                }
+                end {
+                  line
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+query CommitCheckAnnotations($owner: String!, $name: String!, $oid: GitObjectID!) {
+  repository(owner: $owner, name: $name) {
+    object(oid: $oid) {
+      ... on Commit {
+        ...CommitAnnotations
+      }
+    }
+  }
+}
+
+query PullRequestHeadAnnotationsSearch($q: String!, $first: Int!, $after: String) {
+  search(query: $q, type: ISSUE, first: $first, after: $after) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      ... on PullRequest {
+        number
+        commits(last: 1) {
+          nodes {
+            commit {
+              ...CommitAnnotations
+            }
+          }
+        }
+      }
+    }
+  }
+}
