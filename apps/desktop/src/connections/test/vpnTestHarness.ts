@@ -1,4 +1,6 @@
 // A fake privileged helper and the ports around it, so the VPN module runs without macOS.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DEFAULT_CLIENT_SETTINGS,
   type DesktopVpnHelperStatus,
@@ -7,7 +9,9 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as DesktopConfig from "../../app/DesktopConfig.ts";
 import * as DesktopConnectionCatalogStore from "../../app/DesktopConnectionCatalogStore.ts";
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as ElectronApp from "../../electron/ElectronApp.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import * as AwsVpnClientProfiles from "../AwsVpnClientProfiles.ts";
@@ -39,6 +43,7 @@ export interface HarnessOptions {
   readonly storedDocument?: VpnStoredDocument;
   readonly saveFails?: boolean;
   readonly detected?: ReadonlyArray<AwsVpnClientCandidate>;
+  readonly appVersion?: string;
 }
 
 /** What a test turns to steer the fakes: the helper's report, the dialogs, the tunnel addresses. */
@@ -46,6 +51,8 @@ export interface HarnessControl extends DialogControl, HelperControl {
   addresses: Set<string>;
   helperStatus: DesktopVpnHelperStatus;
   settingsOpened: number;
+  /** How many times the app unregistered the helper and registered it again. */
+  reregistered: number;
 }
 
 export interface VpnHarness {
@@ -65,6 +72,7 @@ export function makeHarness(options: HarnessOptions = {}): VpnHarness {
     addresses: new Set<string>(),
     helperStatus: options.helperStatus ?? "approved",
     settingsOpened: 0,
+    reregistered: 0,
   };
   const { helper: helperService, requests } = makeHelperFake(control);
   const helper = Layer.succeed(VpnHelperClient, helperService);
@@ -83,6 +91,10 @@ export function makeHarness(options: HarnessOptions = {}): VpnHarness {
     Layer.succeed(VpnPorts.VpnHelperRegistration, {
       status: Effect.sync(() => control.helperStatus),
       register: Effect.sync(() => control.helperStatus),
+      reregister: Effect.sync(() => {
+        control.reregistered += 1;
+        return control.helperStatus;
+      }),
       openSettings: Effect.sync(() => {
         control.settingsOpened += 1;
       }),
@@ -91,6 +103,22 @@ export function makeHarness(options: HarnessOptions = {}): VpnHarness {
   const environment = Layer.mergeAll(
     Layer.succeed(HostProcess.Platform, options.platform ?? "darwin"),
     Layer.mock(ElectronApp.ElectronApp, { whenReady: Effect.void }),
+    DesktopEnvironment.layer({
+      dirname: "/repo/apps/desktop/src",
+      homeDirectory: "/missing/home",
+      platform: options.platform ?? "darwin",
+      processArch: "arm64",
+      appVersion: options.appVersion ?? idleReport.version ?? "",
+      appPath: "/repo",
+      isPackaged: true,
+      resourcesPath: "/missing/resources",
+      runningUnderArm64Translation: false,
+    }).pipe(
+      Layer.provide(
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, DesktopConfig.layerTest({})),
+      ),
+      Layer.orDie,
+    ),
     Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {
       get: Effect.succeedSome(
         JSON.stringify({ targets: [{ environmentId: "vpn-test", label: "Test environment" }] }),

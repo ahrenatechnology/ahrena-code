@@ -405,3 +405,33 @@ fn a_start_on_a_replaced_helper_is_answered_helper_replaced_before_the_exit() {
     assert_eq!(exits.load(Ordering::SeqCst), 1);
     assert!(session_dirs(&h.env.work_root).is_empty());
 }
+
+/// #1016/AC-1
+#[test]
+fn the_status_names_the_version_of_the_app_the_helper_runs_from() {
+    let h = harness(true);
+    let server = Arc::into_inner(h.server)
+        .expect("sole owner")
+        .with_version(Some("0.14.0".into()));
+    let handle = std::thread::spawn(move || server.serve_one().expect("serve"));
+    let writer = UnixStream::connect(&h.socket).expect("connect");
+    let mut client = Client {
+        reader: BufReader::new(writer.try_clone().expect("clone")),
+        writer,
+    };
+    let status = client.send(&json!({"type": "status"}));
+    drop(client);
+    handle.join().expect("server thread");
+    assert_eq!(status["version"], "0.14.0", "{status}");
+}
+
+#[test]
+fn a_status_with_no_known_version_leaves_the_field_out() {
+    let h = harness(true);
+    let handle = serve_one(&h);
+    let mut client = connect(&h);
+    let status = client.send(&json!({"type": "status"}));
+    drop(client);
+    handle.join().expect("server thread");
+    assert!(status.get("version").is_none(), "{status}");
+}

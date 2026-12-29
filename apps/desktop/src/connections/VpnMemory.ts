@@ -56,6 +56,10 @@ export interface VpnMemory {
   /** A live engine found after a restart with no profile to show it on: any Connect or Disconnect stops it. */
   strayEngine: boolean;
   helper: DesktopVpnHelperStatus;
+  /** The version the running helper last named, if it named one. */
+  helperVersion: string | null;
+  /** Whether the helper's version was checked in this run, or waits for the tunnel to end. */
+  helperRenewal: "unchecked" | "checked" | "waiting";
   importRefusal: DesktopVpnImportRefusal | null;
   problem: DesktopVpnProblem | null;
   polling: boolean;
@@ -70,6 +74,8 @@ export const makeMemory = (): VpnMemory => ({
   engineMayRun: null,
   strayEngine: false,
   helper: "unknown",
+  helperVersion: null,
+  helperRenewal: "unchecked",
   importRefusal: null,
   problem: null,
   polling: false,

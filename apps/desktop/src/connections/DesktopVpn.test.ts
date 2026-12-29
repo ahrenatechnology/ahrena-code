@@ -574,3 +574,61 @@ describe("DesktopVpn after the app restarts", () => {
     },
   );
 });
+
+describe("DesktopVpn helper of another version", () => {
+  const recorded = {
+    profiles: [storedProfile({ hostsConfirmedAt: "2026-01-02T00:00:00.000Z" })],
+    activeProfileId: "atlas",
+  };
+
+  it.effect("#1016/AC-2 keeps the registration of a helper of the app's own version", () => {
+    const h = makeHarness({ appVersion: "0.14.0" });
+    h.control.report = { ...idleReport, version: "0.14.0" };
+    return Effect.gen(function* () {
+      const vpn = yield* DesktopVpn.DesktopVpn;
+      assert.equal((yield* vpn.refresh).helperVersion, "0.14.0");
+      assert.equal(h.control.reregistered, 0);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.effect(
+    "#1016/AC-2 registers again, once, a helper of another version with no tunnel up",
+    () => {
+      const h = makeHarness({ appVersion: "0.14.0" });
+      h.control.report = { ...idleReport, version: "0.12.0" };
+      return Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* vpn.refresh;
+        yield* vpn.refresh;
+        assert.equal(h.control.reregistered, 1);
+      }).pipe(Effect.provide(h.layer));
+    },
+  );
+
+  it.effect("#1016/AC-2 registers again a helper that names no version", () => {
+    const h = makeHarness({ appVersion: "0.14.0" });
+    const { version: _dropped, ...older } = { ...idleReport, version: "" };
+    h.control.report = older;
+    return Effect.gen(function* () {
+      const vpn = yield* DesktopVpn.DesktopVpn;
+      yield* vpn.refresh;
+      assert.equal(h.control.reregistered, 1);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.effect("#1016/AC-2 waits until the tunnel ends to register a stale helper again", () => {
+    const h = makeHarness({ appVersion: "0.14.0", storedDocument: recorded });
+    h.control.report = { ...idleReport, state: "connected", version: "0.12.0" };
+    h.control.addresses = new Set(["172.16.100.40"]);
+    return Effect.gen(function* () {
+      const vpn = yield* DesktopVpn.DesktopVpn;
+      assert.equal(profileOf(yield* vpn.refresh)?.connection.phase, "connected");
+      assert.equal(h.control.reregistered, 0);
+      yield* vpn.control({ action: "disconnect", profileId: "atlas" });
+      assert.equal(h.control.reregistered, 0);
+      h.control.report = { ...idleReport, version: "0.12.0" };
+      assert.equal(profileOf(yield* vpn.refresh)?.connection.phase, "disconnected");
+      assert.equal(h.control.reregistered, 1);
+    }).pipe(Effect.provide(h.layer));
+  });
+});

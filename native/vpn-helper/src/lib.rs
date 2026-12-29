@@ -1,6 +1,7 @@
 //! Privileged VPN helper for macOS: runs only the bundled OpenVPN engine.
 //! See the crate README for the protocol and the trust model.
 
+pub mod bundle_version;
 pub mod client;
 pub mod config;
 pub mod engine_install;

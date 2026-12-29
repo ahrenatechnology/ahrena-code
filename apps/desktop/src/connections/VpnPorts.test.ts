@@ -33,6 +33,8 @@ const registration = (
               options.registered?.push(serviceName);
               return "enabled" as const;
             }),
+          unregisterDaemon: (serviceName) =>
+            Effect.sync(() => void options.registered?.push(`unregister ${serviceName}`)),
           runsFromApplications: Effect.succeed(options.inApplications ?? true),
         }),
         // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- helper registration only needs the shell to open System Settings; the other shell calls are unused here.
@@ -76,6 +78,49 @@ describe("VpnHelperRegistration", () => {
       const port = yield* VpnPorts.VpnHelperRegistration;
       assert.equal(yield* port.status, "outside-applications");
       assert.equal(yield* port.register, "outside-applications");
+      assert.deepStrictEqual(registered, []);
+    }).pipe(Effect.provide(registration("enabled", { inApplications: false, registered })));
+  });
+});
+
+describe("helperRenewal", () => {
+  const renewal = (helperVersion: string | undefined, tunnelUp: boolean) =>
+    VpnPorts.helperRenewal({ appVersion: "0.14.0", helperVersion, tunnelUp });
+
+  it("#1016/AC-2 keeps a helper of the app's own version, tunnel up or not", () => {
+    assert.equal(renewal("0.14.0", false), "keep");
+    assert.equal(renewal("0.14.0", true), "keep");
+  });
+
+  it("#1016/AC-2 registers again a helper of another version, or of none, when no tunnel is up", () => {
+    assert.equal(renewal("0.12.0", false), "reregister");
+    assert.equal(renewal(undefined, false), "reregister");
+  });
+
+  it("#1016/AC-2 waits for the tunnel to end before replacing a helper of another version", () => {
+    assert.equal(renewal("0.12.0", true), "wait");
+    assert.equal(renewal(undefined, true), "wait");
+  });
+});
+
+describe("VpnHelperRegistration.reregister", () => {
+  it.effect("#1016/AC-2 unregisters the helper, then registers it from this app's bundle", () => {
+    const registered: string[] = [];
+    return Effect.gen(function* () {
+      const port = yield* VpnPorts.VpnHelperRegistration;
+      assert.equal(yield* port.reregister, "approved");
+      assert.deepStrictEqual(registered, [
+        "unregister technology.ahrena.code.vpn-helper.plist",
+        "technology.ahrena.code.vpn-helper.plist",
+      ]);
+    }).pipe(Effect.provide(registration("enabled", { registered })));
+  });
+
+  it.effect("never touches the registration from a copy outside /Applications", () => {
+    const registered: string[] = [];
+    return Effect.gen(function* () {
+      const port = yield* VpnPorts.VpnHelperRegistration;
+      assert.equal(yield* port.reregister, "outside-applications");
       assert.deepStrictEqual(registered, []);
     }).pipe(Effect.provide(registration("enabled", { inApplications: false, registered })));
   });

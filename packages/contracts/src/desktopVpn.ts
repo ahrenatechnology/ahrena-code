@@ -188,6 +188,8 @@ export const DesktopVpnState = Schema.Struct({
   status: Schema.Literals(["disabled", "unsupported", "ready"]),
   /** Whether macOS has approved the privileged helper (System Settings > Login Items). */
   helper: DesktopVpnHelperStatus,
+  /** The version of the app copy the running helper belongs to, once it has answered. */
+  helperVersion: Schema.optionalKey(Schema.String),
   profiles: Schema.Array(DesktopVpnProfileEntry).check(
     Schema.isMaxLength(DESKTOP_VPN_MAX_PROFILES),
   ),

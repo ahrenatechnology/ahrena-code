@@ -114,6 +114,10 @@ pub struct StatusReport {
     /// The profile uses federated (SAML) sign-in, so the app runs the browser
     /// flow when a `dynamic_challenge` prompt arrives.
     pub federated: bool,
+    /// The version of the app bundle this helper runs from, when its
+    /// `Info.plist` names one. Left out otherwise, as an older helper does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -339,6 +343,7 @@ mod tests {
                 failure: None,
                 failure_detail: None,
                 federated: false,
+                version: None,
             }),
         )
         .expect("write");
@@ -371,6 +376,7 @@ mod tests {
                 failure: Some(FailureCode::AuthFailed),
                 failure_detail: Some("authentication failed".into()),
                 federated: false,
+                version: None,
             }),
         )
         .expect("write");
