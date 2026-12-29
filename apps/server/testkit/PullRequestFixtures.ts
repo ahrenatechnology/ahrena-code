@@ -144,6 +144,8 @@ export function pullRequestServiceTestLayer(
     artifacts: unused("PullRequestService.artifacts"),
     feedback: unused("PullRequestService.feedback"),
     annotations: unused("PullRequestService.annotations"),
+    codeScanningAlerts: unused("PullRequestService.codeScanningAlerts"),
+    codeScanningAlert: unused("PullRequestService.codeScanningAlert"),
     changes: () => Effect.succeed(Stream.empty),
     servesProject: () => Effect.succeed(false),
     addressedProject: () => Effect.undefined,
