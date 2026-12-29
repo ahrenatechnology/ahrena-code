@@ -290,50 +290,57 @@ describe("SidebarChromeFooter Connections entry", () => {
     expect(next.top).toBeLessThan(previous.bottom);
     expect(next.bottom).toBeGreaterThan(previous.top);
     await userEvent.keyboard("{Enter}");
-    await expect
-      .element(screen.getByRole("heading", { name: "Memória", exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByRole("dialog", { name: "Memória" })).toBeVisible();
     for (const name of [/Visão geral/, /Páginas/, /Grafo/, /Atividade/, /Revisão/]) {
       await expect.element(screen.getByRole("button", { name }).first()).toBeVisible();
     }
-    await expect.element(screen.getByRole("combobox", { name: "Projeto" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Global", exact: true }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect
+      .element(screen.getByRole("button", { name: "Projeto", exact: true }))
+      .toHaveAttribute("aria-pressed", "false");
     await expect.element(screen.getByText("Saúde da memória")).toBeVisible();
     await page.viewport(390, 760);
     const title = "Ensaio orbital";
     const body = "Validar o painel sintético antes da entrega.";
     await screen.getByRole("button", { name: /Nova página/ }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog").last();
     await dialog.getByRole("textbox", { name: "Título" }).fill(title);
     await dialog.getByRole("textbox", { name: "Conteúdo" }).fill(body);
+    await expect.element(dialog.getByRole("radio", { name: "Global" })).toBeChecked();
     await dialog.getByRole("button", { name: "Salvar", exact: true }).click();
-    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(page.getByRole("dialog")).toHaveLength(1);
+    expect(memoryRpc).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "create", layer: "global" }),
+    );
     await screen.getByRole("button", { name: "Páginas", exact: true }).click();
     const search = screen.getByRole("searchbox", { name: "Buscar na memória" });
     await search.fill("inexistente-778");
     await expect.element(screen.getByText("Nenhuma página encontrada")).toBeVisible();
     await search.fill("orbital");
     await screen.getByRole("button", { name: /Ensaio orbital/ }).click();
-    await expect.element(dialog.getByText(body)).toBeVisible();
-    await expect.element(dialog.getByText(/Origem/)).toBeVisible();
-    await dialog.getByText("Comparar versões").click();
+    const reader = screen.getByRole("article", { name: title });
+    await expect.element(reader.getByText(body)).toBeVisible();
+    await expect.element(reader.getByText(/Origem/)).toBeVisible();
+    await reader.getByText("Comparar versões").click();
     await expect.element(dialog.getByText(/Sem versão anterior/)).toBeVisible();
     await userEvent.keyboard("{Escape}");
-    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(page.getByRole("dialog")).toHaveLength(1);
     await expect.element(search).toHaveValue("orbital");
 
-    await screen.getByRole("button", { name: /Ensaio orbital/ }).click();
-    await dialog.getByRole("button", { name: "Editar" }).click();
+    await reader.getByRole("button", { name: "Editar" }).click();
     const revision = "Painel sintético validado.";
     await dialog.getByRole("textbox", { name: "Conteúdo" }).fill(revision);
     await dialog.getByRole("button", { name: "Salvar", exact: true }).click();
-    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(page.getByRole("dialog")).toHaveLength(1);
     await screen.getByRole("button", { name: /Ensaio orbital/ }).click();
-    await dialog.getByText("Comparar versões").click();
+    await reader.getByText("Comparar versões").click();
     await expect.element(dialog.getByText(body)).toBeVisible();
     await expect.element(dialog.getByText(revision).last()).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await screen.getByRole("button", { name: title }).click();
-    await dialog.getByRole("button", { name: "Excluir", exact: true }).click();
+    await reader.getByRole("button", { name: "Excluir", exact: true }).click();
     expect(memoryRpc).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "delete" }));
     await dialog.getByRole("button", { name: "Confirmar exclusão" }).click();
     await expect.element(screen.getByText("Nenhuma página encontrada")).toBeVisible();
@@ -349,9 +356,13 @@ describe("SidebarChromeFooter Connections entry", () => {
     });
     const { MemoryWorkspace } = await import("../MemoryWorkspace");
     await page.viewport(1100, 760);
-    await using screen = await render(<MemoryWorkspace />);
+    await using screen = await render(
+      <SidebarProvider>
+        <MemoryWorkspace />
+      </SidebarProvider>,
+    );
     await screen.getByRole("button", { name: "Import Markdown" }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog").last();
     const body = "# Test\n<img src=x onerror=alert(1)>";
     const field = dialog.getByRole("textbox", { name: "Content" });
     for (const invalid of ["No heading", "# Only title", "#    \nBody"]) {
@@ -367,7 +378,7 @@ describe("SidebarChromeFooter Connections entry", () => {
     expect(memoryRpc).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "import" }));
     await userEvent.keyboard("{Escape}");
     await screen.getByRole("searchbox").fill("synthetic");
-    await screen.getByRole("combobox", { name: "Project" }).click();
+    await screen.getByRole("combobox", { name: "Environment" }).click();
     await page.getByRole("option", { name: /Other/ }).click();
     await expect.element(screen.getByText(/Memory requires write access/)).toBeVisible();
     await expect.element(screen.getByRole("searchbox")).not.toBeInTheDocument();
@@ -453,7 +464,11 @@ describe("SidebarChromeFooter Connections entry", () => {
       return null;
     });
     const { MemoryWorkspace } = await import("../MemoryWorkspace");
-    await using screen = await render(<MemoryWorkspace />);
+    await using screen = await render(
+      <SidebarProvider>
+        <MemoryWorkspace />
+      </SidebarProvider>,
+    );
     await expect.element(screen.getByText("Example")).toBeVisible();
     await screen.getByRole("alert").getByRole("button", { name: "Retry" }).click();
     await expect.element(screen.getByText("Page count")).toBeVisible();
@@ -506,7 +521,11 @@ describe("SidebarChromeFooter Connections entry", () => {
       }
     });
     const { MemoryWorkspace } = await import("../MemoryWorkspace");
-    await using screen = await render(<MemoryWorkspace />);
+    await using screen = await render(
+      <SidebarProvider>
+        <MemoryWorkspace />
+      </SidebarProvider>,
+    );
     const activity = screen.getByRole("button", { name: "Activity" });
     await expect.element(activity).toBeEnabled();
     await activity.click();
@@ -631,11 +650,19 @@ describe("SidebarChromeFooter Connections entry", () => {
       return { status: "hits", hits: [] };
     });
     const { MemoryWorkspace } = await import("../MemoryWorkspace");
-    await using screen = await render(<MemoryWorkspace />);
+    await using screen = await render(
+      <SidebarProvider>
+        <MemoryWorkspace />
+      </SidebarProvider>,
+    );
     await started.promise;
     access.session = "replacement";
-    await screen.rerender(<MemoryWorkspace />);
-    await expect.element(screen.getByText("No pages found")).toBeVisible();
+    await screen.rerender(
+      <SidebarProvider>
+        <MemoryWorkspace />
+      </SidebarProvider>,
+    );
+    await expect.element(screen.getByText("No pages yet")).toBeVisible();
     delayed.resolve({
       status: "hits",
       hits: [{ path: "notes/old.md", title: "Stale", revision: "1" }],
@@ -643,7 +670,11 @@ describe("SidebarChromeFooter Connections entry", () => {
     await delayed.promise;
     await expect.element(screen.getByText("Stale")).not.toBeInTheDocument();
     access.allowed = false;
-    await screen.rerender(<MemoryWorkspace />);
+    await screen.rerender(
+      <SidebarProvider>
+        <MemoryWorkspace />
+      </SidebarProvider>,
+    );
     await expect.element(screen.getByText(/Memory requires write access/)).toBeVisible();
     setupMemory();
   });
@@ -685,7 +716,11 @@ describe("SidebarChromeFooter Connections entry", () => {
       };
     });
     const { MemoryWorkspace } = await import("../MemoryWorkspace");
-    await using screen = await render(<MemoryWorkspace />);
+    await using screen = await render(
+      <SidebarProvider>
+        <MemoryWorkspace />
+      </SidebarProvider>,
+    );
     const preview = screen.getByRole("button", { name: "Graph preview" });
     await expect.element(preview).toBeVisible();
     using _timers = fakeTimers();
@@ -728,7 +763,11 @@ describe("SidebarChromeFooter Connections entry", () => {
       return null;
     });
     const { MemoryWorkspace } = await import("../MemoryWorkspace");
-    await using screen = await render(<MemoryWorkspace />);
+    await using screen = await render(
+      <SidebarProvider>
+        <MemoryWorkspace />
+      </SidebarProvider>,
+    );
     using _timers = fakeTimers();
     const review = screen.getByRole("button", { name: "Review" });
     await clickWithFakeClock(review.element());
@@ -810,7 +849,11 @@ describe("SidebarChromeFooter Connections entry", () => {
       return { status: "hits", hits: [] };
     });
     const { MemoryWorkspace } = await import("../MemoryWorkspace");
-    await using screen = await render(<MemoryWorkspace />);
+    await using screen = await render(
+      <SidebarProvider>
+        <MemoryWorkspace />
+      </SidebarProvider>,
+    );
     using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await screen.getByRole("searchbox").fill(sentinel);
     await expect.element(screen.getByRole("alert")).toBeVisible();
@@ -849,7 +892,11 @@ describe("SidebarChromeFooter Connections entry", () => {
         return null;
       });
       const { MemoryWorkspace } = await import("../MemoryWorkspace");
-      await using screen = await render(<MemoryWorkspace />);
+      await using screen = await render(
+        <SidebarProvider>
+          <MemoryWorkspace />
+        </SidebarProvider>,
+      );
       const review = screen.getByRole("button", { name: "Review" });
       await review.click();
       await screen.getByRole("button", { name: "Accept and save" }).click();
@@ -869,7 +916,11 @@ describe("SidebarChromeFooter Connections entry", () => {
       );
       await expect.element(outcome).toBeVisible();
       access.session = "next";
-      await screen.rerender(<MemoryWorkspace />);
+      await screen.rerender(
+        <SidebarProvider>
+          <MemoryWorkspace />
+        </SidebarProvider>,
+      );
       await review.click();
       await expect.element(outcome).not.toBeInTheDocument();
       setupMemory();
@@ -907,7 +958,11 @@ describe("SidebarChromeFooter Connections entry", () => {
       return null;
     });
     const { MemoryWorkspace } = await import("../MemoryWorkspace");
-    await using screen = await render(<MemoryWorkspace />);
+    await using screen = await render(
+      <SidebarProvider>
+        <MemoryWorkspace />
+      </SidebarProvider>,
+    );
     await screen.getByText("Graph preview").click();
     await screen.getByRole("button", { name: "notes/old.md" }).click();
     expect(screen.getByRole("button", { name: note.path }).element().hasAttribute("disabled")).toBe(
@@ -945,17 +1000,29 @@ describe("SidebarChromeFooter Connections entry", () => {
         return null;
       });
       const { MemoryWorkspace } = await import("../MemoryWorkspace");
-      await using screen = await render(<MemoryWorkspace />);
+      await using screen = await render(
+        <SidebarProvider>
+          <MemoryWorkspace />
+        </SidebarProvider>,
+      );
       const review = screen.getByRole("button", { name: "Review" });
       await review.click();
       await screen.getByRole("button", { name: "Reject" }).click();
       if (change === "revoke") access.allowed = false;
       else access.session = "other";
-      await screen.rerender(<MemoryWorkspace />);
+      await screen.rerender(
+        <SidebarProvider>
+          <MemoryWorkspace />
+        </SidebarProvider>,
+      );
       if (!access.allowed) {
         await expect.element(screen.getByText(/Memory requires write access/)).toBeVisible();
         access.allowed = true;
-        await screen.rerender(<MemoryWorkspace />);
+        await screen.rerender(
+          <SidebarProvider>
+            <MemoryWorkspace />
+          </SidebarProvider>,
+        );
       }
       await review.click();
       await act(() => decision.resolve({ status: "denied" }));
@@ -1038,7 +1105,11 @@ it("#780/AC-2 reviews synthetic dictation before searching or saving", async () 
   voice.blocked = false;
   voice.cancel.mockClear();
   const { MemoryWorkspace } = await import("../MemoryWorkspace");
-  await using screen = await render(<MemoryWorkspace />);
+  await using screen = await render(
+    <SidebarProvider>
+      <MemoryWorkspace />
+    </SidebarProvider>,
+  );
   const start = async (label: string) => {
     await screen.getByRole("button", { name: label }).click();
     await page.getByRole("button", { name: "Start voice input" }).click();
@@ -1064,7 +1135,11 @@ it("#780/AC-2 cancels blocked dictation and discards late transcripts", async ()
   setupMemory();
   voice.blocked = true;
   const { MemoryWorkspace } = await import("../MemoryWorkspace");
-  await using screen = await render(<MemoryWorkspace />);
+  await using screen = await render(
+    <SidebarProvider>
+      <MemoryWorkspace />
+    </SidebarProvider>,
+  );
   await screen.getByRole("button", { name: "Dictate search" }).click();
   await page.getByRole("button", { name: "Start voice input" }).click();
   await expect
@@ -1082,7 +1157,11 @@ it("#780/AC-2 discards recording and late speech after a memory session change",
   voice.blocked = false;
   voice.cancel.mockClear();
   const { MemoryWorkspace } = await import("../MemoryWorkspace");
-  await using screen = await render(<MemoryWorkspace />);
+  await using screen = await render(
+    <SidebarProvider>
+      <MemoryWorkspace />
+    </SidebarProvider>,
+  );
   const entry = screen.getByRole("button", { name: "Dictate search" });
   entry.element().focus();
   await userEvent.keyboard("{Enter}");
@@ -1090,11 +1169,66 @@ it("#780/AC-2 discards recording and late speech after a memory session change",
   await expect.element(page.getByRole("button", { name: "Stop voice input" })).toBeVisible();
   const late = voice.commit;
   access.session = "new";
-  await screen.rerender(<MemoryWorkspace />);
-  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await screen.rerender(
+    <SidebarProvider>
+      <MemoryWorkspace />
+    </SidebarProvider>,
+  );
+  await expect.element(page.getByRole("dialog")).toHaveLength(1);
   expect(voice.cancel).toHaveBeenCalled();
   await act(() => late("Old transcript"));
   await expect.element(screen.getByRole("searchbox")).toHaveValue("");
   expect(memoryRpc.mock.calls.some(([a]) => a.kind === "search")).toBe(false);
   setupMemory();
+});
+
+it("#1045/AC-3 reads Global by default, switches to Project and writes to the picked layer", async () => {
+  setupMemory();
+  memoryRpc.mockImplementation(async (action) => {
+    if (action.kind === "pages")
+      return {
+        status: "hits",
+        hits: [
+          {
+            path: "notes/a.md",
+            title: "Shared rule",
+            revision: "1",
+            layer: action.layer ?? "global",
+          },
+        ],
+      };
+    if (action.kind === "create") return { status: "saved", path: action.path, revision: "2" };
+    return null;
+  });
+  const { MemoryWorkspace } = await import("../MemoryWorkspace");
+  await using screen = await render(
+    <SidebarProvider>
+      <MemoryWorkspace />
+    </SidebarProvider>,
+  );
+  await expect.element(screen.getByRole("button", { name: /Shared rule\s*Global/ })).toBeVisible();
+  expect(memoryRpc).toHaveBeenCalledWith(
+    { kind: "pages", layer: "global" },
+    expect.any(AbortSignal),
+  );
+  await screen.getByRole("button", { name: "Project", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: /Shared rule\s*Project/ })).toBeVisible();
+  expect(memoryRpc).toHaveBeenCalledWith(
+    { kind: "pages", layer: "project" },
+    expect.any(AbortSignal),
+  );
+  await screen.getByRole("button", { name: "New page" }).click();
+  const dialog = page.getByRole("dialog", { name: "New page" });
+  await expect.element(dialog.getByRole("radio", { name: "Global" })).toBeChecked();
+  await dialog.getByRole("radio", { name: /^Project/ }).click();
+  await dialog.getByRole("textbox", { name: "Title" }).fill("Local port");
+  await dialog.getByRole("textbox", { name: "Content" }).fill("Use 4100.");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  expect(memoryRpc).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "create",
+      body: "# Local port\n\nUse 4100.",
+      layer: "project",
+    }),
+  );
 });

@@ -1,22 +1,50 @@
-import { KnowledgeImport } from "./KnowledgeImport";
+import { KnowledgeImport, useKnowledgeLabels } from "./KnowledgeImport";
 import { MemoryDictationDialog } from "./MemoryDictationDialog";
 import { useFormattingLocale } from "../i18n/I18nProvider";
 import { randomUUID } from "../lib/utils";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useThreadShell } from "../state/entities";
-import type { ScopedThreadRef } from "@t3tools/contracts";
-import { createContext, useContext, useState, useEffect, useRef } from "react";
+import { useEnvironments } from "../state/environments";
+import type { EnvironmentId, OwnedMemoryLayer, ScopedThreadRef } from "@t3tools/contracts";
+import { createContext, useContext, useState, useEffect, useRef, type ReactNode } from "react";
 import { useGT } from "gt-react";
 import type { OwnedMemoryRequest, OwnedMemoryResult } from "@t3tools/contracts";
-import { MicIcon, BrainIcon, PlusIcon, ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
+import {
+  MicIcon,
+  BrainIcon,
+  PlusIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ActivityIcon,
+  FileTextIcon,
+  FolderIcon,
+  GlobeIcon,
+  InboxIcon,
+  LayoutDashboardIcon,
+  NetworkIcon,
+  PlugIcon,
+  Settings2Icon,
+} from "lucide-react";
 import {
   reportMemoryFailure,
   useMemory,
   useMemoryProjects,
   type MemoryScope,
 } from "../state/memory";
+import { cn } from "../lib/utils";
+import { AppRouteModal, AppRouteModalClose } from "./AppRouteModal";
+import { ServicesSettingsContent } from "./settings/OwnedMemorySection";
+import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
+import { Radio, RadioGroup } from "./ui/radio-group";
+import {
+  SidebarContent,
+  SidebarGroup,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "./ui/sidebar";
 import { Textarea } from "./ui/textarea";
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "./ui/select";
 import {
@@ -27,67 +55,259 @@ import {
   DialogPanel,
   DialogFooter,
 } from "./ui/dialog";
-import { useNavigateToMainApp } from "./sidebar/mainAppLocation";
 
 type Request = ReturnType<typeof useMemory>["request"];
 type Action = OwnedMemoryRequest["action"];
 type Page = Extract<OwnedMemoryResult, { status: "page" }>;
 type Preview = Extract<OwnedMemoryResult, { status: "preview" }>;
+type History = Extract<OwnedMemoryResult, { status: "history" }>;
 type Mode = "create" | "edit" | "read" | "compare" | "delete" | "import" | "preview";
-type Editor = { mode: Mode; page?: Page };
+type Editor = { mode: Mode; page?: Page; history?: History };
 function scopeKey(scope: MemoryScope) {
   return JSON.stringify([scope.environmentId, scope.id]);
 }
+const layered = (layer: OwnedMemoryLayer | undefined) => (layer ? { layer } : {});
 
-export function MemoryWorkspace() {
+const MEMORY_SECTIONS = [
+  "overview",
+  "pages",
+  "graph",
+  "review",
+  "sources",
+  "activity",
+  "settings",
+] as const;
+export type MemorySection = (typeof MEMORY_SECTIONS)[number];
+export function parseMemorySection(value: unknown): MemorySection | undefined {
+  return MEMORY_SECTIONS.find((section) => section === value);
+}
+const SCOPED_SECTIONS: ReadonlySet<MemorySection> = new Set([
+  "overview",
+  "pages",
+  "graph",
+  "review",
+]);
+const SECTION_ICONS = {
+  overview: LayoutDashboardIcon,
+  pages: FileTextIcon,
+  graph: NetworkIcon,
+  review: InboxIcon,
+  sources: PlugIcon,
+  activity: ActivityIcon,
+  settings: Settings2Icon,
+} satisfies Record<MemorySection, unknown>;
+
+function useSectionLabels(): Record<MemorySection, string> {
   const gt = useGT();
-  const back = useNavigateToMainApp();
+  return {
+    overview: gt`Overview`,
+    pages: gt`Pages`,
+    graph: gt`Graph`,
+    review: gt`Review`,
+    sources: gt`Sources`,
+    activity: gt`Activity`,
+    settings: gt({ context: "Memory section" })`Settings`,
+  };
+}
+
+/** Memory opens over the page it was opened from, as Settings and Usage do. */
+export function MemoryWorkspace({
+  initialSection,
+}: {
+  initialSection?: MemorySection | undefined;
+}) {
+  const gt = useGT();
   const projects = useMemoryProjects();
-  const [key, select] = useState<string | null>(null);
-  const project = key === null ? projects[0] : projects.find((p) => scopeKey(p) === key);
   return (
-    <main className="min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both bg-background text-sm">
-      <div className="mx-auto max-w-5xl space-y-5 p-4 md:p-8">
-        <header className="flex flex-wrap items-center gap-3">
-          <Button variant="ghost" aria-label={gt`Back`} onClick={() => void back()}>
-            <ArrowLeftIcon />
-          </Button>
-          <h1 className="grow text-xl font-semibold">{gt`Memory`}</h1>
-          <Select value={project ? scopeKey(project) : null} onValueChange={select}>
-            <SelectTrigger aria-label={gt`Project`}>
-              <SelectValue placeholder={gt`Project`}>
-                {() => (project ? `${project.title} · ${project.label}` : gt`Project`)}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {projects.map((p) => (
-                <SelectItem key={scopeKey(p)} value={scopeKey(p)}>
-                  {p.title} · {p.label}
-                </SelectItem>
+    <AppRouteModal label={gt`Memory`}>
+      <MemoryFrame initialSection={initialSection ?? "overview"} projects={projects} />
+    </AppRouteModal>
+  );
+}
+
+function MemoryFrame({
+  initialSection,
+  projects,
+}: {
+  initialSection: MemorySection;
+  projects: readonly MemoryProject[];
+}) {
+  const gt = useGT();
+  const labels = useSectionLabels();
+  const { environments } = useEnvironments();
+  const [section, go] = useState(initialSection);
+  const [layer, setLayer] = useState<OwnedMemoryLayer>("global");
+  const [chosenEnvironment, chooseEnvironment] = useState<EnvironmentId | null>(null);
+  const choices = new Map<EnvironmentId, string>();
+  for (const p of projects) choices.set(p.environmentId, p.label);
+  for (const e of environments)
+    if (!choices.has(e.environmentId)) choices.set(e.environmentId, e.label);
+  const environmentId =
+    chosenEnvironment && choices.has(chosenEnvironment)
+      ? chosenEnvironment
+      : (projects[0]?.environmentId ?? environments[0]?.environmentId);
+  const environmentProjects = projects.filter((p) => p.environmentId === environmentId);
+  const [key, select] = useState<string | null>(null);
+  // Global memory is reached through a project of the environment, which carries the access.
+  const project = environmentProjects.find((p) => scopeKey(p) === key) ?? environmentProjects[0];
+  const scoped = SCOPED_SECTIONS.has(section);
+  const navGroups: { heading: string | null; items: MemorySection[] }[] = [
+    { heading: null, items: ["overview", "pages", "graph"] },
+    { heading: gt`Input`, items: ["review", "sources", "activity"] },
+    { heading: gt`System`, items: ["settings"] },
+  ];
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      <nav
+        aria-label={gt`Memory sections`}
+        className="flex w-52 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground max-md:w-14"
+      >
+        <SidebarContent className="overflow-x-hidden">
+          <SidebarGroup>
+            <div className="flex flex-col gap-4">
+              {navGroups.map((group, index) => (
+                <div key={group.heading ?? index} className="flex flex-col gap-1">
+                  {group.heading && (
+                    <h3 className="px-2 text-xs font-medium text-sidebar-muted-foreground/80 max-md:sr-only">
+                      {group.heading}
+                    </h3>
+                  )}
+                  <SidebarMenu>
+                    {group.items.map((id) => {
+                      const Icon = SECTION_ICONS[id];
+                      return (
+                        <SidebarMenuItem key={id}>
+                          <SidebarMenuButton
+                            aria-current={section === id ? "page" : undefined}
+                            isActive={section === id}
+                            onClick={() => go(id)}
+                          >
+                            <Icon />
+                            <span className="truncate max-md:sr-only">{labels[id]}</span>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      );
+                    })}
+                  </SidebarMenu>
+                </div>
               ))}
-            </SelectPopup>
-          </Select>
+            </div>
+          </SidebarGroup>
+        </SidebarContent>
+      </nav>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b ps-5 pe-2">
+          <h2 className="min-w-0 truncate text-sm">
+            <span className="text-muted-foreground max-sm:hidden">{gt`Memory`} › </span>
+            <span className="font-medium">{labels[section]}</span>
+          </h2>
+          <div className="ms-auto flex min-w-0 items-center gap-1">
+            {scoped && (
+              <div role="group" aria-label={gt`Scope`} className="flex gap-0.5">
+                {(
+                  [
+                    ["global", gt`Global`, GlobeIcon],
+                    ["project", gt`Project`, FolderIcon],
+                  ] as const
+                ).map(([value, label, Icon]) => (
+                  <Button
+                    key={value}
+                    size="sm"
+                    variant={layer === value ? "outline" : "ghost"}
+                    aria-pressed={layer === value}
+                    onClick={() => setLayer(value)}
+                  >
+                    <Icon />
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {scoped && layer === "project" && (
+              <Select
+                value={project ? scopeKey(project) : null}
+                onValueChange={(value) => select(value)}
+              >
+                <SelectTrigger size="sm" aria-label={gt`Choose project`} className="w-auto">
+                  <SelectValue placeholder={gt`Choose project`}>
+                    {() => project?.title ?? gt`Choose project`}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  {environmentProjects.map((p) => (
+                    <SelectItem key={scopeKey(p)} value={scopeKey(p)}>
+                      {p.title}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            )}
+            {choices.size > 1 && (
+              <Select
+                value={environmentId ?? null}
+                onValueChange={(value) => {
+                  chooseEnvironment(value);
+                  select(null);
+                }}
+              >
+                <SelectTrigger size="sm" aria-label={gt`Environment`} className="w-auto">
+                  <SelectValue placeholder={gt`Environment`}>
+                    {() => (environmentId && choices.get(environmentId)) ?? gt`Environment`}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  {[...choices].map(([id, label]) => (
+                    <SelectItem key={id} value={id}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            )}
+            <AppRouteModalClose />
+          </div>
         </header>
-        {project ? (
-          <ProjectMemory key={scopeKey(project)} project={project} />
+        {section === "settings" ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <ServicesSettingsContent environments={environments} machine={environmentId} />
+          </div>
         ) : (
-          <p>{gt`Select a project to open memory.`}</p>
+          <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both text-sm">
+            <div className="mx-auto max-w-5xl space-y-5 p-4 md:p-6">
+              {project ? (
+                <ProjectMemory
+                  key={scopeKey(project)}
+                  project={project}
+                  section={section}
+                  layer={layer}
+                  go={go}
+                />
+              ) : (
+                <p>{gt`Select a project to open memory.`}</p>
+              )}
+            </div>
+          </div>
         )}
       </div>
-    </main>
+    </div>
   );
 }
 
 type MemoryProject = ReturnType<typeof useMemoryProjects>[number];
+type View = {
+  section: MemorySection;
+  layer: OwnedMemoryLayer;
+  go: (section: MemorySection) => void;
+};
 const ProjectContext = createContext<MemoryProject | null>(null);
-function ProjectMemory({ project }: { project: MemoryProject }) {
+function ProjectMemory({ project, ...view }: View & { project: MemoryProject }) {
   const gt = useGT();
   const { allowed, connected, request, session } = useMemory(project);
   if (!connected) return <p role="alert">{gt`The memory service is unavailable.`}</p>;
   if (!allowed) return <p role="alert">{gt`Read only. Memory requires write access.`}</p>;
   return (
     <ProjectContext value={project}>
-      <MemorySession key={session} request={request} />
+      <MemorySession key={session} request={request} {...view} />
     </ProjectContext>
   );
 }
@@ -109,7 +329,7 @@ async function boundedRequest(request: Request, action: Action) {
   }
 }
 
-function MemorySession({ request }: { request: Request }) {
+function MemorySession({ request, ...view }: View & { request: Request }) {
   const gt = useGT();
   const [attempt, retry] = useState(0);
   const [blocked, block] = useState(false);
@@ -126,17 +346,34 @@ function MemorySession({ request }: { request: Request }) {
         >{gt`Retry`}</Button>
       </div>
     );
-  return <Workspace key={attempt} request={request} denied={deny} />;
+  return <Workspace key={attempt} request={request} denied={deny} {...view} />;
 }
 
-function Workspace({ request, denied }: { request: Request; denied: () => void }) {
+function LayerBadge({ layer }: { layer: OwnedMemoryLayer | undefined }) {
+  const gt = useGT();
+  if (!layer) return null;
+  return (
+    <Badge variant="outline" size="sm" className="shrink-0">
+      {layer === "global" ? gt`Global` : gt`Project`}
+    </Badge>
+  );
+}
+
+function Workspace({
+  request,
+  denied,
+  section,
+  layer,
+  go,
+}: View & { request: Request; denied: () => void }) {
   const gt = useGT();
   const project = useContext(ProjectContext);
+  const { sources: sourceLabels } = useKnowledgeLabels();
   const [importing, setImporting] = useState(false);
-  const [tab, choose] = useState(0);
   const [query, search] = useState("");
   const [refresh, reload] = useState(0);
   const [editor, open] = useState<Editor | null>(null);
+  const [reading, show] = useState<Page | null>(null);
   const [responseState, setResult] = useState<{ key: string; value: OwnedMemoryResult | null }>();
   const [counts, summary] = useState<{
     generation: number;
@@ -146,6 +383,7 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   const [anchor, focusNode] = useState("");
+  const [anchorLayer, setAnchorLayer] = useState<OwnedMemoryLayer>();
   const readSequence = useRef(0);
   const [reviewState, setReview] = useState<
     "pending" | "saved" | "rejected" | "conflict" | "duplicate" | "unknown" | null
@@ -153,14 +391,29 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
   const [previous, remember] = useState(() => new Map<string, Page>());
   const [expanded, expand] = useState(false);
   const [overviewRetry, retryOverview] = useState(0);
+  const [shownSection, setShownSection] = useState(section);
+  const [shownLayer, setShownLayer] = useState(layer);
+  if (shownSection !== section || shownLayer !== layer) {
+    // Each section opens fresh; the graph starts from the page being read.
+    const graphFrom = section === "graph" ? reading : null;
+    setShownSection(section);
+    setShownLayer(layer);
+    expand(false);
+    focusNode(graphFrom?.path ?? "");
+    setAnchorLayer(graphFrom?.layer);
+    fail("");
+    if (section !== "sources") setImporting(false);
+    if (layer !== shownLayer) show(null);
+  }
+  const listed = section === "overview" || section === "pages" || section === "graph";
   const generation = refresh + overviewRetry;
   const overview = counts?.generation === generation ? counts.data : undefined;
-  const resultKey = JSON.stringify([tab, anchor, query, refresh]);
+  const resultKey = JSON.stringify([section, layer, anchor, query, refresh]);
   const result = responseState?.key === resultKey ? responseState.value : undefined;
   const input = useRef<HTMLInputElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the search shortcut only while the workspace is open
   useEffect(() => {
-    if (tab >= 3 || importing) return;
+    if (!listed) return;
     const view = input.current?.ownerDocument.defaultView;
     const focusSearch = (event: KeyboardEvent) => {
       if (
@@ -171,7 +424,9 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
         event.defaultPrevented ||
         editor ||
         (event.target instanceof HTMLElement &&
-          event.target.closest("input,textarea,[contenteditable=true],[role=dialog]"))
+          event.target.closest(
+            "input,textarea,[contenteditable=true],[role=dialog]:not([data-app-modal])",
+          ))
       )
         return;
       event.preventDefault();
@@ -179,8 +434,7 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
     };
     view?.addEventListener("keydown", focusSearch);
     return () => view?.removeEventListener("keydown", focusSearch);
-  }, [editor, tab, importing]);
-  const labels = [gt`Overview`, gt`Pages`, gt`Graph`, gt`Activity`, gt`Review`];
+  }, [editor, listed]);
   const unavailable = gt`The memory service is unavailable.`;
   async function review(revision: string, decision: "accept" | "reject") {
     setReview("pending");
@@ -208,20 +462,20 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
     if (response?.status === "denied") denied();
     return response;
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the project list with server search and navigation
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the page list with server search and navigation
   useEffect(() => {
     let active = true;
 
-    if (tab >= 3) return;
+    if (!listed) return;
     const load = async () => {
       const term = query.trim();
       const response = await boundedRequest(
         request,
-        tab === 2 && anchor
-          ? { kind: "relations", path: anchor }
+        section === "graph" && anchor
+          ? { kind: "relations", path: anchor, ...layered(anchorLayer) }
           : term
             ? { kind: "search", query: term }
-            : { kind: "pages" },
+            : { kind: "pages", layer },
       );
       if (!active) return;
       if (response?.status === "denied") denied();
@@ -232,11 +486,11 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
       active = false;
       window.clearTimeout(timer);
     };
-  }, [request, query, tab, anchor, resultKey, denied]);
+  }, [request, query, section, layer, anchor, anchorLayer, resultKey, denied, listed]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh server counts after writes
   useEffect(() => {
     let active = true;
-    void boundedRequest(request, { kind: "overview" }).then((r) => {
+    void boundedRequest(request, { kind: "overview", layer }).then((r) => {
       if (active) {
         if (r?.status === "denied") denied();
         summary({ generation, data: r?.status === "overview" ? r : undefined });
@@ -245,23 +499,75 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
     return () => {
       active = false;
     };
-  }, [request, generation, denied]);
-  async function read(path: string) {
+  }, [request, generation, denied, layer]);
+  async function read(path: string, pageLayer?: OwnedMemoryLayer) {
     const sequence = ++readSequence.current;
     wait(true);
     fail("");
-    const page = await boundedRequest(request, { kind: "page", path });
+    const page = await boundedRequest(request, { kind: "page", path, ...layered(pageLayer) });
     if (readSequence.current !== sequence) return;
     if (page?.status === "denied") {
       denied();
       return;
     }
-    if (page?.status === "page" && page.path === path) open({ mode: "read", page });
-    else fail(page?.status === "missing" ? gt`Page not found` : unavailable);
+    if (page?.status === "page" && page.path === path) {
+      show(page);
+      if (section !== "pages") go("pages");
+    } else fail(page?.status === "missing" ? gt`Page not found` : unavailable);
     wait(false);
   }
+  async function compare(page: Page) {
+    wait(true);
+    fail("");
+    const history = await run({ kind: "history", path: page.path, ...layered(page.layer) });
+    wait(false);
+    if (history?.status === "history") open({ mode: "compare", page, history });
+    else if (history?.status !== "denied") fail(unavailable);
+  }
   const ready = result?.status === "hits" || result?.status === "relations";
-  if (importing && project)
+  const startImport = () => {
+    setImporting(true);
+    go("sources");
+  };
+  const actions = (
+    <div className="flex flex-wrap gap-2">
+      <Button size="sm" disabled={!ready || busy} onClick={() => open({ mode: "create" })}>
+        <PlusIcon />
+        {gt`New page`}
+      </Button>
+      <Button
+        size="sm"
+        disabled={!ready || busy}
+        variant="outline"
+        onClick={() => open({ mode: "import" })}
+      >{gt`Import Markdown`}</Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={startImport}>
+        {gt`Import knowledge`}
+      </Button>
+    </div>
+  );
+  const heading = (title: string, description: string, end?: ReactNode) => (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="text-base font-semibold">{title}</h2>
+        <p className="text-muted-foreground">{description}</p>
+      </div>
+      {end}
+    </div>
+  );
+  const scopeTitle =
+    layer === "global"
+      ? heading(
+          gt`Global memory`,
+          gt`Read by every agent in every project of this environment. New pages go here by default.`,
+          actions,
+        )
+      : heading(
+          gt`Project memory`,
+          gt`Read only by sessions in ${project?.title ?? ""}, together with the global memory.`,
+          actions,
+        );
+  if (section === "sources" && importing && project)
     return (
       <KnowledgeImport
         scope={scopeKey(project)}
@@ -273,42 +579,8 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
     );
   return (
     <>
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={!ready || busy} onClick={() => open({ mode: "create" })}>
-          <PlusIcon />
-          {gt`New page`}
-        </Button>
-        <Button
-          disabled={!ready || busy}
-          variant="outline"
-          onClick={() => open({ mode: "import" })}
-        >{gt`Import Markdown`}</Button>
-        <Button
-          variant="outline"
-          disabled={!ready || busy}
-          onClick={() => setImporting(true)}
-        >{gt`Import knowledge`}</Button>
-      </div>
-      <nav className="flex flex-wrap gap-1 border-b pb-2" aria-label={gt`Memory`}>
-        {labels.map((label, i) => (
-          <Button
-            key={label}
-            size="sm"
-            variant={i === tab ? "outline" : "ghost"}
-            aria-pressed={tab === i}
-            disabled={busy}
-            onClick={() => {
-              choose(i);
-              expand(false);
-              focusNode("");
-              fail("");
-            }}
-          >
-            {label}
-          </Button>
-        ))}
-      </nav>
-      {tab < 3 && (
+      {listed && scopeTitle}
+      {listed && (
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             <Input
@@ -339,13 +611,18 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
           />
         </div>
       )}
-      {tab === 0 && (
+      {section === "overview" && (
         <section className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          <div className="col-span-2 rounded-xl border p-4 md:col-span-1">
-            <h2 className="font-medium">{gt`Memory health`}</h2>
-            <p role="status" className="text-muted-foreground">
-              {ready ? gt`Running` : result === undefined ? gt`Loading…` : unavailable}
-            </p>
+          <div className="col-span-2 flex items-start justify-between gap-2 rounded-xl border p-4 md:col-span-1">
+            <div>
+              <h2 className="font-medium">{gt`Memory health`}</h2>
+              <p role="status" className="text-muted-foreground">
+                {ready ? gt`Running` : result === undefined ? gt`Loading…` : unavailable}
+              </p>
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => go("settings")}>
+              {gt({ context: "Memory section" })`Settings`}
+            </Button>
           </div>
           {counts?.generation === generation && !overview && (
             <div role="alert" className="col-span-2 rounded-xl border p-4">
@@ -367,13 +644,36 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
       )}
       {error && <p role="alert">{error}</p>}
       <section aria-live="polite" className="space-y-3">
-        {tab === 3 ? (
+        {section === "sources" ? (
+          <>
+            {heading(
+              gt`Knowledge sources`,
+              gt`Ahrena reads the connections you already have. It never asks for a token in the chat.`,
+              <Button size="sm" onClick={startImport}>{gt`Import knowledge`}</Button>,
+            )}
+            <ul className="divide-y rounded-xl border">
+              {Object.entries(sourceLabels).map(([source, label]) => (
+                <li key={source} className="flex items-center gap-3 p-3">
+                  <PlugIcon className="size-4 shrink-0 text-muted-foreground" />
+                  <span>{label}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : section === "activity" ? (
           <>
             <Activity kind="retrieval" request={request} denied={denied} />
             <Activity kind="delivery" request={request} denied={denied} />
           </>
-        ) : tab === 4 ? (
+        ) : section === "review" ? (
           <>
+            {heading(
+              gt`Review`,
+              gt`Suggestions from agents and imports wait here until you accept or reject them.`,
+              <Button size="sm" variant="outline" onClick={startImport}>
+                {gt`Import knowledge`}
+              </Button>,
+            )}
             {reviewState === "pending" && <p role="status">{gt`Saving…`}</p>}
             {reviewState === "saved" && <p role="status">{gt`Saved`}</p>}
             {reviewState === "rejected" && (
@@ -403,13 +703,14 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
               denied={denied}
               review={review}
               busy={reviewState === "pending"}
+              layer={layer}
             />
           </>
         ) : result === undefined ? (
           <p>{gt`Loading…`}</p>
         ) : result?.status === "hits" ? (
           <>
-            {tab === 0 && result.hits[0] && (
+            {section === "overview" && result.hits[0] && (
               <div className="rounded-xl border p-3">
                 <Button
                   variant="ghost"
@@ -421,40 +722,81 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
                   <GraphPreview
                     key={result.hits[0].path}
                     path={result.hits[0].path}
+                    layer={result.hits[0].layer}
                     request={request}
                     denied={denied}
                     busy={busy}
                     read={read}
                     navigate={(path) => {
                       focusNode(path);
-                      choose(2);
+                      setAnchorLayer(undefined);
+                      go("graph");
                     }}
                   />
                 )}
               </div>
             )}
-            <h2 className="font-medium">
-              {tab === 2
-                ? gt`Select a page to explore its links`
-                : query
-                  ? gt`Search results`
-                  : gt`Recent pages`}
-            </h2>
-            {!result.hits.length && <p>{gt`No pages found`}</p>}
-            <div className="divide-y rounded-xl border">
-              {result.hits.map((hit) => (
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="flex w-full items-center gap-3 p-4 text-left hover:bg-muted focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring"
-                  key={hit.path}
-                  onClick={() => (tab === 2 ? focusNode(hit.path) : void read(hit.path))}
-                >
-                  <BrainIcon className="size-4 shrink-0" />
-                  <span className="min-w-0 wrap-anywhere">{hit.title || hit.path}</span>
-                </button>
-              ))}
-            </div>
+            {!result.hits.length && !query ? (
+              <div className="flex flex-col items-center gap-3 rounded-xl border p-8 text-center">
+                <BrainIcon className="size-6 text-muted-foreground" />
+                <h2 className="font-medium">{gt`No pages yet`}</h2>
+                <p className="text-muted-foreground">{gt`Import what you already know, or write the first page.`}</p>
+                <Button size="sm" onClick={startImport}>{gt`Import knowledge`}</Button>
+              </div>
+            ) : (
+              <div
+                className={cn(
+                  section === "pages" &&
+                    reading &&
+                    "grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
+                )}
+              >
+                <div className="min-w-0 space-y-3">
+                  <h2 className="font-medium">
+                    {section === "graph"
+                      ? gt`Select a page to explore its links`
+                      : query
+                        ? gt`Search results`
+                        : gt`Recent pages`}
+                  </h2>
+                  {!result.hits.length && <p>{gt`No pages found`}</p>}
+                  <div className="divide-y rounded-xl border">
+                    {result.hits.map((hit) => (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-current={
+                          reading?.path === hit.path && reading.layer === hit.layer
+                            ? "true"
+                            : undefined
+                        }
+                        className="flex w-full items-center gap-3 p-4 text-left hover:bg-muted focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring aria-[current=true]:bg-muted"
+                        key={JSON.stringify([hit.layer, hit.path])}
+                        onClick={() => {
+                          if (section === "graph") {
+                            focusNode(hit.path);
+                            setAnchorLayer(hit.layer);
+                          } else void read(hit.path, hit.layer);
+                        }}
+                      >
+                        <BrainIcon className="size-4 shrink-0" />
+                        <span className="min-w-0 grow wrap-anywhere">{hit.title || hit.path}</span>
+                        <LayerBadge layer={hit.layer} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {section === "pages" && reading && (
+                  <PageReader
+                    page={reading}
+                    busy={busy}
+                    compare={() => void compare(reading)}
+                    edit={() => open({ mode: "edit", page: reading })}
+                    remove={() => open({ mode: "delete", page: reading })}
+                  />
+                )}
+              </div>
+            )}
           </>
         ) : result?.status === "relations" && result.path === anchor ? (
           <>
@@ -463,7 +805,15 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
               disabled={busy}
               onClick={() => focusNode("")}
             >{gt`Back`}</Button>
-            <MemoryGraph data={result} navigate={focusNode} read={read} busy={busy} />
+            <MemoryGraph
+              data={result}
+              navigate={(path) => {
+                focusNode(path);
+                setAnchorLayer(undefined);
+              }}
+              read={read}
+              busy={busy}
+            />
           </>
         ) : (
           <div role="alert">
@@ -486,12 +836,69 @@ function Workspace({ request, denied }: { request: Request; denied: () => void }
                 return next;
               });
             open(null);
+            show(null);
             reload(refresh + 1);
           }}
         />
       )}
     </>
   );
+}
+
+function PageReader({
+  page,
+  busy,
+  compare,
+  edit,
+  remove,
+}: {
+  page: Page;
+  busy: boolean;
+  compare: () => void;
+  edit: () => void;
+  remove: () => void;
+}) {
+  const gt = useGT();
+  const { title, body } = splitPage(page);
+  const editable = page.path.startsWith("notes/");
+  return (
+    <article aria-label={title} className="min-w-0 space-y-3 rounded-xl border p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="grow text-base font-semibold wrap-anywhere">{title}</h2>
+        <LayerBadge layer={page.layer} />
+      </div>
+      <p className="text-muted-foreground">
+        {gt`Origin`} · <OriginLabel origin={page.origin} />
+      </p>
+      <p className="whitespace-pre-wrap wrap-anywhere">{body}</p>
+      {!editable && <p className="text-muted-foreground">{gt`Read only`}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={busy} onClick={compare}>
+          {gt`Compare versions`}
+        </Button>
+        {editable && (
+          <>
+            <Button size="sm" variant="outline" disabled={busy} onClick={edit}>
+              {gt`Edit`}
+            </Button>
+            <Button size="sm" variant="ghost-destructive" disabled={busy} onClick={remove}>
+              {gt`Delete`}
+            </Button>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function OriginLabel({ origin }: { origin: Page["origin"] }) {
+  const gt = useGT();
+  return {
+    manual: gt`Manual`,
+    markdown: "Markdown",
+    proposal: gt`Suggestion`,
+    unknown: gt`Unknown`,
+  }[origin];
 }
 
 function splitPage(page?: Page) {
@@ -525,7 +932,8 @@ export function MemoryDialog({
   const [title, setTitle] = useState(splitPage(page).title);
   const [body, setBody] = useState(message ?? splitPage(page).body);
   const [preview, setPreview] = useState<Preview>();
-  const [history, setHistory] = useState<Extract<OwnedMemoryResult, { status: "history" }>>();
+  const [history, setHistory] = useState(initial.history);
+  const [layer, setLayer] = useState<OwnedMemoryLayer>("global");
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   const writing = mode === "create" || mode === "edit";
@@ -601,6 +1009,7 @@ export function MemoryDialog({
         </DialogHeader>
         <DialogPanel>
           {projectName && <p>{projectName}</p>}
+          {mode === "create" && <LayerPicker layer={layer} disabled={busy} change={setLayer} />}
           {writing && (
             <label className="block">
               {gt`Title`}
@@ -642,15 +1051,7 @@ export function MemoryDialog({
           {page && (mode === "read" || mode === "compare") && (
             <>
               <p className="text-muted-foreground">
-                {gt`Origin`} ·{" "}
-                {
-                  {
-                    manual: gt`Manual`,
-                    markdown: "Markdown",
-                    proposal: gt`Suggestion`,
-                    unknown: gt`Unknown`,
-                  }[page.origin]
-                }
+                {gt`Origin`} · <OriginLabel origin={page.origin} />
               </p>
               <p className="whitespace-pre-wrap wrap-anywhere">{body}</p>
               {mode === "compare" && (
@@ -689,8 +1090,14 @@ export function MemoryDialog({
               onClick={() =>
                 void submit(
                   page
-                    ? { kind: "edit", path: page.path, revision: page.revision, body: markdown }
-                    : { kind: "create", path: `notes/${randomUUID()}.md`, body: markdown },
+                    ? {
+                        kind: "edit",
+                        path: page.path,
+                        revision: page.revision,
+                        body: markdown,
+                        ...layered(page.layer),
+                      }
+                    : { kind: "create", path: `notes/${randomUUID()}.md`, body: markdown, layer },
                 )
               }
             >{gt`Save`}</Button>
@@ -700,7 +1107,9 @@ export function MemoryDialog({
               <Button
                 variant="outline"
                 disabled={busy}
-                onClick={() => void submit({ kind: "history", path: page.path })}
+                onClick={() =>
+                  void submit({ kind: "history", path: page.path, ...layered(page.layer) })
+                }
               >{gt`Compare versions`}</Button>
               {editable && (
                 <>
@@ -728,6 +1137,7 @@ export function MemoryDialog({
                   path: page.path,
                   revision: page.revision,
                   confirmed: true,
+                  ...layered(page.layer),
                 })
               }
             >{gt`Confirm deletion`}</Button>
@@ -838,23 +1248,25 @@ function useResource(
   { request, denied }: ResourceProps,
   kind: "retrieval" | "delivery" | "suggestions" | "relations",
   path = "",
+  layer?: OwnedMemoryLayer,
 ) {
   const [responseState, set] = useState<{ attempt: number; response: OwnedMemoryResult | null }>();
   const [attempt, reload] = useState(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the active view with its scoped server resource
   useEffect(() => {
     let active = true;
-    void boundedRequest(request, kind === "relations" ? { kind, path } : { kind }).then(
-      (response) => {
-        if (!active) return;
-        if (response?.status === "denied") denied();
-        else set({ attempt, response });
-      },
-    );
+    void boundedRequest(
+      request,
+      kind === "relations" ? { kind, path, ...layered(layer) } : { kind, ...layered(layer) },
+    ).then((response) => {
+      if (!active) return;
+      if (response?.status === "denied") denied();
+      else set({ attempt, response });
+    });
     return () => {
       active = false;
     };
-  }, [request, denied, kind, path, attempt]);
+  }, [request, denied, kind, path, layer, attempt]);
   return {
     result: responseState?.attempt === attempt ? responseState.response : undefined,
     retry: () => {
@@ -907,12 +1319,13 @@ function Activity(props: ResourceProps & { kind: "retrieval" | "delivery" }) {
 function Suggestions(
   props: ResourceProps & {
     busy: boolean;
+    layer: OwnedMemoryLayer;
     review: (revision: string, decision: "accept" | "reject") => Promise<void>;
   },
 ) {
   const gt = useGT();
   const { busy, review } = props;
-  const { result, retry } = useResource(props, "suggestions");
+  const { result, retry } = useResource(props, "suggestions", "", props.layer);
   if (result?.status !== "suggestions")
     return <ResourceStatus loading={result === undefined} retry={retry} />;
   return (
@@ -939,8 +1352,11 @@ function Suggestions(
   );
 }
 
-function GraphPreview(props: ResourceProps & GraphActions & { path: string; busy: boolean }) {
-  const { result, retry } = useResource(props, "relations", props.path);
+function GraphPreview(
+  props: ResourceProps &
+    GraphActions & { path: string; layer: OwnedMemoryLayer | undefined; busy: boolean },
+) {
+  const { result, retry } = useResource(props, "relations", props.path, props.layer);
   return result?.status === "relations" && result.path === props.path ? (
     <MemoryGraph data={result} read={props.read} navigate={props.navigate} busy={props.busy} />
   ) : (
@@ -1039,5 +1455,51 @@ function Dictate({ search = false, apply }: { search?: boolean; apply: (text: st
         />
       )}
     </>
+  );
+}
+
+function LayerPicker({
+  layer,
+  disabled,
+  change,
+}: {
+  layer: OwnedMemoryLayer;
+  disabled: boolean;
+  change: (layer: OwnedMemoryLayer) => void;
+}) {
+  const gt = useGT();
+  const project = useContext(ProjectContext);
+  const title = gt`Save to`;
+  const options = [
+    ["global", gt`Global`, gt`Read in every project of this environment.`],
+    [
+      "project",
+      project ? gt`Project · ${project.title}` : gt`Project`,
+      gt`Read only in this project.`,
+    ],
+  ] as const;
+  return (
+    <fieldset className="space-y-2">
+      <legend className="mb-2">{title}</legend>
+      <RadioGroup
+        aria-label={title}
+        value={layer}
+        disabled={disabled}
+        onValueChange={(value) => change(value === "project" ? "project" : "global")}
+      >
+        {options.map(([value, label, description]) => (
+          <label
+            key={value}
+            className="flex items-start gap-2 rounded-lg border p-3 has-data-checked:border-primary"
+          >
+            <Radio value={value} aria-label={label} />
+            <span>
+              <span className="block font-medium">{label}</span>
+              <span className="block text-muted-foreground">{description}</span>
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
+    </fieldset>
   );
 }
