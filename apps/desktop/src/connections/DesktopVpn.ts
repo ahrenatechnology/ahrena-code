@@ -15,6 +15,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as DesktopConnectionCatalogStore from "../app/DesktopConnectionCatalogStore.ts";
+import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import { AwsVpnClientProfiles } from "./AwsVpnClientProfiles.ts";
 import { VpnHelperClient } from "./VpnHelperClient.ts";
@@ -133,6 +134,7 @@ const make = Effect.gen(function* () {
   const settings = yield* DesktopClientSettings.DesktopClientSettings;
   const catalog = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
   const registration = yield* VpnHelperRegistration;
+  const electronApp = yield* ElectronApp.ElectronApp;
   const scope = yield* Scope.Scope;
   const changes = yield* PubSub.sliding<void>(1);
   const mutex = yield* Semaphore.make(1);
@@ -217,6 +219,11 @@ const make = Effect.gen(function* () {
     }
     yield* emit;
     return yield* snapshot;
+  });
+  // No screen asks for a refresh, so a session the helper kept across a restart is looked up here,
+  // once the profile store can be decrypted.
+  yield* Effect.forkIn(electronApp.whenReady.pipe(Effect.andThen(refresh), Effect.ignore), scope, {
+    startImmediately: true,
   });
   return DesktopVpn.of({
     changes: Stream.fromPubSub(changes),
