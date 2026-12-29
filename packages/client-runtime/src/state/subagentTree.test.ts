@@ -1,9 +1,14 @@
-import { RuntimeRequestId, ThreadId, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import {
+  FRAMEWORK_REVISION,
+  RuntimeRequestId,
+  ThreadId,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import { deriveSubagentTreeRows as derive } from "./subagentTree.ts";
+import { deriveSubagentTreeRows as derive, splitAgentTitle } from "./subagentTree.ts";
 import { subagentRequest } from "./threadShell.ts";
 
 const at = (minute: number) =>
@@ -193,5 +198,60 @@ describe("deriveSubagentTreeRows", () => {
       ["failed-awaiting", "failed"],
       ["queued-awaiting", "waiting"],
     ]);
+  });
+});
+
+describe("splitAgentTitle", () => {
+  const athena = "ahrena-engineering-development:athena" as const;
+
+  it.each([
+    "Athena: Link the AWS account",
+    "athena · Link the AWS account",
+    "ATHENA:Link the AWS account",
+  ])("#1069/AC-1 drops the selected agent's own name from %s", (title) => {
+    expect(splitAgentTitle(title, athena)).toEqual({
+      title: "Link the AWS account",
+      agentId: athena,
+    });
+  });
+
+  it("#1069/AC-1 drops the selected agent's name from a sidebar row", () => {
+    const parent = { ...v2ThreadShell, latestUserAuthoredMessageAt: at(10) };
+    const rows = deriveSubagentTreeRows(parent, [
+      child("athena", 11, {
+        title: "Athena: Link the AWS account",
+        agentSelection: { id: athena, revision: FRAMEWORK_REVISION },
+        status: "running",
+        activityRunStatus: "running",
+      }),
+      child("athena-done", 12, {
+        title: "Athena: Link the AWS account",
+        agentSelection: { id: athena, revision: FRAMEWORK_REVISION },
+        status: "completed",
+        latestRunCompletedAt: at(13),
+      }),
+    ]);
+    expect(rows.map((row) => [row.threadId, row.title, row.agentId])).toEqual([
+      ["athena", "Link the AWS account", athena],
+      ["athena-done", "Link the AWS account", athena],
+    ]);
+  });
+
+  it.each(["Apollo: Link the AWS account", "Link the AWS account", "Plan: Link the AWS account"])(
+    "#1069/AC-2 leaves %s unchanged when it does not name the selected agent",
+    (title) => {
+      expect(splitAgentTitle(title, athena)).toEqual({ title, agentId: athena });
+    },
+  );
+
+  it("#1069/AC-3 still infers the agent from its name in the title", () => {
+    expect(splitAgentTitle("Athena · Link the AWS account", null)).toEqual({
+      title: "Link the AWS account",
+      agentId: athena,
+    });
+    expect(splitAgentTitle("Plan: Link the AWS account", null)).toEqual({
+      title: "Plan: Link the AWS account",
+      agentId: null,
+    });
   });
 });

@@ -563,3 +563,65 @@ it("shows a framework agent's avatar and name over the task title, and leaves ot
   const plainRow = plain.element().closest("li")!;
   expect(Math.abs(middle(plainStop.element()) - middle(plainRow))).toBeLessThanOrEqual(1);
 });
+
+it("drops the agent's own name from line two of a running row and of a row under Previous agents (#1069/AC-1)", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const environmentId = EnvironmentId.make("local");
+  const title = "Athena: Link the AWS account";
+  const childShell = (id: string) => ({
+    ...projection.thread,
+    id: ThreadId.make(id),
+    title,
+    agentSelection: { id: "ahrena-engineering-development:athena" },
+    lineage: {
+      rootThreadId: projection.thread.id,
+      parentThreadId: projection.thread.id,
+      relationshipToParent: "subagent",
+    },
+  });
+  const subagent = (id: string, status: "running" | "completed") => ({
+    id: NodeId.make(id),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "codex",
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: ThreadId.make(id),
+    nativeTaskRef: null,
+    prompt: title,
+    title,
+    model: null,
+    status,
+    result: null,
+    startedAt: projection.thread.updatedAt,
+    completedAt: status === "completed" ? projection.thread.updatedAt : null,
+    updatedAt: projection.thread.updatedAt,
+  });
+  state.relatedShells = [childShell("running-athena"), childShell("previous-athena")];
+  state.projection = {
+    ...projection,
+    subagents: [subagent("running-athena", "running"), subagent("previous-athena", "completed")],
+  };
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />,
+  );
+
+  const lineTwo = () => screen.getByText("Link the AWS account", { exact: true });
+  await expect.element(lineTwo()).toBeVisible();
+  expect(lineTwo().all()).toHaveLength(1);
+  await screen.getByRole("button", { name: /Previous agents/ }).click();
+  await vi.waitFor(() => expect(lineTwo().all()).toHaveLength(2));
+  for (const row of lineTwo().all()) {
+    await expect.element(row).toHaveClass("text-2xs");
+  }
+  expect(screen.getByText(title, { exact: true }).all()).toHaveLength(0);
+});
