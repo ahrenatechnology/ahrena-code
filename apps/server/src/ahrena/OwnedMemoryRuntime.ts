@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import { memoryEnvironment } from "./ownedMemoryPolicy.ts";
 import * as Memory from "./OwnedMemory.ts";
+import * as Fake from "./OwnedMemoryRuntimeFake.ts";
 
 type Input = Parameters<Memory.Runtime["Service"]["start"]>[0];
 interface Child {
@@ -223,7 +224,7 @@ export function make(deps: Dependencies): Memory.Runtime["Service"] {
   });
 }
 
-export const layer = Layer.effect(
+const layerBinary = Layer.effect(
   Memory.Runtime,
   Effect.gen(function* () {
     const context = yield* Effect.context<FileSystem.FileSystem | EffectPath.Path>();
@@ -277,4 +278,13 @@ export const layer = Layer.effect(
       binary: () => Effect.runPromiseWith(context)(binary),
     });
   }),
+);
+
+// Only the scenario harness sets this, so dev and packaged servers keep the pinned binary.
+export const layer = Layer.unwrap(
+  Config.Boolean("AHRENA_OWNED_MEMORY_FAKE").pipe(
+    Config.withDefault(false),
+    Effect.orElseSucceed(() => false),
+    Effect.map((fake) => (fake ? Fake.layer : layerBinary)),
+  ),
 );
