@@ -82,4 +82,4 @@ Open an issue on [GitHub](https://github.com/ahrenatechnology/ahrena-code/issues
 - **Copy diagnostics** from the environment's **Details**
 - Output of `ahrena connect status` on the host
 - Trace ID (if shown)
-- `~/.t3/userdata/logs/relay-client.ndjson` (tunnel tokens are already stripped)
+- `~/.ahrena-code/userdata/logs/relay-client.ndjson` (tunnel tokens are already stripped)

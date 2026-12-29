@@ -5,9 +5,16 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { acquireServiceSelectionLock } from "./cloud/serviceSelectionLock.ts";
+import {
+  isLegacyHome,
+  migrateLegacyHome,
+  rewriteServiceUnitHome,
+  type LegacyHomeMigration,
+} from "./legacyHome.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./cloud/userManagerOom.ts";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { isNoCopyOnWrite, markNoCopyOnWrite, onBtrfs, setNoCopyOnWrite } from "./noCopyOnWrite.ts";
@@ -21,6 +28,8 @@ import type {
   ServiceUpdateRecord,
 } from "./cloud/serviceProtocol.ts";
 import {
+  BOOT_SERVICE_PLIST_FILE,
+  BOOT_SERVICE_UNIT_FILE,
   compareExactServiceVersions,
   decodeServiceLauncherChildMessage,
   isExactServiceVersion,
@@ -2147,6 +2156,86 @@ export class Launcher {
   }
 }
 
+/** Whether a server or a boot service holds `baseDir`, as an SSH launch checks before it starts one. */
+const homeHeld = async (baseDir: string): Promise<boolean> =>
+  (await serviceLauncherIsServing(baseDir)) || (await stateDirOwned(baseDir));
+
+/** The units `ahrena service install` writes on this platform, wherever the manager reads them. */
+export async function defaultServiceUnits(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<ReadonlyArray<ServiceUnit>> {
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launcher has no Effect runtime.
+  const platform = process.platform;
+  const unitName =
+    platform === "linux"
+      ? BOOT_SERVICE_UNIT_FILE
+      : platform === "darwin"
+        ? BOOT_SERVICE_PLIST_FILE
+        : undefined;
+  if (unitName === undefined) return [];
+  const unit = await serviceUnitFromEnvironment({ ...env, [SERVICE_UNIT_ENV]: unitName });
+  return unit === undefined ? [] : [unit];
+}
+
+// Best effort: the ~/.t3 link keeps a unit that still names it working.
+async function moveServiceUnitHome(unit: ServiceUnit, legacy: string, home: string) {
+  if (!NodeFS.existsSync(unit.path)) return;
+  try {
+    const release = await acquireServiceSelectionLock(unit.path);
+    try {
+      const contents = decodeServiceUnit(await NodeFSP.readFile(unit.path));
+      const installedBaseDir = serviceUnitBaseDirOf(contents);
+      if (installedBaseDir === undefined || NodePath.resolve(installedBaseDir) !== legacy) return;
+      const moved = rewriteServiceUnitHome(contents, legacy, home);
+      await replaceFileDurably(
+        unit.path,
+        unit.path.endsWith(".xml") ? encodeServiceTask(moved) : moved,
+      );
+      await unit.reload();
+    } finally {
+      release();
+    }
+  } catch (error) {
+    process.stderr.write(
+      `[service-launcher] Could not point ${unit.path} at ${home}: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+  }
+}
+
+/**
+ * Moves `~/.t3` into `~/.ahrena-code` unless something holds it, and points the given units that
+ * named `~/.t3` at the new home. The server, the SSH helper and the launcher all migrate here.
+ */
+export async function migrateServiceHome(input: {
+  readonly userHome: string;
+  readonly serviceUnits: ReadonlyArray<ServiceUnit>;
+}): Promise<LegacyHomeMigration> {
+  const migration = await migrateLegacyHome({ userHome: input.userHome, legacyHeld: homeHeld });
+  if (migration.status === "migrated" || migration.status === "already-migrated") {
+    for (const unit of input.serviceUnits) {
+      await moveServiceUnitHome(unit, migration.legacy, migration.home);
+    }
+  }
+  return migration;
+}
+
+/**
+ * The home a launcher started on `baseDir` serves from. A unit that names `~/.t3` migrates it
+ * first; when both homes hold state, the launcher stays with the runtime its unit names.
+ */
+export async function prepareServiceHome(input: {
+  readonly baseDir: string;
+  readonly userHome: string;
+  readonly serviceUnits: ReadonlyArray<ServiceUnit>;
+}): Promise<string> {
+  if (!isLegacyHome(input.userHome, input.baseDir)) return input.baseDir;
+  const migration = await migrateServiceHome(input);
+  if (migration.warning !== undefined) {
+    process.stderr.write(`[service-launcher] ${migration.warning}\n`);
+  }
+  return migration.status === "kept-both" ? input.baseDir : migration.home;
+}
+
 /** Task Scheduler cannot set variables or redirect output, so a Windows task passes them as flags. */
 export interface LauncherOptions {
   readonly baseDir?: string | undefined;
@@ -2155,8 +2244,9 @@ export interface LauncherOptions {
 }
 
 export async function main(options: LauncherOptions = {}): Promise<void> {
-  const baseDir = options.baseDir ?? brandEnvironmentValue(process.env, "AHRENA_CODE_HOME");
-  if (baseDir === undefined || baseDir.trim() === "") {
+  const configuredBaseDir =
+    options.baseDir ?? brandEnvironmentValue(process.env, "AHRENA_CODE_HOME");
+  if (configuredBaseDir === undefined || configuredBaseDir.trim() === "") {
     throw new Error("T3CODE_HOME is required by the Ahrena Code service launcher.");
   }
   const output =
@@ -2167,13 +2257,19 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
   // A failed stderr write (ENOSPC on a redirected log) is emitted asynchronously; without a listener it is fatal.
   process.stderr.on("error", () => undefined);
   try {
-    // What the service manager started the launcher with. It locates the unit; service.env
-    // changes only what the server gets.
-    const managerEnvironment = {
+    const unitEnvironment = {
       ...process.env,
-      T3CODE_HOME: baseDir,
       ...(options.serviceUnit === undefined ? {} : { [SERVICE_UNIT_ENV]: options.serviceUnit }),
     };
+    const startingUnit = await serviceUnitFromEnvironment(unitEnvironment);
+    const baseDir = await prepareServiceHome({
+      baseDir: configuredBaseDir,
+      userHome: NodeOS.homedir(),
+      serviceUnits: startingUnit === undefined ? [] : [startingUnit],
+    });
+    // What the service manager started the launcher with. It locates the unit; service.env
+    // changes only what the server gets.
+    const managerEnvironment = { ...unitEnvironment, T3CODE_HOME: baseDir };
     const environment = await readServiceEnvironment(baseDir, managerEnvironment);
     const statePath = NodePath.join(baseDir, "runtime", SERVICE_STATE_FILE);
     const serviceUnit = await serviceUnitFromEnvironment(managerEnvironment);

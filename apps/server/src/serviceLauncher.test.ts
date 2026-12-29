@@ -23,6 +23,7 @@ import {
   databaseBackupBlocker,
   Launcher,
   main,
+  prepareServiceHome,
   readServiceEnvironment,
   readServiceState,
   registerServiceTask,
@@ -1966,6 +1967,97 @@ process.exit(context.update?.status === "pending" ? 1 : 0);
       assert.isUndefined(
         yield* Effect.promise(() => countExtents(databasePath, path.join(root, "no-filefrag"))),
       );
+    }),
+  );
+});
+
+it.layer(NodeServices.layer)("legacy home migration", (it) => {
+  const legacyService = (userHome: string, render: "unit" | "plist") =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const legacy = path.join(userHome, ".t3");
+      yield* fs.makeDirectory(path.join(legacy, "userdata"), { recursive: true });
+      yield* fs.writeFileString(path.join(legacy, "userdata", "statev2.sqlite"), "legacy-db");
+      yield* writeFakeRuntime(fs, path, path.join(legacy, "runtime", "versions", "0.12.1"), "");
+      const unitPath = path.join(
+        userHome,
+        "unit",
+        render === "unit" ? "t3code.service" : "agent.plist",
+      );
+      const plan = {
+        program: [path.join(legacy, "runtime", "versions", "0.12.1", "t3"), "__service-launcher"],
+        baseDir: legacy,
+        logPath: path.join(legacy, "userdata", "logs", "boot-service.log"),
+        unitPath,
+      };
+      yield* fs.makeDirectory(path.dirname(unitPath), { recursive: true });
+      yield* fs.writeFileString(
+        unitPath,
+        render === "unit"
+          ? renderBootServiceUnit(plan)
+          : renderBootServicePlist(plan, { homeDir: userHome, environmentPath: "/usr/bin" }),
+      );
+      const unit = { path: unitPath, reloads: 0, reload: async () => void (unit.reloads += 1) };
+      return { legacy, home: path.join(userHome, ".ahrena-code"), unit };
+    });
+
+  it.effect.each(["unit", "plist"] as const)(
+    "#938/AC-10 #938/AC-5 #938/AC-6 migrates a legacy-home service (%s) once, before it starts a server",
+    (render) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const userHome = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-legacy-home-" }),
+        );
+        const { legacy, home, unit } = yield* legacyService(userHome, render);
+
+        const prepared = yield* Effect.promise(() =>
+          prepareServiceHome({ baseDir: legacy, userHome, serviceUnits: [unit] }),
+        );
+
+        assert.equal(prepared, home);
+        assert.equal(
+          yield* fs.readFileString(path.join(home, "userdata", "statev2.sqlite")),
+          "legacy-db",
+        );
+        assert.equal(yield* fs.realPath(legacy), home);
+        const contents = yield* fs.readFileString(unit.path);
+        assert.notInclude(contents, `${legacy}/`);
+        assert.notInclude(contents, `${legacy}<`);
+        assert.include(contents, `${home}/runtime/versions/0.12.1/t3`);
+        assert.include(contents, `${home}/userdata/logs/boot-service.log`);
+        assert.equal(unit.reloads, 1);
+
+        // The next start finds nothing left to change.
+        const again = yield* Effect.promise(() =>
+          prepareServiceHome({ baseDir: legacy, userHome, serviceUnits: [unit] }),
+        );
+        assert.equal(again, home);
+        assert.equal(yield* fs.readFileString(unit.path), contents);
+        assert.equal(unit.reloads, 1);
+      }),
+  );
+
+  it.effect("#938/AC-7 keeps a service whose home is not the legacy one where it is", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const userHome = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-legacy-home-" }),
+      );
+      const { unit } = yield* legacyService(userHome, "unit");
+      const custom = path.join(userHome, "custom-home");
+      const before = yield* fs.readFileString(unit.path);
+
+      const prepared = yield* Effect.promise(() =>
+        prepareServiceHome({ baseDir: custom, userHome, serviceUnits: [unit] }),
+      );
+
+      assert.equal(prepared, custom);
+      assert.isFalse(yield* fs.exists(path.join(userHome, ".ahrena-code")));
+      assert.equal(yield* fs.readFileString(unit.path), before);
     }),
   );
 });

@@ -91,6 +91,10 @@ export function runLauncher(
     readonly publishAfterFirstRuntimeRead?: boolean;
     // Writing a lock owner fails after the file is created (a full disk) until this clock time.
     readonly lockWritesFailUntil?: number;
+    // A legacy ~/.t3 holding server state, and whether ~/.ahrena-code holds some too.
+    readonly legacyHome?: { readonly ahrenaState?: boolean };
+    // The remote runtime predates `__ssh-helper resolve-home`.
+    readonly withoutResolveHome?: boolean;
     // Pre-existing launch locks to test recovery lock handling.
     readonly launchLocks?: {
       readonly lock?: string;
@@ -130,6 +134,7 @@ Date.now = () => Number(fs.readFileSync(process.env.HOME + '/clock', 'utf8'));
       `
 case "\${2:-}" in
   */server-runtime.json)
+    printf 'runtime-file %s\\n' "$2" >> "$HOME/events"
     # A started server publishes its runtime record, which the launch waits for.
     # The fake nohup runs in the background, so wait for it instead of racing it.
     if [ -e "$HOME/picked-port" ]; then
@@ -180,7 +185,17 @@ if [ -n "$TEST_RELEASE_LOCKS_AT" ] && [ ! -e "$HOME/released-locks" ] && [ "$(ca
   touch "$HOME/released-locks"
 fi`,
     );
-    executable("nohup", 'printf "%s" "$$" > "$HOME/started-server"');
+    executable(
+      "nohup",
+      'printf "serve %s\\n" "$*" >> "$HOME/events"\nprintf "%s" "$$" > "$HOME/started-server"',
+    );
+    if (options.legacyHome) {
+      const homes = options.legacyHome.ahrenaState ? [".t3", ".ahrena-code"] : [".t3"];
+      for (const name of homes) {
+        NodeFS.mkdirSync(NodePath.join(home, name, "userdata"), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(home, name, "userdata", "statev2.sqlite"), name);
+      }
+    }
     // The test process stands in for a recorded server; report the serve command it would run.
     executable(
       "ps",
@@ -246,6 +261,7 @@ if [ "$1" = --version ]; then printf 1.2.3; exit; fi
 case "$2" in
   update-remaining) printf 'marker %s\\n' "$(cat "$HOME/clock")" >> "$HOME/events"; exec "$TEST_REAL_NODE" --require "$HOME/clock.cjs" "$HOME/helper.ts" "$2" "$3" ;;
   home-owned) exec "$TEST_REAL_NODE" "$HOME/helper.ts" "$2" "$3" ;;
+  resolve-home) [ "$TEST_WITHOUT_RESOLVE_HOME" = 1 ] && exit 1; exec "$TEST_REAL_NODE" "$HOME/helper.ts" "$2" ;;
   runtime-port | pick-port | wait-ready) exec "$HOME/bin/test-node" - "$3" ;;
   *) exit 1 ;;
 esac
@@ -290,6 +306,7 @@ ${script}`,
           options.recordedServer?.ruid === undefined ? "" : String(options.recordedServer.ruid),
         TEST_PUBLISH_AFTER_FIRST_READ: options.publishAfterFirstRuntimeRead ? "1" : "0",
         TEST_LOCK_WRITES_FAIL_UNTIL: String(options.lockWritesFailUntil ?? 0),
+        TEST_WITHOUT_RESOLVE_HOME: options.withoutResolveHome ? "1" : "0",
         TEST_RELEASE_LOCKS_AT:
           options.launchLocks?.releaseAt === undefined ? "" : String(options.launchLocks.releaseAt),
       },
@@ -306,6 +323,11 @@ ${script}`,
       now: Number(NodeFS.readFileSync(NodePath.join(home, "clock"), "utf8")),
       markerExists: NodeFS.existsSync(markerPath),
       breakLockExists: NodeFS.existsSync(NodePath.join(sshLaunchDir, ".launch.lock.break")),
+      legacyLinked:
+        NodeFS.lstatSync(NodePath.join(home, ".t3"), {
+          throwIfNoEntry: false,
+        })?.isSymbolicLink() === true,
+      home,
     };
   } finally {
     NodeFS.rmSync(home, { recursive: true, force: true });

@@ -1793,3 +1793,73 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("remote stop sc
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 });
+
+describe("SSH launch on a host with a legacy ~/.t3", () => {
+  const served = (result: ReturnType<typeof runLauncher>) =>
+    result.events
+      .filter((event) => event.startsWith("serve "))
+      .map((event) => event.split(" ").at(-1));
+
+  it.effect("#938/AC-1 migrates ~/.t3 through the runtime and serves from ~/.ahrena-code", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
+        archive: true,
+        legacyHome: {},
+      });
+      assert.deepEqual(served(result), [`${result.home}/.ahrena-code`]);
+      assert.isTrue(result.legacyLinked);
+    }),
+  );
+
+  it.effect.each([
+    { launch: "a runtime without the home helper", archive: true, ahrenaState: false, home: ".t3" },
+    {
+      launch: "a launch without the archive runtime",
+      archive: false,
+      ahrenaState: false,
+      home: ".t3",
+    },
+    {
+      launch: "a launch without the archive runtime",
+      archive: false,
+      ahrenaState: true,
+      home: ".ahrena-code",
+    },
+  ] as const)(
+    "#938/AC-11 falls back to the shell's home rule for $launch (~/.ahrena-code state: $ahrenaState)",
+    ({ archive, ahrenaState, home }) =>
+      Effect.gen(function* () {
+        const script = archive
+          ? yield* captureLauncherFor({ archiveVersion: "1.2.3" })
+          : yield* captureLauncher;
+        const result = runLauncher(script, {
+          archive,
+          withoutResolveHome: archive,
+          legacyHome: { ahrenaState },
+        });
+        assert.deepEqual(served(result), [`${result.home}/${home}`]);
+        assert.isTrue(
+          result.events.includes(
+            `runtime-file ${result.home}/${home}/userdata/server-runtime.json`,
+          ),
+        );
+        assert.isFalse(result.legacyLinked);
+      }),
+  );
+
+  it.effect("#938/AC-11 reuses the server running on ~/.t3 instead of starting a second", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
+        archive: true,
+        withoutResolveHome: true,
+        legacyHome: {},
+        readyAt: 0,
+      });
+      assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+      assert.deepEqual(served(result), []);
+      assert.isTrue(
+        result.events.includes(`runtime-file ${result.home}/.t3/userdata/server-runtime.json`),
+      );
+    }),
+  );
+});

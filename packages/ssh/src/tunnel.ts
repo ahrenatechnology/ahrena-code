@@ -652,6 +652,16 @@ const REMOTE_ENSURE_AHRENA_HOME_SCRIPT = `if [ -L "$HOME/.ahrena-code" ] && [ ! 
   (cd "$HOME" && mkdir -p "$(readlink .ahrena-code)")
 fi`;
 
+// A runtime that predates `__ssh-helper resolve-home` leaves the home to this rule, the one
+// the server's own resolver applies: ~/.ahrena-code once it holds state or ~/.t3 is gone.
+const REMOTE_LEGACY_SERVER_HOME_SCRIPT = `legacy_server_home() {
+  if [ -e "$HOME/.ahrena-code/userdata/statev2.sqlite" ] || [ -e "$HOME/.ahrena-code/userdata/state.sqlite" ] || [ ! -e "$HOME/.t3" ]; then
+    printf '%s' "$HOME/.ahrena-code"
+  else
+    printf '%s' "$HOME/.t3"
+  fi
+}`;
+
 // The desktop app on the host also takes .launch.lock while it takes the home back from a managed server (DesktopHomeOwner.ts).
 const REMOTE_LAUNCH_SCRIPT = `set -eu
 # sh -s executes complete commands as they arrive. Parse the entire launch before
@@ -660,16 +670,15 @@ const REMOTE_LAUNCH_SCRIPT = `set -eu
 @@AHRENA_NODE_ENV_SCRIPT@@
 STATE_KEY="$1"
 LAUNCHER_ID="\${2:-}"
-STATE_DIR="$HOME/.ahrena-code/ssh-launch/$STATE_KEY"
-DEFAULT_SERVER_HOME="$HOME/.ahrena-code"
-DEFAULT_RUNTIME_FILE="$DEFAULT_SERVER_HOME/userdata/server-runtime.json"
+SSH_LAUNCH_DIR="$HOME/.ahrena-code/ssh-launch"
+STATE_DIR="$SSH_LAUNCH_DIR/$STATE_KEY"
 PORT_FILE="$STATE_DIR/port"
 PID_FILE="$STATE_DIR/pid"
 MANAGED_FILE="$STATE_DIR/managed"
 LOG_FILE="$STATE_DIR/server.log"
 RUNNER_FILE="$STATE_DIR/run-t3.sh"
 RUNNER_NEXT="$STATE_DIR/run-t3.next.$$"
-LAUNCH_LOCK="$DEFAULT_SERVER_HOME/ssh-launch/.launch.lock"
+LAUNCH_LOCK="$SSH_LAUNCH_DIR/.launch.lock"
 LAUNCH_BREAK_LOCK="$LAUNCH_LOCK.break"
 @@AHRENA_ENSURE_AHRENA_HOME_SCRIPT@@
 mkdir -p "$STATE_DIR"
@@ -703,6 +712,14 @@ elif ! ensure_remote_node_path; then
   fi
   exit 1
 fi
+@@AHRENA_LEGACY_SERVER_HOME_SCRIPT@@
+# Before the lock: the runtime moves ~/.t3 into ~/.ahrena-code here when nothing holds ~/.t3.
+DEFAULT_SERVER_HOME=""
+if [ "$AHRENA_ARCHIVE_MODE" = "1" ]; then
+  DEFAULT_SERVER_HOME="$("$RUNNER_NEXT" __ssh-helper resolve-home 2>/dev/null)" || DEFAULT_SERVER_HOME=""
+fi
+[ -n "$DEFAULT_SERVER_HOME" ] || DEFAULT_SERVER_HOME="$(legacy_server_home)"
+DEFAULT_RUNTIME_FILE="$DEFAULT_SERVER_HOME/userdata/server-runtime.json"
 # Writing the owner runs only once noclobber has created the file, so a failed
 # write (a full disk) removes this launch's own empty lock and never another's.
 claim_launch_lock() {
@@ -1003,7 +1020,7 @@ return 1
 # Another desktop's server stays external. Only this first adoption runs
 # before the replace decision, which the previous key's runner settles.
 if adopt_default_server && [ -n "$ADOPTED_PID" ] && [ -n "$LAUNCHER_ID" ]; then
-  for SIBLING_DIR in "$DEFAULT_SERVER_HOME"/ssh-launch/*; do
+  for SIBLING_DIR in "$SSH_LAUNCH_DIR"/*; do
     [ "$SIBLING_DIR" != "$STATE_DIR" ] && [ "$(cat "$SIBLING_DIR/managed" 2>/dev/null || true)" = "managed" ] || continue
     [ "$(cat "$SIBLING_DIR/pid" 2>/dev/null || true)" = "$ADOPTED_PID" ] && managed_server_running "$ADOPTED_PID" || continue
     [ "$(cat "$SIBLING_DIR/launcher" 2>/dev/null || true)" = "$LAUNCHER_ID" ] || break
@@ -1072,7 +1089,7 @@ fi
 # publish one; another alias's launch record still names it. Only one server
 # owns the home, so the first live one decides.
 if [ -z "$REMOTE_PORT" ] && [ -z "$DEFAULT_RUNTIME_INFO" ]; then
-  for SIBLING_DIR in "$DEFAULT_SERVER_HOME"/ssh-launch/*; do
+  for SIBLING_DIR in "$SSH_LAUNCH_DIR"/*; do
     [ "$SIBLING_DIR" != "$STATE_DIR" ] && [ "$(cat "$SIBLING_DIR/managed" 2>/dev/null || true)" = "managed" ] || continue
     managed_server_running "$(cat "$SIBLING_DIR/pid" 2>/dev/null || true)" || continue
     REMOTE_PORT="$(cat "$SIBLING_DIR/port" 2>/dev/null || true)"
@@ -1207,15 +1224,15 @@ exit 0
 
 const REMOTE_PAIRING_SCRIPT = `set -eu
 STATE_DIR="$HOME/.ahrena-code/ssh-launch/@@AHRENA_STATE_KEY@@"
-DEFAULT_SERVER_HOME="$HOME/.ahrena-code"
 RUNNER_FILE="$STATE_DIR/run-t3.sh"
 @@AHRENA_ENSURE_AHRENA_HOME_SCRIPT@@
+@@AHRENA_LEGACY_SERVER_HOME_SCRIPT@@
 mkdir -p "$STATE_DIR"
 cat >"$RUNNER_FILE" <<'SH'
 @@AHRENA_RUNNER_SCRIPT@@
 SH
 chmod 700 "$RUNNER_FILE"
-PAIRING_BASE_DIR="$DEFAULT_SERVER_HOME"
+PAIRING_BASE_DIR="$(legacy_server_home)"
 "$RUNNER_FILE" auth pairing create --base-dir "$PAIRING_BASE_DIR" --json
 `;
 
@@ -1333,6 +1350,7 @@ export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
     AHRENA_WAIT_READY_SCRIPT: stripTrailingNewlines(REMOTE_WAIT_READY_SCRIPT),
     AHRENA_MANAGED_SERVER_RUNNING_SCRIPT: REMOTE_MANAGED_SERVER_RUNNING_SCRIPT,
     AHRENA_ENSURE_AHRENA_HOME_SCRIPT: REMOTE_ENSURE_AHRENA_HOME_SCRIPT,
+    AHRENA_LEGACY_SERVER_HOME_SCRIPT: REMOTE_LEGACY_SERVER_HOME_SCRIPT,
     AHRENA_DEFAULT_REMOTE_PORT: String(DEFAULT_REMOTE_PORT),
     AHRENA_REMOTE_PORT_SCAN_WINDOW: String(REMOTE_PORT_SCAN_WINDOW),
     AHRENA_READY_TIMEOUT_MS: String(REMOTE_READY_TIMEOUT_MS),
@@ -1350,6 +1368,7 @@ function buildRemotePairingScript(stateKey: string, input?: RemoteT3RunnerOption
   return applyScriptPlaceholders(REMOTE_PAIRING_SCRIPT, {
     AHRENA_STATE_KEY: stateKey,
     AHRENA_ENSURE_AHRENA_HOME_SCRIPT: REMOTE_ENSURE_AHRENA_HOME_SCRIPT,
+    AHRENA_LEGACY_SERVER_HOME_SCRIPT: REMOTE_LEGACY_SERVER_HOME_SCRIPT,
     AHRENA_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteT3RunnerScript(input)),
   });
 }

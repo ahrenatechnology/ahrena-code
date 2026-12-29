@@ -26,6 +26,7 @@ import { readBootstrapEnvelope } from "../bootstrap.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
+import { migrateDefaultServerHome } from "./serverHome.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { isServerOwnershipHeld } from "../serverOwnership.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
@@ -215,6 +216,8 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     readonly forceAutoBootstrapProjectFromCwd?: boolean;
     readonly rejectRunningServer?: boolean;
     readonly prepareDirectories?: boolean;
+    /** Move `~/.t3` into `~/.ahrena-code` first, as a starting server does. */
+    readonly migrateLegacyHome?: boolean;
     readonly selectAutomaticPort?: (
       preferred: number,
       host: string | undefined,
@@ -267,14 +270,17 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     normalizedFlags.baseDir,
     Option.fromUndefinedOr(env.t3Home),
   ).pipe(Option.filter((value) => value.trim().length > 0));
-  const baseDir = yield* resolveBaseDir(
-    Option.getOrUndefined(
-      resolveOptionPrecedence(
-        explicitBaseDir,
-        Option.fromUndefinedOr(bootstrap?.ahrenaHome ?? bootstrap?.t3Home),
-      ),
+  const configuredBaseDir = Option.getOrUndefined(
+    resolveOptionPrecedence(
+      explicitBaseDir,
+      Option.fromUndefinedOr(bootstrap?.ahrenaHome ?? bootstrap?.t3Home),
     ),
   );
+  // A dev server never moves the user's real home.
+  if (options?.migrateLegacyHome && devUrl === undefined) {
+    yield* migrateDefaultServerHome(configuredBaseDir);
+  }
+  const baseDir = yield* resolveBaseDir(configuredBaseDir);
   const rawCwd = Option.isSome(normalizedFlags.cwd)
     ? yield* normalizeServerCwdArgument(normalizedFlags.cwd.value)
     : process.cwd();
