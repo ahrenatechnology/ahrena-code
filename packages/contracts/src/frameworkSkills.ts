@@ -59,6 +59,7 @@ const PLUGIN_SKILLS = [
     skills: [
       "closing-the-round",
       "dispatching-sessions",
+      "measuring-cycle-time",
       "opening-the-round",
       "renewing-a-coordinator",
     ],
@@ -74,6 +75,7 @@ const PLUGIN_SKILLS = [
     directory: "engineering/devops",
     specialty: { id: "devops", label: "DevOps" },
     skills: [
+      "cutting-releases",
       "debugging-pipelines",
       "planning-deployments",
       "reviewing-pipelines",
@@ -333,6 +335,7 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
       "ahrena-engineering-azure:designing-on-azure",
       "ahrena-engineering-azure:diagnosing-azure-deployments",
       "ahrena-engineering-azure:reviewing-azure",
+      "ahrena-engineering-devops:cutting-releases",
       "ahrena-engineering-devops:debugging-pipelines",
       "ahrena-engineering-devops:planning-deployments",
       "ahrena-engineering-devops:reviewing-pipelines",
@@ -397,6 +400,11 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
   },
   "ahrena-foundation:claudionor": {
     always: [
+      "ahrena-engineering-llm-systems:debugging-llm-systems",
+      "ahrena-engineering-llm-systems:designing-llm-systems",
+      "ahrena-engineering-llm-systems:reviewing-llm-systems",
+      "ahrena-engineering-llm-systems:writing-llm-systems",
+      "ahrena-engineering-security:reviewing-model-use",
       "ahrena-foundation:creating-artifacts",
       "ahrena-foundation:reviewing-artifacts",
       "ahrena-foundation:writing-hooks",
