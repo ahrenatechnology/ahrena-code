@@ -27,6 +27,7 @@ import {
   type PullRequestActionInput,
   type PullRequestActivity,
   type PullRequestArtifactsInput,
+  CodeScanningAlert,
   type PullRequestCommentInput,
   type PullRequestCommentUpdateInput,
   type PullRequestDetail,
@@ -100,6 +101,7 @@ import {
   type ProviderArtifacts,
   ProviderFeedbackPage,
   ProviderAnnotationsPage,
+  ProviderCodeScanningAlertsPage,
   type ProviderChangeRequest,
   type ProviderChangeRequestDetail,
   type ProviderChangeRequestActivity,
@@ -222,6 +224,19 @@ export type PullRequestAnnotationsInput = {
       readonly after?: string | undefined;
     }
 );
+
+/** A page of a repository's code scanning alerts, with the host's own filters. */
+export interface CodeScanningAlertsInput {
+  readonly projectId: ProjectId;
+  readonly host: string;
+  readonly repository: string;
+  readonly ref?: string | undefined;
+  readonly state?: "open" | "dismissed" | "fixed" | undefined;
+  readonly toolName?: string | undefined;
+  readonly severity?: string | undefined;
+  readonly page: number;
+  readonly perPage: number;
+}
 
 /** What one agent-facing read of a pull request answers with. */
 export interface PullRequestReadSnapshot {
@@ -350,6 +365,16 @@ export class PullRequestService extends Context.Service<
     readonly annotations: (
       input: PullRequestAnnotationsInput,
     ) => Effect.Effect<ProviderAnnotationsPage, PullRequestError>;
+    /** Fails with operation `code-scanning-unsupported` on a host without code scanning. */
+    readonly codeScanningAlerts: (
+      input: CodeScanningAlertsInput,
+    ) => Effect.Effect<ProviderCodeScanningAlertsPage, PullRequestError>;
+    readonly codeScanningAlert: (input: {
+      readonly projectId: ProjectId;
+      readonly host: string;
+      readonly repository: string;
+      readonly number: number;
+    }) => Effect.Effect<CodeScanningAlert, PullRequestError>;
     readonly artifacts: (
       input: PullRequestArtifactsInput,
     ) => Effect.Effect<ProviderArtifacts, PullRequestError>;
@@ -825,6 +850,12 @@ function withRateLimitBackoff(
     ...(api.readCheckAnnotations === undefined
       ? {}
       : { readCheckAnnotations: wrap("readCheckAnnotations", api.readCheckAnnotations) }),
+    ...(api.listCodeScanningAlerts === undefined
+      ? {}
+      : { listCodeScanningAlerts: wrap("listCodeScanningAlerts", api.listCodeScanningAlerts) }),
+    ...(api.readCodeScanningAlert === undefined
+      ? {}
+      : { readCodeScanningAlert: wrap("readCodeScanningAlert", api.readCodeScanningAlert) }),
     getViewerPermissions: interactive("getViewerPermissions", api.getViewerPermissions),
     getDiff: wrap("getDiff", api.getDiff),
     ...(api.getDiffFilePaths === undefined
@@ -5200,6 +5231,108 @@ const make = Effect.gen(function* () {
     return Option.isSome(decoded) ? decoded.value : yield* lookup;
   });
 
+  /** One read through the shared read cache, keyed by `parts` and the project's credential. */
+  const cachedRead = Effect.fn("PullRequestService.cachedRead")(function* <A, I>(
+    project: SupportedProject,
+    projectId: ProjectId,
+    parts: ReadonlyArray<string>,
+    codec: Schema.Codec<A, I>,
+    read: Effect.Effect<A, PullRequestError>,
+  ) {
+    const json = Schema.fromJsonString(codec);
+    const lookup = yield* Effect.cached(read);
+    const key = [
+      project.api.kind,
+      project.host.toLowerCase(),
+      project.repository.toLowerCase(),
+      project.project.id,
+      project.credentialScope,
+      ...parts,
+    ]
+      .map(encodeURIComponent)
+      .join(":");
+    const repo = repoScopeKey(project);
+    const payload = yield* readCache.get(
+      key,
+      lookup.pipe(
+        Effect.flatMap((value) =>
+          Schema.encodeEffect(json)(value).pipe(
+            Effect.mapError(
+              (cause) =>
+                new PullRequestOperationError({
+                  operation: "cache",
+                  detail: "Could not encode PR cache data.",
+                  cause,
+                }),
+            ),
+          ),
+        ),
+      ),
+      [EVERY_READ_SCOPE, `project:${projectId}`, ...(repo === null ? [] : [repo])],
+    );
+    const decoded = yield* Schema.decodeEffect(json)(payload).pipe(Effect.option);
+    return Option.isSome(decoded) ? decoded.value : yield* lookup;
+  });
+
+  const codeScanningUnsupported = () =>
+    new PullRequestOperationError({
+      operation: "code-scanning-unsupported",
+      detail: "This host has no code scanning alerts.",
+    });
+
+  const codeScanningAlerts: PullRequestService["Service"]["codeScanningAlerts"] = Effect.fn(
+    "PullRequestService.codeScanningAlerts",
+  )(function* (input) {
+    const project = yield* requireProject({ ...input, number: 1 });
+    const list = project.api.listCodeScanningAlerts;
+    if (list === undefined) return yield* codeScanningUnsupported();
+    return yield* cachedRead(
+      project,
+      input.projectId,
+      [
+        "code-scanning-alerts",
+        input.ref ?? "",
+        input.state ?? "",
+        input.toolName ?? "",
+        input.severity ?? "",
+        String(input.page),
+        String(input.perPage),
+      ],
+      ProviderCodeScanningAlertsPage,
+      list({
+        cwd: project.project.workspaceRoot,
+        host: project.host,
+        repository: project.repository,
+        ref: input.ref,
+        state: input.state,
+        toolName: input.toolName,
+        severity: input.severity,
+        page: input.page,
+        perPage: input.perPage,
+      }).pipe(Effect.mapError(toPullRequestError("code-scanning"))),
+    );
+  });
+
+  const codeScanningAlert: PullRequestService["Service"]["codeScanningAlert"] = Effect.fn(
+    "PullRequestService.codeScanningAlert",
+  )(function* (input) {
+    const project = yield* requireProject({ ...input, number: 1 });
+    const read = project.api.readCodeScanningAlert;
+    if (read === undefined) return yield* codeScanningUnsupported();
+    return yield* cachedRead(
+      project,
+      input.projectId,
+      ["code-scanning-alert", String(input.number)],
+      CodeScanningAlert,
+      read({
+        cwd: project.project.workspaceRoot,
+        host: project.host,
+        repository: project.repository,
+        number: input.number,
+      }).pipe(Effect.mapError(toPullRequestError("code-scanning"))),
+    );
+  });
+
   const DEFAULT_CHECK_LOGS = 5;
   const checkLogs: PullRequestService["Service"]["checkLogs"] = Effect.fn(
     "PullRequestService.checkLogs",
@@ -5524,6 +5657,8 @@ const make = Effect.gen(function* () {
     ),
     feedback,
     annotations,
+    codeScanningAlerts,
+    codeScanningAlert,
     changes,
     servesProject,
     addressedProject,
