@@ -9220,6 +9220,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const autoName = yield* (
               adapterOptions.autoName ?? Effect.succeed(DEFAULT_AUTO_DISPLAY_NAME)
             );
+            const frameworkLevelRoots = {
+              home: yield* HostProcess.HomeDirectory,
+              projectRoot: turnInput.runtimePolicy.cwd ?? undefined,
+            };
             const roleInstructions = yield* Effect.promise(
               async () =>
                 turnInput.frameworkInstructions ??
@@ -9229,6 +9233,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   autoPersona,
                   autoName,
                   serverConfig.baseDir,
+                  frameworkLevelRoots,
                 ),
             );
             const turnStartParams = yield* buildCodexTurnStartParams({
