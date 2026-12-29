@@ -1,0 +1,134 @@
+name: Framework pin update
+
+# Moves the ahrena-framework pin to a new framework commit and keeps one pull
+# request open for it on chore/framework-pin-update (#977). The framework
+# dispatches framework-updated with client_payload.sha; the schedule and a
+# manual run with no sha pin the framework's main head.
+on:
+  repository_dispatch:
+    types: [framework-updated]
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Framework commit to pin, 40 hexadecimal characters. Empty pins the framework's main head.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: framework-pin-update
+  cancel-in-progress: false
+
+jobs:
+  # Installs the workspace and runs the pin script with a read-only token; the
+  # regenerated files leave the job only as a patch.
+  regenerate:
+    name: Regenerate the pin
+    if: github.repository == 'ahrenatechnology/ahrena-code'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.stage.outputs.changed }}
+      previous: ${{ steps.stage.outputs.previous }}
+      head: ${{ steps.stage.outputs.head }}
+      base: ${{ steps.stage.outputs.base }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      # The steps below run dependency and build scripts; they get no token.
+      - name: Drop checkout credentials
+        uses: ./.github/actions/drop-checkout-credentials
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+
+      - id: framework
+        name: Fetch the framework
+        env:
+          REQUESTED_SHA: ${{ github.event.client_payload.sha || inputs.sha }}
+        run: node .github/scripts/framework-pin-update.cjs fetch "$RUNNER_TEMP/ahrena-framework"
+
+      - name: Move the pin
+        run: python3 scripts/update-framework-pin.py "$RUNNER_TEMP/ahrena-framework"
+
+      - id: stage
+        name: Stage the regenerated files
+        run: node .github/scripts/framework-pin-update.cjs stage "$RUNNER_TEMP/framework-pin.patch"
+
+      - name: Keep the patch
+        if: steps.stage.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: framework-pin-patch
+          path: ${{ runner.temp }}/framework-pin.patch
+          retention-days: 1
+          if-no-files-found: error
+
+  # Pushes the patch as the eunomya App, so CI runs on the pull request. It
+  # installs nothing and runs no dependency code, so that token never shares a
+  # runner with any.
+  publish:
+    name: Open or update the pull request
+    needs: regenerate
+    if: needs.regenerate.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # No owner input: the token covers this repository only.
+      - id: app_token
+        name: Mint eunomya app token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.AHRENA_EUNOMYA_APP_ID }}
+          private-key: ${{ secrets.AHRENA_EUNOMYA_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.regenerate.outputs.base }}
+          token: ${{ steps.app_token.outputs.token }}
+          persist-credentials: true
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Fetch the patch
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: framework-pin-patch
+          path: ${{ runner.temp }}
+
+      - id: app_bot
+        name: Resolve GitHub App bot identity
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          APP_SLUG: ${{ steps.app_token.outputs.app-slug }}
+        run: |
+          user_id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
+          echo "name=${APP_SLUG}[bot]" >> "$GITHUB_OUTPUT"
+          echo "email=${user_id}+${APP_SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_OUTPUT"
+
+      - name: Push the bump and open or update its pull request
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          BOT_NAME: ${{ steps.app_bot.outputs.name }}
+          BOT_EMAIL: ${{ steps.app_bot.outputs.email }}
+        run: node .github/scripts/framework-pin-update.cjs publish "$RUNNER_TEMP/framework-pin.patch"
