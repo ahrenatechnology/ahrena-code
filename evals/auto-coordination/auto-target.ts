@@ -35,7 +35,11 @@ import type { AutoCaseExpectation } from "./grade.ts";
 export const autoSystemPrompt = (persona: AutoPersona = "neutral"): string =>
   [
     ...t3CodeOrchestrationSections(true, true, true),
-    autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText(), persona),
+    autoInstructions(
+      "/home/user/.ahrena/framework",
+      frameworkPersonFacingText("/home/user/.ahrena/framework"),
+      persona,
+    ),
   ].join("\n\n");
 
 interface AutoTask {

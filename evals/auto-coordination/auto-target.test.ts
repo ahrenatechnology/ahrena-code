@@ -68,7 +68,7 @@ describe("autoSystemPrompt", () => {
   const prompt = autoSystemPrompt();
   const instructions = autoInstructions(
     "/home/user/.ahrena/framework",
-    frameworkPersonFacingText(),
+    frameworkPersonFacingText("/home/user/.ahrena/framework"),
   );
   const sections = t3CodeOrchestrationSections(true, true, true);
 
@@ -91,7 +91,11 @@ describe("autoSystemPrompt", () => {
     for (const persona of ["product", "delivery"] as const) {
       expect(
         autoSystemPrompt(persona).endsWith(
-          autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText(), persona),
+          autoInstructions(
+            "/home/user/.ahrena/framework",
+            frameworkPersonFacingText("/home/user/.ahrena/framework"),
+            persona,
+          ),
         ),
       ).toBe(true);
     }

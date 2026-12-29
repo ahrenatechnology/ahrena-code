@@ -16,7 +16,9 @@ import {
 import * as Schema from "effect/Schema";
 import {
   frameworkInstructions,
+  frameworkPersonFacingText,
   frameworkTurnText,
+  resolveFrameworkLinks,
   turnNoteText,
   splitFrameworkContext,
 } from "./frameworkRuntime.ts";
@@ -135,12 +137,16 @@ describe("framework runtime binding", () => {
       expect(await NodeFSP.readFile(NodePath.join(installed, "LICENSE"), "utf8")).toContain(
         "Apache License",
       );
-      const communication = (
-        await NodeFSP.readFile(
-          NodePath.join(installed, "foundation/rules/person-facing-text.md"),
-          "utf8",
-        )
-      ).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+      const communication = resolveFrameworkLinks(
+        (
+          await NodeFSP.readFile(
+            NodePath.join(installed, "foundation/rules/person-facing-text.md"),
+            "utf8",
+          )
+        ).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""),
+        "foundation/rules/person-facing-text.md",
+        installed,
+      );
       for (const agent of FRAMEWORK_AGENTS) {
         const body = (
           await NodeFSP.readFile(NodePath.join(installed, agent.source), "utf8")
@@ -153,7 +159,13 @@ describe("framework runtime binding", () => {
           installed,
           NodePath.dirname(NodePath.dirname(agent.source)),
         );
-        expect(instructions).toContain(body.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot));
+        expect(instructions).toContain(
+          resolveFrameworkLinks(
+            body.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot),
+            agent.source,
+            installed,
+          ),
+        );
         expect(instructions).toContain(communication);
         const exported = new URL(
           `../../../web/public/agents/prompts/${FRAMEWORK_REVISION}/${NodePath.basename(agent.source, ".md")}.txt`,
@@ -171,8 +183,9 @@ describe("framework runtime binding", () => {
         `../../../web/public/agents/prompts/${FRAMEWORK_REVISION}/auto.txt`,
         import.meta.url,
       );
-      expect(await NodeFSP.readFile(autoExport, "utf8")).toBe(autoExportText(communication));
-      expect(auto).toBe(autoExportText(communication).replace("<snapshot>", installed));
+      const published = autoExportText(frameworkPersonFacingText("<snapshot>"));
+      expect(await NodeFSP.readFile(autoExport, "utf8")).toBe(published);
+      expect(auto).toBe(published.replaceAll("<snapshot>", installed));
       expect(auto).toContain("delegate_task");
       expect(auto).toContain("handoff");
       expect(auto).toContain("At most eight");
@@ -286,6 +299,57 @@ it("#794/AC-1 binds a per-turn note ahead of the request for a model that holds 
   );
   expect(turnNoteText("Reply to Ana")).toBe("Reply to Ana");
   expect(turnNoteText("/compact", "Routing resolved.")).toBe("/compact");
+});
+
+describe("relative links in inlined framework text", () => {
+  const relativeLink = /\]\(\.{1,2}\//;
+  const ROOT = "/home/user/.ahrena/framework";
+
+  it("#975/AC-1 leaves no relative link in Auto or in any framework role prompt", async () => {
+    const state = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ahrena-framework-"));
+    try {
+      for (const id of [DEFAULT_FRAMEWORK_AGENT.id, ...FRAMEWORK_AGENTS.map((agent) => agent.id)]) {
+        const prompt = await frameworkInstructions({ id, revision: FRAMEWORK_REVISION }, state);
+        expect(prompt, id).toBeDefined();
+        expect(prompt!.match(relativeLink), id).toBeNull();
+      }
+      expect(
+        autoExportText(frameworkPersonFacingText("<snapshot>")).match(relativeLink),
+      ).toBeNull();
+    } finally {
+      await NodeFSP.rm(state, { recursive: true, force: true });
+    }
+  });
+
+  it("#975/AC-2 rewrites the person-facing rule's links to absolute paths that exist in the bundle", () => {
+    const targets = [...frameworkPersonFacingText(ROOT).matchAll(/\]\(([^)\s]+)\)/g)].map(
+      (match) => match[1]!,
+    );
+    expect(targets).toContain(`${ROOT}/foundation/docs/person-facing-text.md`);
+    expect(targets).toContain(`${ROOT}/engineering/fundamentals/rules/backstage-language.md`);
+    for (const target of targets.filter((link) => !/^[a-z][a-z0-9+.-]*:|^#/i.test(link))) {
+      expect(target.startsWith(`${ROOT}/`), target).toBe(true);
+      expect(bundled[target.slice(ROOT.length + 1).split("#")[0]!], target).toBeDefined();
+    }
+  });
+
+  it("keeps anchors and leaves absolute URLs, mailto and in-page links alone", () => {
+    const text =
+      "[a](../docs/person-facing-text.md#tone) [b](https://example.com/x) [c](mailto:a@b.c) [d](#here) [e](/abs/path.md)";
+    expect(resolveFrameworkLinks(text, "foundation/rules/person-facing-text.md", ROOT)).toBe(
+      `[a](${ROOT}/foundation/docs/person-facing-text.md#tone) [b](https://example.com/x) [c](mailto:a@b.c) [d](#here) [e](/abs/path.md)`,
+    );
+  });
+
+  it("#975/AC-3 throws when a link's target is not in the bundle", () => {
+    expect(() =>
+      resolveFrameworkLinks(
+        "Read [gone](./missing-rule.md).",
+        "foundation/rules/person-facing-text.md",
+        ROOT,
+      ),
+    ).toThrow(/missing-rule\.md/);
+  });
 });
 
 describe("the bundled framework installed for Codex", () => {

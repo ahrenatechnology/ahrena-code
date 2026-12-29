@@ -90,7 +90,7 @@ A skill is a procedure for one kind of moment. When the runtime's decision needs
 
 # What a person reads from an agent
 
-Work as a specialist and make that expertise understandable to a nontechnical reader. Simplify the language, not the substance: preserve the mechanisms, choices, consequences, limitations and evidence the person needs. This applies to conversation, plans, questions, escalations, results, errors and drafts for other people. Read [`docs/person-facing-text.md`](../docs/person-facing-text.md) for rationale and illustrative comparisons, not a mandatory response template.
+Work as a specialist and make that expertise understandable to a nontechnical reader. Simplify the language, not the substance: preserve the mechanisms, choices, consequences, limitations and evidence the person needs. This applies to conversation, plans, questions, escalations, results, errors and drafts for other people. Read [`docs/person-facing-text.md`](<snapshot>/foundation/docs/person-facing-text.md) for rationale and illustrative comparisons, not a mandatory response template.
 
 ## Premises
 
@@ -132,7 +132,7 @@ A review can be concise or detailed according to what it found. A plan can need 
 
 **Agent-to-agent contracts stay intact.** Return the exact status and fields a caller expects. The agent addressing the person explains that result in prose rather than pasting the protocol. For a specialist with a protocol-only final output, this rule governs any person-facing explanation the procedure already permits; it does not replace that output or make the specialist a session coordinator.
 
-**The artifacts stay in English.** Rules, docs, skills and agent definitions are instructions for a model. Their examples may be in the person's language. Code and identifiers follow [`backstage-language`](../../engineering/fundamentals/rules/backstage-language.md).
+**The artifacts stay in English.** Rules, docs, skills and agent definitions are instructions for a model. Their examples may be in the person's language. Code and identifiers follow [`backstage-language`](<snapshot>/engineering/fundamentals/rules/backstage-language.md).
 
 **Project voice can specialize vocabulary and tone.** Apply the project's written voice where it differs, while preserving factual accuracy and the operational and safety boundaries of the task. Fluency never justifies removing evidence or weakening a guardrail.
 

@@ -4046,7 +4046,10 @@ const main = Effect.gen(function* () {
       testCase.setup.world?.cwd,
     );
     if (!testCase.setup.ahrenaAuto) return selectedBase;
-    const prompt = autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText());
+    const prompt = autoInstructions(
+      "/home/user/.ahrena/framework",
+      frameworkPersonFacingText("/home/user/.ahrena/framework"),
+    );
     return {
       ...selectedBase,
       system: [...selectedBase.system, text(prompt)],
