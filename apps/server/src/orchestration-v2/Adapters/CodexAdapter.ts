@@ -220,7 +220,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
-import { codexPushGateConfig } from "./codexPushGateConfig.ts";
+import { codexProtectedTargetGuard, codexPushGateConfig } from "./codexPushGateConfig.ts";
 import {
   CODEX_DRIVER_KIND,
   CodexAppServerClientFactory,
@@ -2490,6 +2490,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
     }),
     openSession: Effect.fn("CodexAdapter.openSession")(
       function* (input) {
+        // The last thread config Codex loaded is what holds the protected guard.
+        let protectedTargetGuard: "enforced" | "missing" = "missing";
+        const guardedThreadParams = (params: Parameters<typeof codexThreadRuntimeParams>[0]) => {
+          const runtimeParams = codexThreadRuntimeParams(params);
+          protectedTargetGuard = codexProtectedTargetGuard(runtimeParams.config);
+          return runtimeParams;
+        };
         const usageLogin = adapterOptions.usageLogin?.();
         const isUsageLoginCurrent = (retryLogin?: ServerProviderAuth) => {
           const current = adapterOptions.usageLogin?.();
@@ -9204,7 +9211,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const names = mcpServerNames ?? NO_CODEX_MCP_SERVER_NAMES;
               yield* resumeNativeThread(threadId, names, {
                 excludeTurns: true,
-                ...codexThreadRuntimeParams({
+                ...guardedThreadParams({
                   backgroundCompaction: asyncCompaction,
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   threadId: turnInput.threadId,
@@ -9693,7 +9700,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 Effect.flatMap(([mcpSession, mcpServerNames, backgroundCompaction]) =>
                   resumeNativeThread(threadId, mcpServerNames, {
                     excludeTurns: true,
-                    ...codexThreadRuntimeParams({
+                    ...guardedThreadParams({
                       backgroundCompaction,
                       lateBackgroundCompaction: supportsCompactionThreshold,
                       threadId: providerThread.appThreadId,
@@ -9821,6 +9828,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           },
           canReuseContextUsage: canReuseCodexContextUsage,
           normalizeThreadLoadModelSelection: normalizeCodexThreadLoadModelSelection,
+          get protectedTargetGuard() {
+            return protectedTargetGuard;
+          },
           // Exec sessions, background terminals and subagents all live in the app-server process.
           backgroundTasksEndWithProcess: true,
           // Idle release can beat delayed subagent resumes: Codex reports them completed between turns with no resume-expected signal.
@@ -9892,7 +9902,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               Effect.flatMap(([mcpSession, mcpServerNames, models, backgroundCompaction]) =>
                 client
                   .request("thread/start", {
-                    ...codexThreadRuntimeParams({
+                    ...guardedThreadParams({
                       backgroundCompaction,
                       lateBackgroundCompaction: supportsCompactionThreshold,
                       threadId: threadInput.threadId,
@@ -9955,7 +9965,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const asyncCompaction = yield* backgroundCompactionEnabled;
               const resume = resumeNativeThread(nativeThreadId, mcpServerNames, {
                 excludeTurns: true,
-                ...codexThreadRuntimeParams({
+                ...guardedThreadParams({
                   backgroundCompaction: asyncCompaction,
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   threadId: appThreadId,
@@ -11338,7 +11348,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 const asyncCompaction = yield* backgroundCompactionEnabled;
                 yield* resumeNativeThread(threadId, mcpServerNames, {
                   excludeTurns: true,
-                  ...codexThreadRuntimeParams({
+                  ...guardedThreadParams({
                     backgroundCompaction: asyncCompaction,
                     lateBackgroundCompaction: supportsCompactionThreshold,
                     threadId: threadInput.providerThread.appThreadId,
@@ -11395,7 +11405,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 threadId,
                 excludeTurns: true,
                 ...(boundary.lastTurnId === undefined ? {} : { lastTurnId: boundary.lastTurnId }),
-                ...codexThreadRuntimeParams({
+                ...guardedThreadParams({
                   backgroundCompaction: forkBackgroundCompaction,
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   threadId: threadInput.targetThreadId,

@@ -24,6 +24,7 @@ import { claudePushGateHooks } from "./claudePushGateGuard.ts";
 import {
   CLAUDE_PROTECTED_PATH_DENY_RULES,
   claudeProtectedPathHooks,
+  claudeProtectedTargetGuard,
 } from "./claudeProtectedPathGuard.ts";
 import { findGhApiUse, ghApiGuardApplies, ghApiGuardRules } from "./claudeGhApiGuard.ts";
 import {
@@ -7555,6 +7556,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     }),
     openSession: Effect.fn("ClaudeAdapter.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterOpenSessionInput) {
+        // What the last query this session launched carries of the protected guard.
+        let protectedTargetGuard: "enforced" | "missing" = "missing";
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const readGitHubToolGuard = input.githubToolGuard ?? (() => Effect.undefined);
@@ -16546,6 +16549,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
             claudeInChrome,
           });
+          protectedTargetGuard = claudeProtectedTargetGuard(queryOptions);
           if (shouldResume) {
             yield* adoptClaudeSessionTaskList({
               environment: adapterOptions.environment,
@@ -18267,6 +18271,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           events: Stream.fromEffectRepeat(Queue.take(events)),
           backgroundTasksEndWithProcess: true,
           enforcesAutoAnswerGuard: true,
+          get protectedTargetGuard() {
+            return protectedTargetGuard;
+          },
           hasPendingBackgroundWork: Effect.gen(function* () {
             // A wakeup can be up to an hour out, past the idle timeout, and dies with the process.
             if (

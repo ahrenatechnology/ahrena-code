@@ -1051,6 +1051,11 @@ export interface ProviderAdapterSessionRuntime {
    */
   readonly enforcesAutoAnswerGuard?: true;
   /**
+   * Set only by adapters that install a protected-target guard: whether it is in force for the
+   * session. The server reads the other drivers as `unsupported`.
+   */
+  readonly protectedTargetGuard?: "enforced" | "missing";
+  /**
    * Set only by adapters that hand a turn's `frameworkInstructions` to the provider through its
    * own instruction channel. The others receive the role in the turn text.
    */

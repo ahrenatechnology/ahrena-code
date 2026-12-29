@@ -1507,6 +1507,13 @@ export const OrchestrationV2CheckpointScope = Schema.Struct({
 });
 export type OrchestrationV2CheckpointScope = typeof OrchestrationV2CheckpointScope.Type;
 
+/**
+ * Whether the session refuses writes to protected targets (the installed app, its live data, keys):
+ * `missing` when the provider can enforce it but the guard is not in force.
+ */
+export const ProtectedTargetGuardStatus = Schema.Literals(["enforced", "missing", "unsupported"]);
+export type ProtectedTargetGuardStatus = typeof ProtectedTargetGuardStatus.Type;
+
 export const OrchestrationV2ProviderSession = Schema.Struct({
   id: ProviderSessionId,
   driver: ProviderDriverKind,
@@ -1530,6 +1537,8 @@ export const OrchestrationV2ProviderSession = Schema.Struct({
   startupPhase: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
   /** Set by a session that serves several threads: the one thread whose start the phase describes. */
   startupPhaseThreadId: Schema.optionalKey(ThreadId),
+  /** Stamped by the server on every session record it publishes. */
+  protectedTargetGuard: Schema.optionalKey(ProtectedTargetGuardStatus),
   createdAt: Schema.DateTimeUtc,
   updatedAt: Schema.DateTimeUtc,
   lastError: Schema.NullOr(Schema.String),
