@@ -4,7 +4,9 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as NodeSqlite from "node:sqlite";
 
+import { resolveBaseDir } from "../os-jank.ts";
 import { migrateDefaultServerHome } from "./serverHome.ts";
 
 it.layer(NodeServices.layer)("server home migration", (it) => {
@@ -51,6 +53,36 @@ it.layer(NodeServices.layer)("server home migration", (it) => {
           "db",
         );
         assert.isFalse(yield* fileSystem.exists(unnamed.legacy));
+      }),
+  );
+
+  it.effect(
+    "#1051/AC-4 starts a server with no home on ~/.ahrena-code while ~/.t3 is held, and migrates on a later start",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const homes = yield* legacyHomeWithState;
+        const owner = new NodeSqlite.DatabaseSync(`${homes.legacy}/userdata/server-owner.sqlite`);
+        owner.exec("BEGIN EXCLUSIVE;");
+        const served = yield* Effect.gen(function* () {
+          yield* migrateDefaultServerHome(undefined);
+          return yield* resolveBaseDir(undefined);
+        }).pipe(inHome(homes.userHome), Effect.ensuring(Effect.sync(() => owner.close())));
+
+        assert.equal(served, homes.home);
+        assert.equal(
+          yield* fileSystem.readFileString(`${homes.legacy}/userdata/statev2.sqlite`),
+          "db",
+        );
+        assert.isFalse(yield* fileSystem.exists(`${homes.home}/.legacy-home-migrated`));
+        assert.isFalse(yield* fileSystem.exists(`${homes.home}/userdata/statev2.sqlite`));
+
+        yield* migrateDefaultServerHome(undefined).pipe(inHome(homes.userHome));
+        assert.isFalse(yield* fileSystem.exists(homes.legacy));
+        assert.equal(
+          yield* fileSystem.readFileString(`${homes.home}/userdata/statev2.sqlite`),
+          "db",
+        );
       }),
   );
 });

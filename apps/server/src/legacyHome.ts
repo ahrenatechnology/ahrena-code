@@ -24,11 +24,15 @@ export const isLegacyHome = (userHome: string, directory: string): boolean =>
 const homeHasServerState = (directory: string): boolean =>
   SERVER_STATE_FILES.some((file) => NodeFS.existsSync(NodePath.join(directory, "userdata", file)));
 
+/** With no home named, Ahrena serves from `~/.ahrena-code`: `~/.t3` may be T3 Code's own home. */
+export const defaultHomeOf = (userHome: string): string => homeDirectoriesOf(userHome).home;
+
 /**
- * The default home without migrating: `~/.ahrena-code` once migrated, when it holds server state
- * or when no legacy home exists, otherwise `~/.t3`. The SSH launch script applies the same rule.
+ * The home a named `~/.t3` resolves to without migrating: `~/.ahrena-code` once migrated, when it
+ * holds server state or when no legacy home exists, otherwise `~/.t3`. The SSH launch script
+ * applies the same rule.
  */
-export function defaultHomeOf(userHome: string): string {
+export function namedLegacyHomeOf(userHome: string): string {
   const { home, legacy } = homeDirectoriesOf(userHome);
   if (
     NodeFS.existsSync(NodePath.join(home, LEGACY_HOME_MIGRATED_FILE)) ||
@@ -181,20 +185,15 @@ async function recordMigrated(home: string): Promise<void> {
 
 /**
  * Moves every entry of `~/.t3` into `~/.ahrena-code` once, removes the emptied `~/.t3`, and
- * records the migration so no later start looks at `~/.t3` again. It runs only while no server or
- * boot service holds `~/.t3`, under that home's ownership lock, and a journal written before the
- * first move lets the next start finish an interrupted run.
+ * records it so no later start looks at `~/.t3` again. A held `~/.t3` is left unrecorded for a
+ * later start, and a journal lets the next start finish an interrupted run.
  */
 export async function migrateLegacyHome(
   options: LegacyHomeMigrationOptions,
 ): Promise<LegacyHomeMigration> {
   const { home, legacy } = homeDirectoriesOf(options.userHome);
   const journalPath = NodePath.join(home, LEGACY_HOME_JOURNAL_FILE);
-  const outcome = (status: LegacyHomeMigrationStatus, served = home) => ({
-    status,
-    home: served,
-    legacy,
-  });
+  const outcome = (status: LegacyHomeMigrationStatus) => ({ status, home, legacy });
   const finish = async (status: LegacyHomeMigrationStatus) => {
     await recordMigrated(home);
     await NodeFSP.rm(journalPath, { force: true });
@@ -220,7 +219,7 @@ export async function migrateLegacyHome(
     NodePath.join(home, MIGRATION_LOCK_FILE),
     options.lockWaitMs ?? MIGRATION_LOCK_WAIT_MS,
   );
-  if (migrationLock === undefined) return outcome("legacy-held", defaultHomeOf(options.userHome));
+  if (migrationLock === undefined) return outcome("legacy-held");
   try {
     // Another start may have finished the migration while this one waited for the lock.
     const finished = await pending();
@@ -232,15 +231,13 @@ export async function migrateLegacyHome(
       await NodeFSP.unlink(legacy);
       return await finish("migrated");
     }
-    if (await options.legacyHeld(legacy)) return outcome("legacy-held", legacy);
+    if (await options.legacyHeld(legacy)) return outcome("legacy-held");
     const source = await NodeFSP.realpath(legacy);
     const ownerLockDir = NodePath.join(source, "userdata");
     let ownerLock = NodeFS.existsSync(ownerLockDir)
       ? await tryAcquireSqliteLock(NodePath.join(ownerLockDir, "server-owner.sqlite"), 0)
       : undefined;
-    if (NodeFS.existsSync(ownerLockDir) && ownerLock === undefined) {
-      return outcome("legacy-held", legacy);
-    }
+    if (NodeFS.existsSync(ownerLockDir) && ownerLock === undefined) return outcome("legacy-held");
     try {
       await writeJournal(journalPath, legacy, home);
       // Windows cannot rename a directory holding an open file.

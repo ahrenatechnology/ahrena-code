@@ -11,6 +11,7 @@ import {
   LEGACY_HOME_JOURNAL_FILE,
   LEGACY_HOME_MIGRATED_FILE,
   migrateLegacyHome,
+  namedLegacyHomeOf,
   rewriteServiceUnitHome,
 } from "./legacyHome.ts";
 
@@ -154,7 +155,7 @@ it("#1051/AC-3 removes the ~/.t3 link an earlier migration left and touches noth
   });
 });
 
-it("#1051/AC-4 leaves ~/.t3 in place while a server or boot service holds it", async () => {
+it("#1051/AC-4 serves from ~/.ahrena-code and moves nothing while something holds ~/.t3, then migrates once it is free", async () => {
   using homes = makeUserHome();
   withServerState(homes.legacy, "legacy-db");
   const before = tree(homes.legacy);
@@ -164,7 +165,7 @@ it("#1051/AC-4 leaves ~/.t3 in place while a server or boot service holds it", a
     legacyHeld: (legacy) => Promise.resolve(legacy === homes.legacy),
   });
   assert.equal(held.status, "legacy-held");
-  assert.equal(held.home, homes.legacy);
+  assert.equal(held.home, homes.home);
 
   // A server that starts between the check and the move still holds the ownership lock.
   const lockPath = NodePath.join(homes.legacy, "userdata", "server-owner.sqlite");
@@ -173,7 +174,7 @@ it("#1051/AC-4 leaves ~/.t3 in place while a server or boot service holds it", a
   try {
     const locked = await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
     assert.equal(locked.status, "legacy-held");
-    assert.equal(locked.home, homes.legacy);
+    assert.equal(locked.home, homes.home);
   } finally {
     owner.close();
   }
@@ -181,6 +182,12 @@ it("#1051/AC-4 leaves ~/.t3 in place while a server or boot service holds it", a
   assert.isFalse(NodeFS.lstatSync(homes.legacy).isSymbolicLink());
   assert.deepEqual(tree(homes.legacy), before);
   assert.isFalse(NodeFS.existsSync(NodePath.join(homes.home, LEGACY_HOME_MIGRATED_FILE)));
+  assert.equal(defaultHomeOf(homes.userHome), homes.home);
+
+  const freed = await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+  assert.equal(freed.status, "migrated");
+  assert.equal(read(NodePath.join(homes.home, "userdata", "statev2.sqlite")), "legacy-db");
+  assert.isTrue(absent(homes.legacy));
 });
 
 it("#1051/AC-5 resumes an interrupted migration from its journal and removes ~/.t3 only at the end", async () => {
@@ -222,13 +229,14 @@ it("#1051/AC-5 resumes an interrupted migration from its journal and removes ~/.
   assert.isTrue(absent(homes.legacy));
 });
 
-it("#938/AC-11 resolves the default home without migrating", () => {
+it("#938/AC-11 resolves a named ~/.t3 without migrating", () => {
   using homes = makeUserHome();
-  assert.equal(defaultHomeOf(homes.userHome), homes.home);
+  assert.equal(namedLegacyHomeOf(homes.userHome), homes.home);
   withServerState(homes.legacy, "legacy-db");
-  assert.equal(defaultHomeOf(homes.userHome), homes.legacy);
-  withServerState(homes.home, "home-db");
+  assert.equal(namedLegacyHomeOf(homes.userHome), homes.legacy);
   assert.equal(defaultHomeOf(homes.userHome), homes.home);
+  withServerState(homes.home, "home-db");
+  assert.equal(namedLegacyHomeOf(homes.userHome), homes.home);
 });
 
 it("#938/AC-5 points a unit's home, program and log at ~/.ahrena-code", () => {

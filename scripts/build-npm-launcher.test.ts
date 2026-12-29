@@ -374,4 +374,52 @@ fs.readFileSync = (file, ...rest) => {
         );
       }),
   );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "#1051/AC-7 caches the runtime under ~/.ahrena-code when no home is set",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-npm-launcher-home-" }),
+        );
+        const output = yield* buildNpmLauncher({
+          version: VERSION,
+          outputDir: path.join(root, "out"),
+        });
+        const installed = path.join(root, "installed");
+        yield* fs.makeDirectory(installed);
+        const environmentPath = (yield* HostProcess.Environment).PATH;
+        const unpack = yield* run("tar", ["-xzf", output.tarball, "-C", installed], {
+          cwd: root,
+          env: { PATH: environmentPath },
+        });
+        assert.equal(unpack.exitCode, 0, unpack.stderr);
+        const release = yield* serveFakeRelease(root);
+        const userHome = path.join(root, "user");
+        yield* fs.makeDirectory(userHome);
+
+        const result = yield* run(
+          process.execPath,
+          [path.join(installed, "package/bin/ahrena.mjs"), "--version"],
+          {
+            cwd: root,
+            env: {
+              PATH: environmentPath,
+              HOME: userHome,
+              T3CODE_RELEASE_BASE_URL: release.baseUrl,
+            },
+          },
+        );
+
+        assert.equal(result.exitCode, 0, result.stderr);
+        assert.isTrue(
+          yield* fs.exists(
+            path.join(userHome, ".ahrena-code/runtime/versions", VERSION, ".install-complete"),
+          ),
+        );
+        assert.isFalse(yield* fs.exists(path.join(userHome, ".t3")));
+      }),
+  );
 });

@@ -2330,14 +2330,18 @@ export async function migrateServiceHome(input: {
   return migration;
 }
 
-/** The home a launcher started on `baseDir` serves from. A unit that names `~/.t3` migrates it first. */
+/**
+ * The home a launcher started on `baseDir` serves from. A unit that names `~/.t3` migrates it
+ * first, and stays on it while something else holds it.
+ */
 export async function prepareServiceHome(input: {
   readonly baseDir: string;
   readonly userHome: string;
   readonly serviceUnits: ReadonlyArray<ServiceUnit>;
 }): Promise<string> {
   if (!isLegacyHome(input.userHome, input.baseDir)) return input.baseDir;
-  return (await migrateServiceHome(input)).home;
+  const migration = await migrateServiceHome(input);
+  return migration.status === "legacy-held" ? input.baseDir : migration.home;
 }
 
 /** Task Scheduler cannot set variables or redirect output, so a Windows task passes them as flags. */
