@@ -67,8 +67,9 @@ const runtimeTest = (pin: string) => `it("pins", () => {
 `;
 
 // Stands in for scripts/bundle-ahrena-framework.py: records the pin it saw and exports one prompt.
-const BUNDLE_STUB = `import pathlib, re, sys
+const BUNDLE_STUB = `import os, pathlib, re, sys
 repo = pathlib.Path(__file__).resolve().parents[1]
+with open(os.environ["STUB_LOG"], "a") as log: log.write(f"{repo}|bundle\\n")
 pin = re.search(r'FRAMEWORK_REVISION = "([0-9a-f]+)"', (repo / "${AGENTS_TS}").read_text()).group(1)
 (repo / "${BUNDLE_TS}").write_text(f"bundled {pin}\\n")
 prompts = repo / "apps/web/public/agents/prompts" / pin
@@ -76,10 +77,23 @@ prompts.mkdir(parents=True, exist_ok=True)
 (prompts / "apollo.txt").write_text("prompt\\n")
 `;
 
-// Stands in for vp on PATH: logs each call, and fails the test step when asked to.
+// Stands in for vp on PATH: logs each call, fails the test step when asked to, and records the
+// files a test run selects, reading -u as Vitest's "--update [type]", which takes the next word.
 const VP_STUB = `#!/bin/bash
 echo "$PWD|$*" >> "$STUB_LOG"
-if [[ "$1" == "test" && -n "\${STUB_VP_FAIL:-}" ]]; then exit 3; fi
+[[ "$1" == "test" ]] || exit 0
+[[ -n "\${STUB_VP_FAIL:-}" ]] && exit 3
+shift 2
+files=()
+while (($#)); do
+  case "$1" in
+    -u | --update) [[ $# -gt 1 && "$2" != -* ]] && shift ;;
+    -*) ;;
+    *) files+=("$1") ;;
+  esac
+  shift
+done
+echo "\${files[*]}" >> "$STUB_SELECTED"
 exit 0
 `;
 
@@ -170,18 +184,28 @@ const setup = (options: { atPin?: boolean; framework?: Record<string, string> } 
   write(bin, "vp", VP_STUB);
   NodeFS.chmodSync(NodePath.join(bin, "vp"), 0o755);
   const log = NodePath.join(root, "vp.log");
+  const selectedLog = NodePath.join(root, "selected.log");
   const run = (env: Record<string, string> = {}) =>
     NodeChildProcess.spawnSync(
       "python3",
       [NodePath.join(repo, "scripts/update-framework-pin.py"), framework],
       {
         encoding: "utf8",
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STUB_LOG: log, ...env },
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          STUB_LOG: log,
+          STUB_SELECTED: selectedLog,
+          ...env,
+        },
       },
     );
   const read = (path: string) => NodeFS.readFileSync(NodePath.join(repo, path), "utf8");
-  const calls = () => (NodeFS.existsSync(log) ? NodeFS.readFileSync(log, "utf8") : "");
-  return { root, framework, repo, head, run, read, calls };
+  const readLog = (path: string) =>
+    NodeFS.existsSync(path) ? NodeFS.readFileSync(path, "utf8") : "";
+  const calls = () => readLog(log);
+  const selected = () => readLog(selectedLog);
+  return { root, framework, repo, head, run, read, calls, selected };
 };
 
 describe("update-framework-pin", () => {
@@ -215,10 +239,37 @@ describe("update-framework-pin", () => {
     expect(read(BUNDLE_TS)).toBe(`bundled ${head}\n`);
     expect(calls()).toBe(
       [
-        `${repo}|fmt ${AGENTS_TS} ${SKILLS_TS} ${RUNTIME_TEST}`,
-        `${repo}/apps/server|test run -u src/ahrena/autoPersona.test.ts src/provider/AgentContextBudget.test.ts`,
+        `${repo}|bundle`,
+        `${repo}|fmt ${AGENTS_TS} ${SKILLS_TS} ${RUNTIME_TEST} ${BUNDLE_TS}`,
+        `${repo}/apps/server|test run --update=all src/ahrena/autoPersona.test.ts src/provider/AgentContextBudget.test.ts`,
         "",
       ].join("\n"),
+    );
+  });
+
+  it("#998/AC-1 formats the framework bundle after the bundler writes it, with the catalogs", () => {
+    const { repo, run, calls } = setup();
+
+    const result = run();
+
+    expect(result.status, result.stderr).toBe(0);
+    const log = calls().split("\n");
+    const bundled = log.indexOf(`${repo}|bundle`);
+    const formatted = log.indexOf(
+      `${repo}|fmt ${AGENTS_TS} ${SKILLS_TS} ${RUNTIME_TEST} ${BUNDLE_TS}`,
+    );
+    expect(bundled).toBeGreaterThanOrEqual(0);
+    expect(formatted).toBeGreaterThan(bundled);
+  });
+
+  it("#998/AC-2 refreshes the snapshots of both the Auto persona and the context budget tests", () => {
+    const { run, selected } = setup();
+
+    const result = run();
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(selected()).toBe(
+      "src/ahrena/autoPersona.test.ts src/provider/AgentContextBudget.test.ts\n",
     );
   });
 
