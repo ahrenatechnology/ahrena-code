@@ -191,6 +191,8 @@ export interface DeriveInput {
   readonly failure: Failure | null;
   /** The session a drop named has signed in again: that drop is no reason any more. */
   readonly failureRenewed: boolean;
+  /** The tunnel dropped on its own and the app has a start of it scheduled. */
+  readonly autoRestartPending: boolean;
   /**
    * The tunnel process this app owns, when it started and the session it started with (an edit
    * saved meanwhile applies on the next start). `end` is that session's end, when it has ended.
@@ -231,6 +233,7 @@ const silent = (i: DeriveInput): boolean =>
 function stateOf(i: DeriveInput): DesktopSsmConnectionState {
   if (i.jobAlive && i.job?.state === "running")
     return i.job.kind === "stop" ? "stopping" : "starting";
+  if (i.autoRestartPending) return "starting";
   if (i.stoppedAt !== null) return "stopped";
   if (answers(i)) return "up";
   return i.failure === null ? "down" : "failing";
@@ -240,7 +243,8 @@ function sinceOf(i: DeriveInput, state: DesktopSsmConnectionState, nowIso: strin
   if (i.memo?.state === state) return i.memo.since;
   if (state === "up") return i.tunnel.since ?? nowIso;
   if (state === "stopped") return i.stoppedAt;
-  if (state === "starting" || state === "stopping") return i.job?.startedAt ?? nowIso;
+  if (state === "starting" || state === "stopping")
+    return (i.jobAlive ? i.job?.startedAt : null) ?? nowIso;
   if (state === "failing") return i.failure?.at ?? nowIso;
   return nowIso;
 }
@@ -314,8 +318,8 @@ function actionsOf(
   const idle = !i.jobAlive;
   return {
     start: idle && state !== "up",
-    // A tunnel whose process lives is stopped, whatever its ports answer.
-    stop: idle && i.tunnel.alive,
+    // A tunnel whose process lives is stopped, whatever its ports answer; so is a pending restart.
+    stop: idle && (i.tunnel.alive || i.autoRestartPending),
     reconnect: idle && state !== "stopped",
     loginAndStart: idle && state !== "up" && needsLogin(i.cloud, error),
   };

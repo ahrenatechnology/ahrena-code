@@ -61,6 +61,7 @@ const base = (over: Partial<DeriveInput> = {}): DeriveInput => ({
   stoppedAt: null,
   failure: null,
   failureRenewed: false,
+  autoRestartPending: false,
   tunnel: { alive: false, since: null, sessionId: null, end: null },
   ports: [port(14720, "outside"), port(13000, "outside")],
   cloud: valid,
@@ -197,6 +198,40 @@ describe("#444/AC-4 the connection state, derived", () => {
       }),
     );
     assert.equal(view.state, "up");
+  });
+});
+
+describe("#956/AC-1 a restart the app has scheduled after a drop", () => {
+  const dropped = {
+    reason: "exit-code" as DesktopSsmReason,
+    at: "2026-11-02T11:58:00.000Z",
+    exitCode: 1,
+    session: null,
+  };
+
+  it("#956/AC-1 reads starting with no reason, so no reconnect card is raised, and can be stopped", () => {
+    const { view } = deriveConnection(
+      base({
+        failure: dropped,
+        autoRestartPending: true,
+        job: { ...running("start", "read"), state: "succeeded" },
+      }),
+    );
+    assert.equal(view.state, "starting");
+    assert.isNull(view.lastError);
+    assert.equal(view.since, "2026-11-02T12:00:00.000Z", "the pending restart, not the old job");
+    assert.deepEqual(view.actions, {
+      start: true,
+      stop: true,
+      reconnect: true,
+      loginAndStart: false,
+    });
+  });
+
+  it("#956/AC-2 reads failing with the last failure once no restart is pending", () => {
+    const { view } = deriveConnection(base({ failure: dropped, autoRestartPending: false }));
+    assert.equal(view.state, "failing");
+    assert.equal(view.lastError?.reason, "exit-code");
   });
 });
 
