@@ -55,8 +55,12 @@ const MAX_SCAN_CHARS = 16 * 1024;
 const MAX_KEPT_CHARS = 16 * 1024;
 const MAX_CONFIG_BYTES = 1_000_000;
 const DEVICE_CODE_MINOR = 22;
-/** The CLI refreshes an `sso-session` token within 15 minutes of its end, so one call here renews it. */
+/**
+ * The CLI refreshes an `sso-session` token only when it must fetch role credentials, and answers
+ * from still-valid cached ones without touching it: so the call is retried, throttled, until then.
+ */
 const RENEW_BEFORE_MS = 10 * 60_000;
+const RENEW_RETRY_EVERY_MS = 15 * 60_000;
 const RENEW_CHECK_EVERY = Duration.minutes(1);
 
 export type LoginRefusal =
@@ -259,8 +263,8 @@ const make = Effect.gen(function* () {
     runs: new Map<string, Run>(),
     /** Sessions only a sign-in can renew now; a probe or a sign-in that succeeds clears them. */
     needsLogin: new Set<string>(),
-    /** The cache expiry each session's renewal last ran for: one attempt per expiry, no loop. */
-    renewedFor: new Map<string, string>(),
+    /** When each session's silent renewal last ran: at most one call per retry interval. */
+    renewedAtMs: new Map<string, number>(),
   };
 
   const detectCli = Effect.fn("MachineAwsSessions.detectCli")(function* (again: boolean) {
@@ -343,7 +347,8 @@ const make = Effect.gen(function* () {
 
   /**
    * A cheap call per profile: on an `sso-session` the CLI refreshes the token from its own cached
-   * refresh token. No token is read here; a legacy profile has none to refresh from.
+   * refresh token once it needs new role credentials. No token is read here; a legacy profile has
+   * none to refresh from.
    */
   const renewSilently = Effect.fn("MachineAwsSessions.renewSilently")(function* (
     session: AwsConfigSession,
@@ -373,15 +378,19 @@ const make = Effect.gen(function* () {
 
   const renewDue = Effect.gen(function* () {
     yield* refreshConfig();
-    const now = yield* Clock.currentTimeMillis;
     for (const session of state.config.sessions) {
       if (session.kind !== "sso-session" || state.runs.get(session.name)?.alive === true) continue;
+      if (state.needsLogin.has(session.name)) continue;
       const { expiresAt } = yield* readCache(session);
+      const now = yield* Clock.currentTimeMillis;
       const endMs = expiresAt === null ? Number.NaN : Date.parse(expiresAt);
       if (!Number.isFinite(endMs) || endMs - now > RENEW_BEFORE_MS) continue;
-      if (expiresAt === null || state.renewedFor.get(session.name) === expiresAt) continue;
-      state.renewedFor.set(session.name, expiresAt);
+      const lastMs = state.renewedAtMs.get(session.name);
+      if (lastMs !== undefined && now - lastMs < RENEW_RETRY_EVERY_MS) continue;
+      state.renewedAtMs.set(session.name, now);
       yield* renewSilently(session);
+      // From the call's end, so the next call is a full interval after this one's last spawn.
+      state.renewedAtMs.set(session.name, yield* Clock.currentTimeMillis);
     }
   }).pipe(Effect.withSpan("MachineAwsSessions.renewDue"));
 

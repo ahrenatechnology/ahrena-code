@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -42,6 +43,8 @@ export interface Call {
   readonly args: ReadonlyArray<string>;
   readonly command: string;
   readonly options: Record<string, unknown>;
+  /** The test clock's time when the command was spawned. */
+  readonly atMs: number;
   closed: boolean;
 }
 
@@ -112,7 +115,7 @@ const makeFake = (options: FakeOptions): Effect.Effect<Fake> =>
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
       });
-    const spawner = ChildProcessSpawner.make((command) => {
+    const spawn = (command: ChildProcess.Command, atMs: number) => {
       if (!ChildProcess.isStandardCommand(command)) {
         return Effect.die("expected a standard command");
       }
@@ -122,6 +125,7 @@ const makeFake = (options: FakeOptions): Effect.Effect<Fake> =>
         command: String(exe),
         args,
         options: { ...spawnOptions },
+        atMs,
         closed: false,
       };
       calls.push(call);
@@ -152,7 +156,10 @@ const makeFake = (options: FakeOptions): Effect.Effect<Fake> =>
           call.closed = true;
         }),
       );
-    });
+    };
+    const spawner = ChildProcessSpawner.make((command) =>
+      Clock.currentTimeMillis.pipe(Effect.flatMap((atMs) => spawn(command, atMs))),
+    );
     const probesOf = () => calls.filter((call) => call.args[0] === "sts");
     const loginsOf = () => calls.filter((call) => call.args[0] === "sso");
     return { spawner, calls, probeCodes, probesOf, loginsOf, loginExit, outputConsumed };
@@ -167,6 +174,8 @@ export const withMachine = <A, E>(
     service: MachineAwsSessions.MachineAwsSessions["Service"],
     logs: string[],
     rewriteConfig: (text: string) => Effect.Effect<void>,
+    /** Rewrites the ops token's `expiresAt` the way the CLI does after a refresh. */
+    setOpsExpiry: (expiresAt: string) => Effect.Effect<void>,
   ) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
   config = CONFIG,
 ): Effect.Effect<A, E | PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
@@ -177,10 +186,18 @@ export const withMachine = <A, E>(
     const cacheDir = path.join(home, ".aws", "sso", "cache");
     yield* fileSystem.makeDirectory(cacheDir, { recursive: true });
     yield* fileSystem.writeFileString(path.join(home, ".aws", "config"), config);
-    yield* fileSystem.writeFileString(
-      path.join(cacheDir, ssoCacheFileName({ kind: "sso-session", name: "ops", startUrl: null })),
-      '{"accessToken":"SECRET-ACCESS-TOKEN","refreshToken":"SECRET-REFRESH-TOKEN","clientSecret":"SECRET-CLIENT-SECRET","expiresAt":"2026-01-01T00:00:00Z"}',
+    const opsCache = path.join(
+      cacheDir,
+      ssoCacheFileName({ kind: "sso-session", name: "ops", startUrl: null }),
     );
+    const setOpsExpiry = (expiresAt: string) =>
+      fileSystem
+        .writeFileString(
+          opsCache,
+          `{"accessToken":"SECRET-ACCESS-TOKEN","refreshToken":"SECRET-REFRESH-TOKEN","clientSecret":"SECRET-CLIENT-SECRET","expiresAt":"${expiresAt}"}`,
+        )
+        .pipe(Effect.orDie);
+    yield* setOpsExpiry("2026-01-01T00:00:00Z");
     const fake = yield* makeFake(options);
     const logs: string[] = [];
     const environment = Layer.mergeAll(
@@ -196,6 +213,12 @@ export const withMachine = <A, E>(
     return yield* Effect.gen(function* () {
       const rewriteConfig = (text: string) =>
         fileSystem.writeFileString(path.join(home, ".aws", "config"), text).pipe(Effect.orDie);
-      return yield* use(fake, yield* MachineAwsSessions.MachineAwsSessions, logs, rewriteConfig);
+      return yield* use(
+        fake,
+        yield* MachineAwsSessions.MachineAwsSessions,
+        logs,
+        rewriteConfig,
+        setOpsExpiry,
+      );
     }).pipe(Effect.provide(Layer.provideMerge(machine, environment)));
   }).pipe(Effect.scoped);
