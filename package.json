@@ -64,6 +64,7 @@
     "clip:whats-new": "node scripts/whats-new-clip.ts",
     "clean": "rm -rf node_modules apps/*/node_modules packages/*/node_modules apps/*/dist apps/*/dist-electron packages/*/dist .vite-plus apps/*/.vite-plus packages/*/.vite-plus",
     "sync:repos": "node scripts/sync-reference-repos.ts",
+    "framework:pin": "python3 scripts/update-framework-pin.py",
     "brand:ahrena-icon": "node scripts/export-ahrena-app-icon.ts"
   },
   "devDependencies": {
