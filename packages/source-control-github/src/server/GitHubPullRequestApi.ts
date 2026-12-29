@@ -38,6 +38,7 @@ import {
   PositiveInt,
   PullRequestMergeMethod,
   TrimmedNonEmptyString,
+  type CodeScanningAlert,
   type PullRequestAction,
   type PullRequestStackHead,
   type PullRequestActor,
@@ -70,6 +71,13 @@ import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
 import { LenientPullRequestFeedbackSearch, toFeedbackPage } from "./gitHubPullRequestFeedback.ts";
 import { CheckAnnotationsGraphQLGroup } from "./checkAnnotations.graphql.ts";
 import { toCommitAnnotations, toHeadAnnotationsPage } from "./gitHubCheckAnnotations.ts";
+import {
+  codeScanningFailure,
+  decodeAlertJson,
+  decodeAlertsPage,
+  decodeInstancesJson,
+  type GitHubCodeScanningUnavailableError,
+} from "./gitHubCodeScanning.ts";
 import {
   PullRequestBatchesGraphQLGroup,
   type NodesPullRequest,
@@ -167,6 +175,9 @@ import {
   type ProviderFeedbackPage,
   type ProviderAnnotationsInput,
   type ProviderAnnotationsPage,
+  type ProviderCodeScanningAlertsInput,
+  type ProviderCodeScanningAlertsPage,
+  type ProviderRepositoryRef,
   type ProviderArtifactsInput,
   type ProviderCheckReference,
   type ProviderCheckRerun,
@@ -379,7 +390,8 @@ export type GitHubPullRequestApiError =
   | GitHubWorkflowApprovalHeadUnavailableError
   | GitHubWorkflowApprovalHeadChangedError
   | SourceControlRateLimit.SourceControlRateLimitPausedError
-  | GitHubViewerLoginUnavailableError;
+  | GitHubViewerLoginUnavailableError
+  | GitHubCodeScanningUnavailableError;
 
 const isGraphQlClientError = (error: unknown): error is GraphQLClientError.GraphQLClientError =>
   GraphQLClientError.isGraphQLClientError(error);
@@ -682,6 +694,14 @@ export class GitHubPullRequestApi extends Context.Service<
     readonly readCheckAnnotations: (
       input: ProviderAnnotationsInput,
     ) => Effect.Effect<ProviderAnnotationsPage, GitHubPullRequestApiError>;
+
+    readonly listCodeScanningAlerts: (
+      input: ProviderCodeScanningAlertsInput,
+    ) => Effect.Effect<ProviderCodeScanningAlertsPage, GitHubPullRequestApiError>;
+
+    readonly readCodeScanningAlert: (
+      input: ProviderRepositoryRef & { readonly number: number },
+    ) => Effect.Effect<CodeScanningAlert, GitHubPullRequestApiError>;
 
     readonly listMergeability: (input: {
       readonly cwd: string;
@@ -1099,6 +1119,11 @@ function parseRepositorySelector(value: string): {
 } {
   const parts = value.trim().split("/").filter(Boolean);
   return { name: parts.at(-1) ?? "", owner: parts.at(-2) ?? "" };
+}
+
+function codeScanningPath(repository: string): string {
+  const { owner, name } = parseRepositorySelector(repository);
+  return `repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/code-scanning/alerts`;
 }
 
 /** Bound decimal length to prevent exponential notation in request paths. */
@@ -2590,6 +2615,45 @@ export const make = Effect.gen(function* () {
         .pipe(graphql(call));
       return toHeadAnnotationsPage(search);
     }),
+
+    listCodeScanningAlerts: Effect.fn("GitHubPullRequestApi.listCodeScanningAlerts")(
+      function* (input) {
+        const query = new URLSearchParams({
+          per_page: String(input.perPage),
+          page: String(input.page),
+          ...(input.ref === undefined ? {} : { ref: input.ref }),
+          ...(input.state === undefined ? {} : { state: input.state }),
+          ...(input.toolName === undefined ? {} : { tool_name: input.toolName }),
+          ...(input.severity === undefined ? {} : { severity: input.severity }),
+        });
+        const alerts = yield* restRead({
+          cwd: input.cwd,
+          host: input.host,
+          operation: "listCodeScanningAlerts",
+          path: `${codeScanningPath(input.repository)}?${query.toString()}`,
+          decode: decodeAlertsPage,
+        }).pipe(Effect.mapError((error) => codeScanningFailure(input.repository, error)));
+        return { alerts, nextPage: alerts.length < input.perPage ? null : input.page + 1 };
+      },
+    ),
+
+    readCodeScanningAlert: Effect.fn("GitHubPullRequestApi.readCodeScanningAlert")(
+      function* (input) {
+        const path = `${codeScanningPath(input.repository)}/${input.number}`;
+        const read = { cwd: input.cwd, host: input.host, operation: "readCodeScanningAlert" };
+        const refused = (error: GitHubPullRequestApiError) =>
+          codeScanningFailure(input.repository, error);
+        const alert = yield* restRead({ ...read, path, decode: decodeAlertJson }).pipe(
+          Effect.mapError(refused),
+        );
+        const instances = yield* restRead({
+          ...read,
+          path: `${path}/instances?per_page=100`,
+          decode: decodeInstancesJson,
+        }).pipe(Effect.mapError(refused));
+        return { ...alert, instances };
+      },
+    ),
 
     listMergeability: Effect.fn("GitHubPullRequestApi.listMergeability")((input) =>
       client.PullRequestMergeability({ ids: input.ids }, { partial: true }).pipe(

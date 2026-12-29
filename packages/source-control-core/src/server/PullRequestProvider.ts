@@ -41,6 +41,7 @@ import type {
   PullRequestViewerPermissions,
   PullRequestVisibility,
   SourceControlProviderKind,
+  CodeScanningAlert,
 } from "@t3tools/contracts";
 import {
   CodeScanningAlert as CodeScanningAlertSchema,
@@ -600,7 +601,7 @@ export interface PullRequestProviderApi {
   /** One code scanning alert with its instances. */
   readonly readCodeScanningAlert?: (
     input: ProviderRepositoryRef & { readonly number: number },
-  ) => Effect.Effect<typeof CodeScanningAlertSchema.Type, PullRequestProviderError>;
+  ) => Effect.Effect<CodeScanningAlert, PullRequestProviderError>;
 
   /** One call reads as one account, like `listChangeRequestsAcross`. */
   readonly listChangeRequestStats?: (input: {
