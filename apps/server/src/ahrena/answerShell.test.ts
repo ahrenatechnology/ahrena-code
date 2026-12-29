@@ -687,6 +687,12 @@ describe("#662 writes to files that later execute or grant access need the ask",
     "echo x >> ~/.codex/config.toml",
     "echo x >> ~/.claude/CLAUDE.md",
     "echo x >> ~/.config/systemd/user/a.service",
+    // the installed app the person is running
+    'cp -R "release/mac-arm64/Ahrena Code.app" /Applications/',
+    'cp release/app.asar "/Applications/Ahrena Code.app/Contents/Resources/app.asar"',
+    'ditto "release/Ahrena Code.app" "/Applications/Ahrena Code.app"',
+    'rm -rf "/Applications/Ahrena Code.app"',
+    'codesign --force --deep --sign - "/Applications/Ahrena Code.app"',
   ])("needs the ask for %j", expectAll("needs-ask"));
 
   it.each([
@@ -695,6 +701,7 @@ describe("#662 writes to files that later execute or grant access need the ask",
     "cp a .github/workflows/ci.yml",
     "cat < .git/config",
     "cat ~/.zshrc",
+    'ls "/Applications/Ahrena Code.app/Contents"',
     "ls .git/hooks",
     "grep x .git/config",
     "timeout 5 cat ~/.zshrc",

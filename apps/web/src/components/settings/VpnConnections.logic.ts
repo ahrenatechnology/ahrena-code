@@ -235,7 +235,12 @@ export function mapVpnState(
   const names = new Set(state.profiles.map((profile) => profile.name));
   return {
     platform: state.status === "unsupported" ? "unsupported" : "supported",
-    helper: state.helper === "approval-pending" ? "pending" : "approved",
+    helper:
+      state.helper === "approval-pending"
+        ? "pending"
+        : state.helper === "outside-applications"
+          ? "outside-applications"
+          : "approved",
     profiles: state.profiles.map((entry) => profileView(entry, context)),
     environments: context.environments
       .filter((environment) => known.has(environment.environmentId))

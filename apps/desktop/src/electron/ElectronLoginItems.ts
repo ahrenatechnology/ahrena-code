@@ -21,8 +21,14 @@ export class ElectronLoginItems extends Context.Service<
     readonly daemonStatus: (serviceName: string) => Effect.Effect<LoginItemStatus>;
     /** Asks macOS to register the daemon; the person approves it in System Settings. */
     readonly registerDaemon: (serviceName: string) => Effect.Effect<LoginItemStatus>;
+    /** Whether this process runs from a bundle directly in /Applications, the installed app. */
+    readonly runsFromApplications: Effect.Effect<boolean>;
   }
 >()("@t3tools/desktop/electron/ElectronLoginItems") {}
+
+/** True for the executable of a bundle that sits directly in /Applications, not ~/Applications or a build folder. */
+export const isInstalledExecutable = (execPath: string): boolean =>
+  /^\/Applications\/[^/]+\.app\/Contents\/MacOS\/[^/]+$/.test(execPath);
 
 // A failing macOS call reads as "not-found"; the failure is logged with the service name only.
 const readStatus = (serviceName: string): Effect.Effect<LoginItemStatus> =>
@@ -60,6 +66,13 @@ export const make = ElectronLoginItems.of({
       Effect.option,
     );
     return Option.isNone(registered) ? ("not-found" as const) : yield* readStatus(serviceName);
+  }),
+  runsFromApplications: Effect.sync(() => {
+    try {
+      return Electron.app.isInApplicationsFolder() && isInstalledExecutable(process.execPath);
+    } catch {
+      return false;
+    }
   }),
 });
 

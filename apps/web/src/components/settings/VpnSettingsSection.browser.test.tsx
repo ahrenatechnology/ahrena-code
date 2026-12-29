@@ -147,6 +147,16 @@ const stateCases: readonly StateCase[] = [
     disabled: ["Conectar"],
   },
   {
+    label: "#1003/AC-2 a copy outside Applications, Conectar disabled with the reason",
+    view: view({ helper: "outside-applications" }),
+    texts: [
+      "Abra o Ahrena Code pela pasta Aplicativos para usar a VPN",
+      "Esta cópia do Ahrena Code não roda da pasta Aplicativos, então não conecta e deixa o auxiliar de rede como está. Importar perfis continua funcionando.",
+    ],
+    buttons: ["Conectar"],
+    disabled: ["Conectar"],
+  },
+  {
     label: "6 connecting",
     view: view({ profiles: [profile({ phase: "connecting" })] }),
     texts: ["Conectando", "Autenticando e configurando as rotas. Isso leva alguns segundos."],

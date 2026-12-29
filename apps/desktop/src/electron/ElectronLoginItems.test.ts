@@ -58,4 +58,14 @@ describe("ElectronLoginItems", () => {
       assert.equal(yield* items.daemonStatus(SERVICE), "not-found");
     }).pipe(Effect.provide(ElectronLoginItems.layer)),
   );
+
+  it.each([
+    ["/Applications/Ahrena Code.app/Contents/MacOS/Ahrena Code", true],
+    ["/Users/x/Applications/Ahrena Code.app/Contents/MacOS/Ahrena Code", false],
+    ["/Users/x/repo/release/mac-arm64/Ahrena Code.app/Contents/MacOS/Ahrena Code", false],
+    ["/Applications/Tools/Ahrena Code.app/Contents/MacOS/Ahrena Code", false],
+    ["/Users/x/repo/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron", false],
+  ])("#1003/AC-2 takes %j as the installed app: %s", (execPath, installed) => {
+    assert.equal(ElectronLoginItems.isInstalledExecutable(execPath), installed);
+  });
 });
