@@ -27,10 +27,10 @@ export const taskPlacement = (input: {
   readonly unanswered?: boolean;
 }): TaskPlacement | undefined => {
   if (!isHeavyTaskRole(input.role)) return undefined;
-  if (input.unanswered) return "unanswered";
   if (input.defaultEnvironmentId === null) {
     return input.onDelegatorMachine ? "unconfigured" : "chosen";
   }
+  if (input.unanswered) return "unanswered";
   return input.environmentId === input.defaultEnvironmentId ? "execution" : "elsewhere";
 };
 

@@ -328,3 +328,20 @@ it("preferences cuts writing-style instructions at a whole grapheme", () => {
     truncated: true,
   });
 });
+
+it.effect("#1058/AC-1 the autonomous work environment is a preference read and set here", () => {
+  const workstation = EnvironmentId.make("environment:workstation");
+  return Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const updated = yield* toolkit
+      .handle("ahrena_environment_preferences_update", {
+        autonomousWorkEnvironmentId: workstation,
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(updated.at(-1)?.result).toMatchObject({ autonomousWorkEnvironmentId: workstation });
+
+    // ahrena_environment_read shows the same view of the saved settings.
+    const saved = yield* (yield* Settings.ServerSettingsService).getSettings;
+    expect(EnvironmentHandlers.preferences(saved).autonomousWorkEnvironmentId).toBe(workstation);
+  }).pipe(Effect.provide(layerEnvironment({})));
+});
