@@ -125,6 +125,17 @@ describe("Routing row 6 as a closed rule", () => {
     expect(row5).not.toMatch(/beyond one trivial edit|long-running work or work that can/i);
   });
 
+  it("#943/AC-1 #943/AC-2 sends a private read root's file contents to a specialist and keeps its metadata in row 6", () => {
+    const row5 = (AUTO_ROUTING_CRITERIA.split("\n5. ")[1] ?? "").split("\n6. ")[0] ?? "";
+    expect(row5).toContain(
+      "the contents of a private read root, which a direct answer may not read: Claude Code session transcripts and the stores where agents keep what they learn across sessions.",
+    );
+    expect(row5).toContain(
+      "Reading, extracting from or processing those files needs a specialist whatever the size of the work; listing or sizing their directories reads only metadata and stays row 6.",
+    );
+    expect(row6).not.toContain("private read root");
+  });
+
   it("#479/AC-4 leaves the Chronos rule unchanged", () => {
     expect(AUTO_ROUTING_CRITERIA).toContain(
       "A database query on a client environment goes to Chronos, the database specialist, even when it only reads.",
