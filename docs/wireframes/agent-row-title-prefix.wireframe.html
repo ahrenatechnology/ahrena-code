@@ -1,0 +1,2008 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wireframe: agent rows without the repeated name prefix (#1067)</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #fcfcfc;
+        --card: #fff;
+        --sidebar: #fafafa;
+        --row-hover: #fcfcfc;
+        --fg: #18181b;
+        --muted: #71717a;
+        --border: #e4e4e7;
+        --hover: rgb(0 0 0/3.5%);
+        --info: #3b82f6;
+        --info-fg: #1d4ed8;
+        --success: #10b981;
+        --success-fg: #047857;
+        --bad: #ef4444;
+        --bad-fg: #b91c1c;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #000;
+        --card: #111;
+        --sidebar: #000;
+        --row-hover: #191a1d;
+        --fg: #f5f5f5;
+        --muted: #a3a3a3;
+        --border: rgb(255 255 255/8%);
+        --hover: rgb(255 255 255/8%);
+        --info-fg: #60a5fa;
+        --success-fg: #34d399;
+        --bad: #f15757;
+        --bad-fg: #f87171;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px 16px 48px;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          14px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Inter Variable",
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 1200px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 36px 0 4px;
+      }
+      h3 {
+        font-size: 12px;
+        margin: 12px 0 6px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+      }
+      p {
+        margin: 0 0 4px;
+      }
+      code {
+        font-size: 12px;
+        background: var(--hover);
+        padding: 1px 4px;
+        border-radius: 4px;
+      }
+      .note,
+      .input {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .toolbar {
+        margin: 12px 0;
+      }
+      .toolbar button {
+        font: inherit;
+        color: inherit;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 4px 10px;
+        cursor: pointer;
+      }
+      nav a {
+        color: inherit;
+        margin-right: 12px;
+        font-size: 13px;
+      }
+      .tag {
+        font-size: 11px;
+        font-weight: 500;
+        border: 1px solid var(--border);
+        border-radius: 99px;
+        padding: 1px 8px;
+        margin-left: 6px;
+        color: var(--muted);
+      }
+      .tag.changes {
+        color: var(--info-fg);
+        border-color: currentColor;
+      }
+      .compare {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+      }
+      .side {
+        flex: 1 1 540px;
+        min-width: 0;
+      }
+      .views {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: flex-start;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .panel {
+        width: 280px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 8px;
+      }
+      .heading {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted);
+        padding: 6px 10px;
+      }
+      .caption {
+        font-size: 10px;
+        font-style: italic;
+        color: var(--muted);
+        padding: 6px 10px 0;
+      }
+      .lrow {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 40px;
+        padding: 0 10px;
+        border-radius: 8px;
+      }
+      .lrow:hover,
+      .lrow.hover,
+      .lrow:focus-within {
+        background: var(--hover);
+      }
+      .ava {
+        position: relative;
+        display: inline-flex;
+        width: 24px;
+        height: 24px;
+        flex: none;
+      }
+      .av {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background-size: cover;
+        flex: none;
+      }
+      .dot {
+        position: absolute;
+        left: 18px;
+        bottom: -2px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        border: 2px solid var(--card);
+        box-sizing: content-box;
+        width: 4px;
+        height: 4px;
+      }
+      .info {
+        background: var(--info);
+      }
+      .success {
+        background: var(--success);
+      }
+      .bad {
+        background: var(--bad);
+      }
+      .text {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        flex: 1;
+      }
+      .l1 {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 14px;
+        line-height: 16px;
+        font-weight: 500;
+      }
+      .l2 {
+        font-size: 11px;
+        line-height: 16px;
+        color: var(--muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .trail {
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        color: var(--muted);
+        flex: none;
+      }
+      .stop {
+        position: absolute;
+        right: 4px;
+        top: 12px;
+        transform: translateY(-50%);
+        width: 24px;
+        height: 24px;
+        display: grid;
+        place-items: center;
+        border: 0;
+        background: transparent;
+        color: var(--bad);
+        opacity: 0;
+        cursor: pointer;
+        padding: 0;
+        border-radius: 6px;
+      }
+      .can-stop:hover .stop,
+      .can-stop.hover .stop,
+      .can-stop:focus-within .stop {
+        opacity: 1;
+      }
+      .can-stop:hover .trail,
+      .can-stop.hover .trail,
+      .can-stop:focus-within .trail {
+        opacity: 0;
+      }
+      .ic {
+        width: 14px;
+        height: 14px;
+        flex: none;
+      }
+      .stop-ic {
+        width: 12px;
+        height: 12px;
+      }
+      .group {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 32px;
+        padding: 0 10px;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .group span:nth-of-type(1) {
+        flex: 1;
+      }
+      .group .ic {
+        width: 16px;
+        height: 16px;
+        color: var(--muted);
+      }
+      .small {
+        font-size: 11px;
+      }
+      .sidebar {
+        width: 248px;
+        background: var(--sidebar);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 8px;
+      }
+      .card {
+        display: flex;
+        flex-direction: column;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 13px;
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .sidebar ul {
+        margin: 2px 0 0 10px;
+        border-left: 1px solid var(--border);
+      }
+      .trow {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 40px;
+        padding-right: 8px;
+        border-radius: 0 6px 6px 0;
+        font-size: 12px;
+      }
+      .trow:hover {
+        background: var(--row-hover);
+      }
+      .tick {
+        width: 10px;
+        border-top: 1px solid var(--border);
+        flex: none;
+      }
+      .trow .name {
+        font-size: 12px;
+      }
+      .trow .l1 {
+        gap: 8px;
+      }
+      .st {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-weight: 500;
+        flex: none;
+        font-variant-numeric: tabular-nums;
+      }
+      .st em {
+        font-style: normal;
+        font-weight: 400;
+        color: var(--muted);
+      }
+      .info-text {
+        color: var(--info-fg);
+      }
+      .success-text {
+        color: var(--success-fg);
+      }
+      .bad-text {
+        color: var(--bad-fg);
+      }
+      .states td,
+      .states th {
+        border: 1px solid var(--border);
+        padding: 6px 10px;
+        text-align: left;
+        vertical-align: top;
+        font-size: 13px;
+      }
+      .states {
+        border-collapse: collapse;
+        margin-top: 8px;
+      }
+      .flow {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        font-size: 13px;
+        margin-top: 8px;
+      }
+      .flow b {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 4px 10px;
+        font-weight: 500;
+        background: var(--card);
+      }
+      .av {
+        background-image: url(data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAwADADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD5VpzK643Iy7gGGRjI7Ee1T6W9tHqdpJeR+bbJOjTJ/eQMNw/LNfSmo6N4Y8caVZ3t5YQzxeVttZ422SLHngBl7ex6V5eaZxHLZQ9pBuMr6roezlWTTzKE/ZzSlG2j6nzFRXf/ABK+HF14ZRtS055bzS8/OWH7y3z03Y6r/tfn60zwL4Ci1OwXXPEl8NK0hjiIswR7j6E9F98EnsO9bLN8I8P9ZU/d2879rb3/AOH2MXk+MWJ+rOHvb+Vu99rf8NucKqs2dqs2BuOBnAHUn2ptfSulWXgzwZpD6jYQ20dpdJ5ct2z+aZF67CzE8HB4HXHSvnC+eCS+uJLaPy4Gldok/uoWO0fgMVnlmbLMJT5INRjbV9e/3GuaZRLLoQc5pylfRdCEkAZPSvpX4XfDvz/BGj28H9ni4v763F9NdQecI0mVjlUPBIwqjJAyc89K+a1UswRVLMxwABkk+lfVPwkfWvB/h+3sNYtYtWjljAuF3fvYFznyxk4fbxzkYI46A1x8RYiNKNLmlpzarvp+n+R18PYepWdX2afNy6Ptr+q/UwNLmuNM+I2v+BDp99dW1pPPH5LWh+SBFGJSB8u2QFjtUAYGcHNWfiBZ+J7C30fVNP0HUf7PbUFsWWytd90U8tXAXI/cq+4KDwTg8jAB9dvfEWj+J7C90m8Gq2ULw7Be3IOI36qNwJwRwfmPI470mneItJ8LabZ6PaNq97CsRV7y13KJZOSwyWGSckjBOBx2r57nwXt/rFvl023/AK9T339f+q+wu+a+9tbdr+vzPEv2hfAZ03wnJfrqNzdy2OpTgmZgWaDKLhtuAzIzFd2Bnaa+fK+mfjgmt+MfDkyaZZx6fDaDdHaqcy3Ma5O04OB1zjnJFfM3XmvpeH8RGtRnytWUnZLon/TPms/w1ShVh7RO7irt9Xd/krI6v4SW9vc/EHTFuF3iNmljTH3pFUlR+fP4V9D6jqltp1lcXdy48u2TLnP3m7KPfp+Yr5a0TVL7RtSj1HTpvJuYgQrYB4IwRj6Gr2ueKdb1m2+zXt0vkbtxjjQKGPv3Nc2cZHVzHFRqcyUEkvPd3O7Jc9oZdhJwcW5ttrtsrXZ9tfCq8tpvCtvbR3kf25Cz3cQYE+YzZYkdcc4/AUvxXvLaDwnPBJdx/bmKyWkRYA+YpyCB1xwR+Jr4utfHfiu0tLe2s9YlthbgCKSJFWQAAj7+MnOec9e9F3468V3lnc2t7q8l0tyCsrzIrSMCMY3YyMAcenaub/V/E2teP47fd+A/7awvtvaWlbfZb9r3/E+jtN1W21Gytry0kUx3KBojnOG67T7/AOBr5p+IFtFZ+N9Zt4IjDGt25WMjG3PJA9sk49sU3Q/FWt6NbfZrK6XyAdyxyIGCn27iqGsajeavqU2o383nXMxBd8YzgAD9AK68mySrl2JnLmTg1p330/AzzvO6OZYanFRamnd9ttbP1P/Z);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Agent rows without the repeated name prefix</h1>
+      <p class="note">
+        Wireframe for #1067 (bug #1048). Status:
+        <strong>awaiting the design owner’s approval</strong>.
+      </p>
+      <p>
+        Given a subagent row, when its title starts with the name of the agent already shown on line
+        one, then line two shows only the task.
+      </p>
+      <p class="note">
+        Layout, sizes and tokens follow <code>ThreadRelationshipsControl.tsx</code> and
+        <code>SidebarThreadRow.tsx</code> as they are today. Only the text of line two is proposed
+        to change.
+      </p>
+      <div class="toolbar"><button id="theme" type="button">Toggle light / dark</button></div>
+      <nav>
+        <a href="#case-1">Case 1</a><a href="#case-2a">Case 2a</a><a href="#case-2b">Case 2b</a
+        ><a href="#case-3">Case 3</a><a href="#states">States and flow</a>
+      </nav>
+      <section id="case-1">
+        <h2>
+          Case 1 · the thread carries Athena, the title repeats her name
+          <span class="tag changes">changes</span>
+        </h2>
+        <p class="input">
+          #1067/AC-1 · <code>agentSelection = Athena</code> · title
+          <code>Athena: Link the AWS account</code>
+        </p>
+        <p class="note">
+          Changes: line two loses the prefix in both views. The match ignores case and accepts
+          <code>:</code> or <code>·</code>.
+        </p>
+        <div class="compare">
+          <div class="side">
+            <h3>Before (today)</h3>
+            <div class="views">
+              <figure>
+                <figcaption>Lineage section</figcaption>
+                <div class="panel">
+                  <div class="heading">Lineage · 1 running</div>
+                  <ul>
+                    <li class="lrow can-stop" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Athena: Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="caption">same row, pointer over it</div>
+                  <ul>
+                    <li class="lrow can-stop hover" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Athena: Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="group">
+                    <svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 8V4H8" />
+                      <rect width="16" height="12" x="4" y="8" rx="2" />
+                      <path d="M2 14h2M20 14h2M15 13v2M9 13v2" /></svg
+                    ><span>Previous agents</span><span class="bad-text small">1 failed</span
+                    ><svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </div>
+                  <ul>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot success"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">42s</span></span
+                        ><span class="l2">Athena: Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot bad"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="trail bad-text">Failed</span></span
+                        ><span class="l2">Athena: Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+              <figure>
+                <figcaption>Sidebar subagent tree</figcaption>
+                <div class="sidebar">
+                  <div class="card">
+                    <span class="muted">Parent thread</span><strong>Subagent delegation</strong>
+                  </div>
+                  <ul>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st info-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="9" stroke-dasharray="4 3" /></svg
+                            >Working <em>6s</em></span
+                          ></span
+                        ><span class="l2">Athena: Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st success-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="m8 12 3 3 5-6" stroke="var(--sidebar)" /></svg
+                            >Done</span
+                          ></span
+                        ><span class="l2">Athena: Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st bad-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="M12 7v6M12 16.5v.01" stroke="var(--sidebar)" /></svg
+                            >Failed</span
+                          ></span
+                        ><span class="l2">Athena: Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+            </div>
+          </div>
+          <div class="side">
+            <h3>After (proposed)</h3>
+            <div class="views">
+              <figure>
+                <figcaption>Lineage section</figcaption>
+                <div class="panel">
+                  <div class="heading">Lineage · 1 running</div>
+                  <ul>
+                    <li class="lrow can-stop" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="caption">same row, pointer over it</div>
+                  <ul>
+                    <li class="lrow can-stop hover" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="group">
+                    <svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 8V4H8" />
+                      <rect width="16" height="12" x="4" y="8" rx="2" />
+                      <path d="M2 14h2M20 14h2M15 13v2M9 13v2" /></svg
+                    ><span>Previous agents</span><span class="bad-text small">1 failed</span
+                    ><svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </div>
+                  <ul>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot success"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">42s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot bad"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="trail bad-text">Failed</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+              <figure>
+                <figcaption>Sidebar subagent tree</figcaption>
+                <div class="sidebar">
+                  <div class="card">
+                    <span class="muted">Parent thread</span><strong>Subagent delegation</strong>
+                  </div>
+                  <ul>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st info-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="9" stroke-dasharray="4 3" /></svg
+                            >Working <em>6s</em></span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st success-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="m8 12 3 3 5-6" stroke="var(--sidebar)" /></svg
+                            >Done</span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st bad-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="M12 7v6M12 16.5v.01" stroke="var(--sidebar)" /></svg
+                            >Failed</span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="case-2a">
+        <h2>
+          Case 2a · the thread carries Athena, the title names another agent
+          <span class="tag unchanged">unchanged</span>
+        </h2>
+        <p class="input">
+          #1067/AC-2 · <code>agentSelection = Athena</code> · title
+          <code>Apollo: Link the AWS account</code>
+        </p>
+        <p class="note">No change: the prefix is not the resolved agent’s name, so it stays.</p>
+        <div class="compare">
+          <div class="side">
+            <h3>Before (today)</h3>
+            <div class="views">
+              <figure>
+                <figcaption>Lineage section</figcaption>
+                <div class="panel">
+                  <div class="heading">Lineage · 1 running</div>
+                  <ul>
+                    <li class="lrow can-stop" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="caption">same row, pointer over it</div>
+                  <ul>
+                    <li class="lrow can-stop hover" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="group">
+                    <svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 8V4H8" />
+                      <rect width="16" height="12" x="4" y="8" rx="2" />
+                      <path d="M2 14h2M20 14h2M15 13v2M9 13v2" /></svg
+                    ><span>Previous agents</span><span class="bad-text small">1 failed</span
+                    ><svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </div>
+                  <ul>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot success"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">42s</span></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot bad"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="trail bad-text">Failed</span></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+              <figure>
+                <figcaption>Sidebar subagent tree</figcaption>
+                <div class="sidebar">
+                  <div class="card">
+                    <span class="muted">Parent thread</span><strong>Subagent delegation</strong>
+                  </div>
+                  <ul>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st info-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="9" stroke-dasharray="4 3" /></svg
+                            >Working <em>6s</em></span
+                          ></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st success-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="m8 12 3 3 5-6" stroke="var(--sidebar)" /></svg
+                            >Done</span
+                          ></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st bad-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="M12 7v6M12 16.5v.01" stroke="var(--sidebar)" /></svg
+                            >Failed</span
+                          ></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+            </div>
+          </div>
+          <div class="side">
+            <h3>After (proposed)</h3>
+            <div class="views">
+              <figure>
+                <figcaption>Lineage section</figcaption>
+                <div class="panel">
+                  <div class="heading">Lineage · 1 running</div>
+                  <ul>
+                    <li class="lrow can-stop" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="caption">same row, pointer over it</div>
+                  <ul>
+                    <li class="lrow can-stop hover" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="group">
+                    <svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 8V4H8" />
+                      <rect width="16" height="12" x="4" y="8" rx="2" />
+                      <path d="M2 14h2M20 14h2M15 13v2M9 13v2" /></svg
+                    ><span>Previous agents</span><span class="bad-text small">1 failed</span
+                    ><svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </div>
+                  <ul>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot success"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">42s</span></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot bad"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="trail bad-text">Failed</span></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+              <figure>
+                <figcaption>Sidebar subagent tree</figcaption>
+                <div class="sidebar">
+                  <div class="card">
+                    <span class="muted">Parent thread</span><strong>Subagent delegation</strong>
+                  </div>
+                  <ul>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st info-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="9" stroke-dasharray="4 3" /></svg
+                            >Working <em>6s</em></span
+                          ></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st success-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="m8 12 3 3 5-6" stroke="var(--sidebar)" /></svg
+                            >Done</span
+                          ></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st bad-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="M12 7v6M12 16.5v.01" stroke="var(--sidebar)" /></svg
+                            >Failed</span
+                          ></span
+                        ><span class="l2">Apollo: Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="case-2b">
+        <h2>
+          Case 2b · the thread carries Athena, the title has no prefix
+          <span class="tag unchanged">unchanged</span>
+        </h2>
+        <p class="input">
+          #1067/AC-2 · <code>agentSelection = Athena</code> · title
+          <code>Link the AWS account</code>
+        </p>
+        <p class="note">No change.</p>
+        <div class="compare">
+          <div class="side">
+            <h3>Before (today)</h3>
+            <div class="views">
+              <figure>
+                <figcaption>Lineage section</figcaption>
+                <div class="panel">
+                  <div class="heading">Lineage · 1 running</div>
+                  <ul>
+                    <li class="lrow can-stop" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="caption">same row, pointer over it</div>
+                  <ul>
+                    <li class="lrow can-stop hover" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="group">
+                    <svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 8V4H8" />
+                      <rect width="16" height="12" x="4" y="8" rx="2" />
+                      <path d="M2 14h2M20 14h2M15 13v2M9 13v2" /></svg
+                    ><span>Previous agents</span><span class="bad-text small">1 failed</span
+                    ><svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </div>
+                  <ul>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot success"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">42s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot bad"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="trail bad-text">Failed</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+              <figure>
+                <figcaption>Sidebar subagent tree</figcaption>
+                <div class="sidebar">
+                  <div class="card">
+                    <span class="muted">Parent thread</span><strong>Subagent delegation</strong>
+                  </div>
+                  <ul>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st info-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="9" stroke-dasharray="4 3" /></svg
+                            >Working <em>6s</em></span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st success-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="m8 12 3 3 5-6" stroke="var(--sidebar)" /></svg
+                            >Done</span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st bad-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="M12 7v6M12 16.5v.01" stroke="var(--sidebar)" /></svg
+                            >Failed</span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+            </div>
+          </div>
+          <div class="side">
+            <h3>After (proposed)</h3>
+            <div class="views">
+              <figure>
+                <figcaption>Lineage section</figcaption>
+                <div class="panel">
+                  <div class="heading">Lineage · 1 running</div>
+                  <ul>
+                    <li class="lrow can-stop" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="caption">same row, pointer over it</div>
+                  <ul>
+                    <li class="lrow can-stop hover" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="group">
+                    <svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 8V4H8" />
+                      <rect width="16" height="12" x="4" y="8" rx="2" />
+                      <path d="M2 14h2M20 14h2M15 13v2M9 13v2" /></svg
+                    ><span>Previous agents</span><span class="bad-text small">1 failed</span
+                    ><svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </div>
+                  <ul>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot success"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">42s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot bad"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="trail bad-text">Failed</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+              <figure>
+                <figcaption>Sidebar subagent tree</figcaption>
+                <div class="sidebar">
+                  <div class="card">
+                    <span class="muted">Parent thread</span><strong>Subagent delegation</strong>
+                  </div>
+                  <ul>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st info-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="9" stroke-dasharray="4 3" /></svg
+                            >Working <em>6s</em></span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st success-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="m8 12 3 3 5-6" stroke="var(--sidebar)" /></svg
+                            >Done</span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st bad-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="M12 7v6M12 16.5v.01" stroke="var(--sidebar)" /></svg
+                            >Failed</span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="case-3">
+        <h2>
+          Case 3 · no agent on the thread, inferred from the title
+          <span class="tag unchanged">unchanged</span>
+        </h2>
+        <p class="input">
+          #1067/AC-2 · <code>agentSelection = none</code> · title
+          <code>Athena · Link the AWS account</code>
+        </p>
+        <p class="note">
+          No change: Athena is still inferred from the title, and line two already reads without the
+          prefix.
+        </p>
+        <div class="compare">
+          <div class="side">
+            <h3>Before (today)</h3>
+            <div class="views">
+              <figure>
+                <figcaption>Lineage section</figcaption>
+                <div class="panel">
+                  <div class="heading">Lineage · 1 running</div>
+                  <ul>
+                    <li class="lrow can-stop" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="caption">same row, pointer over it</div>
+                  <ul>
+                    <li class="lrow can-stop hover" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="group">
+                    <svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 8V4H8" />
+                      <rect width="16" height="12" x="4" y="8" rx="2" />
+                      <path d="M2 14h2M20 14h2M15 13v2M9 13v2" /></svg
+                    ><span>Previous agents</span><span class="bad-text small">1 failed</span
+                    ><svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </div>
+                  <ul>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot success"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">42s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot bad"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="trail bad-text">Failed</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+              <figure>
+                <figcaption>Sidebar subagent tree</figcaption>
+                <div class="sidebar">
+                  <div class="card">
+                    <span class="muted">Parent thread</span><strong>Subagent delegation</strong>
+                  </div>
+                  <ul>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st info-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="9" stroke-dasharray="4 3" /></svg
+                            >Working <em>6s</em></span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st success-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="m8 12 3 3 5-6" stroke="var(--sidebar)" /></svg
+                            >Done</span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st bad-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="M12 7v6M12 16.5v.01" stroke="var(--sidebar)" /></svg
+                            >Failed</span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+            </div>
+          </div>
+          <div class="side">
+            <h3>After (proposed)</h3>
+            <div class="views">
+              <figure>
+                <figcaption>Lineage section</figcaption>
+                <div class="panel">
+                  <div class="heading">Lineage · 1 running</div>
+                  <ul>
+                    <li class="lrow can-stop" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="caption">same row, pointer over it</div>
+                  <ul>
+                    <li class="lrow can-stop hover" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot info"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">6s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      ><button class="stop" aria-label="Stop subagent">
+                        <svg
+                          class="ic stop-ic"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </li>
+                  </ul>
+                  <div class="group">
+                    <svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 8V4H8" />
+                      <rect width="16" height="12" x="4" y="8" rx="2" />
+                      <path d="M2 14h2M20 14h2M15 13v2M9 13v2" /></svg
+                    ><span>Previous agents</span><span class="bad-text small">1 failed</span
+                    ><svg
+                      class="ic"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </div>
+                  <ul>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot success"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span><span class="trail">42s</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="lrow" tabindex="0">
+                      <span class="ava"><span class="av"></span><i class="dot bad"></i></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="trail bad-text">Failed</span></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+              <figure>
+                <figcaption>Sidebar subagent tree</figcaption>
+                <div class="sidebar">
+                  <div class="card">
+                    <span class="muted">Parent thread</span><strong>Subagent delegation</strong>
+                  </div>
+                  <ul>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st info-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="9" stroke-dasharray="4 3" /></svg
+                            >Working <em>6s</em></span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st success-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="m8 12 3 3 5-6" stroke="var(--sidebar)" /></svg
+                            >Done</span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                    <li class="trow" tabindex="0">
+                      <i class="tick"></i><span class="av"></span
+                      ><span class="text"
+                        ><span class="l1"
+                          ><span class="name">Athena</span
+                          ><span class="st bad-text"
+                            ><svg
+                              class="ic"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+                              <path d="M12 7v6M12 16.5v.01" stroke="var(--sidebar)" /></svg
+                            >Failed</span
+                          ></span
+                        ><span class="l2">Link the AWS account</span></span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="states">
+        <h2>States and flow</h2>
+        <div class="flow">
+          <b>Working / Running</b> → <b>Done</b> or <b>Failed</b> → moves to “Previous agents” in
+          Lineage; stays under its parent in the sidebar until the next user message.
+        </div>
+        <table class="states">
+          <tr>
+            <th>State</th>
+            <th>Lineage section</th>
+            <th>Sidebar subagent tree</th>
+          </tr>
+          <tr>
+            <td>Populated, running</td>
+            <td>Elapsed time on line one; hover or focus swaps it for the stop button</td>
+            <td>“Working” and elapsed time; no stop button exists here</td>
+          </tr>
+          <tr>
+            <td>Populated, finished</td>
+            <td>Elapsed time, green dot, under “Previous agents”; no stop button</td>
+            <td>“Done”</td>
+          </tr>
+          <tr>
+            <td>Error</td>
+            <td>“Failed” in red, red dot; the group header counts it</td>
+            <td>“Failed” in red</td>
+          </tr>
+          <tr>
+            <td>Empty</td>
+            <td>No subagents: no subagent rows are drawn</td>
+            <td>No subagents: no tree under the thread</td>
+          </tr>
+          <tr>
+            <td>Loading</td>
+            <td colspan="2">
+              The row has no loading state of its own. It is drawn from the title and agent the
+              client already holds, and line two follows the same rule when either one arrives
+              later.
+            </td>
+          </tr>
+        </table>
+        <p class="note">
+          Outside this fix: the Lineage hover card and the stop button’s accessible name keep the
+          full thread title, prefix included.
+        </p>
+      </section>
+    </main>
+    <script>
+      const root = document.documentElement;
+      const toggle = document.getElementById("theme");
+      if (matchMedia("(prefers-color-scheme: dark)").matches) root.dataset.theme = "dark";
+      toggle.addEventListener("click", () => {
+        root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+      });
+    </script>
+  </body>
+</html>
