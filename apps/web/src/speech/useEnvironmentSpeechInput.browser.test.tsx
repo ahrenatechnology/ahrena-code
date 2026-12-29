@@ -18,6 +18,7 @@ import {
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 
+import { auditAccessibility } from "../../test/axe";
 import { act, render, stubGlobal } from "../../test/render";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
@@ -913,6 +914,7 @@ it("#780/AC-2 #1031/AC-2 #1031/AC-3 #1031/AC-4 dictates like the composer and se
       expect.soft(recording.textContent).toContain("Transcription in a remote environment");
       expect.soft(recording.textContent).not.toContain("env-a");
       expect.soft(recording.textContent).not.toContain("Synthetic");
+      expect.soft(await auditAccessibility(recording)).toEqual([]);
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect.element(dialog).not.toBeInTheDocument();
       expect(tracks[0]?.readyState).toBe("ended");

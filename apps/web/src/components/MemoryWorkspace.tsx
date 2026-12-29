@@ -1,13 +1,13 @@
 import { KnowledgeImport } from "./KnowledgeImport";
+import { MemoryDictationDialog } from "./MemoryDictationDialog";
 import { useFormattingLocale } from "../i18n/I18nProvider";
 import { randomUUID } from "../lib/utils";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useThreadShell } from "../state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { createContext, useContext, useId, useState, useEffect, useRef } from "react";
+import { createContext, useContext, useState, useEffect, useRef } from "react";
 import { useGT } from "gt-react";
 import type { OwnedMemoryRequest, OwnedMemoryResult } from "@t3tools/contracts";
-import { useEnvironmentSpeechInput } from "../speech/useEnvironmentSpeechInput";
 import { MicIcon, BookOpenIcon, PlusIcon, ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import {
   reportMemoryFailure,
@@ -1029,106 +1029,15 @@ function Dictate({ search = false, apply }: { search?: boolean; apply: (text: st
         <MicIcon />
       </Button>
       {open && (
-        <DictationDialog
+        <MemoryDictationDialog
           project={project}
           label={label}
+          search={search}
           limit={search ? 256 : 64000}
           apply={apply}
           close={() => show(false)}
         />
       )}
     </>
-  );
-}
-function DictationDialog({
-  project,
-  label,
-  limit,
-  apply,
-  close,
-}: {
-  project: MemoryProject;
-  label: string;
-  limit: number;
-  apply: (text: string) => void;
-  close: () => void;
-}) {
-  const gt = useGT();
-  const ownerKey = useId();
-  const [text, edit] = useState("");
-  const speech = useEnvironmentSpeechInput({
-    environmentId: project.environmentId,
-    projectId: project.id,
-    ownerKey,
-    label,
-    offerSetup: false,
-    cleanup: false,
-    readsActivity: false,
-    acceptsAudio: false,
-    readDraft: () => ({ text: "", selection: { start: 0, end: 0 } }),
-    commitDraft: edit,
-  });
-  const { cancel } = speech;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release recordings and retained retry audio when the scoped review closes
-  useEffect(() => () => cancel(), [cancel]);
-  const { phase, errorCode } = speech.state;
-  const unavailable = !speech.available || speech.setup.open;
-  const idle = phase === "idle";
-  return (
-    <Dialog
-      open
-      onOpenChange={(value) => {
-        if (!value) close();
-      }}
-    >
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>{label}</DialogTitle>
-        </DialogHeader>
-        <DialogPanel>
-          <p className="wrap-anywhere">
-            {project.title} · {project.label}
-          </p>
-          <p className="text-muted-foreground">
-            {gt`Transcription`} · {speech.transcriptionEnvironmentLabel ?? gt`Voice settings`}
-          </p>
-          {phase === "error" || unavailable ? (
-            <p role="alert">
-              {errorCode === "microphone-blocked"
-                ? gt`Microphone access denied.`
-                : gt`Check Voice settings or continue typing.`}
-            </p>
-          ) : phase === "recording" ? (
-            <Button onClick={() => void speech.stop()}>{gt`Stop voice input`}</Button>
-          ) : !idle ? (
-            <p role="status">{gt`Loading…`}</p>
-          ) : (
-            <Button onClick={() => void speech.start()}>{gt`Start voice input`}</Button>
-          )}
-          <label className="block">
-            {gt`Transcript`}
-            <Textarea
-              rows={4}
-              disabled={!idle}
-              value={text}
-              onChange={(e) => edit(e.target.value)}
-            />
-          </label>
-          {text.trim().length > limit && (
-            <p role="alert">{gt`Shorten the transcript before continuing.`}</p>
-          )}
-        </DialogPanel>
-        <DialogFooter>
-          <Button variant="outline" onClick={close}>{gt`Cancel`}</Button>
-          <Button
-            disabled={!idle || !text.trim() || text.trim().length > limit}
-            onClick={() => {
-              apply(text.trim());
-              close();
-            }}
-          >{gt`Use transcript`}</Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
   );
 }
