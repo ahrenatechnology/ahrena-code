@@ -19,6 +19,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { auditAccessibility } from "../../../test/axe";
 import { prepareDesktopSshEnvironment } from "~/connection/platform";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { act, render } from "../../../test/render";
@@ -62,7 +63,6 @@ const LOG_PATH = "~/.ahrena-code/ssh-launch/3f9a1c7e2b4d/service.log";
 const FAILED = `Update failed: ${TARGET_VERSION} was not installed`;
 const noAnswer = (label: string) => `Ahrena Code on ${label} did not answer`;
 
-// `logPath` is not in the contract yet; the type accepts it as an extra field.
 const failedUpdate = {
   status: "update-failed" as const,
   targetVersion: TARGET_VERSION,
@@ -118,8 +118,11 @@ function listEnvironment(input: Machine, phase: "connected" | "unreachable") {
   } satisfies EnvironmentPresentation);
 }
 
-/** A desktop whose SSH launch reports a failed update for the machines named in `failing`. */
-function installDesktop(failing: ReadonlyArray<Machine>) {
+/**
+ * A desktop whose SSH launch reports a failed update for the machines named in `failing`, and
+ * whose launch fails outright, keeping the report, for those named in `notBack`.
+ */
+function installDesktop(failing: ReadonlyArray<Machine>, notBack: ReadonlyArray<Machine> = []) {
   shared.environments = [];
   shared.connectionStates.clear();
   const previous = window.desktopBridge;
@@ -133,17 +136,19 @@ function installDesktop(failing: ReadonlyArray<Machine>) {
     pairingToken: "test-pairing-token",
     ...(failed ? { remoteUpdate: failedUpdate } : {}),
   });
-  const ensureSshEnvironment = vi.fn<DesktopBridge["ensureSshEnvironment"]>(async (target) =>
-    bootstrap(
-      target,
-      failing.some((entry) => entry.target.alias === target.alias),
-    ),
-  );
+  const named = (machines: ReadonlyArray<Machine>, target: DesktopSshEnvironmentTarget) =>
+    machines.some((entry) => entry.target.alias === target.alias);
+  const ensureSshEnvironment = vi.fn<DesktopBridge["ensureSshEnvironment"]>(async (target) => {
+    if (named(notBack, target)) throw new Error("The remote server did not come back.");
+    return bootstrap(target, named(failing, target));
+  });
   const bridge: Partial<DesktopBridge> = {
     getLocalEnvironmentEnabled: () => true,
     getLocalEnvironmentBootstraps: () => [],
     getClientSettings: async () => null,
     ensureSshEnvironment,
+    getSshEnvironmentRemoteUpdateFailure: async (target) =>
+      named(notBack, target) ? failedUpdate : null,
     disconnectSshEnvironment: async () => {},
     fetchSshEnvironmentDescriptor: async (httpBaseUrl) => {
       const label = new URL(httpBaseUrl).hostname.replace(".invalid", "");
@@ -170,7 +175,7 @@ function installDesktop(failing: ReadonlyArray<Machine>) {
     connect: (input: Machine) =>
       act(() =>
         // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- the browser test renders outside Effect.
-        Effect.runPromise(
+        Effect.runPromiseExit(
           prepareDesktopSshEnvironment(bridge as DesktopBridge, {
             target: input.target,
             expectedEnvironmentId: input.environmentId,
@@ -249,4 +254,27 @@ it("#940/AC-4 keeps an unreachable machine as it is beside one whose update fail
   // Exactly one row reports a failed update.
   await expect.element(screen.getByText(FAILED)).toBeVisible();
   expect(screen.getByRole("button", { name: "Try again" }).elements()).toHaveLength(1);
+});
+
+it("#940/AC-1 shows the failed update when the server did not come back", async () => {
+  const box = machine("ac1-not-back");
+  using desktop = installDesktop([], [box]);
+  listEnvironment(box, "unreachable");
+  await desktop.connect(box);
+  await using screen = await render(<ConnectionsSettings view="environments" />);
+
+  await expect.element(screen.getByText(FAILED)).toBeVisible();
+  await expect.element(screen.getByText(LOG_PATH)).toBeVisible();
+  await expect.element(screen.getByText(noAnswer(box.label))).not.toBeInTheDocument();
+});
+
+it("#940/AC-6 has no accessibility violation in the update-failed state", async () => {
+  const box = machine("ac6-box");
+  using desktop = installDesktop([box]);
+  listEnvironment(box, "connected");
+  await desktop.connect(box);
+  await using screen = await render(<ConnectionsSettings view="environments" />);
+  await expect.element(screen.getByText(FAILED)).toBeVisible();
+
+  expect(await auditAccessibility(screen.container)).toEqual([]);
 });

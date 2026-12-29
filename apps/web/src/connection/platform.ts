@@ -64,6 +64,7 @@ import {
 import * as ConnectionStorage from "./storage";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 import { clientPresentationMetadata } from "./clientMetadata";
+import { trackSshRemoteUpdate } from "./sshRemoteUpdate";
 import { translatableDetail } from "@t3tools/client-runtime/errors";
 
 function currentNetworkStatus(): "unknown" | "offline" | "online" {
@@ -233,36 +234,49 @@ const ensureDesktopSshEnvironment = (
   bridge: DesktopBridge,
   target: DesktopSshEnvironmentTarget,
   claimTunnel: boolean,
+  environmentId: EnvironmentId | undefined,
 ) =>
   Effect.tryPromise({
     try: (signal) => {
-      const key = sshSetupKey(target, claimTunnel);
-      const pending = pendingSshSetups.get(key);
-      if (pending?.signal.aborted) {
-        pending.signal = signal;
-        return pending.promise;
-      }
-      const setup = {
-        promise: bridge.ensureSshEnvironment(target, {
-          issuePairingToken: true,
-          ...(claimTunnel ? { claimTunnel } : {}),
-        }),
-        signal,
-      };
-      pendingSshSetups.set(key, setup);
-      const forget = () => {
-        if (pendingSshSetups.get(key) === setup) pendingSshSetups.delete(key);
-      };
-      void setup.promise.then((bootstrap) => {
-        forget();
-        if (setup.signal.aborted && bootstrap.tunnelClaim !== undefined) {
-          return Effect.runPromise(releaseSshTunnelClaim(bridge, bootstrap.tunnelClaim));
-        }
-      }, forget);
-      return setup.promise;
+      const launch = startDesktopSshSetup(bridge, target, claimTunnel, signal);
+      return environmentId === undefined
+        ? launch
+        : trackSshRemoteUpdate(bridge, environmentId, target, launch);
     },
     catch: sshPreparationError,
   });
+
+const startDesktopSshSetup = (
+  bridge: DesktopBridge,
+  target: DesktopSshEnvironmentTarget,
+  claimTunnel: boolean,
+  signal: AbortSignal,
+) => {
+  const key = sshSetupKey(target, claimTunnel);
+  const pending = pendingSshSetups.get(key);
+  if (pending?.signal.aborted) {
+    pending.signal = signal;
+    return pending.promise;
+  }
+  const setup = {
+    promise: bridge.ensureSshEnvironment(target, {
+      issuePairingToken: true,
+      ...(claimTunnel ? { claimTunnel } : {}),
+    }),
+    signal,
+  };
+  pendingSshSetups.set(key, setup);
+  const forget = () => {
+    if (pendingSshSetups.get(key) === setup) pendingSshSetups.delete(key);
+  };
+  void setup.promise.then((bootstrap) => {
+    forget();
+    if (setup.signal.aborted && bootstrap.tunnelClaim !== undefined) {
+      return Effect.runPromise(releaseSshTunnelClaim(bridge, bootstrap.tunnelClaim));
+    }
+  }, forget);
+  return setup.promise;
+};
 
 export const provisionDesktopSshEnvironment = Effect.fn(
   "web.connectionPlatform.ssh.provisionDesktop",
@@ -274,7 +288,9 @@ export const provisionDesktopSshEnvironment = Effect.fn(
 ) {
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const bootstrap = yield* restore(ensureDesktopSshEnvironment(bridge, target, claimTunnel));
+      const bootstrap = yield* restore(
+        ensureDesktopSshEnvironment(bridge, target, claimTunnel, expectedEnvironmentId),
+      );
       const claim = bootstrap.tunnelClaim;
       const provisioned = yield* restore(
         authenticateDesktopSshEnvironment(bridge, bootstrap, expectedEnvironmentId),
@@ -365,7 +381,13 @@ export const prepareDesktopSshEnvironment = Effect.fn("web.connectionPlatform.ss
     const bearerToken = input.bearerToken;
     if (bearerToken !== undefined) {
       const bootstrap = yield* Effect.tryPromise({
-        try: () => bridge.ensureSshEnvironment(input.target, { issuePairingToken: false }),
+        try: () =>
+          trackSshRemoteUpdate(
+            bridge,
+            input.expectedEnvironmentId,
+            input.target,
+            bridge.ensureSshEnvironment(input.target, { issuePairingToken: false }),
+          ),
         catch: sshPreparationError,
       });
       // Check identity before sending saved credentials or pairing.

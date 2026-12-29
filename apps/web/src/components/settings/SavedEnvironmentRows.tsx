@@ -67,6 +67,11 @@ import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { useT3ConnectAccountPage } from "../clerk/T3ConnectAccountPages";
 import { TunnelLimitAlert, TunnelUsageMeter, TunnelUsageMeterSkeleton } from "../cloud/TunnelUsage";
 import { environmentCatalog } from "~/connection/catalog";
+import {
+  retrySshRemoteUpdate,
+  type SshRemoteUpdateState,
+  useSshRemoteUpdate,
+} from "~/connection/sshRemoteUpdate";
 import { isLoopbackHostname } from "~/environments/primary/target";
 import { readEnvironmentScope } from "~/state/session";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
@@ -235,7 +240,14 @@ export function SavedBackendListRow({
     state: connectionState,
     relayOnly,
   } = useConnectionDiagnosis(environment);
-  const diagnosis = resumingServerUpdate ? null : currentDiagnosis;
+  const remoteUpdate = useSshRemoteUpdate(environmentId);
+  const remoteUpdateFailed = remoteUpdate.status !== "idle";
+  const sshTarget =
+    environment.entry.profile._tag === "Some" &&
+    environment.entry.profile.value._tag === "SshConnectionProfile"
+      ? environment.entry.profile.value.target
+      : null;
+  const diagnosis = resumingServerUpdate || remoteUpdateFailed ? null : currentDiagnosis;
   const prepared = usePreparedConnection(environmentId);
   const connectedTarget = isConnected && prepared._tag === "Some" ? prepared.value.target : null;
   const mcpUrl = environmentMcpUrl({
@@ -251,7 +263,11 @@ export function SavedBackendListRow({
   const subtitleText = [
     environmentTransportLabel(environment, connectedTarget, messages),
     // The headline below names the failure in full.
-    diagnosis ? null : resumingServerUpdate ? gt`Restarting` : status.text,
+    diagnosis || (remoteUpdateFailed && !isConnected)
+      ? null
+      : resumingServerUpdate
+        ? gt`Restarting`
+        : status.text,
     enabled && versionMismatch ? serverVersion : null,
   ]
     .filter((value): value is string => value !== null)
@@ -260,6 +276,7 @@ export function SavedBackendListRow({
   const showUpdateAction =
     enabled &&
     isConnected &&
+    !remoteUpdateFailed &&
     versionMismatch !== null &&
     (serverUpdateState.status === "idle" || serverUpdateState.status === "failed");
 
@@ -295,6 +312,7 @@ export function SavedBackendListRow({
                     enabled &&
                       status.tone === "error" &&
                       !resumingServerUpdate &&
+                      !remoteUpdateFailed &&
                       !diagnosis &&
                       "text-destructive",
                   )}
@@ -365,6 +383,9 @@ export function SavedBackendListRow({
               onToggle={() => setDiagnosisOpen((open) => !open)}
             />
           ) : null}
+          {remoteUpdate.status !== "idle" ? (
+            <SshRemoteUpdateNotice hostLabel={environment.label} state={remoteUpdate} />
+          ) : null}
           {serverUpdateState.status !== "idle" ? (
             <div className="mt-1 max-w-md">
               <ServerUpdateProgress state={serverUpdateState} />
@@ -416,6 +437,19 @@ export function SavedBackendListRow({
           switchedOn={environment.entry.enabled}
           label={serverUpdateState.status === "failed" ? gt`Retry update` : gt`Update`}
         />
+      ) : null}
+      {remoteUpdate.status === "failed" && sshTarget && window.desktopBridge ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          onClick={() => {
+            const bridge = window.desktopBridge;
+            if (bridge) void retrySshRemoteUpdate(bridge, environmentId, sshTarget);
+          }}
+        >
+          <T>Try again</T>
+        </Button>
       ) : null}
       {showUpdateAction ? (
         <ServerUpdateAction
@@ -539,6 +573,40 @@ export function SavedBackendListRow({
         }}
       />
     </EnvironmentRow>
+  );
+}
+
+function SshRemoteUpdateNotice({
+  hostLabel,
+  state,
+}: {
+  readonly hostLabel: string;
+  readonly state: Exclude<SshRemoteUpdateState, { status: "idle" }>;
+}) {
+  const gt = useGT();
+  const { targetVersion, logPath } = state.report;
+  if (state.status === "retrying") {
+    return (
+      <div
+        className="mt-1 flex items-center gap-2 text-xs font-medium text-foreground"
+        role="status"
+      >
+        <span className="size-1.5 shrink-0 rounded-full bg-foreground" aria-hidden="true" />
+        <span>{gt`Updating to ${{ targetVersion }}…`}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-1 flex max-w-md flex-col gap-0.5 text-xs" role="alert">
+      <p className="flex min-w-0 items-center gap-2 font-medium text-destructive">
+        <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
+        <span>{gt`Update failed: ${{ targetVersion }} was not installed`}</span>
+      </p>
+      <p className="pl-3.5 text-muted-foreground">
+        {gt`Cause in the service log on ${{ hostLabel }}:`}{" "}
+        <code className="font-mono break-all text-foreground/85">{logPath}</code>
+      </p>
+    </div>
   );
 }
 
