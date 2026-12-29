@@ -608,3 +608,153 @@ describe("one framework root for every provider", () => {
     }
   });
 });
+
+describe("framework prompts built from the resolved levels", () => {
+  const PERSON_FACING = "foundation/rules/person-facing-text.md";
+  const writeAt = async (root: string, relativePath: string, text: string) => {
+    const path = NodePath.join(root, ...relativePath.split("/"));
+    await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true });
+    await NodeFSP.writeFile(path, text);
+    return path;
+  };
+  const athena = ATHENA_FRAMEWORK_AGENT;
+  const fixture = async () => {
+    const base = await temporaryBase();
+    const config = serverPaths(base);
+    const home = NodePath.join(base, "home");
+    const project = NodePath.join(base, "project");
+    await NodeFSP.mkdir(home, { recursive: true });
+    await NodeFSP.mkdir(project, { recursive: true });
+    // ClaudeAdapter derives the state folder from attachmentsDir; Codex and the session manager pass the config.
+    const claudeState = frameworkStateDirectory(
+      serverDirectoriesOfAttachments(config.attachmentsDir),
+    );
+    const codexState = frameworkStateDirectory(config);
+    const levelRoots = { home, projectRoot: project };
+    return { base, config, home, project, claudeState, codexState, levelRoots };
+  };
+
+  it("#925/AC-2 lists a skill and an agent added at the global, project or local level for Claude and Codex", async () => {
+    const { base, config, home, project, claudeState, codexState, levelRoots } = await fixture();
+    try {
+      const levelRootsByName = {
+        global: NodePath.join(home, ".ahrena"),
+        project: NodePath.join(project, ".ahrena"),
+        local: NodePath.join(project, ".ahrena", "local"),
+      };
+      const added: string[] = [];
+      for (const [name, root] of Object.entries(levelRootsByName)) {
+        added.push(
+          await writeAt(root, `extra/skills/${name}-skill/SKILL.md`, `# ${name} skill\n`),
+          await writeAt(root, `engineering/extra/agents/${name}-agent.md`, `# ${name} agent\n`),
+        );
+      }
+      for (const stateDirectory of [claudeState, codexState]) {
+        for (const selection of [athena, DEFAULT_FRAMEWORK_AGENT]) {
+          const prompt = await frameworkInstructions(
+            selection,
+            stateDirectory,
+            "neutral",
+            undefined,
+            config.baseDir,
+            levelRoots,
+          );
+          for (const path of added) expect(prompt, `${selection.id} ${path}`).toContain(path);
+        }
+      }
+    } finally {
+      await NodeFSP.rm(base, { recursive: true, force: true });
+    }
+  });
+
+  it("#925/AC-3 names the overriding path and carries the text of an overridden Auto skill, person-facing rule and role", async () => {
+    const { base, config, home, project, codexState, levelRoots } = await fixture();
+    try {
+      await writeAt(NodePath.join(home, ".ahrena"), PERSON_FACING, "GLOBAL VOICE RULE\n");
+      const sibling = await writeAt(
+        NodePath.join(project, ".ahrena"),
+        "foundation/rules/house-style.md",
+        "house style\n",
+      );
+      const rule = await writeAt(
+        NodePath.join(project, ".ahrena"),
+        PERSON_FACING,
+        "---\nname: x\n---\nPROJECT VOICE RULE, see [style](house-style.md) and [readme](../../README.md#top).\n",
+      );
+      const skill = await writeAt(
+        NodePath.join(project, ".ahrena", "local"),
+        "auto/skills/delegating.md",
+        "LOCAL DELEGATING SKILL\n",
+      );
+      const role = await writeAt(
+        NodePath.join(home, ".ahrena"),
+        FRAMEWORK_AGENTS.find((agent) => agent.id === athena.id)!.source,
+        "---\nname: athena\n---\nGLOBAL ATHENA BODY\n",
+      );
+      const auto = await frameworkInstructions(
+        DEFAULT_FRAMEWORK_AGENT,
+        codexState,
+        "neutral",
+        undefined,
+        config.baseDir,
+        levelRoots,
+      );
+      const root = await installedRoot(codexState);
+      expect(auto).toContain(rule);
+      expect(auto).toContain("PROJECT VOICE RULE");
+      expect(auto).not.toContain("GLOBAL VOICE RULE");
+      expect(auto).toContain(`](${sibling})`);
+      expect(auto).toContain(`](${root}/README.md#top)`);
+      expect(auto).toContain(skill);
+      expect(auto).toContain("LOCAL DELEGATING SKILL");
+      const manual = await frameworkInstructions(
+        athena,
+        codexState,
+        "neutral",
+        undefined,
+        config.baseDir,
+        levelRoots,
+      );
+      expect(manual).toContain("PROJECT VOICE RULE");
+      expect(manual).toContain("GLOBAL ATHENA BODY");
+      expect(manual).toContain(`${athena.id}: ${role}`);
+    } finally {
+      await NodeFSP.rm(base, { recursive: true, force: true });
+    }
+  });
+
+  it("#925/AC-6 keeps every role and Auto prompt byte-identical when no .ahrena folder exists", async () => {
+    const { base, config, project, codexState, levelRoots } = await fixture();
+    try {
+      await NodeFSP.mkdir(NodePath.join(project, ".git"), { recursive: true });
+      const selections: FrameworkAgentSelection[] = [
+        DEFAULT_FRAMEWORK_AGENT,
+        ...FRAMEWORK_AGENTS.map((agent): FrameworkAgentSelection => ({
+          id: agent.id,
+          revision: FRAMEWORK_REVISION,
+        })),
+      ];
+      for (const selection of selections) {
+        const before = await frameworkInstructions(
+          selection,
+          codexState,
+          "neutral",
+          undefined,
+          config.baseDir,
+        );
+        const after = await frameworkInstructions(
+          selection,
+          codexState,
+          "neutral",
+          undefined,
+          config.baseDir,
+          levelRoots,
+        );
+        expect(after, selection.id).toBe(before);
+      }
+      expect(await exists(NodePath.join(project, ".git", "info", "exclude"))).toBe(false);
+    } finally {
+      await NodeFSP.rm(base, { recursive: true, force: true });
+    }
+  });
+});

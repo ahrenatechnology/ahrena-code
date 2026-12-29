@@ -92,8 +92,9 @@ export function autoInstructions(
   personFacingText: string,
   persona: AutoPersona = "neutral",
   name: string = DEFAULT_AUTO_DISPLAY_NAME,
+  levelsText = "",
 ): string {
-  return `${autoBody(root, oneLineName(name))}\n\n${personFacingText}\n\n${autoPersonaInstructions(persona)}`;
+  return `${autoBody(root, oneLineName(name))}${levelsText}\n\n${personFacingText}\n\n${autoPersonaInstructions(persona)}`;
 }
 
 /** The published copy: the neutral prompt, with \`<snapshot>\` for the install folder. */

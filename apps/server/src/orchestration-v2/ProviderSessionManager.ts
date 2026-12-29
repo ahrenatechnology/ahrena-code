@@ -948,7 +948,7 @@ export const layerWithOptions = (
         runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
         input: Pick<
           ProviderAdapter.ProviderAdapterTurnInput,
-          "appThread" | "threadId" | "runId" | "providerThread"
+          "appThread" | "threadId" | "runId" | "providerThread" | "runtimePolicy"
         >,
       ) {
         const selection = input.appThread.agentSelection;
@@ -973,6 +973,7 @@ export const layerWithOptions = (
               voice.persona,
               voice.name,
               Option.isSome(frameworkConfig) ? frameworkConfig.value.baseDir : undefined,
+              { home, projectRoot: input.runtimePolicy.cwd ?? undefined },
             ),
           catch: refused,
         });

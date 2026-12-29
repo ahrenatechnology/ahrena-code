@@ -16400,6 +16400,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 Effect.orElseSucceed(() => defaultAutoVoice),
               )
             : defaultAutoVoice;
+          const frameworkLevelRoots = {
+            home: yield* HostProcess.HomeDirectory,
+            projectRoot: turnInput.runtimePolicy.cwd ?? undefined,
+          };
           const roleInstructions = yield* Effect.promise(
             async () =>
               turnInput.frameworkInstructions ??
@@ -16409,6 +16413,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 autoVoice.persona,
                 autoVoice.name,
                 serverDirectoriesOfAttachments(attachmentsDir).baseDir,
+                frameworkLevelRoots,
               ),
           );
           const githubToolGuard =
