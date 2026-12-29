@@ -42,8 +42,15 @@ import {
 } from "./pinnedRuntime.ts";
 import {
   BOOT_SERVICE_LAUNCHD_LABEL,
+  BOOT_SERVICE_NAME,
   BOOT_SERVICE_PLIST_FILE,
+  BOOT_SERVICE_TASK_FILE,
   BOOT_SERVICE_UNIT_FILE,
+  LEGACY_BOOT_SERVICE_LAUNCHD_LABEL,
+  LEGACY_BOOT_SERVICE_NAME,
+  LEGACY_BOOT_SERVICE_PLIST_FILE,
+  LEGACY_BOOT_SERVICE_TASK_FILE,
+  LEGACY_BOOT_SERVICE_UNIT_FILE,
   SERVICE_EXIT_CODE_PORT_TAKEN,
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_RESTART_PENDING_FILE,
@@ -56,6 +63,7 @@ import {
   serviceTaskIsDisabled,
   serviceUnitBaseDirOf as bootServiceBaseDirOf,
   serviceUnitEnvironmentValueOf,
+  serviceUnitProgramOf,
   parseServiceState,
   serviceStateActiveVersion,
   serviceStateHasPendingUpdate,
@@ -63,21 +71,24 @@ import {
   type ServiceState,
 } from "./serviceProtocol.ts";
 import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
+import {
+  homeDirectoriesOf,
+  LEGACY_HOME_JOURNAL_FILE,
+  LEGACY_HOME_MIGRATED_FILE,
+} from "../legacyHome.ts";
 
 export {
   BOOT_SERVICE_LAUNCHD_LABEL,
   BOOT_SERVICE_PLIST_FILE,
   BOOT_SERVICE_UNIT_FILE,
+  LEGACY_BOOT_SERVICE_UNIT_FILE,
   serviceUnitBaseDirOf as bootServiceBaseDirOf,
   serviceUnitProgramOf as bootServiceProgramOf,
 } from "./serviceProtocol.ts";
 
-const BOOT_SERVICE_NAME = "t3code";
 export const BOOT_SERVICE_LOG_FILE = "boot-service.log";
 /** `schtasks /Query /HRESULT` exits with this when the task is not registered. */
 const WINDOWS_TASK_NOT_FOUND = 0x80070002;
-/** Task Scheduler keeps its own copy; this one lets status and repair read the task back. */
-const BOOT_SERVICE_TASK_FILE = `${BOOT_SERVICE_NAME}-task.xml`;
 
 /** systemd expands `%` specifiers, including in unquoted append-log paths. */
 function escapeSystemdSpecifiers(value: string): string {
@@ -324,7 +335,7 @@ const defaultSystemdUnitDir = (path: Path.Path, homeDir: string, xdgConfigHome: 
   );
 
 const scheduledTaskPath = (path: Path.Path, localAppData: string) =>
-  path.join(localAppData, "t3code", BOOT_SERVICE_TASK_FILE);
+  path.join(localAppData, BOOT_SERVICE_NAME, BOOT_SERVICE_TASK_FILE);
 
 const launchdPlistPath = (path: Path.Path, homeDir: string) =>
   path.join(homeDir, "Library", "LaunchAgents", BOOT_SERVICE_PLIST_FILE);
@@ -704,7 +715,7 @@ export function formatBootServiceProblem(
     case "service-disabled":
       return `The service is not enabled to start automatically. Run \`${commands.install}\` to repair it.`;
     case "service-stopped":
-      return `The service is not running. Check the service log (on Linux, also \`systemctl --user status t3code.service\`), then run \`${commands.install}\`.`;
+      return `The service is not running. Check the service log (on Linux, also \`systemctl --user status ${BOOT_SERVICE_UNIT_FILE}\`), then run \`${commands.install}\`.`;
     case "restart-pending":
       return `A newer version is installed but the service is still running the previous one. Run \`${commands.restart}\` to switch.`;
   }
@@ -860,9 +871,14 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   // Root under sudo must not reach or start a separate root service.
   const rootUnderSudo =
     uid === 0 && (yield* Config.String("SUDO_USER").pipe(Config.withDefault(""))) !== "";
-  const runningInsideService = [BOOT_SERVICE_UNIT_FILE, BOOT_SERVICE_TASK_FILE].includes(
-    yield* Config.String(SERVICE_UNIT_ENV).pipe(Config.withDefault("")),
-  );
+  const startingUnit = yield* Config.String(SERVICE_UNIT_ENV).pipe(Config.withDefault(""));
+  const runningInsideLegacyService = [
+    LEGACY_BOOT_SERVICE_UNIT_FILE,
+    LEGACY_BOOT_SERVICE_TASK_FILE,
+  ].includes(startingUnit);
+  const runningInsideService =
+    runningInsideLegacyService ||
+    [BOOT_SERVICE_UNIT_FILE, BOOT_SERVICE_TASK_FILE].includes(startingUnit);
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const processRunner = yield* ProcessRunner.ProcessRunner;
@@ -1136,6 +1152,107 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       installBinDir || serviceUnitEnvironmentValueOf(unit, "T3CODE_INSTALL_BIN_DIR");
     return effectiveInstallBinDir ? { ...plan, installBinDir: effectiveInstallBinDir } : plan;
   };
+  // An older Ahrena installed its service under T3 Code's names. Only one that serves this home,
+  // or the ~/.t3 a migration is moving here, is Ahrena's; T3 Code's own service is never touched.
+  const legacyService = (manager: BootServiceManager) => {
+    const legacyTask = [
+      "/TN",
+      serviceTaskName(
+        windowsSession.userId.split("\\")[0] ?? "",
+        windowsSession.userId.split("\\")[1] ?? "",
+        LEGACY_BOOT_SERVICE_NAME,
+      ),
+    ];
+    const schtasks = schtasksPath(windowsSession.systemRoot);
+    return manager.kind === "systemd"
+      ? {
+          unitPath: path.join(path.dirname(manager.unitPath), LEGACY_BOOT_SERVICE_UNIT_FILE),
+          retire: [
+            {
+              step: "stopping the service installed under its old name",
+              optional: true,
+              command: "systemctl",
+              args: ["--user", "disable", "--now", LEGACY_BOOT_SERVICE_UNIT_FILE],
+              timeout: STOP_STEP_TIMEOUT,
+            },
+          ],
+          finalize: manager.finalize,
+        }
+      : manager.kind === "launchd"
+        ? {
+            unitPath: path.join(path.dirname(manager.unitPath), LEGACY_BOOT_SERVICE_PLIST_FILE),
+            retire: [
+              {
+                step: "stopping the launch agent installed under its old name",
+                optional: true,
+                command: "launchctl",
+                args: ["bootout", "--wait", `gui/${uid}/${LEGACY_BOOT_SERVICE_LAUNCHD_LABEL}`],
+                timeout: STOP_STEP_TIMEOUT,
+              },
+            ],
+            finalize: [],
+          }
+        : {
+            unitPath: path.join(
+              windowsSession.localAppData,
+              LEGACY_BOOT_SERVICE_NAME,
+              LEGACY_BOOT_SERVICE_TASK_FILE,
+            ),
+            // Ending the task this install runs in would end the install; the old launcher then
+            // keeps serving until its task is gone at the next logon.
+            retire: [
+              ...(runningInsideLegacyService
+                ? []
+                : [
+                    {
+                      step: "ending the scheduled task installed under its old name",
+                      optional: true,
+                      command: schtasks,
+                      args: ["/End", ...legacyTask],
+                    },
+                  ]),
+              {
+                step: "removing the scheduled task installed under its old name",
+                optional: true,
+                command: schtasks,
+                args: ["/Delete", ...legacyTask, "/F"],
+              },
+            ],
+            finalize: [],
+          };
+  };
+  const legacyServiceIsAhrenas = Effect.fn("cloud.boot_service.legacy_service_is_ahrenas")(
+    function* (unit: string) {
+      const legacyBaseDir = bootServiceBaseDirOf(unit);
+      if (legacyBaseDir !== undefined && (yield* isThisHome(legacyBaseDir))) return true;
+      const program = serviceUnitProgramOf(unit);
+      if (
+        program !== undefined &&
+        isInside(yield* canonicalPath(input.baseDir), yield* canonicalPath(program))
+      ) {
+        return true;
+      }
+      if (legacyBaseDir === undefined || homeDir === "") return false;
+      const { home, legacy } = homeDirectoriesOf(homeDir);
+      if (path.resolve(legacyBaseDir) !== legacy || !(yield* isThisHome(home))) return false;
+      const exists = (file: string) =>
+        fs.exists(path.join(home, file)).pipe(Effect.orElseSucceed(() => false));
+      return (
+        !(yield* exists(LEGACY_HOME_MIGRATED_FILE)) && (yield* exists(LEGACY_HOME_JOURNAL_FILE))
+      );
+    },
+  );
+  /** The old-name unit to retire for this home, if one is installed. */
+  const adoptableLegacyService = Effect.fn("cloud.boot_service.adoptable_legacy_service")(
+    function* (manager: BootServiceManager) {
+      const legacy = legacyService(manager);
+      const unit = yield* fs
+        .readFile(legacy.unitPath)
+        .pipe(Effect.map(decodeServiceUnit), Effect.option);
+      if (Option.isNone(unit) || !(yield* legacyServiceIsAhrenas(unit.value))) return undefined;
+      return legacy;
+    },
+  );
   // `__service-launcher` loads only Node built-ins, so the executable alone is the launcher.
   const publishLauncher = Effect.tryPromise({
     try: () =>
@@ -1435,9 +1552,15 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     const installed = yield* fs
       .exists(unitPath)
       .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
+    const legacy = yield* adoptableLegacyService(manager);
     // Stop outside the selection lock: the launcher may be waiting to acquire it.
     const start = options?.start !== false;
-    if (installed && start && runningInsideService && manager.kind === "systemd") {
+    if (
+      (installed || (legacy !== undefined && runningInsideLegacyService)) &&
+      start &&
+      runningInsideService &&
+      manager.kind === "systemd"
+    ) {
       // Stopping the unit from inside it kills this process before the start.
       // A transient unit runs the same install from outside, stop first, so it
       // still serialises with a remote update the launcher may be starting.
@@ -1457,10 +1580,15 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         input.baseDir.replaceAll("$", () => "$$"),
         ...(options?.allowDowngrade === true ? ["--allow-downgrade"] : []),
       ]);
-      const unit = yield* readUnit().pipe(
-        Effect.mapError((cause) => new BootServiceInstallError({ cause })),
-      );
+      const unit = yield* readUnit().pipe(Effect.orElseSucceed(() => ""));
       return { ...planForUnit(unit), handedOff: true };
+    }
+    if (legacy !== undefined) {
+      yield* runSteps(legacy.retire);
+      yield* fs
+        .remove(legacy.unitPath, { force: true })
+        .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
+      yield* runSteps(legacy.finalize);
     }
     // Task Scheduler restarts the task itself, so the files are written as for a deferred
     // restart while this launcher keeps running, then the restart is handed to the manager.

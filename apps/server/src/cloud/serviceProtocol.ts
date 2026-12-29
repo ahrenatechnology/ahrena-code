@@ -17,11 +17,23 @@ export const SERVICE_STATE_FILE = "service-state.json";
 /** Set by the unit or launch agent to its own file name, so the launcher can
     find the definition that started it. */
 export const SERVICE_UNIT_ENV = "T3_BOOT_SERVICE_UNIT";
-export const BOOT_SERVICE_UNIT_FILE = "t3code.service";
+export const BOOT_SERVICE_NAME = "ahrena-code";
+export const BOOT_SERVICE_UNIT_FILE = `${BOOT_SERVICE_NAME}.service`;
 // `.service` suffix keeps the label distinct from the desktop app's bundle id
-// (com.t3tools.t3code), so launchd and TCC records never collide.
-export const BOOT_SERVICE_LAUNCHD_LABEL = "com.t3tools.t3code.service";
+// (technology.ahrena.code), so launchd and TCC records never collide.
+export const BOOT_SERVICE_LAUNCHD_LABEL = "technology.ahrena.code.service";
 export const BOOT_SERVICE_PLIST_FILE = `${BOOT_SERVICE_LAUNCHD_LABEL}.plist`;
+/** Task Scheduler keeps its own copy; this one lets status and repair read the task back. */
+export const BOOT_SERVICE_TASK_FILE = `${BOOT_SERVICE_NAME}-task.xml`;
+/** The names T3 Code installs under, which Ahrena used before it ran beside T3 Code. */
+export const LEGACY_BOOT_SERVICE_NAME = "t3code";
+export const LEGACY_BOOT_SERVICE_UNIT_FILE = `${LEGACY_BOOT_SERVICE_NAME}.service`;
+export const LEGACY_BOOT_SERVICE_LAUNCHD_LABEL = "com.t3tools.t3code.service";
+export const LEGACY_BOOT_SERVICE_PLIST_FILE = `${LEGACY_BOOT_SERVICE_LAUNCHD_LABEL}.plist`;
+export const LEGACY_BOOT_SERVICE_TASK_FILE = `${LEGACY_BOOT_SERVICE_NAME}-task.xml`;
+/** Task Scheduler names are machine-wide, so each Windows account runs its own task. */
+export const serviceTaskName = (domain: string, userName: string, name = BOOT_SERVICE_NAME) =>
+  `${name}-${domain}-${userName}`;
 /** Written before explicit stop to distinguish shutdown from update handoff. */
 export const SERVICE_STOP_MARKER_FILE = ".service-stopping";
 /** Marks a repointed unit whose service still runs the old version; launcher startup clears it. */
