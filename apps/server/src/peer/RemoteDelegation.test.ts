@@ -2851,7 +2851,7 @@ const canonicalBox = (
     const a = yield* makeLaptop(database, offers, undefined, Effect.void, options.peerCapabilities);
     yield* linkTo(a.links, b, options.access ?? "full-access");
     yield* seedParent(a, modelSelection, options.parent);
-    return { thread, a };
+    return { thread, a, b };
   });
 
 const delegateRole = (
@@ -3786,4 +3786,73 @@ it.effect("#747/AC-1 with no default machine another agent's heavy task stays he
       expect(brief).toContain("dangerous-command lists) here.");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+const AUTONOMOUS_FALLBACK =
+  "The autonomous work environment did not answer, so this task runs on this machine.";
+
+/** A light delegation from a parent that is not Auto, with no target unless given. */
+const lightDelegate = (
+  a: Effect.Success<ReturnType<typeof makeLaptop>>,
+  input: Record<string, unknown> = {},
+) =>
+  a.call("delegate_task", {
+    title: "Research the API",
+    task: "Research the API.",
+    mode: "async",
+    clientRequestId: "autonomous-task",
+    ...input,
+  });
+
+it.effect.each(["research", undefined] as const)(
+  "#1058/AC-1 an untargeted %s task runs on the autonomous work environment",
+  (role) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { a } = yield* canonicalBox();
+        yield* a.settings.updateSettings({ autonomousWorkEnvironmentId: box.environmentId });
+
+        const placed = placedOf(yield* lightDelegate(a, role === undefined ? {} : { role }));
+
+        expect(placed.remoteChild?.environmentId).toBe(box.environmentId);
+        expect(placed.fallback).toBeUndefined();
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "#1058/AC-2 an autonomous work environment that does not answer leaves the task here, and says so",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a, b } = yield* canonicalBox();
+        yield* a.settings.updateSettings({ autonomousWorkEnvironmentId: box.environmentId });
+        yield* Ref.set(b.descriptor, descriptorOf("environment-elsewhere", "Elsewhere"));
+
+        const placed = placedOf(yield* lightDelegate(a));
+
+        expect(placed.childThreadId).not.toBeNull();
+        expect(placed.fallback).toBe(AUTONOMOUS_FALLBACK);
+        expect(yield* Ref.get(thread.launched)).toBeNull();
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "#1058/AC-3 a task that names this machine does not go to the autonomous work environment",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* canonicalBox();
+        yield* a.settings.updateSettings({ autonomousWorkEnvironmentId: box.environmentId });
+
+        const placed = placedOf(
+          yield* lightDelegate(a, { target: { environmentId: laptop.environmentId } }),
+        );
+
+        expect(placed.childThreadId).not.toBeNull();
+        expect(placed.fallback).toBeUndefined();
+        expect(yield* Ref.get(thread.launched)).toBeNull();
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

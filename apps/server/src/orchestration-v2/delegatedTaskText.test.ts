@@ -64,6 +64,14 @@ describe("taskPlacement", () => {
     ["a linked machine with no default", box, null, false, false, "chosen"],
     ["here with no default", here, null, true, false, "unconfigured"],
     ["here past a silent default", here, box, true, true, "unanswered"],
+    [
+      "here past a silent autonomous environment, no default",
+      here,
+      null,
+      true,
+      true,
+      "unconfigured",
+    ],
     ["here though a default exists", here, box, true, false, "elsewhere"],
   ] as const)(
     "#747/AC-3 %s",

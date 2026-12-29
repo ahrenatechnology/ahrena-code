@@ -1551,6 +1551,13 @@ export const ServerSettings = Schema.Struct({
   defaultExecutionEnvironmentId: Schema.NullOr(EnvironmentId).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  /**
+   * The linked environment that runs any task delegated without a target; null is this
+   * machine. A heavy task goes to `defaultExecutionEnvironmentId` first when that is set.
+   */
+  autonomousWorkEnvironmentId: Schema.NullOr(EnvironmentId).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   // Keep existing installations enabled; disabling only gates new actions, never stored work.
   frameworkAgentCatalogEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
@@ -2435,6 +2442,7 @@ const ModelSelectionPatch = Schema.Struct({
 export const ServerSettingsPatch = Schema.Struct({
   maxHeavyAgentRuns: Schema.optionalKey(MaxHeavyAgentRuns),
   defaultExecutionEnvironmentId: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
+  autonomousWorkEnvironmentId: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
   frameworkAgentCatalogEnabled: Schema.optionalKey(Schema.Boolean),
   frameworkAutoEnabled: Schema.optionalKey(Schema.Boolean),
   autoPersona: Schema.optionalKey(AutoPersona),

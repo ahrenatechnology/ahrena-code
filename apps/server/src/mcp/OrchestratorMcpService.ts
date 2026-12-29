@@ -17,6 +17,7 @@ import {
   type OrchestrationV2ForceStopThreadResult,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
+  type OrchestrationV2TaskRole,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
@@ -2192,43 +2193,49 @@ const make = Effect.gen(function* () {
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
 
   /**
-   * Where a heavy task with no target runs: the person's default execution
-   * machine, or here, with the line that says so, when it does not answer.
+   * Where a task with no target runs: a heavy one on the person's default execution
+   * machine, any other on the autonomous work environment, or here, with the line that
+   * says so, when the chosen one does not answer.
    */
-  const placeOnDefaultMachine = Effect.fn("OrchestratorMcpService.placeOnDefaultMachine")(
-    function* (scope: McpThreadInvocationScope, requested: string | undefined) {
-      const here = { environmentId: undefined, fallback: undefined };
-      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
-      const machine = PeerForwarding.remoteTarget(
+  const placeUntargeted = Effect.fn("OrchestratorMcpService.placeUntargeted")(function* (
+    scope: McpThreadInvocationScope,
+    role: OrchestrationV2TaskRole | undefined,
+    requested: string | undefined,
+  ) {
+    const here = { environmentId: undefined, fallback: undefined };
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const heavy = isHeavyTaskRole(role) && settings.defaultExecutionEnvironmentId !== null;
+    const machine = PeerForwarding.remoteTarget(
+      scope,
+      (heavy ? settings.defaultExecutionEnvironmentId : settings.autonomousWorkEnvironmentId) ??
+        undefined,
+    );
+    if (machine === undefined) return here;
+    const there = { environmentId: machine, fallback: undefined };
+    // A retry goes where the accepted delegation went, whatever answers now.
+    if (requested !== undefined) {
+      const commandId = stableCommandId({
         scope,
-        settings.defaultExecutionEnvironmentId ?? undefined,
-      );
-      if (machine === undefined) return here;
-      const there = { environmentId: machine, fallback: undefined };
-      // A retry goes where the accepted delegation went, whatever answers now.
-      if (requested !== undefined) {
-        const commandId = stableCommandId({
-          scope,
-          requestKey: requested,
-          operation: "delegate-task",
-        });
-        if (yield* threadManagement.hasReceipt(commandId)) return here;
-        if (
-          yield* threadManagement.hasReceipt(
-            RemoteDelegation.remoteDelegateCommandId(scope, requested),
-          )
-        ) {
-          return there;
-        }
+        requestKey: requested,
+        operation: "delegate-task",
+      });
+      if (yield* threadManagement.hasReceipt(commandId)) return here;
+      if (
+        yield* threadManagement.hasReceipt(
+          RemoteDelegation.remoteDelegateCommandId(scope, requested),
+        )
+      ) {
+        return there;
       }
-      if (yield* remoteDelegation.answers(scope, machine)) return there;
-      return {
-        environmentId: undefined,
-        fallback:
-          "The default execution machine did not answer, so this task runs on this machine.",
-      };
-    },
-  );
+    }
+    if (yield* remoteDelegation.answers(scope, machine)) return there;
+    return {
+      environmentId: undefined,
+      fallback: heavy
+        ? "The default execution machine did not answer, so this task runs on this machine."
+        : "The autonomous work environment did not answer, so this task runs on this machine.",
+    };
+  });
 
   const taskNotFound = Effect.fn("OrchestratorMcpService.taskNotFound")(function* (
     scope: McpThreadInvocationScope,
@@ -3510,8 +3517,8 @@ const make = Effect.gen(function* () {
         return yield* failure("invalid_request", "Ahrena Auto requires a handoff.");
       }
       const placement =
-        input.target === undefined && isHeavyTaskRole(input.role)
-          ? yield* placeOnDefaultMachine(scope, input.clientRequestId)
+        input.target === undefined
+          ? yield* placeUntargeted(scope, input.role, input.clientRequestId)
           : {
               environmentId: PeerForwarding.remoteTarget(callerScope, input.target?.environmentId),
               fallback: undefined,
