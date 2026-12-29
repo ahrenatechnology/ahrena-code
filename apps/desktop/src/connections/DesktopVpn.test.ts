@@ -5,8 +5,10 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import * as DesktopVpn from "./DesktopVpn.ts";
 import * as VpnPorts from "./VpnPorts.ts";
+import { storedProfile } from "./test/vpnFakes.ts";
 import {
   VALID_PROFILE,
   idleReport,
@@ -420,6 +422,103 @@ describe("DesktopVpn profiles", () => {
         const state = yield* vpn.getState;
         assert.equal(state.environments[0]?.label, "Test environment");
         assert.equal(state.bindings[0]?.profileName, "atlas");
+      }),
+    ),
+  );
+});
+
+describe("DesktopVpn automatic reconnect", () => {
+  const stored = {
+    profiles: [
+      storedProfile({
+        hostsConfirmedAt: "2026-01-02T00:00:00.000Z",
+        credentials: "stored",
+        secrets: { username: Redacted.make(USER), password: Redacted.make(PASSWORD) },
+      }),
+    ],
+  };
+  const startsSent = (h: VpnHarness) =>
+    h.requests.filter((request) => request.type === "start").length;
+
+  // Connected, then the link fails: the profile now waits for its first automatic attempt.
+  const drop = (h: VpnHarness, vpn: DesktopVpn.DesktopVpn["Service"]) =>
+    Effect.gen(function* () {
+      yield* vpn.control({ action: "connect", profileId: "atlas" });
+      h.control.report = { ...idleReport, state: "connected" };
+      yield* vpn.refresh;
+      h.control.report = { ...idleReport, state: "failed", failure: "engine_exited" };
+      return yield* vpn.refresh;
+    });
+
+  it.effect("#957/AC-1 shows a dropped profile as reconnecting and starts it again", () =>
+    scenario({ storedDocument: stored }, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        const state = yield* drop(h, vpn);
+        assert.equal(profileOf(state)?.connection.phase, "reconnecting");
+        yield* TestClock.adjust("5 seconds");
+        assert.equal(startsSent(h), 2);
+        assert.equal(profileOf(yield* vpn.getState)?.connection.phase, "reconnecting");
+      }),
+    ),
+  );
+
+  it.effect("#957/AC-2 keeps a profile disconnected once the person disconnects it", () =>
+    scenario({ storedDocument: stored }, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* drop(h, vpn);
+        const state = yield* vpn.control({ action: "disconnect", profileId: "atlas" });
+        assert.equal(profileOf(state)?.connection.phase, "disconnected");
+        yield* TestClock.adjust("10 minutes");
+        assert.equal(startsSent(h), 1);
+      }),
+    ),
+  );
+
+  it.effect("#957/AC-3 cancels a pending reconnect when stored credentials are turned off", () =>
+    scenario({ storedDocument: stored }, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* drop(h, vpn);
+        const state = yield* vpn.control({
+          action: "set-credential-mode",
+          profileId: "atlas",
+          mode: "ask",
+        });
+        assert.deepStrictEqual(profileOf(state)?.connection, {
+          phase: "error",
+          reason: "engine_exited",
+          dropped: true,
+        });
+        yield* TestClock.adjust("10 minutes");
+        assert.equal(startsSent(h), 1);
+      }),
+    ),
+  );
+
+  it.effect("#957/AC-3 cancels a pending reconnect when the stored credentials are forgotten", () =>
+    scenario({ storedDocument: stored }, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* drop(h, vpn);
+        const state = yield* vpn.control({ action: "forget-credentials", profileId: "atlas" });
+        assert.equal(profileOf(state)?.connection.phase, "error");
+        yield* TestClock.adjust("10 minutes");
+        assert.equal(startsSent(h), 1);
+      }),
+    ),
+  );
+
+  it.effect("removes a profile that waits for a reconnect, and starts nothing for it", () =>
+    scenario({ storedDocument: stored }, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* drop(h, vpn);
+        const state = yield* vpn.control({ action: "remove", profileId: "atlas" });
+        assert.equal(state.profiles.length, 0);
+        yield* TestClock.adjust("10 minutes");
+        assert.equal(startsSent(h), 1);
       }),
     ),
   );

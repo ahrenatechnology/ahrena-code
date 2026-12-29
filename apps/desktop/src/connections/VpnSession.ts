@@ -14,7 +14,7 @@ import type * as Semaphore from "effect/Semaphore";
 import { connectionFromReport, reasonForHelperCode } from "./VpnConnectionState.ts";
 import type { VpnHelperClient } from "./VpnHelperClient.ts";
 import type { HelperRequest, HelperResponse, HelperStatusReport } from "./VpnHelperProtocol.ts";
-import type { VpnMemory, VpnSessionRecord } from "./VpnMemory.ts";
+import type { VpnMemory, VpnReconnect, VpnSessionRecord } from "./VpnMemory.ts";
 import type { VpnConfirmations } from "./VpnProfileDialogs.ts";
 import { inspectProfile } from "./VpnProfileImport.ts";
 import type { VpnProfiles } from "./VpnProfiles.ts";
@@ -29,6 +29,15 @@ import {
 
 const DISCONNECTED: DesktopVpnConnection = { phase: "disconnected" };
 const POLL_INTERVAL = "1 second";
+// The wait before each automatic reconnect of a dropped link; one attempt per entry.
+const RECONNECT_DELAYS = ["5 seconds", "15 seconds", "45 seconds"] as const;
+// A second attempt with the same profile and credentials cannot resolve these, and sending a
+// rejected password again counts against the account.
+const UNRETRYABLE_REASONS: ReadonlySet<DesktopVpnReason> = new Set([
+  "auth_failed",
+  "unauthorized",
+  "invalid_profile",
+]);
 const LIVE_STATES: ReadonlySet<HelperStatusReport["state"]> = new Set([
   "starting",
   "connecting",
@@ -49,6 +58,16 @@ const SIGN_IN_REASONS: Record<VpnFederatedSignInFailure, DesktopVpnReason> = {
   refused: "sign_in_refused",
 };
 
+// A drop is reconnected without the person only when none is needed: no browser sign-in, no first-
+// connection question, and an account prompt, if there is one, answered from storage.
+const reconnectsAlone = (profile: VpnStoredProfile | undefined): profile is VpnStoredProfile =>
+  profile !== undefined &&
+  !profile.federated &&
+  profile.hostsConfirmedAt !== null &&
+  (!profile.needsCredentials || (profile.credentials === "stored" && profile.secrets !== null));
+
+type ErrorConnection = Extract<DesktopVpnConnection, { phase: "error" }>;
+
 type AnswerAction = Extract<DesktopVpnAction, { readonly action: "answer" }>;
 
 export interface VpnSessionInput {
@@ -68,6 +87,8 @@ export interface VpnSessionInput {
 export interface VpnSession {
   readonly connect: (id: string) => Effect.Effect<void>;
   readonly disconnect: (id: string) => Effect.Effect<void>;
+  /** Drops a pending automatic reconnect of the profile, leaving it in its dropped error. */
+  readonly cancelReconnect: (id: string) => Effect.Effect<void>;
   readonly answer: (action: AnswerAction) => Effect.Effect<void>;
   readonly refresh: Effect.Effect<void>;
   readonly connectionOf: (id: string) => DesktopVpnConnection;
@@ -118,6 +139,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       case "connected":
         session.wasUp = true;
         session.droppedAt = null;
+        if (memory.reconnect?.profileId === session.profileId) memory.reconnect = null;
         return connection;
       case "disconnecting":
         session.wasUp = false;
@@ -145,24 +167,81 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     setConnection(session.profileId, follow(session, { phase: "connecting" }, yield* nowIso));
   });
 
+  const giveUp = Effect.fn("VpnSession.giveUp")(function* (reconnect: VpnReconnect) {
+    if (memory.reconnect?.profileId === reconnect.profileId) memory.reconnect = null;
+    yield* Effect.logInfo("Gave up reconnecting a dropped VPN profile.", {
+      profileId: reconnect.profileId,
+      attempt: reconnect.attempt,
+      reason: reconnect.reason,
+    });
+  });
+
+  // A link that dropped, or an automatic attempt that failed: the next attempt is scheduled after its
+  // delay, or, with none left or a profile that needs a person, the profile stays in its dropped error.
+  const afterDrop = Effect.fn("VpnSession.afterDrop")(function* (
+    id: string,
+    reason: ErrorConnection["reason"],
+    since: string,
+  ) {
+    const previous = memory.reconnect?.profileId === id ? memory.reconnect : null;
+    const dropped: ErrorConnection = { phase: "error", reason, dropped: true };
+    if (UNRETRYABLE_REASONS.has(reason)) {
+      if (previous !== null) yield* giveUp({ ...previous, reason });
+      return setConnection(id, dropped);
+    }
+    if (previous === null && !reconnectsAlone(yield* profiles.find(id)))
+      return setConnection(id, dropped);
+    const attempt = (previous?.attempt ?? 0) + 1;
+    const delay = RECONNECT_DELAYS[attempt - 1];
+    if (delay === undefined) {
+      if (previous !== null) yield* giveUp({ ...previous, reason });
+      return setConnection(id, dropped);
+    }
+    const reconnect: VpnReconnect = { profileId: id, attempt, since, reason, wait: null };
+    memory.reconnect = reconnect;
+    setConnection(id, { phase: "reconnecting", since });
+    reconnect.wait = yield* Effect.forkIn(
+      Effect.sleep(delay).pipe(
+        Effect.andThen(mutex.withPermits(1)(attemptReconnect(reconnect))),
+        Effect.andThen(emit),
+      ),
+      scope,
+    );
+  });
+
+  // A session that was up and ends in error dropped: it is reconnected when it can be, unless `retry`
+  // is off. A re-attached session is never started again by this app on its own.
   const endSession = Effect.fn("VpnSession.end")(function* (
     id: string,
     connection: DesktopVpnConnection,
+    retry = true,
   ) {
-    const browser = memory.session?.browser ?? null;
-    const wasUp = memory.session?.wasUp ?? false;
+    const session = memory.session;
+    const browser = session?.browser ?? null;
     memory.session = null;
     if (memory.engineMayRun !== id) yield* profiles.markActive(null);
-    setConnection(
-      id,
-      connection.phase === "error" && wasUp ? { ...connection, dropped: true } : connection,
-    );
+    if (connection.phase !== "error" || session === null || !session.wasUp) {
+      setConnection(id, connection);
+    } else if (retry && !session.reattached) {
+      yield* afterDrop(id, connection.reason, session.droppedAt ?? (yield* nowIso));
+    } else {
+      setConnection(id, { ...connection, dropped: true });
+    }
     if (browser !== null) yield* Fiber.interrupt(browser);
   });
-  const failWith = (
-    id: string,
-    reason: Extract<DesktopVpnConnection, { phase: "error" }>["reason"],
-  ) => endSession(id, { phase: "error", reason });
+  const failWith = (id: string, reason: ErrorConnection["reason"]) =>
+    endSession(id, { phase: "error", reason });
+
+  // An automatic attempt reached something only a person can do: the engine is stopped and the
+  // profile stays in the error of the drop, with no further attempt.
+  const stopAttempt = Effect.fn("VpnSession.stopAttempt")(function* (
+    session: VpnSessionRecord,
+    reconnect: VpnReconnect,
+  ) {
+    yield* giveUp(reconnect);
+    yield* stopEngine(session.profileId);
+    yield* endSession(session.profileId, { phase: "error", reason: reconnect.reason }, false);
+  });
 
   const onHelperError = Effect.fn("VpnSession.onHelperError")(function* (
     id: string,
@@ -315,6 +394,14 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       return yield* refuseSignIn(session);
     setConnection(id, connection);
     if (connection.phase === "awaiting-input") yield* answerStored(session, connection.prompt);
+    const reconnect = memory.reconnect?.profileId === id ? memory.reconnect : null;
+    if (
+      reconnect !== null &&
+      memory.session === session &&
+      (connection.phase === "awaiting-browser" ||
+        (connection.phase === "awaiting-input" && !session.promptAnswered))
+    )
+      return yield* stopAttempt(session, reconnect);
     if (connection.phase === "awaiting-browser")
       yield* startBrowser(session, report.prompt?.challenge ?? null);
   });
@@ -420,6 +507,17 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       return;
     }
     if (profile.hostsConfirmedAt === null && !(yield* confirmFirstConnect(profile))) return;
+    // The person's own Connect takes over a pending automatic one.
+    yield* cancelReconnect(id);
+    if ((yield* startEngine(profile, null)) === "busy") memory.problem = "busy";
+  });
+
+  // `droppedAt` is set on an automatic reconnect: the new session reads as the link that dropped then.
+  const startEngine = Effect.fn("VpnSession.startEngine")(function* (
+    profile: VpnStoredProfile,
+    droppedAt: string | null,
+  ) {
+    const id = profile.id;
     // An engine this app left running is stopped first; the helper stops it asynchronously, so the
     // start can still answer busy, and the next try finds it gone.
     if (memory.engineMayRun !== null) yield* stopEngine(memory.engineMayRun);
@@ -428,12 +526,13 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     const outcome = yield* send({ type: "start", profile: profile.profile });
     if (outcome._tag === "Failure") {
       yield* stopEngine(id);
-      return yield* failWith(id, "helper_unreachable");
+      yield* failWith(id, "helper_unreachable");
+      return "failed" as const;
     }
     if (outcome.success.type === "error") {
-      if (outcome.success.code === "busy") memory.problem = "busy";
-      else yield* onHelperError(id, outcome.success);
-      return;
+      if (outcome.success.code === "busy") return "busy" as const;
+      yield* onHelperError(id, outcome.success);
+      return "failed" as const;
     }
     yield* profiles.markActive(id);
     memory.session = {
@@ -443,14 +542,56 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       promptAnswered: false,
       signedIn: false,
       browser: null,
-      wasUp: false,
-      droppedAt: null,
+      wasUp: droppedAt !== null,
+      droppedAt,
     };
-    setConnection(id, { phase: "connecting" });
+    setConnection(
+      id,
+      droppedAt === null ? { phase: "connecting" } : { phase: "reconnecting", since: droppedAt },
+    );
     yield* startPolling;
+    return "started" as const;
+  });
+
+  // Typed by hand: an attempt that fails schedules the next one through `afterDrop`, which forks this.
+  const attemptReconnect: (reconnect: VpnReconnect) => Effect.Effect<void> = Effect.fn(
+    "VpnSession.attemptReconnect",
+  )(function* (reconnect: VpnReconnect) {
+    if (memory.reconnect !== reconnect) return;
+    reconnect.wait = null;
+    const id = reconnect.profileId;
+    const profile = yield* profiles.find(id);
+    if (!reconnectsAlone(profile) || memory.session !== null) {
+      yield* giveUp(reconnect);
+      if (profile !== undefined)
+        setConnection(id, { phase: "error", reason: reconnect.reason, dropped: true });
+      return;
+    }
+    yield* Effect.logInfo("Reconnecting a dropped VPN profile.", {
+      profileId: id,
+      attempt: reconnect.attempt,
+      reason: reconnect.reason,
+    });
+    const outcome = yield* startEngine(profile, reconnect.since);
+    if (outcome === "started") return;
+    const ended = connectionOf(id);
+    const reason =
+      outcome === "busy" ? "busy" : ended.phase === "error" ? ended.reason : reconnect.reason;
+    yield* afterDrop(id, reason, reconnect.since);
+  });
+
+  const cancelReconnect = Effect.fn("VpnSession.cancelReconnect")(function* (id: string) {
+    const reconnect = memory.reconnect;
+    if (reconnect?.profileId !== id) return;
+    memory.reconnect = null;
+    if (reconnect.wait !== null) yield* Fiber.interrupt(reconnect.wait);
+    if (memory.session?.profileId !== id)
+      setConnection(id, { phase: "error", reason: reconnect.reason, dropped: true });
   });
 
   const disconnect = Effect.fn("VpnSession.disconnect")(function* (id: string) {
+    // A Disconnect is never undone: a pending reconnect goes, and its dropped error is cleared below.
+    yield* cancelReconnect(id);
     const session = memory.session;
     if (session === null || session.profileId !== id) {
       if (memory.engineMayRun === id || memory.strayEngine) {
@@ -511,5 +652,5 @@ export function makeSession(input: VpnSessionInput): VpnSession {
 
   const refresh = mutex.withPermits(1)(tick);
 
-  return { connect, disconnect, answer, refresh, connectionOf };
+  return { connect, disconnect, cancelReconnect, answer, refresh, connectionOf };
 }

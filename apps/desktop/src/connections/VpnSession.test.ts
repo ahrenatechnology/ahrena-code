@@ -1044,3 +1044,263 @@ describe("VpnSession after the app restarts", () => {
     }),
   );
 });
+
+describe("VpnSession automatic reconnect", () => {
+  const up = { ...idleReport, state: "connected" } as const;
+  const failed = { ...idleReport, state: "failed", failure: "engine_exited" } as const;
+  const startsSent = (fixture: SessionFixture) =>
+    fixture.requests.filter((request) => request.type === "start").length;
+  const stored = { profiles: [STORED] };
+
+  // A link that was up and ends in error: the drop every case here starts from.
+  const dropAfterUp = (fixture: SessionFixture) =>
+    Effect.gen(function* () {
+      yield* waitingFor(fixture, up);
+      fixture.helper.report = failed;
+      yield* fixture.session.refresh;
+      return fixture.session.connectionOf("atlas");
+    });
+
+  it.effect("#957/AC-1 starts the same profile again after a drop, reading reconnecting", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: stored });
+      const dropped = yield* dropAfterUp(fixture);
+      assert.equal(dropped.phase, "reconnecting");
+      assert.equal(startsSent(fixture), 1);
+      yield* TestClock.adjust("5 seconds");
+      assert.equal(startsSent(fixture), 2);
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), dropped);
+      fixture.helper.report = asking("auth", null);
+      yield* fixture.session.refresh;
+      assert.equal(answersSent(fixture).length, 1);
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), dropped);
+      fixture.helper.report = up;
+      yield* fixture.session.refresh;
+      assert.equal(phaseOf(fixture), "connected");
+    }),
+  );
+
+  it.effect("#957/AC-1 reconnects a profile that needs no credentials", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: {
+          profiles: [storedProfile({ hostsConfirmedAt: CONFIRMED, needsCredentials: false })],
+        },
+      });
+      yield* dropAfterUp(fixture);
+      yield* TestClock.adjust("5 seconds");
+      assert.equal(startsSent(fixture), 2);
+      assert.equal(phaseOf(fixture), "reconnecting");
+    }),
+  );
+
+  it.effect(
+    "#957/AC-2 leaves the profile disconnected when Disconnect cancels a pending reconnect",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeSessionFixture({ storedDocument: stored });
+        yield* dropAfterUp(fixture);
+        assert.equal(phaseOf(fixture), "reconnecting");
+        yield* fixture.session.disconnect("atlas");
+        assert.equal(phaseOf(fixture), "disconnected");
+        assert.isNull(fixture.memory.problem);
+        yield* TestClock.adjust("10 minutes");
+        assert.equal(startsSent(fixture), 1);
+        assert.equal(phaseOf(fixture), "disconnected");
+      }),
+  );
+
+  it.effect("#957/AC-2 never reconnects on its own after a Disconnect during an attempt", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: stored });
+      yield* dropAfterUp(fixture);
+      yield* TestClock.adjust("5 seconds");
+      assert.equal(startsSent(fixture), 2);
+      yield* fixture.session.disconnect("atlas");
+      fixture.helper.report = failed;
+      yield* fixture.session.refresh;
+      fixture.helper.report = idleReport;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(startsSent(fixture), 2);
+      assert.notEqual(phaseOf(fixture), "reconnecting");
+    }),
+  );
+
+  it.effect("#957/AC-3 leaves a federated profile in its dropped error and opens no browser", () =>
+    Effect.gen(function* () {
+      const signIn = makeSignIn();
+      const fixture = yield* makeSessionFixture({
+        storedDocument: {
+          profiles: [
+            storedProfile({
+              hostsConfirmedAt: CONFIRMED,
+              federated: true,
+              needsCredentials: false,
+            }),
+          ],
+        },
+        federated: signIn.service,
+      });
+      yield* dropAfterUp(fixture);
+      yield* TestClock.adjust("10 minutes");
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "engine_exited",
+        dropped: true,
+      });
+      assert.equal(startsSent(fixture), 1);
+      assert.equal(signIn.control.runs, 0);
+    }),
+  );
+
+  it.effect("#957/AC-3 leaves a profile with no stored credentials in its dropped error", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* dropAfterUp(fixture);
+      yield* TestClock.adjust("10 minutes");
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "engine_exited",
+        dropped: true,
+      });
+      assert.equal(startsSent(fixture), 1);
+    }),
+  );
+
+  it.effect("#957/AC-3 stops an attempt that meets a prompt storage cannot answer", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: stored });
+      yield* dropAfterUp(fixture);
+      yield* TestClock.adjust("5 seconds");
+      fixture.helper.report = asking("auth", "Enter the code");
+      yield* fixture.session.refresh;
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "engine_exited",
+        dropped: true,
+      });
+      assert.equal(answersSent(fixture).length, 0);
+      assert.equal(stopsSent(fixture).length, 1);
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(startsSent(fixture), 2);
+    }),
+  );
+
+  it.effect("#957/AC-3 makes no further attempt once the password is rejected", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: stored });
+      yield* dropAfterUp(fixture);
+      yield* TestClock.adjust("5 seconds");
+      assert.equal(startsSent(fixture), 2);
+      fixture.helper.report = { ...idleReport, state: "failed", failure: "auth_failed" };
+      yield* fixture.session.refresh;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(startsSent(fixture), 2);
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "auth_failed",
+        dropped: true,
+      });
+    }),
+  );
+
+  it.effect("#957/AC-4 tries three times with a growing delay, then stays in error", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: stored });
+      yield* dropAfterUp(fixture);
+      fixture.helper.errorOn = { start: "engine_unavailable" };
+      yield* TestClock.adjust("4 seconds");
+      assert.equal(startsSent(fixture), 1);
+      yield* TestClock.adjust("1 second");
+      assert.equal(startsSent(fixture), 2);
+      assert.equal(phaseOf(fixture), "reconnecting");
+      yield* TestClock.adjust("14 seconds");
+      assert.equal(startsSent(fixture), 2);
+      yield* TestClock.adjust("1 second");
+      assert.equal(startsSent(fixture), 3);
+      yield* TestClock.adjust("45 seconds");
+      assert.equal(startsSent(fixture), 4);
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(startsSent(fixture), 4);
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "engine_unavailable",
+        dropped: true,
+      });
+    }),
+  );
+
+  it.effect("#957/AC-4 hands the profile back to the person after the give-up", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: stored });
+      yield* dropAfterUp(fixture);
+      fixture.helper.errorOn = { start: "engine_unavailable" };
+      yield* TestClock.adjust("10 minutes");
+      fixture.helper.errorOn = {};
+      yield* waitingFor(fixture, asking("auth", "Enter the code"));
+      assert.equal(phaseOf(fixture), "awaiting-input");
+    }),
+  );
+
+  it.effect("#957/AC-2 lets the person's own Connect take over a pending reconnect", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: stored });
+      yield* dropAfterUp(fixture);
+      yield* fixture.session.connect("atlas");
+      assert.equal(phaseOf(fixture), "connecting");
+      assert.isNull(fixture.memory.reconnect);
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(startsSent(fixture), 2);
+      assert.equal(phaseOf(fixture), "connecting");
+    }),
+  );
+
+  it.effect("#957/AC-4 counts the attempts afresh once the link has been up again", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: stored });
+      yield* dropAfterUp(fixture);
+      yield* TestClock.adjust("5 seconds");
+      fixture.helper.report = up;
+      yield* fixture.session.refresh;
+      assert.equal(phaseOf(fixture), "connected");
+      fixture.helper.report = failed;
+      yield* fixture.session.refresh;
+      assert.equal(phaseOf(fixture), "reconnecting");
+      fixture.helper.errorOn = { start: "engine_unavailable" };
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(startsSent(fixture), 5);
+      assert.equal(phaseOf(fixture), "error");
+    }),
+  );
+
+  it.effect(
+    "#957/AC-5 logs each attempt and the give-up with the profile, attempt and reason only",
+    () => {
+      const logged: Array<{ readonly level: string; readonly message: unknown }> = [];
+      const logger = Logger.make(({ logLevel, message }) => {
+        logged.push({ level: logLevel, message });
+      });
+      return Effect.gen(function* () {
+        const fixture = yield* makeSessionFixture({ storedDocument: stored });
+        yield* dropAfterUp(fixture);
+        fixture.helper.errorOn = { start: "engine_unavailable" };
+        yield* TestClock.adjust("10 minutes");
+        const info = logged.filter((entry) => entry.level === "Info");
+        assert.equal(info.length, 4);
+        const fields = info.map((entry) =>
+          Array.isArray(entry.message) ? entry.message[1] : null,
+        );
+        assert.deepStrictEqual(fields, [
+          { profileId: "atlas", attempt: 1, reason: "engine_exited" },
+          { profileId: "atlas", attempt: 2, reason: "engine_unavailable" },
+          { profileId: "atlas", attempt: 3, reason: "engine_unavailable" },
+          { profileId: "atlas", attempt: 3, reason: "engine_unavailable" },
+        ]);
+        const everything = JSON.stringify(logged.map((entry) => entry.message));
+        assert.notInclude(everything, USER);
+        assert.notInclude(everything, PASSWORD);
+        assert.notInclude(everything, "vpn.example.com");
+      }).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+    },
+  );
+});

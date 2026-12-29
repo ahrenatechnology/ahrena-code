@@ -70,17 +70,24 @@ const dispatch = (parts: Dispatch, action: DesktopVpnAction): Effect.Effect<void
     case "remove":
       return memory.session?.profileId === action.profileId
         ? Effect.sync(() => (memory.problem = "busy"))
-        : profiles.remove(action.profileId);
+        : session
+            .cancelReconnect(action.profileId)
+            .pipe(Effect.andThen(profiles.remove(action.profileId)));
     case "connect":
       return session.connect(action.profileId);
     case "disconnect":
       return session.disconnect(action.profileId);
     case "answer":
       return session.answer(action);
+    // A pending reconnect was decided on the profile as it was: an edit cancels it.
     case "set-credential-mode":
-      return profiles.setMode(action.profileId, action.mode);
+      return session
+        .cancelReconnect(action.profileId)
+        .pipe(Effect.andThen(profiles.setMode(action.profileId, action.mode)));
     case "forget-credentials":
-      return profiles.forget(action.profileId);
+      return session
+        .cancelReconnect(action.profileId)
+        .pipe(Effect.andThen(profiles.forget(action.profileId)));
     case "check-helper":
       return registration.status.pipe(Effect.map((status) => void (memory.helper = status)));
     case "open-helper-settings":

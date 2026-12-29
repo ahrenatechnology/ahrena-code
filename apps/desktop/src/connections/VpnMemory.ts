@@ -3,6 +3,7 @@ import type {
   DesktopVpnHelperStatus,
   DesktopVpnImportRefusal,
   DesktopVpnProblem,
+  DesktopVpnReason,
 } from "@t3tools/contracts";
 import type * as Fiber from "effect/Fiber";
 import type { VpnStoredDocument } from "./VpnProfileStore.ts";
@@ -26,12 +27,26 @@ export interface VpnSessionRecord {
   droppedAt: string | null;
 }
 
+/** The automatic reconnect of a profile whose link dropped, from the drop until it is up again or given up. */
+export interface VpnReconnect {
+  readonly profileId: string;
+  /** The attempt waiting or running: 1 for the first. */
+  readonly attempt: number;
+  /** When the link dropped; the profile reads reconnecting since then. */
+  readonly since: string;
+  /** The reason code of the failure that led to this attempt. */
+  readonly reason: DesktopVpnReason;
+  /** The wait before the attempt, until the attempt starts. */
+  wait: Fiber.Fiber<void> | null;
+}
+
 /** What the module remembers between calls. Nothing here is a secret: those stay in the store. */
 export interface VpnMemory {
   document: VpnStoredDocument | null;
   storageFailed: boolean;
   readonly connections: Map<string, DesktopVpnConnection>;
   session: VpnSessionRecord | null;
+  reconnect: VpnReconnect | null;
   /**
    * The profile whose engine this app started, or whose `start` reply it lost so the engine may or may
    * not have started, and could not be told to stop, so it may still run.
@@ -51,6 +66,7 @@ export const makeMemory = (): VpnMemory => ({
   storageFailed: false,
   connections: new Map(),
   session: null,
+  reconnect: null,
   engineMayRun: null,
   strayEngine: false,
   helper: "unknown",
