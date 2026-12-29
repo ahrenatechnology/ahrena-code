@@ -1215,6 +1215,54 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
+    it.effect("#951/AC-2 pages check annotations over listed commits, filtered by level", () =>
+      Effect.gen(function* () {
+        const asked: Array<PullRequestService.PullRequestAnnotationsInput> = [];
+        const shas = Array.from({ length: 12 }, (_, index) => index.toString(16).repeat(40));
+        const harness = yield* makeHarness({
+          thread: branchThread,
+          pullRequests: {
+            annotations: (input) =>
+              Effect.sync(() => asked.push(input)).pipe(
+                Effect.as({
+                  commits: ("shas" in input ? input.shas : []).map((sha) => ({
+                    sha,
+                    truncated: false,
+                    annotations: (["failure", "notice"] as const).map((level) => ({
+                      path: "src/a.ts",
+                      startLine: 1,
+                      endLine: 1,
+                      level,
+                      message: level,
+                      title: null,
+                      checkName: "lint",
+                      appName: null,
+                    })),
+                  })),
+                  endCursor: null,
+                }),
+              ),
+          },
+        });
+
+        const first = yield* harness.call("pull_request_check_annotations", {
+          shas,
+          levels: ["failure"],
+          maxAnnotations: 11,
+        });
+        const second = yield* harness.call("pull_request_check_annotations", {
+          cursor: first.nextCursor!,
+        });
+
+        expect(asked.map((input) => ("shas" in input ? input.shas.length : 0))).toEqual([10, 2, 2]);
+        expect(first.annotations).toHaveLength(11);
+        expect(first.annotations.every((item) => item.level === "failure")).toBe(true);
+        expect(first.truncated).toBe(true);
+        expect(second.annotations.map((item) => item.commitSha)).toEqual([shas[11]]);
+        expect(second).toMatchObject({ truncated: false, nextCursor: null });
+      }),
+    );
+
     describe("pull_request_feedback_search", () => {
       const at = (day: number) => `2026-12-0${day}T10:00:00Z`;
       const feedbackPullRequest = (number: number, truncated = false) => ({

@@ -1521,6 +1521,130 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
+  const annotatedCommit = (oid: string, totalCount: number) => ({
+    oid,
+    checkSuites: {
+      nodes: [
+        {
+          app: { name: "GitHub Actions" },
+          checkRuns: {
+            nodes: [
+              {
+                name: "lint",
+                annotations: {
+                  totalCount,
+                  nodes: [
+                    {
+                      path: "src/a.ts",
+                      annotationLevel: "FAILURE",
+                      message: "Unexpected any",
+                      title: "no-explicit-any",
+                      location: { start: { line: 3 }, end: { line: 4 } },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    },
+  });
+
+  it.effect("#951/AC-2 reads check annotations of the PR heads updated in a range", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValue(
+        Effect.succeed(
+          output(
+            encodeJson({
+              data: {
+                search: {
+                  pageInfo: { hasNextPage: true, endCursor: "page-2" },
+                  nodes: [
+                    {
+                      __typename: "PullRequest",
+                      number: 7,
+                      commits: { nodes: [{ commit: annotatedCommit("a".repeat(40), 3) }] },
+                    },
+                  ],
+                },
+              },
+            }),
+          ),
+        ),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const page = yield* cli.readCheckAnnotations({
+        cwd: "/w",
+        host: "github.com",
+        repository: "acme/web",
+        updatedSince: "2026-12-01",
+        updatedUntil: "2026-12-07",
+        first: 10,
+      });
+
+      assert.strictEqual(
+        searchQueryOfCall(0),
+        "is:pr updated:2026-12-01..2026-12-07 sort:updated-desc repo:acme/web",
+      );
+      expect(page).toEqual({
+        endCursor: "page-2",
+        commits: [
+          {
+            sha: "a".repeat(40),
+            pullRequestNumber: 7,
+            truncated: true,
+            annotations: [
+              {
+                path: "src/a.ts",
+                startLine: 3,
+                endLine: 4,
+                level: "failure",
+                message: "Unexpected any",
+                title: "no-explicit-any",
+                checkName: "lint",
+                appName: "GitHub Actions",
+              },
+            ],
+          },
+        ],
+      });
+    }),
+  );
+
+  it.effect("#951/AC-2 reads check annotations of listed commits", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValue(
+        Effect.succeed(
+          output(
+            encodeJson({
+              data: {
+                repository: {
+                  object: { __typename: "Commit", ...annotatedCommit("b".repeat(40), 1) },
+                },
+              },
+            }),
+          ),
+        ),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const page = yield* cli.readCheckAnnotations({
+        cwd: "/w",
+        host: "github.com",
+        repository: "acme/web",
+        shas: ["b".repeat(40)],
+      });
+
+      expect(varsAt(0)).toMatchObject({ owner: "acme", name: "web", oid: "b".repeat(40) });
+      expect(page.endCursor).toBeNull();
+      expect(page.commits.map((commit) => [commit.sha, commit.truncated])).toEqual([
+        ["b".repeat(40), false],
+      ]);
+    }),
+  );
+
   it.effect("#950/AC-1 #950/AC-4 reads review feedback across pull requests in one search", () =>
     Effect.gen(function* () {
       const at = "2026-12-02T10:00:00Z";

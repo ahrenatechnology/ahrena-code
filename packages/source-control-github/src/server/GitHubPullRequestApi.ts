@@ -68,6 +68,8 @@ import * as GitHubPullRequestEvents from "./gitHubPullRequestEvents.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
 import { LenientPullRequestFeedbackSearch, toFeedbackPage } from "./gitHubPullRequestFeedback.ts";
+import { CheckAnnotationsGraphQLGroup } from "./checkAnnotations.graphql.ts";
+import { toCommitAnnotations, toHeadAnnotationsPage } from "./gitHubCheckAnnotations.ts";
 import {
   PullRequestBatchesGraphQLGroup,
   type NodesPullRequest,
@@ -163,6 +165,8 @@ import {
   type ProviderCheckLog,
   type ProviderArtifacts,
   type ProviderFeedbackPage,
+  type ProviderAnnotationsInput,
+  type ProviderAnnotationsPage,
   type ProviderArtifactsInput,
   type ProviderCheckReference,
   type ProviderCheckRerun,
@@ -674,6 +678,10 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly first: number;
       readonly after?: string | undefined;
     }) => Effect.Effect<ProviderFeedbackPage, GitHubPullRequestApiError>;
+
+    readonly readCheckAnnotations: (
+      input: ProviderAnnotationsInput,
+    ) => Effect.Effect<ProviderAnnotationsPage, GitHubPullRequestApiError>;
 
     readonly listMergeability: (input: {
       readonly cwd: string;
@@ -1278,6 +1286,7 @@ const PullRequestGraphQLGroup = GraphQLGroup.merge(
   PullRequestReadsGraphQLGroup,
   PullRequestReviewsGraphQLGroup,
   PullRequestMutationsGraphQLGroup,
+  CheckAnnotationsGraphQLGroup,
 ).middleware(GitHubGraphQlClient.GitHubGraphQlAuth);
 
 interface RestReadInput<A> {
@@ -2527,6 +2536,60 @@ export const make = Effect.gen(function* () {
         return toFeedbackPage(search);
       },
     ),
+
+    readCheckAnnotations: Effect.fn("GitHubPullRequestApi.readCheckAnnotations")(function* (input) {
+      const call = { ...input, operation: "readCheckAnnotations" };
+      if ("shas" in input) {
+        const [owner, name] = input.repository.split("/");
+        if (
+          owner === undefined ||
+          name === undefined ||
+          !SEARCH_REPOSITORY.test(input.repository)
+        ) {
+          return yield* new GitHubRepositorySelectorError({
+            cwd: input.cwd,
+            operation: call.operation,
+          });
+        }
+        const commits = yield* Effect.forEach(
+          input.shas,
+          (oid) =>
+            client.CommitCheckAnnotations({ owner, name, oid }).pipe(
+              graphql(call),
+              Effect.map(({ repository }) =>
+                repository?.object?.__typename === "Commit"
+                  ? [toCommitAnnotations(repository.object)]
+                  : [],
+              ),
+            ),
+          { concurrency: 4 },
+        );
+        return { commits: commits.flat(), endCursor: null };
+      }
+      const query = searchQuery({
+        repositories: [input.repository],
+        state: "all",
+        involvement: "all",
+        viewer: "",
+        filters: {
+          ...(input.updatedSince === undefined ? {} : { updatedSince: input.updatedSince }),
+          ...(input.updatedUntil === undefined ? {} : { updatedUntil: input.updatedUntil }),
+        },
+      });
+      if (query === null)
+        return yield* new GitHubRepositorySelectorError({
+          cwd: input.cwd,
+          operation: call.operation,
+        });
+      const { search } = yield* client
+        .PullRequestHeadAnnotationsSearch({
+          q: query,
+          first: input.first,
+          after: input.after ?? null,
+        })
+        .pipe(graphql(call));
+      return toHeadAnnotationsPage(search);
+    }),
 
     listMergeability: Effect.fn("GitHubPullRequestApi.listMergeability")((input) =>
       client.PullRequestMergeability({ ids: input.ids }, { partial: true }).pipe(

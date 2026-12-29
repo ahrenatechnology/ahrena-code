@@ -43,6 +43,7 @@ import type {
   SourceControlProviderKind,
 } from "@t3tools/contracts";
 import {
+  PullRequestCheckAnnotation as PullRequestCheckAnnotationSchema,
   PullRequestState as PullRequestStateSchema,
   SourceControlProviderKind as SourceControlProviderKindSchema,
 } from "@t3tools/contracts";
@@ -430,6 +431,34 @@ export const ProviderFeedbackPage = Schema.Struct({
 });
 export type ProviderFeedbackPage = typeof ProviderFeedbackPage.Type;
 
+export const ProviderCommitAnnotations = Schema.Struct({
+  sha: Schema.String,
+  /** Set when the commit was read as a pull request's head. */
+  pullRequestNumber: Schema.optional(Schema.Number),
+  annotations: Schema.Array(PullRequestCheckAnnotationSchema),
+  /** The host holds more suites, runs or annotations than one read returns. */
+  truncated: Schema.Boolean,
+});
+export type ProviderCommitAnnotations = typeof ProviderCommitAnnotations.Type;
+
+export const ProviderAnnotationsPage = Schema.Struct({
+  commits: Schema.Array(ProviderCommitAnnotations),
+  /** Pass as `after` for the next page of a range; null on the last, and for listed commits. */
+  endCursor: Schema.NullOr(Schema.String),
+});
+export type ProviderAnnotationsPage = typeof ProviderAnnotationsPage.Type;
+
+export type ProviderAnnotationsInput = ProviderRepositoryRef &
+  (
+    | { readonly shas: ReadonlyArray<string> }
+    | {
+        readonly updatedSince?: string | undefined;
+        readonly updatedUntil?: string | undefined;
+        readonly first: number;
+        readonly after?: string | undefined;
+      }
+  );
+
 export interface PullRequestProviderApi {
   readonly withVerifiedCredential?: <A, E, R>(
     /** `repository` lets a host pick the credential that can reach it. */
@@ -536,6 +565,14 @@ export interface PullRequestProviderApi {
       readonly after?: string | undefined;
     },
   ) => Effect.Effect<ProviderFeedbackPage, PullRequestProviderError>;
+
+  /**
+   * Check-run annotations of listed commits, or of the heads of change requests updated in a
+   * range, most recently updated first. Absent on a host that cannot read them.
+   */
+  readonly readCheckAnnotations?: (
+    input: ProviderAnnotationsInput,
+  ) => Effect.Effect<ProviderAnnotationsPage, PullRequestProviderError>;
 
   /** One call reads as one account, like `listChangeRequestsAcross`. */
   readonly listChangeRequestStats?: (input: {

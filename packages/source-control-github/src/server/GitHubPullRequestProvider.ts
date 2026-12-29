@@ -500,6 +500,9 @@ export const make = Effect.gen(function* () {
         .searchPullRequestFeedback(input)
         .pipe(Effect.mapError(fail("searchChangeRequestFeedback"))),
 
+    readCheckAnnotations: (input) =>
+      cli.readCheckAnnotations(input).pipe(Effect.mapError(fail("readCheckAnnotations"))),
+
     listChangeRequestsAcross: (input) =>
       cli
         .searchPullRequests({
