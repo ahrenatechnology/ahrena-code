@@ -20,6 +20,9 @@ const LEVELS = {
 const SUITES = 10;
 const RUNS = 20;
 
+/** A check author writes the message, up to 64 KB; a longer one is cut and marked. */
+const MESSAGE_CHARS = 4_000;
+
 const present = <A>(nodes: ReadonlyArray<A | null> | null | undefined): ReadonlyArray<A> =>
   (nodes ?? []).filter((node): node is A => node !== null);
 
@@ -40,7 +43,8 @@ export function toCommitAnnotations(
         startLine: node.location.start.line,
         endLine: node.location.end.line,
         level: node.annotationLevel === null ? "notice" : LEVELS[node.annotationLevel],
-        message: node.message,
+        message: node.message.slice(0, MESSAGE_CHARS),
+        ...(node.message.length > MESSAGE_CHARS ? { messageTruncated: true as const } : {}),
         title: node.title,
         checkName: run.name,
         appName: suite.app?.name ?? null,

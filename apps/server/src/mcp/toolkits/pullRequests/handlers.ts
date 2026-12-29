@@ -102,6 +102,10 @@ import {
   FeedbackKinds,
   FeedbackMaxItems,
   FeedbackMaxPullRequests,
+  AnnotationShas,
+  AnnotationLevels,
+  AnnotationCheckName,
+  MaxAnnotations,
 } from "./tools.ts";
 
 const ReadCursor = Schema.Union([
@@ -151,12 +155,12 @@ type FeedbackCursor = typeof FeedbackCursor.Type;
 const AnnotationsCursor = Schema.Struct({
   host: TrimmedNonEmptyString,
   repository: TrimmedNonEmptyString,
-  shas: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  shas: Schema.optional(AnnotationShas),
   updatedSince: Schema.optional(PullRequestUpdatedBound),
   updatedUntil: Schema.optional(PullRequestUpdatedBound),
-  levels: Schema.Array(PullRequestCheckAnnotationLevel),
-  check: Schema.optional(TrimmedNonEmptyString),
-  maxAnnotations: PositiveInt,
+  levels: AnnotationLevels,
+  check: Schema.optional(AnnotationCheckName),
+  maxAnnotations: MaxAnnotations,
   after: Schema.NullOr(TrimmedNonEmptyString),
   skip: NonNegativeInt,
 });
