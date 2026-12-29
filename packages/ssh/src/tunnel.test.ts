@@ -9,6 +9,7 @@ import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { DesktopSshEnvironmentBootstrapSchema } from "@t3tools/contracts";
 import { DATABASE_MIGRATION_PROGRESS_MESSAGE } from "@t3tools/shared/databaseMigrationLog";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
@@ -37,6 +38,7 @@ import { SshCommandError, SshPasswordPromptError, SshReadinessError } from "./er
 import * as SshTunnel from "./tunnel.ts";
 
 const isSshCommandError = Schema.is(SshCommandError);
+const isSshEnvironmentBootstrap = Schema.is(DesktopSshEnvironmentBootstrapSchema);
 
 const makeSuccessfulProcess = (stdout: string) => {
   const stdoutStream = Stream.make(new TextEncoder().encode(stdout));
@@ -261,6 +263,40 @@ describe("ssh tunnel scripts", () => {
       const result = yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE);
       assert.equal(result.remotePort, 3774);
     }).pipe(Effect.provide(layerProcess));
+  });
+
+  it.effect("#939/AC-5 carries a failed service update as its own state, not unreachable", () => {
+    const target = { alias: "devbox", hostname: "devbox", username: null, port: null } as const;
+    const spawner = ChildProcessSpawner.make(() =>
+      Effect.succeed(
+        makeSuccessfulProcess('{"remotePort":4888,"serverKind":"external","update":"failed"}\n'),
+      ),
+    );
+    return Effect.gen(function* () {
+      const result = yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE);
+      assert.deepEqual(result.remoteUpdate, {
+        status: "update-failed",
+        targetVersion: ARCHIVE.archiveVersion,
+      });
+      assert.isTrue(
+        isSshEnvironmentBootstrap({
+          target,
+          httpBaseUrl: "http://127.0.0.1:41773/",
+          wsBaseUrl: "ws://127.0.0.1:41773/",
+          pairingToken: null,
+          remoteServerKind: result.remoteServerKind,
+          remoteUpdate: result.remoteUpdate,
+        }),
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        ),
+      ),
+    );
   });
 
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
@@ -1860,6 +1896,83 @@ describe("SSH launch on a host with a legacy ~/.t3", () => {
       assert.isTrue(
         result.events.includes(`runtime-file ${result.home}/.t3/userdata/server-runtime.json`),
       );
+    }),
+  );
+});
+
+describe("SSH launch on a home a boot service owns", () => {
+  const served = (result: ReturnType<typeof runLauncher>) =>
+    result.events.filter((event) => event.startsWith("serve "));
+  const serviceCommands = (result: ReturnType<typeof runLauncher>) =>
+    result.events
+      .filter((event) => event.startsWith("service "))
+      .map((event) => event.replace(result.home, "~"));
+
+  it.effect("#939/AC-1 updates the service through its unit and starts no server beside it", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
+        archive: true,
+        bootService: { owner: "update" },
+        readyAt: 0,
+      });
+      assert.deepEqual(serviceCommands(result), ["service install --base-dir ~/.ahrena-code"]);
+      assert.deepEqual(served(result), []);
+      assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+    }),
+  );
+
+  it.effect(
+    "#939/AC-2 serves through the unit's own server after the update, the only one on its port",
+    () =>
+      Effect.gen(function* () {
+        // The unit's server is down: the launch would otherwise start its own beside the unit.
+        const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
+          archive: true,
+          bootService: { owner: "update" },
+        });
+        assert.deepEqual(serviceCommands(result), ["service install --base-dir ~/.ahrena-code"]);
+        assert.deepEqual(served(result), []);
+        assert.isFalse(result.events.some((event) => event.startsWith("start ")));
+        assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+      }),
+  );
+
+  it.effect("#939/AC-2 restarts a current service that is down instead of starting a server", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
+        archive: true,
+        bootService: { owner: "current" },
+      });
+      assert.deepEqual(serviceCommands(result), ["service restart --base-dir ~/.ahrena-code"]);
+      assert.deepEqual(served(result), []);
+      assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+    }),
+  );
+
+  it.effect("#939/AC-5 reports a failed update apart from an unreachable server", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
+        archive: true,
+        bootService: { owner: "update", installFails: true },
+        readyAt: 0,
+      });
+      assert.deepEqual(served(result), []);
+      assert.deepEqual(result.output, {
+        remotePort: 4888,
+        serverKind: "external",
+        update: "failed",
+      });
+    }),
+  );
+
+  it.effect("#939/AC-6 starts the server itself on a home no boot service owns", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
+        archive: true,
+      });
+      assert.deepEqual(serviceCommands(result), []);
+      assert.lengthOf(served(result), 1);
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
     }),
   );
 });

@@ -46,3 +46,14 @@ export const DESKTOP_UPDATE_RESTART_MARKER_FILE = "desktop-update-restart";
 
 export const DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE = "desktop-update-in-progress";
 export const DESKTOP_UPDATE_IN_PROGRESS_TTL_MS = 60_000;
+
+/**
+ * An SSH launch could not move the environment's boot service to the desktop's version. The
+ * environment still answers, on the version its service kept, so clients show this, not
+ * "unreachable".
+ */
+export const DesktopRemoteUpdateFailed = Schema.Struct({
+  status: Schema.Literal("update-failed"),
+  targetVersion: TrimmedNonEmptyString,
+});
+export type DesktopRemoteUpdateFailed = typeof DesktopRemoteUpdateFailed.Type;

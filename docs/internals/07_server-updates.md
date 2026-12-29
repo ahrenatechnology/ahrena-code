@@ -14,6 +14,12 @@ launcher protocol unless impossible, and validate protocol compatibility during 
 Installations use exact versions and stage/preflight before publishing an immutable runtime so
 restarts never depend on npm cache eviction or a moving tag.
 
+An SSH launch never starts a server on a home a boot service owns: a newer runner moves the
+service with `service install` (rewriting the unit and restarting it through the manager), and a
+service that is down only restarts. A launcher whose configured port another Ahrena Code server
+holds exits with a status its unit does not restart. Reload the unit only when it changed:
+systemd forgets its start rate limit on every daemon-reload.
+
 ## Commit boundary and database rollback
 
 1. Record the pending update durably (atomic rename + fsync) before stopping the old child.

@@ -27,6 +27,7 @@ import {
   parseServiceState,
   serviceTaskIsDisabled,
   SERVICE_ENV_FILE,
+  SERVICE_EXIT_CODE_PORT_TAKEN,
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_RESTART_PENDING_FILE,
   serviceStateHasPendingUpdate,
@@ -61,6 +62,18 @@ it.each([
       render({ program: [program, "__service-launcher"], baseDir, logPath: "/log", unitPath: "" }),
     ),
   ).toBe(program);
+});
+
+it("#939/AC-3 keeps systemd from restarting a launcher that found its port taken", () => {
+  const unit = BootService.renderBootServiceUnit({
+    program: ["/home/theo/.ahrena-code/runtime/versions/1.2.3/t3", "__service-launcher"],
+    baseDir: "/home/theo/.ahrena-code",
+    logPath: "/log",
+    unitPath: "",
+  });
+  const lines = unit.split("\n");
+  expect(lines).toContain(`RestartPreventExitStatus=${SERVICE_EXIT_CODE_PORT_TAKEN}`);
+  expect(lines).toContain(`SuccessExitStatus=${SERVICE_EXIT_CODE_PORT_TAKEN}`);
 });
 
 const macInstallerPath =

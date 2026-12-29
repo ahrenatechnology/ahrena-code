@@ -95,6 +95,12 @@ export function runLauncher(
     readonly legacyHome?: { readonly ahrenaState?: boolean };
     // The remote runtime predates `__ssh-helper resolve-home`.
     readonly withoutResolveHome?: boolean;
+    // A boot service serves the home: on an older version than the runner (`update`) or not.
+    // Its server answers on 4888 once a service command started it, or from the start with readyAt.
+    readonly bootService?: {
+      readonly owner: "update" | "current";
+      readonly installFails?: boolean;
+    };
     // Pre-existing launch locks to test recovery lock handling.
     readonly launchLocks?: {
       readonly lock?: string;
@@ -257,8 +263,19 @@ await Effect.runPromise(Command.runWith(sshHelperCommand, { version: "1.2.3" })(
         `#!/bin/sh
 set -eu
 if [ "$1" = --version ]; then printf 1.2.3; exit; fi
+if [ "$1" = service ]; then
+  printf '%s\\n' "$*" >> "$HOME/events"
+  if [ "$2" = install ] && [ "$TEST_SERVICE_INSTALL_FAILS" = 1 ]; then
+    printf 'Background setup failed while starting the service (exit code 1).\\n' >&2
+    exit 1
+  fi
+  mkdir -p "$HOME/.ahrena-code/userdata"
+  printf '{}' > "$HOME/.ahrena-code/userdata/server-runtime.json"
+  exit 0
+fi
 [ "$1" = __ssh-helper ]
 case "$2" in
+  service-owner) [ -n "$TEST_SERVICE_OWNER" ] || exit 1; printf '%s' "$TEST_SERVICE_OWNER" ;;
   update-remaining) printf 'marker %s\\n' "$(cat "$HOME/clock")" >> "$HOME/events"; exec "$TEST_REAL_NODE" --require "$HOME/clock.cjs" "$HOME/helper.ts" "$2" "$3" ;;
   home-owned) exec "$TEST_REAL_NODE" "$HOME/helper.ts" "$2" "$3" ;;
   resolve-home) [ "$TEST_WITHOUT_RESOLVE_HOME" = 1 ] && exit 1; exec "$TEST_REAL_NODE" "$HOME/helper.ts" "$2" ;;
@@ -307,6 +324,8 @@ ${script}`,
         TEST_PUBLISH_AFTER_FIRST_READ: options.publishAfterFirstRuntimeRead ? "1" : "0",
         TEST_LOCK_WRITES_FAIL_UNTIL: String(options.lockWritesFailUntil ?? 0),
         TEST_WITHOUT_RESOLVE_HOME: options.withoutResolveHome ? "1" : "0",
+        TEST_SERVICE_OWNER: options.bootService?.owner ?? "",
+        TEST_SERVICE_INSTALL_FAILS: options.bootService?.installFails ? "1" : "0",
         TEST_RELEASE_LOCKS_AT:
           options.launchLocks?.releaseAt === undefined ? "" : String(options.launchLocks.releaseAt),
       },

@@ -2,9 +2,11 @@
 // oxlint-disable effecttsgo/global-timers -- wait-ready polls in a plain async loop that sleeps between probes
 // oxlint-disable effecttsgo/global-date-in-effect -- the wait-ready deadline is tracked inside a plain async loop wrapped in Effect.promise
 import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -12,7 +14,14 @@ import * as Schema from "effect/Schema";
 import { Argument, Command } from "effect/cli";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { compareExactServiceVersions, isExactServiceVersion } from "../cloud/serviceProtocol.ts";
+import {
+  compareExactServiceVersions,
+  decodeServiceUnit,
+  isExactServiceVersion,
+  SERVICE_STATE_FILE,
+  serviceStateActiveVersion,
+  serviceUnitBaseDirOf,
+} from "../cloud/serviceProtocol.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
 import { defaultHomeOf } from "../legacyHome.ts";
 import {
@@ -209,6 +218,51 @@ const homeOwned = Command.make("home-owned", {
   ),
 );
 
+const realPath = (path: string) => NodeFSP.realpath(path).catch(() => NodePath.resolve(path));
+
+/**
+ * Whether a boot service serves `baseDir`, and whether it runs a version older than `version`
+ * (`update`) or not (`current`). An SSH launch never starts a server beside one.
+ */
+export async function serviceOwnerOf(input: {
+  readonly baseDir: string;
+  readonly serviceUnits: ReadonlyArray<{ readonly path: string }>;
+  readonly version: string;
+}): Promise<"update" | "current" | undefined> {
+  const home = await realPath(input.baseDir);
+  for (const unit of input.serviceUnits) {
+    const contents = await NodeFSP.readFile(unit.path).then(decodeServiceUnit, () => undefined);
+    const unitHome = contents === undefined ? undefined : serviceUnitBaseDirOf(contents);
+    if (unitHome === undefined || (await realPath(unitHome)) !== home) continue;
+    const activeVersion = await NodeFSP.readFile(
+      NodePath.join(input.baseDir, "runtime", SERVICE_STATE_FILE),
+      "utf8",
+    ).then(serviceStateActiveVersion, () => undefined);
+    return activeVersion !== undefined &&
+      compareExactServiceVersions(activeVersion, input.version) >= 0
+      ? "current"
+      : "update";
+  }
+  return undefined;
+}
+
+/** Prints `update` or `current` for a boot service that serves this home, or exits 1. */
+const serviceOwner = Command.make("service-owner", {
+  baseDir: Argument.String("base-dir"),
+}).pipe(
+  Command.withHandler(({ baseDir }) =>
+    Effect.promise(async () => {
+      const owner = await serviceOwnerOf({
+        baseDir,
+        serviceUnits: await defaultServiceUnits(),
+        version: packageJson.version,
+      });
+      if (owner === undefined) process.exitCode = 1;
+      else process.stdout.write(owner);
+    }),
+  ),
+);
+
 /** Prints the home to serve from, after moving ~/.t3 into ~/.ahrena-code when nothing holds it. */
 const resolveHome = Command.make("resolve-home").pipe(
   Command.withHandler(() =>
@@ -238,5 +292,6 @@ export const sshHelperCommand = Command.make("__ssh-helper").pipe(
     homeOwned,
     keepServer,
     resolveHome,
+    serviceOwner,
   ]),
 );

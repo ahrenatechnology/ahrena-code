@@ -2,11 +2,17 @@
 import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- models the service manager reading disk through the launcher's Promise callback.
 import * as NodeFSP from "node:fs/promises";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- stands in for another server that answers on the launcher's port.
+import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
-import { SERVER_EXIT_CODE_STATE_DIR_OWNED } from "@t3tools/contracts";
+import {
+  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
+  SERVER_EXIT_CODE_STATE_DIR_OWNED,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -37,6 +43,7 @@ import {
   decodeServiceUnit,
   disabledServiceTask,
   SERVICE_ENV_FILE,
+  SERVICE_EXIT_CODE_PORT_TAKEN,
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_STOP_MARKER_FILE,
 } from "./cloud/serviceProtocol.ts";
@@ -2058,6 +2065,147 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
       assert.equal(prepared, custom);
       assert.isFalse(yield* fs.exists(path.join(userHome, ".ahrena-code")));
       assert.equal(yield* fs.readFileString(unit.path), before);
+    }),
+  );
+});
+
+it.layer(NodeServices.layer)("service launcher beside another server", (it) => {
+  // A server on the launcher's port: an Ahrena Code server answers its environment descriptor.
+  const listenOnPort = (ahrena: boolean) =>
+    Effect.acquireRelease(
+      Effect.promise(
+        () =>
+          new Promise<NodeHttp.Server>((resolve) => {
+            const server = NodeHttp.createServer((request, response) => {
+              if (ahrena && request.url === "/.well-known/t3/environment") {
+                response.writeHead(200, { "content-type": "application/json" });
+                response.end(
+                  JSON.stringify({
+                    environmentId: "other-environment",
+                    label: "Other",
+                    platform: { os: "linux", arch: "x64" },
+                    serverVersion: "0.13.0",
+                  }),
+                );
+                return;
+              }
+              response.writeHead(404);
+              response.end();
+            });
+            server.listen(0, "127.0.0.1", () => resolve(server));
+          }),
+      ),
+      (server) =>
+        Effect.promise(() => new Promise<void>((resolve) => server.close(() => resolve()))),
+    ).pipe(Effect.map((server) => (server.address() as NodeNet.AddressInfo).port));
+
+  const serviceHome = Effect.fn("test.serviceHome")(function* (
+    state: (root: string) => Parameters<typeof writeServiceState>[1],
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-port-" });
+    yield* writeFakeRuntime(
+      fs,
+      path,
+      path.join(root, "runtime", "versions", "1.0.0"),
+      `process.send("ready"); setInterval(() => {}, 1_000);`,
+    );
+    const statePath = path.join(root, "runtime", "service-state.json");
+    yield* Effect.promise(() => writeServiceState(statePath, state(root)));
+    return { fs, path, root, state: yield* Effect.promise(() => readServiceState(statePath)) };
+  });
+
+  const runUntilStopped = (launcher: Launcher) =>
+    Effect.promise(async () => {
+      const running = launcher.run();
+      await launcher.stop("SIGTERM");
+      await running;
+    });
+
+  it.effect.each([
+    { holder: "a running Ahrena Code server", ahrena: true, spawns: 0 },
+    { holder: "a process that is not Ahrena Code", ahrena: false, spawns: 1 },
+  ])(
+    "#939/AC-3 checks its port before starting a server when $holder holds it",
+    ({ ahrena, spawns }) =>
+      Effect.gen(function* () {
+        const port = yield* listenOnPort(ahrena);
+        const { root, state } = yield* serviceHome(() => ({
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          activeVersion: "1.0.0",
+        }));
+        const logs: string[] = [];
+        let spawned = 0;
+        const launcher = new Launcher(root, state, {
+          environment: { ...process.env, T3CODE_PORT: String(port), T3CODE_HOST: "127.0.0.1" },
+          writeLog: (line) => logs.push(line),
+          onChildSpawn: () => {
+            spawned += 1;
+          },
+        });
+        yield* ahrena ? Effect.promise(() => launcher.run()) : runUntilStopped(launcher);
+        assert.equal(spawned, spawns);
+        if (ahrena) {
+          assert.equal(launcher.exitCode, SERVICE_EXIT_CODE_PORT_TAKEN);
+          assert.include(
+            logs.join(""),
+            `Port ${port} on 127.0.0.1 is taken by a running Ahrena Code server (t3@0.13.0)`,
+          );
+        } else {
+          assert.isUndefined(launcher.exitCode);
+        }
+      }),
+  );
+
+  it.effect.each([
+    { case: "nothing is left to load", stale: false, reloads: 0 },
+    { case: "systemd still holds an older copy", stale: true, reloads: 1 },
+  ])(
+    "#939/AC-3 reloads a unit already on its runtime only when $case, so systemd keeps counting restarts",
+    ({ stale, reloads }) =>
+      Effect.gen(function* () {
+        const { fs, path, root, state } = yield* serviceHome(() => ({
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          activeVersion: "1.0.0",
+          update: {
+            id: "rolled-back-update",
+            fromVersion: "1.0.0",
+            targetVersion: "1.1.0",
+            status: "rolled-back",
+            reason: "candidate-exited:1",
+          },
+        }));
+        const unit = yield* fakeServiceUnit(fs, path, root, "1.0.0");
+        const launcher = new Launcher(root, state, {
+          serviceUnit: { ...unit, needsReload: async () => stale },
+        });
+        yield* runUntilStopped(launcher);
+        assert.equal(unit.reloads, reloads);
+      }),
+  );
+
+  it.effect("#939/AC-4 removes the update-in-progress marker when an update fails", () =>
+    Effect.gen(function* () {
+      const { fs, path, root, state } = yield* serviceHome((root) => ({
+        protocol: SERVICE_LAUNCHER_PROTOCOL,
+        activeVersion: "1.0.0",
+        update: {
+          id: "missing-target",
+          fromVersion: "1.0.0",
+          targetVersion: "1.1.0",
+          dbPath: `${root}/userdata/statev2.sqlite`,
+          status: "pending",
+        },
+      }));
+      const marker = path.join(root, "runtime", DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE);
+      yield* fs.writeFileString(marker, JSON.stringify({ startedAt: 0, expiresAt: 60_000 }));
+      yield* runUntilStopped(new Launcher(root, state));
+      const after = yield* Effect.promise(() =>
+        readServiceState(path.join(root, "runtime", "service-state.json")),
+      );
+      assert.equal(after.update?.status, "failed");
+      assert.isFalse(yield* fs.exists(marker));
     }),
   );
 });

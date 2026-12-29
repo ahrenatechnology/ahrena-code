@@ -19,6 +19,7 @@ Install the `t3` CLI first ([Command line](./install.md#command-line)), then run
 
 - Pairing codes are never written to logs; run `ahrena pair` or `ahrena up` on the host to connect a device.
 - A host set up before Ahrena Code used `~/.ahrena-code` keeps its data in `~/.t3`. The first start with nothing running there moves it into `~/.ahrena-code`, points the service at the new home, and leaves `~/.t3` as a link to it. If both folders already hold data, nothing is merged: `~/.ahrena-code` is used and a warning names both.
+- A newer desktop app connecting over SSH updates the service to its own version and restarts it; it never starts a second server beside the service. If that update fails, the desktop connects to the version the service kept.
 - `ahrena update` asks before restarting (pass `--yes` in scripts). Pin a version with `ahrena update 0.0.42`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`.
 
 ## Local network access

@@ -1,10 +1,14 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the probe under test speaks raw node:http, so the test serves a real truncated response.
+import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
 
-import { keepsRunningServer, probe } from "./sshHelper.ts";
+import { renderBootServiceUnit } from "../cloud/bootService.ts";
+import { keepsRunningServer, probe, serviceOwnerOf } from "./sshHelper.ts";
 
 const runtime = (fields: Record<string, unknown>) =>
   JSON.stringify({ version: 1, pid: 42, port: 3773, ...fields });
@@ -35,5 +39,67 @@ it("treats a response cut off mid-body as not ready", async () => {
     assert.strictEqual(await probe(port, 500), "not-ready");
   } finally {
     server.close();
+  }
+});
+
+const serviceHome = (activeVersion: string | undefined, servedHome?: string) => {
+  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-service-owner-"));
+  const home = NodePath.join(root, ".ahrena-code");
+  NodeFS.mkdirSync(NodePath.join(home, "runtime"), { recursive: true });
+  if (activeVersion !== undefined) {
+    NodeFS.writeFileSync(
+      NodePath.join(home, "runtime", "service-state.json"),
+      JSON.stringify({ protocol: 4, activeVersion }),
+    );
+  }
+  const unitPath = NodePath.join(root, "t3code.service");
+  const unitHome = servedHome ?? home;
+  NodeFS.writeFileSync(
+    unitPath,
+    renderBootServiceUnit({
+      program: [
+        `${unitHome}/runtime/versions/${activeVersion ?? "1.0.0"}/t3`,
+        "__service-launcher",
+      ],
+      baseDir: unitHome,
+      logPath: `${unitHome}/logs/boot-service.log`,
+      unitPath,
+    }),
+  );
+  return { root, home, serviceUnits: [{ path: unitPath }] };
+};
+
+it.each([
+  ["an older version", "1.0.0", "update"],
+  ["this version", "1.2.3", "current"],
+  ["a newer version", "2.0.0", "current"],
+] as const)(
+  "#939/AC-1 says a boot service serving the home on %s needs an update or not",
+  async (_, activeVersion, expected) => {
+    const { root, home, serviceUnits } = serviceHome(activeVersion);
+    try {
+      assert.equal(
+        await serviceOwnerOf({ baseDir: home, serviceUnits, version: "1.2.3" }),
+        expected,
+      );
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it("#939/AC-6 finds no boot service for a home without a unit or with another home's unit", async () => {
+  const { root, home, serviceUnits } = serviceHome("1.0.0", "/elsewhere/.ahrena-code");
+  try {
+    assert.isUndefined(await serviceOwnerOf({ baseDir: home, serviceUnits, version: "1.2.3" }));
+    assert.isUndefined(
+      await serviceOwnerOf({
+        baseDir: home,
+        serviceUnits: [{ path: NodePath.join(root, "missing.service") }],
+        version: "1.2.3",
+      }),
+    );
+  } finally {
+    NodeFS.rmSync(root, { recursive: true, force: true });
   }
 });

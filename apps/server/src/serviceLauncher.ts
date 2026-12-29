@@ -5,6 +5,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
@@ -42,6 +43,7 @@ import {
   serviceUnitBaseDirOf,
   serviceUnitLogPathOf,
   SERVICE_ENV_FILE,
+  SERVICE_EXIT_CODE_PORT_TAKEN,
   SERVICE_LAUNCHER_LOCK_FILE,
   SERVICE_SERVING_LOCK_FILE,
   SERVICE_LAUNCHER_CONTEXT_ENV,
@@ -51,6 +53,7 @@ import {
   SERVICE_STOP_MARKER_FILE,
   SERVICE_UNIT_ENV,
   systemdUnitDirectoryOf,
+  UPDATE_IN_PROGRESS_MARKER_FILE,
 } from "./cloud/serviceProtocol.ts";
 import {
   legacyOwnerStartedBeforeRecord,
@@ -151,6 +154,11 @@ export interface ServiceUnit {
   readonly path: string;
   /** systemd and Task Scheduler keep a loaded copy; launchd re-reads the plist at bootstrap. */
   readonly reload: () => Promise<void>;
+  /**
+   * Whether the manager's copy may differ from the file; absent means it may. systemd forgets
+   * a unit's start rate limit on every daemon-reload, so a reload on each start defeats it.
+   */
+  readonly needsReload?: () => Promise<boolean>;
 }
 
 const SCHTASKS = () => windowsSystem32Path(process.env, "schtasks.exe");
@@ -243,6 +251,15 @@ async function serviceUnitFromEnvironment(
     );
   return {
     path: NodePath.join(unitDir, unitName),
+    needsReload: () =>
+      new Promise<boolean>((resolve) => {
+        NodeChildProcess.execFile(
+          "systemctl",
+          ["--user", "show", "--property=NeedDaemonReload", "--value", unitName],
+          { timeout: 30_000 },
+          (error, stdout) => resolve(error !== null || stdout.trim() !== "no"),
+        );
+      }),
     reload: async () => {
       await new Promise<void>((resolve, reject) => {
         NodeChildProcess.spawn("systemctl", ["--user", "daemon-reload"], {
@@ -1390,6 +1407,63 @@ export async function stateDirOwned(baseDir: string): Promise<boolean> {
   return legacyOwnerStartedBeforeRecord(output, recordedAt, platform);
 }
 
+/** The version an Ahrena Code server answering on `host:port` reports, `""` when it names none. */
+function runningServerVersion(host: string, port: number): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const request = NodeHttp.get(
+      { host, port, path: "/.well-known/t3/environment", timeout: 2_000 },
+      (response) => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => {
+          if (body.length < 65_536) body += chunk;
+        });
+        response.once("error", () => resolve(undefined));
+        response.once("end", () => {
+          if (response.statusCode !== 200) return resolve(undefined);
+          try {
+            const descriptor: unknown = JSON.parse(body);
+            if (
+              typeof descriptor !== "object" ||
+              descriptor === null ||
+              !("environmentId" in descriptor) ||
+              typeof descriptor.environmentId !== "string"
+            ) {
+              return resolve(undefined);
+            }
+            const version = "serverVersion" in descriptor ? descriptor.serverVersion : undefined;
+            resolve(typeof version === "string" && isExactServiceVersion(version) ? version : "");
+          } catch {
+            resolve(undefined);
+          }
+        });
+      },
+    );
+    request.once("timeout", () => request.destroy());
+    request.once("error", () => resolve(undefined));
+  });
+}
+
+/** The address a server started with this environment binds, when it names a port. */
+function configuredServerAddress(
+  environment: Readonly<NodeJS.ProcessEnv>,
+): { readonly host: string; readonly port: number } | undefined {
+  const port = Number(brandEnvironmentValue(environment, "AHRENA_CODE_PORT"));
+  if (!Number.isInteger(port) || port <= 0 || port > 65_535) return undefined;
+  const host = brandEnvironmentValue(environment, "AHRENA_CODE_HOST")
+    ?.trim()
+    .replace(/^\[(.*)\]$/, "$1");
+  return {
+    host:
+      !host || host === "localhost" || host === "0.0.0.0"
+        ? "127.0.0.1"
+        : host === "::"
+          ? "::1"
+          : host,
+    port,
+  };
+}
+
 const stopMarkerPath = (baseDir: string) =>
   NodePath.join(baseDir, "runtime", SERVICE_STOP_MARKER_FILE);
 const restartPendingPath = (baseDir: string) =>
@@ -1420,6 +1494,7 @@ export class Launcher {
   readonly #lockPath: string | undefined;
   #servingLock: { readonly close: () => void } | undefined;
   readonly #stopChildOverIpc: boolean;
+  #exitCode: number | undefined;
 
   constructor(
     baseDir: string,
@@ -1456,6 +1531,11 @@ export class Launcher {
     this.#stopChildOverIpc = options.stopChildOverIpc ?? process.platform === "win32";
     this.#statePath = NodePath.join(baseDir, "runtime", SERVICE_STATE_FILE);
     this.#state = state;
+  }
+
+  /** Set when the launcher ended for a reason its service manager must not restart it for. */
+  get exitCode(): number | undefined {
+    return this.#exitCode;
   }
 
   async run(): Promise<void> {
@@ -1764,6 +1844,7 @@ export class Launcher {
       throw new Error(`Selected t3@${version} runtime is missing or incomplete.`);
     }
     if (this.#stopping) return;
+    if (await this.#exitIfPortTaken()) return;
     const paths = runtimePaths(this.#baseDir, version);
     const context: ServiceLauncherContext = {
       protocol: SERVICE_LAUNCHER_PROTOCOL,
@@ -1991,9 +2072,11 @@ export class Launcher {
             unit.path,
             unit.path.endsWith(".xml") ? encodeServiceTask(repointed) : repointed,
           );
+          await unit.reload();
+        } else if ((await unit.needsReload?.()) ?? true) {
+          // A previous rename may have succeeded before reload failed.
+          await unit.reload();
         }
-        // A previous rename may have succeeded before reload failed.
-        await unit.reload();
       } finally {
         release();
       }
@@ -2053,6 +2136,32 @@ export class Launcher {
     throw new Error(`Active child exited unexpectedly (${String(code ?? signal ?? "unknown")}).`);
   }
 
+  // A server of this home makes the child exit 78 instead, and the launcher waits for it. Any other
+  // makes the server fail to bind, and the service manager would restart it in a loop.
+  async #exitIfPortTaken(): Promise<boolean> {
+    const address = configuredServerAddress(this.#environment);
+    if (address === undefined || (await stateDirOwned(this.#baseDir))) return false;
+    const version = await runningServerVersion(address.host, address.port);
+    if (version === undefined || this.#stopping) return false;
+    this.#log(
+      `[service-launcher] Port ${address.port} on ${address.host} is taken by a running Ahrena Code server${version === "" ? "" : ` (t3@${version})`}, so this service exits without starting another.\n`,
+    );
+    this.#exitCode = SERVICE_EXIT_CODE_PORT_TAKEN;
+    this.#done = true;
+    this.#stopping = true;
+    this.#clearTimer();
+    this.#releaseServing();
+    this.#completion.resolve();
+    return true;
+  }
+
+  // An SSH launch waits on this marker for the server an update starts; a failed one starts none.
+  async #endUpdateHandoff(): Promise<void> {
+    await NodeFSP.rm(NodePath.join(this.#baseDir, "runtime", UPDATE_IN_PROGRESS_MARKER_FILE), {
+      force: true,
+    }).catch(() => undefined);
+  }
+
   // Stay idle until the lock frees to avoid supervisor restart loops. A pending update resumes its
   // trial, since the other owner may have migrated the database past fromVersion. Exit 78 comes
   // before the child opens the database. Retire the backup so a retry cannot undo the owner's writes.
@@ -2071,6 +2180,7 @@ export class Launcher {
           update: terminalUpdate({ pending, status: "failed", reason: "state-dir-owned" }),
         };
         await this.#selectState(next);
+        await this.#endUpdateHandoff();
         await this.#repointServiceUnit(next.activeVersion);
       }
     }
@@ -2147,6 +2257,7 @@ export class Launcher {
       update: outcome,
     };
     await this.#selectState(next);
+    await this.#endUpdateHandoff();
     await this.#retainDatabaseBackup(pending.id, reason);
     try {
       await this.#startChild(next.activeVersion, "active", outcome);
@@ -2308,6 +2419,7 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
     }
     try {
       await launcher.run();
+      if (launcher.exitCode !== undefined) process.exitCode = launcher.exitCode;
     } finally {
       if (watchConsole) {
         process.stdin.off("close", onConsoleLost);

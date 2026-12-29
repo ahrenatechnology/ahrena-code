@@ -44,6 +44,7 @@ import {
   BOOT_SERVICE_LAUNCHD_LABEL,
   BOOT_SERVICE_PLIST_FILE,
   BOOT_SERVICE_UNIT_FILE,
+  SERVICE_EXIT_CODE_PORT_TAKEN,
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_RESTART_PENDING_FILE,
   SERVICE_STATE_FILE,
@@ -136,6 +137,8 @@ export function renderBootServiceUnit(plan: BootServicePlan): string {
     "OOMPolicy=continue",
     "Restart=always",
     "RestartSec=5",
+    `RestartPreventExitStatus=${SERVICE_EXIT_CODE_PORT_TAKEN}`,
+    `SuccessExitStatus=${SERVICE_EXIT_CODE_PORT_TAKEN}`,
     // Weights favor the server over the sibling agents slice; IOWeight needs a delegated io controller.
     "CPUWeight=1000",
     "IOWeight=1000",
