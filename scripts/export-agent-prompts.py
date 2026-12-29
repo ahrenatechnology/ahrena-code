@@ -18,7 +18,6 @@ for source in re.findall(r'source: "([^"]+)"', metadata):
     (target / Path(source).with_suffix(".txt").name).write_text(body)
 print(f'Exported agent prompts from {revision}')
 
-communication = re.sub(r"^---\r?\n[\s\S]*?\r?\n---\r?\n", "", files["foundation/rules/person-facing-text.md"])
-script = "import { autoExportText } from './src/ahrena/autoInstructions.ts'; process.stdout.write(autoExportText(JSON.parse(process.argv[1])));"
-auto = subprocess.run(["node", "--input-type=module", "-e", script, json.dumps(communication)], cwd=repo / "apps/server", check=True, capture_output=True, text=True).stdout
+script = "import { autoExportText } from './src/ahrena/autoInstructions.ts'; import { frameworkPersonFacingText } from './src/ahrena/frameworkRuntime.ts'; process.stdout.write(autoExportText(frameworkPersonFacingText('<snapshot>')));"
+auto = subprocess.run(["node", "--input-type=module", "-e", script], cwd=repo / "apps/server", check=True, capture_output=True, text=True).stdout
 (target / "auto.txt").write_text(auto)

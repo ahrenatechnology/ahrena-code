@@ -21,10 +21,39 @@ export function unpack(): Record<string, string> {
     throw new Error("Framework bundle integrity check failed");
   return JSON.parse(raw.toString("utf8"));
 }
-export function frameworkPersonFacingText(): string {
-  const source = unpack()["foundation/rules/person-facing-text.md"];
+/**
+ * Rewrites each relative Markdown link target in framework text inlined from `path` to
+ * `<root>/<resolved bundle path>`, so a prompt holds no link without a base. Anchors are kept;
+ * absolute URLs, `mailto:`, absolute paths and in-page `#` links are left alone.
+ */
+export function resolveFrameworkLinks(
+  text: string,
+  path: string,
+  root: string,
+  files: Record<string, string> = unpack(),
+): string {
+  return text.replace(/\]\(([^)\s]+)/g, (link, target: string) => {
+    if (/^(?:[a-z][a-z0-9+.-]*:|[/#$])/i.test(target)) return link;
+    const [file = "", anchor] = target.split(/(?=#)/);
+    const resolved = NodePath.posix.join(NodePath.posix.dirname(path), file);
+    if (!(resolved in files))
+      throw new Error(`Framework link ${target} in ${path} is not in the bundle`);
+    return `](${root}/${resolved}${anchor ?? ""}`;
+  });
+}
+export function frameworkPersonFacingText(
+  root: string,
+  files: Record<string, string> = unpack(),
+): string {
+  const path = "foundation/rules/person-facing-text.md";
+  const source = files[path];
   if (!source) throw new Error("Canonical framework communication rule is missing");
-  return source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+  return resolveFrameworkLinks(
+    source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""),
+    path,
+    root,
+    files,
+  );
 }
 async function install(parent: string): Promise<string> {
   const skills = AUTO_SKILL_NAMES.map(
@@ -110,7 +139,7 @@ export async function frameworkInstructions(
   }
   const root = await pending;
   const files = unpack();
-  const communication = frameworkPersonFacingText();
+  const communication = frameworkPersonFacingText(root, files);
   if (selection.id === AHRENA_AUTO_ID) {
     return autoInstructions(root, communication, persona, autoName);
   }
@@ -130,7 +159,7 @@ Canonical person-facing communication:
 ${communication}
 
 Selected canonical instructions:
-${body.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)}
+${resolveFrameworkLinks(body.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot), agent.source, root, files)}
 `;
 }
 
