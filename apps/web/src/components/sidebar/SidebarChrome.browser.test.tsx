@@ -1049,7 +1049,7 @@ it("#780/AC-2 reviews synthetic dictation before searching or saving", async () 
   await expect.element(transcript).toHaveValue("Orbit");
   expect(memoryRpc.mock.calls.some(([a]) => a.kind === "search")).toBe(false);
   await transcript.fill("Updated");
-  await page.getByRole("button", { name: "Use transcript" }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect.element(screen.getByRole("searchbox")).toHaveValue("Updated");
   await screen.getByRole("button", { name: "New page" }).click();
   await start("Dictate content");
@@ -1067,7 +1067,9 @@ it("#780/AC-2 cancels blocked dictation and discards late transcripts", async ()
   await using screen = await render(<MemoryWorkspace />);
   await screen.getByRole("button", { name: "Dictate search" }).click();
   await page.getByRole("button", { name: "Start voice input" }).click();
-  await expect.element(page.getByText("Microphone access denied.")).toBeVisible();
+  await expect
+    .element(page.getByText("Allow microphone access in your browser or system settings."))
+    .toBeVisible();
   const late = voice.commit;
   await userEvent.keyboard("{Escape}");
   await act(() => late("Stale"));

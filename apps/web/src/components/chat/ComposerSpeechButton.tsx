@@ -221,7 +221,7 @@ export function ComposerSpeechControls(
 }
 
 /** A first-use model download, reported where the mic sits until dictation can start. */
-function ComposerSpeechDownload(props: {
+export function ComposerSpeechDownload(props: {
   progress: NonNullable<DownloadProgress>;
   onCancel(): void;
 }) {
