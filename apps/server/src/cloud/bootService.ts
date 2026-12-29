@@ -63,6 +63,7 @@ import {
   serviceTaskIsDisabled,
   serviceUnitBaseDirOf as bootServiceBaseDirOf,
   serviceUnitEnvironmentValueOf,
+  serviceUnitDescriptionOf,
   serviceUnitProgramOf,
   parseServiceState,
   serviceStateActiveVersion,
@@ -71,11 +72,7 @@ import {
   type ServiceState,
 } from "./serviceProtocol.ts";
 import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
-import {
-  homeDirectoriesOf,
-  LEGACY_HOME_JOURNAL_FILE,
-  LEGACY_HOME_MIGRATED_FILE,
-} from "../legacyHome.ts";
+import { homeDirectoriesOf, LEGACY_HOME_MIGRATED_FILE } from "../legacyHome.ts";
 
 export {
   BOOT_SERVICE_LAUNCHD_LABEL,
@@ -1232,14 +1229,19 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       ) {
         return true;
       }
-      if (legacyBaseDir === undefined || homeDir === "") return false;
+      if (homeDir === "") return false;
       const { home, legacy } = homeDirectoriesOf(homeDir);
-      if (path.resolve(legacyBaseDir) !== legacy || !(yield* isThisHome(home))) return false;
-      const exists = (file: string) =>
-        fs.exists(path.join(home, file)).pipe(Effect.orElseSucceed(() => false));
-      return (
-        !(yield* exists(LEGACY_HOME_MIGRATED_FILE)) && (yield* exists(LEGACY_HOME_JOURNAL_FILE))
+      const intoLegacyHome = [legacyBaseDir, program].some(
+        (target) => target !== undefined && isInside(legacy, path.resolve(target)),
       );
+      if (!intoLegacyHome || !(yield* isThisHome(home))) return false;
+      // Ahrena has described its unit and task as "Ahrena Code server" since v0.10.0.
+      const description = serviceUnitDescriptionOf(unit) ?? "";
+      if (description.includes("Ahrena Code")) return true;
+      if (description.includes("T3 Code")) return false;
+      return !(yield* fs
+        .exists(path.join(home, LEGACY_HOME_MIGRATED_FILE))
+        .pipe(Effect.orElseSucceed(() => false)));
     },
   );
   /** The old-name unit to retire for this home, if one is installed. */
@@ -1473,6 +1475,16 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   const handOffRestart = (handoff: BootServiceHandoff) =>
     runSteps(handoff.prepare).pipe(Effect.andThen(stopForRestart(handoff.restart, true)));
 
+  const retireLegacyService = Effect.fn("cloud.boot_service.retire_legacy_service")(function* (
+    legacy: ReturnType<typeof legacyService>,
+  ) {
+    yield* runSteps(legacy.retire);
+    yield* fs
+      .remove(legacy.unitPath, { force: true })
+      .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
+    yield* runSteps(legacy.finalize);
+  });
+
   const install = Effect.fn("cloud.boot_service.install")(function* (options?: {
     readonly allowDowngrade?: boolean;
     readonly start?: boolean;
@@ -1583,13 +1595,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       const unit = yield* readUnit().pipe(Effect.orElseSucceed(() => ""));
       return { ...planForUnit(unit), handedOff: true };
     }
-    if (legacy !== undefined) {
-      yield* runSteps(legacy.retire);
-      yield* fs
-        .remove(legacy.unitPath, { force: true })
-        .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
-      yield* runSteps(legacy.finalize);
-    }
+    if (legacy !== undefined) yield* retireLegacyService(legacy);
     // Task Scheduler restarts the task itself, so the files are written as for a deferred
     // restart while this launcher keeps running, then the restart is handed to the manager.
     const handoff =
@@ -1801,22 +1807,24 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
 
   const uninstall: BootService["Service"]["uninstall"] = Effect.gen(function* () {
     const manager = yield* requireManager;
-    if (
-      !(yield* fs
-        .exists(unitPath)
-        .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause }))))
-    )
-      return false;
-    yield* runSteps(manager.deactivate);
-    yield* fs.remove(unitPath).pipe(
-      Effect.andThen(
-        manager.launcherDir === undefined
-          ? Effect.void
-          : fs.remove(manager.launcherDir, { recursive: true, force: true }),
-      ),
-      Effect.mapError((cause) => new BootServiceInstallError({ cause })),
-    );
-    yield* runSteps(manager.finalize);
+    const installed = yield* fs
+      .exists(unitPath)
+      .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
+    const legacy = yield* adoptableLegacyService(manager);
+    if (!installed && legacy === undefined) return false;
+    if (installed) {
+      yield* runSteps(manager.deactivate);
+      yield* fs.remove(unitPath).pipe(
+        Effect.andThen(
+          manager.launcherDir === undefined
+            ? Effect.void
+            : fs.remove(manager.launcherDir, { recursive: true, force: true }),
+        ),
+        Effect.mapError((cause) => new BootServiceInstallError({ cause })),
+      );
+      yield* runSteps(manager.finalize);
+    }
+    if (legacy !== undefined) yield* retireLegacyService(legacy);
     return true;
   }).pipe(Effect.withSpan("cloud.boot_service.uninstall"));
 

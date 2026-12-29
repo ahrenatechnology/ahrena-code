@@ -111,6 +111,14 @@ export function systemdUnitDirectoryOf(unitPath: ReadonlyArray<string>): string 
   return controlDirectory?.slice(0, -".control".length);
 }
 
+/** The description a systemd unit or a scheduled task carries; launchd plists have none. */
+export function serviceUnitDescriptionOf(contents: string): string | undefined {
+  const systemd = /^Description=(.*)$/m.exec(contents)?.[1];
+  if (systemd !== undefined) return systemd.trim();
+  const task = /<Description>([^<]*)<\/Description>/.exec(contents)?.[1];
+  return task === undefined ? undefined : unescapeXmlText(task).trim();
+}
+
 /** The file systemd or launchd appends the service's output to. */
 export function serviceUnitLogPathOf(contents: string): string | undefined {
   const systemd = /^StandardOutput=append:(.*)$/m.exec(contents)?.[1];

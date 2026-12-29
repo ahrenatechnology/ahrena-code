@@ -1498,27 +1498,84 @@ it.layer(NodeServices.layer)("boot service names", (it) => {
     }),
   );
 
+  const writeLegacyUnit = Effect.fn("test.write_legacy_unit")(function* (input: {
+    readonly platform: "linux" | "darwin" | "win32";
+    readonly home: string;
+    readonly description?: string;
+    readonly migrated?: boolean;
+  }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const ahrenaHome = path.join(input.home, ".ahrena-code");
+    const legacyPath = legacyUnitPath(path, input.platform, input.home);
+    const rendered = legacyServiceUnit(input.platform, input.home, path.join(input.home, ".t3"));
+    const unit =
+      input.description === undefined
+        ? rendered
+        : rendered.replaceAll("Ahrena Code server", input.description);
+    yield* fs.makeDirectory(path.dirname(legacyPath), { recursive: true });
+    yield* fs.writeFileString(legacyPath, unit);
+    yield* fs.makeDirectory(ahrenaHome, { recursive: true });
+    if (input.migrated === true) {
+      yield* fs.writeFileString(path.join(ahrenaHome, ".legacy-home-migrated"), "");
+    }
+    return { ahrenaHome, legacyPath, unit };
+  });
+
   it.effect.each(["linux", "darwin", "win32"] as const)(
-    "#1052/AC-3 leaves T3 Code's own %s service under the old name untouched",
+    "#1052/AC-2 moves an Ahrena 0.12.x %s service on ~/.t3 before this version ever ran",
     (platform) =>
       Effect.gen(function* () {
         const { makeService, fs, home, commands } = yield* makeHarness(platform);
-        const path = yield* Path.Path;
-        const ahrenaHome = path.join(home, ".ahrena-code");
-        const legacyPath = legacyUnitPath(path, platform, home);
-        const t3CodeUnit = legacyServiceUnit(platform, home, path.join(home, ".t3"));
-        yield* fs.makeDirectory(path.dirname(legacyPath), { recursive: true });
-        yield* fs.writeFileString(legacyPath, t3CodeUnit);
-        yield* fs.makeDirectory(ahrenaHome, { recursive: true });
-        yield* fs.writeFileString(path.join(ahrenaHome, ".legacy-home-migrated"), "");
+        const { ahrenaHome, legacyPath } = yield* writeLegacyUnit({ platform, home });
+        const service = yield* makeService(undefined, "1.2.3", ahrenaHome);
+
+        yield* service.install();
+
+        expect(yield* fs.exists(legacyPath)).toBe(false);
+        expect(commands).toContain(legacyRetirement[platform]);
+      }),
+  );
+
+  it.effect.each([
+    ["linux", "T3 Code server", false],
+    ["win32", "T3 Code server", false],
+    ["linux", "T3 Code server", true],
+    ["darwin", undefined, true],
+  ] as const)(
+    "#1052/AC-3 leaves T3 Code's own %s service described as %s (migrated: %s) untouched",
+    ([platform, description, migrated]) =>
+      Effect.gen(function* () {
+        const { makeService, fs, home, commands } = yield* makeHarness(platform);
+        const { ahrenaHome, legacyPath, unit } = yield* writeLegacyUnit({
+          platform,
+          home,
+          ...(description === undefined ? {} : { description }),
+          migrated,
+        });
         const service = yield* makeService(undefined, "1.2.3", ahrenaHome);
         commands.length = 0;
 
         yield* service.install();
         yield* service.uninstall;
 
-        expect(yield* fs.readFileString(legacyPath)).toBe(t3CodeUnit);
+        expect(yield* fs.readFileString(legacyPath)).toBe(unit);
         expect(commands.join("\n")).not.toMatch(/t3code\.service|com\.t3tools|t3code-PC-theo/);
+      }),
+  );
+
+  it.effect.each(["linux", "darwin", "win32"] as const)(
+    "#1052/AC-4 uninstall removes an Ahrena %s service still under the old name",
+    (platform) =>
+      Effect.gen(function* () {
+        const { makeService, fs, home, commands } = yield* makeHarness(platform);
+        const { ahrenaHome, legacyPath } = yield* writeLegacyUnit({ platform, home });
+        const service = yield* makeService(undefined, "1.2.3", ahrenaHome);
+
+        expect(yield* service.uninstall).toBe(true);
+
+        expect(yield* fs.exists(legacyPath)).toBe(false);
+        expect(commands).toContain(legacyRetirement[platform]);
       }),
   );
 
