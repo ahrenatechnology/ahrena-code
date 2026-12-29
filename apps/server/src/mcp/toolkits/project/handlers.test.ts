@@ -1498,10 +1498,12 @@ it("#777/AC-1 exposes only typed project memory operations without authority fie
   expect(Object.keys(tools.ahrena_memory_delete.parametersSchema.fields)).toEqual([
     "path",
     "revision",
+    "layer",
   ]);
   expect(Object.keys(tools.ahrena_memory_propose.parametersSchema.fields)).toEqual([
     "path",
     "body",
+    "layer",
   ]);
 });
 

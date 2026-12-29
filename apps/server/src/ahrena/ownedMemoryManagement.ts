@@ -1,12 +1,17 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Match the existing project coordinate and content hashes.
 import * as NodeCrypto from "node:crypto";
-import { OwnedMemoryResult, OwnedMemoryRequest, type ProjectId } from "@t3tools/contracts";
+import {
+  OwnedMemoryResult,
+  OwnedMemoryRequest,
+  type OwnedMemoryLayer,
+  type ProjectId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { Instance, OwnedMemory } from "./OwnedMemory.ts";
 import { autoActivity } from "./autoMemory.ts";
-import { ownedMemoryScope } from "./ownedMemoryScope.ts";
+import { interleave, memoryLayerScope } from "./ownedMemoryScope.ts";
 
 import { knowledge, knowledgeSources, type Selection } from "./knowledgeImport.ts";
 interface Service extends Pick<OwnedMemory["Service"], "getInstance"> {
@@ -92,8 +97,19 @@ const decodeDeleted = Schema.decodeOption(Schema.fromJsonString(deleted));
 const validate = Schema.decodeUnknownEffect(OwnedMemoryResult);
 
 const visible = (path: string) => path.startsWith("notes/") || path.startsWith("learnings/");
+// A path names the project's own page first, so an existing project page keeps its place.
+const layers = ["project", "global"] as const;
+const targets = (layer: OwnedMemoryLayer | undefined) => (layer ? [layer] : layers);
+const empty =
+  <B>(value: B) =>
+  <A, E>(effect: Effect.Effect<A, E>) =>
+    Effect.catchIf(
+      effect,
+      (error): error is Extract<E, "query_scope_not_found"> => error === "query_scope_not_found",
+      () => Effect.succeed(value),
+    );
 function scopedTools(instance: Instance, projectId: ProjectId, allowed: Effect.Effect<boolean>) {
-  const coordinates = ownedMemoryScope(projectId);
+  const at = (layer: OwnedMemoryLayer) => memoryLayerScope(layer, projectId);
   const call = Effect.fnUntraced(function* <A>(
     name: string,
     args: Readonly<Record<string, unknown>>,
@@ -107,16 +123,49 @@ function scopedTools(instance: Instance, projectId: ProjectId, allowed: Effect.E
     if (Option.isNone(decoded)) return yield* Effect.fail("unavailable" as const);
     return decoded.value;
   });
-  const read = Effect.fnUntraced(function* (path: string) {
+  const read = Effect.fnUntraced(function* (layer: OwnedMemoryLayer, path: string) {
     const page = yield* call(
       "memory_read_page",
-      { ...coordinates, path, include_related: false, max_chars: 64000 },
+      { ...at(layer), path, include_related: false, max_chars: 64000 },
       decodePage,
     );
     if (page.path !== path) return yield* Effect.fail("unavailable" as const);
     return page;
   });
-  return { coordinates, call, read, instance, projectId, allowed };
+  const find = <A, E>(
+    layer: OwnedMemoryLayer | undefined,
+    run: (layer: OwnedMemoryLayer) => Effect.Effect<A, E>,
+  ): Effect.Effect<{ readonly layer: OwnedMemoryLayer; readonly value: A }, E> => {
+    const attempt = (target: OwnedMemoryLayer) =>
+      Effect.map(run(target), (value) => ({ layer: target, value }));
+    return layer
+      ? attempt(layer)
+      : attempt("project").pipe(
+          Effect.catchIf(
+            (error) => error === "page_not_found",
+            () => attempt("global"),
+          ),
+        );
+  };
+  // An edit or delete without a layer goes to the page that holds the confirmed revision.
+  const owner = Effect.fnUntraced(function* (
+    path: string,
+    revision: string,
+    layer: OwnedMemoryLayer | undefined,
+  ) {
+    if (layer) return { layer, page: undefined };
+    for (const candidate of layers) {
+      const page = yield* read(candidate, path).pipe(
+        Effect.catchIf(
+          (error) => error === "page_not_found",
+          () => Effect.undefined,
+        ),
+      );
+      if (page?.page_id === revision) return { layer: candidate, page };
+    }
+    return { layer: "project" as const, page: undefined };
+  });
+  return { at, call, read, find, owner, instance, projectId, allowed };
 }
 type Tools = ReturnType<typeof scopedTools>;
 type Action = OwnedMemoryRequest["action"];
@@ -141,12 +190,17 @@ const change = Effect.fnUntraced(function* (
   action: Extract<Action, { kind: "create" | "edit" | "delete" | "preview" | "import" }>,
   actor: string,
 ) {
-  const { coordinates, call, read } = tools;
+  const { at, call, read } = tools;
   const digest = "body" in action ? hash(action.body) : "";
   const path = "path" in action ? action.path : `notes/markdown-${digest}.md`;
-  const target = { ...coordinates, path };
+  const located =
+    action.kind === "edit" || action.kind === "delete"
+      ? yield* tools.owner(path, action.revision, action.layer)
+      : { layer: action.layer ?? "global", page: undefined };
+  const { layer } = located;
+  const target = { ...at(layer), path };
   if (action.kind === "preview") {
-    const existing = yield* read(path).pipe(
+    const existing = yield* read(layer, path).pipe(
       Effect.catchIf(
         (e) => e === "page_not_found",
         () => Effect.succeed(null),
@@ -155,6 +209,7 @@ const change = Effect.fnUntraced(function* (
     return yield* validate({
       status: "preview",
       path,
+      layer,
       body: action.body,
       digest,
       duplicate: existing !== null,
@@ -169,11 +224,11 @@ const change = Effect.fnUntraced(function* (
       decodeDeleted,
     );
     if (result.path !== path) return yield* Effect.fail("unavailable" as const);
-    return yield* validate({ status: "deleted", path, revision: action.revision });
+    return yield* validate({ status: "deleted", path, layer, revision: action.revision });
   }
   let tags = [`author-${actor}`, action.kind === "import" ? "origin-markdown" : "origin-manual"];
   if (action.kind === "edit") {
-    const previous = yield* read(path);
+    const previous = located.page ?? (yield* read(layer, path));
     if (previous.page_id !== action.revision) return yield* Effect.fail("conflict" as const);
     tags = (previous.frontmatter.tags ?? []).filter((tag) => !tag.startsWith("editor-"));
   }
@@ -185,7 +240,7 @@ const change = Effect.fnUntraced(function* (
     decodeSaved,
   );
   if (result.path !== path) return yield* Effect.fail("unavailable" as const);
-  return yield* validate({ status: "saved", path, revision: result.page_id });
+  return yield* validate({ status: "saved", path, layer, revision: result.page_id });
 });
 interface Proposal {
   readonly path: string;
@@ -193,6 +248,7 @@ interface Proposal {
   readonly author: string;
   readonly revision: string;
   readonly projectId: ProjectId;
+  readonly layer: OwnedMemoryLayer;
   reviewing: boolean;
 }
 // Pending text must never enter the searchable wiki before a reviewer accepts it.
@@ -206,21 +262,24 @@ const proposals = Effect.fnUntraced(function* (tools: Tools, action: Action, act
     return yield* validate({
       status: "suggestions",
       retention: "runtime",
-      proposals: local.map(({ path, body, author, revision }) => ({
+      proposals: local.map(({ path, body, author, revision, layer }) => ({
         path,
         body,
         author,
         revision,
+        layer,
       })),
     });
   if (action.kind === "propose") {
-    if (local.some((item) => item.path === action.path))
+    const layer = action.layer ?? "global";
+    if (local.some((item) => item.path === action.path && item.layer === layer))
       return yield* validate({ status: "duplicate" });
     if (local.length >= 10 || queue.size >= 100) return yield* validate({ status: "full" });
     const revision = NodeCrypto.randomUUID();
     queue.set(revision, {
       revision,
       projectId,
+      layer,
       path: action.path,
       body: action.body,
       author: actor,
@@ -248,7 +307,7 @@ const proposals = Effect.fnUntraced(function* (tools: Tools, action: Action, act
       const result = yield* tools.call(
         "memory_write_page",
         {
-          ...tools.coordinates,
+          ...tools.at(item.layer),
           path: item.path,
           body: item.body,
           create_only: true,
@@ -263,7 +322,12 @@ const proposals = Effect.fnUntraced(function* (tools: Tools, action: Action, act
       );
       if (result.path !== item.path) return yield* Effect.fail("unavailable" as const);
       queue.delete(item.revision);
-      return yield* validate({ status: "saved", path: item.path, revision: result.page_id });
+      return yield* validate({
+        status: "saved",
+        path: item.path,
+        layer: item.layer,
+        revision: result.page_id,
+      });
     }),
     (locked) =>
       Effect.sync(() => {
@@ -271,8 +335,15 @@ const proposals = Effect.fnUntraced(function* (tools: Tools, action: Action, act
       }),
   );
 });
+const local = (
+  coordinates: ReturnType<Tools["at"]>,
+  hit: { readonly workspace?: string; readonly project?: string },
+) =>
+  (hit.workspace === undefined && hit.project === undefined) ||
+  (hit.workspace === coordinates.workspace && hit.project === coordinates.project);
+const zero = { pages_latest: 0, pages_all: 0, sessions: 0, observations: 0 };
 const execute = Effect.fnUntraced(function* (tools: Tools, action: Action, actor: string) {
-  const { coordinates, call, read } = tools;
+  const { at, call, read, find } = tools;
   switch (action.kind) {
     case "propose":
     case "review":
@@ -292,7 +363,7 @@ const execute = Effect.fnUntraced(function* (tools: Tools, action: Action, actor
     case "maintenance": {
       const report = yield* call(
         "memory_forget_sweep",
-        { ...coordinates, dry_run: action.dryRun },
+        { ...at(action.layer ?? "project"), dry_run: action.dryRun },
         decodeSweep,
       );
       if (report.dry_run !== action.dryRun) return yield* Effect.fail("unavailable" as const);
@@ -308,24 +379,36 @@ const execute = Effect.fnUntraced(function* (tools: Tools, action: Action, actor
     case "health":
       return yield* validate({ status: "ready" });
     case "overview": {
-      const { scope, counts } = yield* call(
-        "memory_briefing",
-        { ...coordinates, recent_pages_limit: 1 },
-        decodeBriefing,
+      const briefings = yield* Effect.forEach(targets(action.layer), (layer) =>
+        Effect.gen(function* () {
+          const coordinates = at(layer);
+          const { scope, counts } = yield* call(
+            "memory_briefing",
+            { ...coordinates, recent_pages_limit: 1 },
+            decodeBriefing,
+          );
+          if (scope.workspace !== coordinates.workspace || scope.project !== coordinates.project)
+            return yield* Effect.fail("unavailable" as const);
+          return counts;
+        }).pipe(empty(zero)),
       );
-      if (scope.workspace !== coordinates.workspace || scope.project !== coordinates.project)
-        return yield* Effect.fail("unavailable" as const);
+      const total = (key: keyof typeof zero) =>
+        briefings.reduce((sum, counts) => sum + counts[key], 0);
       return yield* validate({
         status: "overview",
-        pages: counts.pages_latest,
-        versions: counts.pages_all,
-        sessions: counts.sessions,
-        observations: counts.observations,
+        pages: total("pages_latest"),
+        versions: total("pages_all"),
+        sessions: total("sessions"),
+        observations: total("observations"),
       });
     }
     case "history": {
-      const query = action.query ?? (yield* read(action.path)).title.trim().slice(0, 256);
+      const { layer, value: page } = yield* find(action.layer, (layer) =>
+        action.query && action.layer ? Effect.undefined : read(layer, action.path),
+      );
+      const query = action.query ?? page?.title.trim().slice(0, 256);
       if (!query) return yield* Effect.fail("unavailable" as const);
+      const coordinates = at(layer);
       const result = yield* call(
         "memory_query",
         {
@@ -339,12 +422,7 @@ const execute = Effect.fnUntraced(function* (tools: Tools, action: Action, actor
         decodeHits,
       );
       const versions = result.hits
-        .filter(
-          (hit) =>
-            hit.path === action.path &&
-            ((hit.workspace === undefined && hit.project === undefined) ||
-              (hit.workspace === coordinates.workspace && hit.project === coordinates.project)),
-        )
+        .filter((hit) => hit.path === action.path && local(coordinates, hit))
         .map((hit) => ({
           title: hit.title,
           revision: hit.id,
@@ -353,37 +431,40 @@ const execute = Effect.fnUntraced(function* (tools: Tools, action: Action, actor
       return yield* validate({
         status: "history",
         path: action.path,
+        layer,
         coverage: "matches",
         versions,
       });
     }
     case "pages":
     case "search": {
-      const result =
-        action.kind === "pages"
-          ? yield* call("memory_recent", { ...coordinates, limit: 20 }, decodeHits)
-          : yield* call(
-              "memory_query",
-              { scopes: [coordinates], global: false, query: action.query, limit: 20 },
-              decodeHits,
-            );
-      return yield* validate({
-        status: "hits",
-        hits: result.hits
-          .filter(
-            (hit) =>
-              visible(hit.path) &&
-              ((hit.workspace === undefined && hit.project === undefined) ||
-                (hit.workspace === coordinates.workspace && hit.project === coordinates.project)),
-          )
-          .map(({ path, id, title }) => ({ path, revision: id, title })),
+      const found = yield* Effect.forEach(targets(action.layer), (layer) => {
+        const coordinates = at(layer);
+        const request =
+          action.kind === "pages"
+            ? call("memory_recent", { ...coordinates, limit: 20 }, decodeHits)
+            : call(
+                "memory_query",
+                { scopes: [coordinates], global: false, query: action.query, limit: 20 },
+                decodeHits,
+              );
+        return request.pipe(
+          Effect.map((result) =>
+            result.hits
+              .filter((hit) => visible(hit.path) && local(coordinates, hit))
+              .map(({ path, id, title }) => ({ path, revision: id, title, layer })),
+          ),
+          empty([]),
+        );
       });
+      return yield* validate({ status: "hits", hits: interleave(found).slice(0, 20) });
     }
     case "page": {
-      const page = yield* read(action.path);
+      const { layer, value: page } = yield* find(action.layer, (layer) => read(layer, action.path));
       return yield* validate({
         status: "page",
         path: page.path,
+        layer,
         title: page.title,
         revision: page.page_id,
         body: page.body,
@@ -391,19 +472,22 @@ const execute = Effect.fnUntraced(function* (tools: Tools, action: Action, actor
       });
     }
     case "relations": {
-      const page = yield* call(
-        "memory_read_page",
-        {
-          ...coordinates,
-          path: action.path,
-          include_related: true,
-          related_depth: 1,
-          max_chars: 64000,
-        },
-        decodeRelated,
+      const { layer, value: page } = yield* find(action.layer, (layer) =>
+        call(
+          "memory_read_page",
+          {
+            ...at(layer),
+            path: action.path,
+            include_related: true,
+            related_depth: 1,
+            max_chars: 64000,
+          },
+          decodeRelated,
+        ),
       );
       if (page.path !== action.path) return yield* Effect.fail("unavailable" as const);
-      const local = page.related.filter(
+      const coordinates = at(layer);
+      const edges = page.related.filter(
         (edge) =>
           visible(edge.path) &&
           edge.workspace === coordinates.workspace &&
@@ -412,8 +496,9 @@ const execute = Effect.fnUntraced(function* (tools: Tools, action: Action, actor
       return yield* validate({
         status: "relations",
         path: action.path,
-        edges: local.slice(0, 50).map(({ direction, path }) => ({ direction, path })),
-        truncated: local.length > 50,
+        layer,
+        edges: edges.slice(0, 50).map(({ direction, path }) => ({ direction, path })),
+        truncated: edges.length > 50,
       });
     }
     case "create":

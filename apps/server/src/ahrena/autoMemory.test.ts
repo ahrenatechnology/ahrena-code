@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { autoMemoryRequest, learningAction, learningKind } from "./autoMemory.ts";
+import { autoMemoryRequest, learningAction, learningKind, learningLayer } from "./autoMemory.ts";
 
 it("#698/AC-3 requires an explicit single user statement", () => {
   expect(learningKind("Correção: faça assim")).toBe("correction");
@@ -76,4 +76,23 @@ it("#777/AC-3 skips questions, negations, quotations and unrelated text", () => 
     "Remember that " + "x".repeat(8000),
   ])
     expect(learningAction(text, "automatic"), text).toBeUndefined();
+});
+
+it("#1032/AC-3 keeps a stated correction global unless the person says it is for this project", () => {
+  for (const text of [
+    "Correction: use fixtures",
+    "Correção: use exemplos",
+    "Decision: the project uses pnpm",
+    "Remember that I prefer short answers",
+  ])
+    expect(learningLayer(text), text).toBe("global");
+  for (const text of [
+    "Correction: use fixtures in this project",
+    "Correction: for this project, use fixtures",
+    "Decision: this project only uses pnpm",
+    "Correção: neste projeto usamos pnpm",
+    "Decisão: deste projeto, use exemplos",
+    "Lembre como decisão deste projeto que usamos pnpm",
+  ])
+    expect(learningLayer(text), text).toBe("project");
 });

@@ -67,6 +67,7 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as Memory from "../ahrena/OwnedMemory.ts";
 import { manageMemory } from "../ahrena/ownedMemoryManagement.ts";
+import { memoryLayerScope } from "../ahrena/ownedMemoryScope.ts";
 import { makeClaudeMemorySessions } from "../ahrena/claudeMemorySessions.ts";
 import {
   gatewayMemoryAccess,
@@ -2490,6 +2491,12 @@ it.effect.each([
                                 ],
                               };
                             }
+                            // This project has no global pages; the global query is the empty one.
+                            if (
+                              JSON.stringify(args.scopes) ===
+                              JSON.stringify([memoryLayerScope("global", projectId)])
+                            )
+                              return { content: [{ type: "text", text: '{"hits":[]}' }] };
                             calls.push({ name, args });
                             onCall?.();
                             if (response === null)
@@ -2736,7 +2743,12 @@ it.effect.each([
         assert.match(String(path), /^learnings\/[a-f0-9]{64}\.md$/);
         assert.deepEqual(calls.at(-1), {
           name: "memory_write_page",
-          args: { ...coordinates, path, body: learning.text, create_only: true },
+          args: {
+            ...memoryLayerScope("global", projectId),
+            path,
+            body: learning.text,
+            create_only: true,
+          },
         });
         failure = "page_not_found";
         assert.deepEqual(yield* dispatch(page).pipe(Effect.provide(logger)), { status: "skip" });
@@ -4978,8 +4990,9 @@ it.effect.each([
             const data =
               name === "memory_query"
                 ? {
+                    // The page is a project page; the global layer has nothing to add.
                     hits:
-                      lookup === "empty"
+                      lookup === "empty" || JSON.stringify(args.scopes).includes('"global"')
                         ? []
                         : Array.from({ length: 4 }, () => ({
                             path: page.path,
@@ -5142,9 +5155,11 @@ it.effect.each([
         assert.deepEqual(
           calls.filter((name) => name !== "memory_write_page"),
           hasPages || lookup === "aba" || lookup === "delivery-timeout"
-            ? ["memory_query", "memory_read_page"]
+            ? ["memory_query", "memory_query", "memory_read_page"]
             : enforced && !["offline", "disabled", "protected-specialist"].includes(lookup)
-              ? ["memory_query"]
+              ? lookup === "empty"
+                ? ["memory_query", "memory_query"]
+                : ["memory_query"]
               : [],
         );
         if (!enforced && answer) {

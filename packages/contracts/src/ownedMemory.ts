@@ -12,17 +12,22 @@ const title = Schema.String.check(Schema.isMaxLength(512));
 const digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 const proposal = { path: note, body: body.check(Schema.isMaxLength(8000)) };
 const query = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
+// Global is read from every project; a project layer only from its own project.
+export const OwnedMemoryLayer = Schema.Literals(["global", "project"]);
+export type OwnedMemoryLayer = typeof OwnedMemoryLayer.Type;
+const layer = Schema.optionalKey(OwnedMemoryLayer);
 export const OwnedMemoryToolInput = {
-  search: Schema.Struct({ query }),
-  read: Schema.Struct({ path }),
-  history: Schema.Struct({ path, query: Schema.optionalKey(query) }),
+  search: Schema.Struct({ query, layer }),
+  read: Schema.Struct({ path, layer }),
+  history: Schema.Struct({ path, query: Schema.optionalKey(query), layer }),
   propose: Schema.Struct({
     path: Schema.optionalKey(note),
     body: Schema.optionalKey(proposal.body),
+    layer,
   }),
-  create: Schema.Struct({ path: note, body }),
-  edit: Schema.Struct({ path: note, body, revision }),
-  delete: Schema.Struct({ path: note, revision }),
+  create: Schema.Struct({ path: note, body, layer }),
+  edit: Schema.Struct({ path: note, body, revision, layer }),
+  delete: Schema.Struct({ path: note, revision, layer }),
 };
 const scope = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("personal") }),
@@ -89,8 +94,8 @@ export const OwnedMemoryRequest = Schema.Struct({
   action: Schema.Union([
     KnowledgeAction,
     Schema.Struct({ kind: Schema.Literal("knowledgeSources") }),
-    Schema.Struct({ kind: Schema.Literal("maintenance"), dryRun: Schema.Boolean }),
-    Schema.Struct({ kind: Schema.Literal("pages") }),
+    Schema.Struct({ kind: Schema.Literal("maintenance"), dryRun: Schema.Boolean, layer }),
+    Schema.Struct({ kind: Schema.Literal("pages"), layer }),
     Schema.Struct({
       kind: Schema.Literals([
         "overview",
@@ -101,28 +106,37 @@ export const OwnedMemoryRequest = Schema.Struct({
         "delivery",
         "suggestions",
       ]),
+      layer,
     }),
     Schema.Struct({
       kind: Schema.Literal("search"),
       query,
+      layer,
     }),
-    Schema.Struct({ kind: Schema.Literals(["page", "relations"]), path }),
-    Schema.Struct({ kind: Schema.Literal("history"), path, query: Schema.optionalKey(query) }),
-    Schema.Struct({ kind: Schema.Literal("propose"), ...proposal }),
-    Schema.Struct({ kind: Schema.Literal("create"), path: note, body }),
-    Schema.Struct({ kind: Schema.Literal("edit"), path: note, body, revision }),
+    Schema.Struct({ kind: Schema.Literals(["page", "relations"]), path, layer }),
+    Schema.Struct({
+      kind: Schema.Literal("history"),
+      path,
+      query: Schema.optionalKey(query),
+      layer,
+    }),
+    Schema.Struct({ kind: Schema.Literal("propose"), ...proposal, layer }),
+    Schema.Struct({ kind: Schema.Literal("create"), path: note, body, layer }),
+    Schema.Struct({ kind: Schema.Literal("edit"), path: note, body, revision, layer }),
     Schema.Struct({
       kind: Schema.Literal("delete"),
       path: note,
       revision,
       confirmed: Schema.Literal(true),
+      layer,
     }),
-    Schema.Struct({ kind: Schema.Literal("preview"), body }),
+    Schema.Struct({ kind: Schema.Literal("preview"), body, layer }),
     Schema.Struct({
       kind: Schema.Literal("import"),
       body,
       digest,
       confirmed: Schema.Literal(true),
+      layer,
     }),
     Schema.Struct({
       kind: Schema.Literal("review"),
@@ -198,6 +212,7 @@ export const OwnedMemoryResult = Schema.Union([
     status: Schema.Literal("history"),
     coverage: Schema.Literal("matches"),
     path,
+    layer,
     versions: Schema.Array(Schema.Struct({ revision, title, superseded: Schema.Boolean })).check(
       Schema.isMaxLength(20),
     ),
@@ -211,7 +226,7 @@ export const OwnedMemoryResult = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("suggestions"),
     retention: Schema.Literal("runtime"),
-    proposals: Schema.Array(Schema.Struct({ ...proposal, author: digest, revision })).check(
+    proposals: Schema.Array(Schema.Struct({ ...proposal, author: digest, revision, layer })).check(
       Schema.isMaxLength(10),
     ),
   }),
@@ -229,11 +244,14 @@ export const OwnedMemoryResult = Schema.Union([
   }),
   Schema.Struct({
     status: Schema.Literal("hits"),
-    hits: Schema.Array(Schema.Struct({ path, title, revision })).check(Schema.isMaxLength(20)),
+    hits: Schema.Array(Schema.Struct({ path, title, revision, layer })).check(
+      Schema.isMaxLength(20),
+    ),
   }),
   Schema.Struct({
     status: Schema.Literal("page"),
     path,
+    layer,
     title,
     body,
     revision,
@@ -244,6 +262,7 @@ export const OwnedMemoryResult = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("relations"),
     path,
+    layer,
     edges: Schema.Array(
       Schema.Struct({ path, direction: Schema.Literals(["link", "backlink"]) }),
     ).check(Schema.isMaxLength(50)),
@@ -252,10 +271,11 @@ export const OwnedMemoryResult = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("preview"),
     path,
+    layer,
     body,
     digest,
     duplicate: Schema.Boolean,
   }),
-  Schema.Struct({ status: Schema.Literals(["saved", "deleted"]), path, revision }),
+  Schema.Struct({ status: Schema.Literals(["saved", "deleted"]), path, revision, layer }),
 ]);
 export type OwnedMemoryResult = typeof OwnedMemoryResult.Type;

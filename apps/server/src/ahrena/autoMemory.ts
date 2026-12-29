@@ -4,6 +4,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import type { OwnedMemoryLayer } from "@t3tools/contracts";
 import type { Instance, OwnedMemoryStatus } from "./OwnedMemory.ts";
 import { ownedMemoryAccess } from "./ownedMemoryPolicy.ts";
 
@@ -143,4 +144,13 @@ export function learningAction(text: string, mode = "assisted"): "propose" | "cr
   if (mode === "automatic" && /^feedback: (?:concise answers|respostas curtas)$/iu.test(text))
     return "create";
   return "propose";
+}
+
+// A learning applies everywhere unless the person ties it to the project they are in.
+export function learningLayer(text: string): OwnedMemoryLayer {
+  return /\b(?:(?:for|in) this project|this project only|[dn]e(?:st|ss)e projeto|para (?:este|esse) projeto)\b/iu.test(
+    text,
+  )
+    ? "project"
+    : "global";
 }

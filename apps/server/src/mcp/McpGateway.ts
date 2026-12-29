@@ -4,6 +4,7 @@
 import {
   type MessageId,
   type OrchestrationV2ConversationMessage,
+  type OwnedMemoryLayer,
   type OwnedMemoryRequest,
   type RunId,
   type McpHttpTransport,
@@ -23,13 +24,19 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import { OwnedMemory, type Instance } from "../ahrena/OwnedMemory.ts";
-import { learningPath, ownedMemoryScope } from "../ahrena/ownedMemoryScope.ts";
+import {
+  interleave,
+  learningPath,
+  memoryLayerScope,
+  type ownedMemoryScope,
+} from "../ahrena/ownedMemoryScope.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import {
   allowsAutoMemory,
   autoMemoryAccess,
   learningKind,
   learningAction,
+  learningLayer,
   recordRetrieval,
 } from "../ahrena/autoMemory.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
@@ -393,7 +400,11 @@ export class ImportedMemory extends Context.Service<
 
 type MemoryCommand =
   | { readonly operation: "query"; readonly query: string }
-  | { readonly operation: "read"; readonly path: string }
+  | {
+      readonly operation: "read";
+      readonly path: string;
+      readonly layer?: OwnedMemoryLayer | undefined;
+    }
   | { readonly operation: "write"; readonly messageId: MessageId; readonly text: string };
 
 const skip = { status: "skip" } as const;
@@ -405,6 +416,15 @@ const memoryPath = (path: unknown): path is string =>
     path,
   );
 
+interface MemoryPage {
+  readonly path: string;
+  readonly text: string;
+  readonly layer?: OwnedMemoryLayer;
+}
+
+const contextOnly = (pages: ReadonlyArray<MemoryPage>) =>
+  ({ status: "context-only", pages }) as const;
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -412,6 +432,7 @@ function record(value: unknown): value is Record<string, unknown> {
 function memoryResult(
   value: unknown,
   command: MemoryCommand,
+  layer: OwnedMemoryLayer,
   coordinates: ReturnType<typeof ownedMemoryScope>,
   allowed: (path: string) => boolean,
 ) {
@@ -439,11 +460,11 @@ function memoryResult(
       : skip;
   if (command.operation === "read")
     return data.path === command.path && allowed(command.path) && typeof data.body === "string"
-      ? ({ status: "context-only", pages: [{ path: command.path, text: data.body }] } as const)
+      ? contextOnly([{ path: command.path, text: data.body }])
       : skip;
   // ai-memory v3.7.3 omits coordinates on ordinary hits from the explicit scopes list.
   if (!Array.isArray(data.hits)) return skip;
-  const pages: Array<{ path: string; text: string }> = [];
+  const pages: MemoryPage[] = [];
   for (const hit of data.hits) {
     if (
       record(hit) &&
@@ -454,9 +475,10 @@ function memoryResult(
       allowed(hit.path) &&
       typeof hit.snippet === "string"
     )
-      pages.push({ path: hit.path, text: hit.snippet });
+      // An untagged page is a project page, as before global memory existed.
+      pages.push({ path: hit.path, text: hit.snippet, ...(layer === "global" ? { layer } : {}) });
   }
-  return { status: "context-only", pages } as const;
+  return contextOnly(pages);
 }
 
 // The registry preserves the caller object for one credential. A restart must
@@ -527,7 +549,15 @@ const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
     if (replacing && !source.value.prepare) return deny;
     const store = yield* ProjectionStoreV2;
     const identity = { projectId, instanceId: instance.instanceId };
-    const coordinates = ownedMemoryScope(projectId);
+    // A query reads both layers; a read or a write names the one it goes to.
+    const targets: ReadonlyArray<OwnedMemoryLayer> =
+      command.operation === "query"
+        ? ["project", "global"]
+        : [
+            command.operation === "write"
+              ? learningLayer(command.text)
+              : (command.layer ?? "project"),
+          ];
     const request =
       command.operation === "write"
         ? { ...identity, operation: "write" as const, text: command.text }
@@ -564,7 +594,6 @@ const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
           return deny;
         name = "memory_write_page";
         args = {
-          ...coordinates,
           path: learningPath(command.text),
           body: command.text,
           create_only: true,
@@ -574,12 +603,12 @@ const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
       case "read":
         if (!memoryPath(command.path)) return deny;
         name = "memory_read_page";
-        args = { ...coordinates, path: command.path, include_related: false };
+        args = { path: command.path, include_related: false };
         break;
       case "query":
         if (typeof command.query !== "string" || !command.query.trim()) return deny;
         name = "memory_query";
-        args = { scopes: [coordinates], query: command.query, global: false };
+        args = { query: command.query, global: false };
         break;
       default:
         return deny;
@@ -603,11 +632,17 @@ const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
     if (imported !== instance) return deny;
     const paths = command.operation === "write" ? undefined : source.value.importedPaths;
     const beforePaths = new Set(paths ? yield* paths(scope) : []);
-    const allowed = (path: string, current: ReadonlySet<string> = beforePaths) =>
+    // Imported pages exist only in the project layer.
+    const allowed = (
+      path: string,
+      layer: OwnedMemoryLayer,
+      current: ReadonlySet<string> = beforePaths,
+    ) =>
       path.startsWith("learnings/") ||
       path.startsWith("notes/") ||
-      (beforePaths.has(path) && current.has(path));
-    if (command.operation === "read" && !allowed(command.path)) return deny;
+      (layer === "project" && beforePaths.has(path) && current.has(path));
+    if (command.operation === "read" && !allowed(command.path, command.layer ?? "project"))
+      return deny;
 
     const confirmed = yield* authorize;
     if (confirmed === "skip") return skip;
@@ -617,12 +652,24 @@ const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
       if (existing !== binding) return deny;
       memoryBindings.set(scope.thread, new WeakRef(instance));
     }
-    const response = yield* Effect.result(instance.callTool(name, args));
-    if (
-      response._tag === "Failure" &&
-      (command.operation !== "query" || response.failure !== "query_scope_not_found")
-    )
-      return yield* Effect.fail(response.failure);
+    const responses = yield* Effect.forEach(targets, (layer) => {
+      const coordinates = memoryLayerScope(layer, projectId);
+      const scoped =
+        command.operation === "query"
+          ? { ...args, scopes: [coordinates] }
+          : { ...coordinates, ...args };
+      return Effect.map(Effect.result(instance.callTool(name, scoped)), (response) => ({
+        layer,
+        coordinates,
+        response,
+      }));
+    });
+    for (const { response } of responses)
+      if (
+        response._tag === "Failure" &&
+        (command.operation !== "query" || response.failure !== "query_scope_not_found")
+      )
+        return yield* Effect.fail(response.failure);
     const reviewed =
       command.operation === "query" && source.value.approved
         ? yield* source.value.approved(scope, command.query)
@@ -632,14 +679,18 @@ const dispatchMemoryAt = Effect.fn("McpGateway.dispatchMemory")(
       return skip;
     if ((yield* authorize) !== access || memoryBindings.get(scope.thread)?.deref() !== instance)
       return skip;
-    if (response._tag === "Failure")
-      return { status: "context-only", pages: [...reviewed] } as const;
-    const result = memoryResult(response.success, command, coordinates, (path) =>
-      allowed(path, afterPaths),
-    );
-    return result.status === "context-only" && reviewed.length
-      ? ({ status: "context-only", pages: [...result.pages, ...reviewed].slice(0, 3) } as const)
-      : result;
+    const results = [];
+    for (const { layer, coordinates, response } of responses) {
+      if (response._tag === "Failure") continue;
+      const result = memoryResult(response.success, command, layer, coordinates, (path) =>
+        allowed(path, layer, afterPaths),
+      );
+      if (result.status !== "context-only") return result;
+      results.push(result.pages);
+    }
+    if (!results.length) return contextOnly(reviewed);
+    const pages = interleave(results);
+    return contextOnly(reviewed.length ? [...pages, ...reviewed].slice(0, 3) : pages);
   },
   (effect, _scope, command, _expected: MemoryCapture) =>
     Effect.catch(effect, (error) => {
@@ -714,18 +765,19 @@ export const lookupAutoMemory = Effect.fn("McpGateway.lookupAutoMemory")(functio
   const hits = yield* session.dispatch({ operation: "query", query: query.slice(0, 512) });
   if (hits.status !== "context-only") return;
   const pages: Array<{ path: string; text: string }> = [];
-  const paths = new Set<string>();
+  const found = new Map<string, (typeof hits.pages)[number]>();
   for (const hit of hits.pages) {
-    paths.add(hit.path);
-    if (paths.size === 3) break;
+    const key = `${hit.layer ?? "project"}:${hit.path}`;
+    if (!found.has(key)) found.set(key, hit);
+    if (found.size === 3) break;
   }
-  for (const path of paths) {
+  for (const hit of found.values()) {
+    const { path } = hit;
     if (path.startsWith("imports/knowledge/")) {
-      const reviewed = hits.pages.find((hit) => hit.path === path);
-      if (reviewed) pages.push(reviewed);
+      pages.push({ path, text: hit.text });
       continue;
     }
-    const result = yield* session.dispatch({ operation: "read", path });
+    const result = yield* session.dispatch({ operation: "read", path, layer: hit.layer });
     if (result.status !== "context-only") return;
     for (const page of result.pages)
       pages.push({ path: page.path, text: page.text.slice(0, 1600) });
@@ -794,6 +846,7 @@ function suggestion(text: string) {
     kind: "propose",
     path: learningPath(text).replace("learnings/", "notes/learning-"),
     body: text,
+    layer: learningLayer(text),
   } as const;
 }
 
@@ -889,6 +942,7 @@ export const projectMemory = Effect.fn("McpGateway.projectMemory")(function* (
         action.kind !== "propose" ||
         action.body !== message.text ||
         action.path !== suggestion(message.text).path ||
+        action.layer !== suggestion(message.text).layer ||
         learningAction(message.text, yield* learningMode) !== "propose"
       )
         return false;

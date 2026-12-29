@@ -823,11 +823,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   ahrena_memory_history: McpToolAccess.readsAsCaller((input) =>
     invokeMemory({ ...input, kind: "history" }),
   ),
-  ahrena_memory_propose: McpToolAccess.actsAsCaller(({ path, body }, runId) => {
+  ahrena_memory_propose: McpToolAccess.actsAsCaller(({ path, body, layer }, runId) => {
     if (path === undefined && body === undefined) return invokeMemory({ kind: "suggest" }, runId);
     if (path === undefined || body === undefined)
       return Effect.succeed({ status: "denied" } as const);
-    return invokeMemory({ kind: "propose", path, body }, runId);
+    return invokeMemory({ kind: "propose", path, body, ...(layer ? { layer } : {}) }, runId);
   }),
   ahrena_memory_create: McpToolAccess.actsAsCaller((input, runId) =>
     invokeMemory({ ...input, kind: "create" }, runId),

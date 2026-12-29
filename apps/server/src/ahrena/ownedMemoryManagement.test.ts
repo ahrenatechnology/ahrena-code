@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 
 import { ProjectId, type KnowledgeAction } from "@t3tools/contracts";
 import { manageMemory } from "./ownedMemoryManagement.ts";
-import { ownedMemoryScope } from "./ownedMemoryScope.ts";
+import { memoryLayerScope, ownedMemoryScope } from "./ownedMemoryScope.ts";
 import type { Instance } from "./OwnedMemory.ts";
 
 const projectId = ProjectId.make("project");
@@ -59,7 +59,7 @@ it.effect("#776/AC-3 creates only when absent and deletes only the confirmed rev
     });
     for (const action of [
       { kind: "create", path, body: "new" },
-      { kind: "delete", path, revision, confirmed: true },
+      { kind: "delete", path, revision, confirmed: true, layer: "global" },
     ] as const) {
       yield* manageMemory(service, { scope, action });
     }
@@ -88,6 +88,7 @@ it.effect("#776/AC-1 only exposes direct links in the resolved scope", () =>
     expect(yield* manageMemory(service, { scope, action: { kind: "relations", path } })).toEqual({
       status: "relations",
       path,
+      layer: "project",
       edges: [{ path: "notes/other.md", direction: "link" }],
       truncated: false,
     });
@@ -221,11 +222,15 @@ it.effect("#776/AC-1 returns only exact page revisions from project history matc
       });
     });
     expect(
-      yield* manageMemory(service, { scope, action: { kind: "history", path, query: "hello" } }),
+      yield* manageMemory(service, {
+        scope,
+        action: { kind: "history", path, query: "hello", layer: "project" },
+      }),
     ).toEqual({
       status: "history",
       coverage: "matches",
       path,
+      layer: "project",
       versions: [{ revision, title: "test", superseded: true }],
     });
   }),
@@ -294,7 +299,10 @@ it.effect("#780/AC-1 shows a new project as empty without seeding memory", () =>
   Effect.gen(function* () {
     const service = fixture((name, args) => {
       expect(["memory_briefing", "memory_recent"]).toContain(name);
-      expect(args).toMatchObject(ownedMemoryScope(projectId));
+      expect([ownedMemoryScope(projectId), memoryLayerScope("global", projectId)]).toContainEqual({
+        workspace: args.workspace,
+        project: args.project,
+      });
       return Effect.fail("query_scope_not_found");
     });
     for (const kind of ["overview", "pages"] as const) {
@@ -513,4 +521,217 @@ it.effect("#786/ACC-8 only currently authorized sources participate in review an
     expect(rejected.pending).toHaveLength(99);
     expect(rejected.pending[0]).toEqual(c);
   }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+// A small ai-memory stand-in: pages live in a workspace/project scope that the first write creates.
+function layeredMemory() {
+  const pages = new Map<string, { path: string; page_id: string; body: string; title: string }>();
+  const scopes = new Set<string>();
+  let next = 0;
+  const scopeOf = (args: Readonly<Record<string, unknown>>) => {
+    const target = Array.isArray(args.scopes) ? args.scopes[0] : args;
+    return `${target.workspace}/${target.project}`;
+  };
+  const callTool: Instance["callTool"] = (name, args) => {
+    const at = scopeOf(args);
+    const key = `${at}/${String(args.path)}`;
+    const page = pages.get(key);
+    if (name === "memory_write_page") {
+      if (args.create_only === true ? page : page?.page_id !== args.expected_page_id)
+        return Effect.fail("precondition_failed");
+      const saved = {
+        path: String(args.path),
+        page_id: `12345678-1234-4234-8234-${String(++next).padStart(12, "0")}`,
+        body: String(args.body),
+        title: String(args.body),
+      };
+      scopes.add(at);
+      pages.set(key, saved);
+      return response({ path: saved.path, page_id: saved.page_id });
+    }
+    if (!scopes.has(at))
+      return Effect.fail(name === "memory_read_page" ? "page_not_found" : "query_scope_not_found");
+    const local = [...pages.entries()]
+      .filter(([where]) => where.startsWith(`${at}/`))
+      .map(([, value]) => ({ path: value.path, id: value.page_id, title: value.title }));
+    switch (name) {
+      case "memory_read_page":
+        return page
+          ? response({ ...page, truncated: false, frontmatter: { tags: [] } })
+          : Effect.fail("page_not_found");
+      case "memory_query":
+        return response({
+          hits: local.filter((hit) =>
+            pages.get(`${at}/${hit.path}`)?.body.includes(String(args.query)),
+          ),
+        });
+      case "memory_recent":
+        return response({ hits: local });
+      case "memory_delete_page":
+        if (!page || page.page_id !== args.expected_page_id)
+          return Effect.fail("precondition_failed");
+        pages.delete(key);
+        return response({ path: page.path, deleted: true });
+      case "memory_briefing":
+        return response({
+          scope: { workspace: args.workspace, project: args.project },
+          counts: {
+            pages_latest: local.length,
+            pages_all: local.length,
+            sessions: 0,
+            observations: 0,
+          },
+        });
+      default:
+        return Effect.fail("unavailable");
+    }
+  };
+  return { callTool, pages };
+}
+const projectA = { kind: "project", projectId: ProjectId.make("project-a") } as const;
+const projectB = { kind: "project", projectId: ProjectId.make("project-b") } as const;
+
+it.effect("#1032/AC-1 reads a global memory saved from project A in project B", () =>
+  Effect.gen(function* () {
+    const service = fixture(layeredMemory().callTool);
+    const saved = yield* manageMemory(service, {
+      scope: projectA,
+      action: { kind: "create", path: "notes/shared.md", body: "Use pnpm everywhere" },
+    });
+    expect(saved).toMatchObject({ status: "saved", layer: "global" });
+    expect(
+      yield* manageMemory(service, { scope: projectB, action: { kind: "search", query: "pnpm" } }),
+    ).toMatchObject({ status: "hits", hits: [{ path: "notes/shared.md", layer: "global" }] });
+    expect(
+      yield* manageMemory(service, {
+        scope: projectB,
+        action: { kind: "page", path: "notes/shared.md" },
+      }),
+    ).toMatchObject({ status: "page", layer: "global", body: "Use pnpm everywhere" });
+  }),
+);
+
+it.effect("#1032/AC-2 keeps a project memory of A out of project B", () =>
+  Effect.gen(function* () {
+    const service = fixture(layeredMemory().callTool);
+    yield* manageMemory(service, {
+      scope: projectA,
+      action: { kind: "create", path: "notes/local.md", body: "Port 4100", layer: "project" },
+    });
+    expect(
+      yield* manageMemory(service, { scope: projectA, action: { kind: "search", query: "Port" } }),
+    ).toMatchObject({ hits: [{ path: "notes/local.md", layer: "project" }] });
+    expect(
+      yield* manageMemory(service, { scope: projectB, action: { kind: "search", query: "Port" } }),
+    ).toEqual({ status: "hits", hits: [] });
+    expect(
+      yield* manageMemory(service, {
+        scope: projectB,
+        action: { kind: "page", path: "notes/local.md" },
+      }),
+    ).toEqual({ status: "missing" });
+  }),
+);
+
+it.effect(
+  "#1032/AC-4 browses, searches and edits each layer apart and names each hit's layer",
+  () =>
+    Effect.gen(function* () {
+      const service = fixture(layeredMemory().callTool);
+      const path = "notes/same.md";
+      const run = (action: Parameters<typeof manageMemory>[1]["action"]) =>
+        manageMemory(service, { scope: projectA, action });
+      yield* run({ kind: "create", path, body: "global text" });
+      const local = yield* run({ kind: "create", path, body: "project text", layer: "project" });
+      if (local.status !== "saved") return expect.fail();
+      expect(yield* run({ kind: "pages" })).toMatchObject({
+        hits: expect.arrayContaining([
+          expect.objectContaining({ path, layer: "global" }),
+          expect.objectContaining({ path, layer: "project" }),
+        ]),
+      });
+      expect(yield* run({ kind: "pages", layer: "global" })).toMatchObject({
+        hits: [{ path, layer: "global" }],
+      });
+      expect(yield* run({ kind: "search", query: "text", layer: "project" })).toMatchObject({
+        hits: [{ path, layer: "project" }],
+      });
+      expect(yield* run({ kind: "page", path, layer: "global" })).toMatchObject({
+        body: "global text",
+        layer: "global",
+      });
+      expect(
+        yield* run({
+          kind: "edit",
+          path,
+          body: "edited",
+          revision: local.revision,
+          layer: "project",
+        }),
+      ).toMatchObject({ status: "saved", layer: "project" });
+      expect(yield* run({ kind: "page", path, layer: "global" })).toMatchObject({
+        body: "global text",
+      });
+      expect(yield* run({ kind: "page", path, layer: "project" })).toMatchObject({
+        body: "edited",
+      });
+      expect(yield* run({ kind: "overview", layer: "global" })).toMatchObject({ pages: 1 });
+      expect(yield* run({ kind: "overview" })).toMatchObject({ pages: 2 });
+    }),
+);
+
+it.effect(
+  "#1032/AC-6 keeps an existing project memory in its project, edited without a layer",
+  () =>
+    Effect.gen(function* () {
+      const memory = layeredMemory();
+      const service = fixture(memory.callTool);
+      const path = "notes/legacy.md";
+      const own = ownedMemoryScope(projectA.projectId);
+      yield* memory.callTool("memory_write_page", { ...own, path, body: "old", create_only: true });
+      const legacy = memory.pages.get(`${own.workspace}/${own.project}/${path}`);
+      if (!legacy) return expect.fail();
+      const run = (action: Parameters<typeof manageMemory>[1]["action"], target = projectA) =>
+        manageMemory(service, { scope: target, action });
+      expect(yield* run({ kind: "page", path })).toMatchObject({ layer: "project", body: "old" });
+      expect(
+        yield* run({ kind: "edit", path, body: "new", revision: legacy.page_id }),
+      ).toMatchObject({ status: "saved", layer: "project" });
+      expect(yield* run({ kind: "page", path, layer: "global" })).toEqual({ status: "missing" });
+      expect(yield* run({ kind: "page", path }, projectB)).toEqual({ status: "missing" });
+    }),
+);
+
+it.effect("#1032/AC-3 saves an accepted proposal in the layer it was proposed for", () =>
+  Effect.gen(function* () {
+    const memory = layeredMemory();
+    const service = fixture(memory.callTool);
+    for (const layer of ["global", "project"] as const) {
+      const path = `notes/${layer}-proposal.md`;
+      const proposal = yield* manageMemory(service, {
+        scope: projectA,
+        action: {
+          kind: "propose",
+          path,
+          body: "candidate",
+          ...(layer === "project" ? { layer } : {}),
+        },
+      });
+      if (proposal.status !== "proposed") return expect.fail();
+      expect(
+        yield* manageMemory(service, { scope: projectA, action: { kind: "suggestions" } }),
+      ).toMatchObject({
+        proposals: expect.arrayContaining([expect.objectContaining({ path, layer })]),
+      });
+      expect(
+        yield* manageMemory(service, {
+          scope: projectA,
+          action: { kind: "review", revision: proposal.revision, decision: "accept" },
+        }),
+      ).toMatchObject({ status: "saved", layer });
+      expect(
+        yield* manageMemory(service, { scope: projectB, action: { kind: "page", path } }),
+      ).toMatchObject({ status: layer === "global" ? "page" : "missing" });
+    }
+  }),
 );
