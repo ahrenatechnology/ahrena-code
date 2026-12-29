@@ -41,8 +41,10 @@ import type {
   PullRequestViewerPermissions,
   PullRequestVisibility,
   SourceControlProviderKind,
+  CodeScanningAlert,
 } from "@t3tools/contracts";
 import {
+  CodeScanningAlert as CodeScanningAlertSchema,
   PullRequestCheckAnnotation as PullRequestCheckAnnotationSchema,
   PullRequestState as PullRequestStateSchema,
   SourceControlProviderKind as SourceControlProviderKindSchema,
@@ -448,6 +450,23 @@ export const ProviderAnnotationsPage = Schema.Struct({
 });
 export type ProviderAnnotationsPage = typeof ProviderAnnotationsPage.Type;
 
+export const ProviderCodeScanningAlertsPage = Schema.Struct({
+  alerts: Schema.Array(CodeScanningAlertSchema),
+  /** The host page after this one; null on the last. */
+  nextPage: Schema.NullOr(Schema.Number),
+});
+export type ProviderCodeScanningAlertsPage = typeof ProviderCodeScanningAlertsPage.Type;
+
+/** The host's own alert filters, and a page of `perPage` alerts. */
+export type ProviderCodeScanningAlertsInput = ProviderRepositoryRef & {
+  readonly ref?: string | undefined;
+  readonly state?: "open" | "dismissed" | "fixed" | undefined;
+  readonly toolName?: string | undefined;
+  readonly severity?: string | undefined;
+  readonly page: number;
+  readonly perPage: number;
+};
+
 export type ProviderAnnotationsInput = ProviderRepositoryRef &
   (
     | { readonly shas: ReadonlyArray<string> }
@@ -573,6 +592,16 @@ export interface PullRequestProviderApi {
   readonly readCheckAnnotations?: (
     input: ProviderAnnotationsInput,
   ) => Effect.Effect<ProviderAnnotationsPage, PullRequestProviderError>;
+
+  /** A repository's code scanning alerts, newest first. Absent on a host without code scanning. */
+  readonly listCodeScanningAlerts?: (
+    input: ProviderCodeScanningAlertsInput,
+  ) => Effect.Effect<ProviderCodeScanningAlertsPage, PullRequestProviderError>;
+
+  /** One code scanning alert with its instances. */
+  readonly readCodeScanningAlert?: (
+    input: ProviderRepositoryRef & { readonly number: number },
+  ) => Effect.Effect<CodeScanningAlert, PullRequestProviderError>;
 
   /** One call reads as one account, like `listChangeRequestsAcross`. */
   readonly listChangeRequestStats?: (input: {

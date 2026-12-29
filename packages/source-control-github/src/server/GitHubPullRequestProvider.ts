@@ -149,6 +149,8 @@ function gitHubProviderFailure(
       };
     case "GitHubApiNotFoundError":
       return { reason: "not-found", accessHint: error.accessHint };
+    case "GitHubCodeScanningUnavailableError":
+      return { reason: error.reason === "no-access" ? "forbidden" : "not-found" };
     default:
       return { reason: "failed" };
   }
@@ -502,6 +504,12 @@ export const make = Effect.gen(function* () {
 
     readCheckAnnotations: (input) =>
       cli.readCheckAnnotations(input).pipe(Effect.mapError(fail("readCheckAnnotations"))),
+
+    listCodeScanningAlerts: (input) =>
+      cli.listCodeScanningAlerts(input).pipe(Effect.mapError(fail("listCodeScanningAlerts"))),
+
+    readCodeScanningAlert: (input) =>
+      cli.readCodeScanningAlert(input).pipe(Effect.mapError(fail("readCodeScanningAlert"))),
 
     listChangeRequestsAcross: (input) =>
       cli

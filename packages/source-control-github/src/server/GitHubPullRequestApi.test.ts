@@ -1645,6 +1645,227 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
+  const rawAlert = (number: number, fields: Record<string, unknown> = {}) => ({
+    number,
+    created_at: "2026-12-01T00:00:00Z",
+    html_url: `https://github.com/acme/web/security/code-scanning/${number}`,
+    state: "dismissed",
+    fixed_at: null,
+    dismissed_at: "2026-12-02T00:00:00Z",
+    dismissed_reason: "false positive",
+    dismissed_comment: "Sanitized upstream.",
+    rule: {
+      id: "js/sql-injection",
+      description: "Database query built from user-controlled sources",
+      severity: "error",
+      security_severity_level: "high",
+    },
+    tool: { name: "CodeQL" },
+    most_recent_instance: {
+      ref: "refs/heads/main",
+      commit_sha: "c".repeat(40),
+      state: "dismissed",
+      location: { path: "src/db.ts", start_line: 4, end_line: 6 },
+      message: { text: "Query from user input." },
+    },
+    ...fields,
+  });
+
+  it.effect("#952/AC-1 #952/AC-5 lists code scanning alerts with the host's filters", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValue(Effect.succeed(output(encodeJson([rawAlert(7), rawAlert(8)]))));
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const page = yield* cli.listCodeScanningAlerts({
+        cwd: "/w",
+        host: "github.com",
+        repository: "acme/web",
+        ref: "refs/heads/main",
+        state: "dismissed",
+        toolName: "CodeQL",
+        severity: "high",
+        page: 2,
+        perPage: 2,
+      });
+
+      expect(restCallsTo("code-scanning")[0]?.path).toBe(
+        "repos/acme/web/code-scanning/alerts?per_page=2&page=2&ref=refs%2Fheads%2Fmain&state=dismissed&tool_name=CodeQL&severity=high",
+      );
+      expect(page.nextPage).toBe(3);
+      expect(page.alerts[0]).toEqual({
+        number: 7,
+        ruleId: "js/sql-injection",
+        ruleDescription: "Database query built from user-controlled sources",
+        toolName: "CodeQL",
+        severity: "high",
+        state: "dismissed",
+        location: { path: "src/db.ts", startLine: 4, endLine: 6 },
+        ref: "refs/heads/main",
+        commitSha: "c".repeat(40),
+        createdAt: "2026-12-01T00:00:00Z",
+        fixedAt: null,
+        dismissedAt: "2026-12-02T00:00:00Z",
+        dismissedReason: "false positive",
+        dismissedComment: "Sanitized upstream.",
+        url: "https://github.com/acme/web/security/code-scanning/7",
+      });
+    }),
+  );
+
+  it.effect("#952/AC-5 answers a repository without alerts with an empty last page", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValue(Effect.succeed(output("[]")));
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const page = yield* cli.listCodeScanningAlerts({
+        cwd: "/w",
+        host: "github.com",
+        repository: "acme/web",
+        page: 1,
+        perPage: 100,
+      });
+
+      expect(page).toEqual({ alerts: [], nextPage: null });
+    }),
+  );
+
+  it.effect("#952/AC-2 reads one code scanning alert with its instances", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockImplementation((call) =>
+        Effect.succeed(
+          output(
+            encodeJson(
+              call.kind === "rest" && call.path.includes("/instances")
+                ? [
+                    {
+                      ref: "refs/pull/3/merge",
+                      commit_sha: "d".repeat(40),
+                      state: "open",
+                      location: { path: "src/db.ts", start_line: 5, end_line: 5 },
+                      message: { text: "Query from user input." },
+                    },
+                  ]
+                : rawAlert(7),
+            ),
+          ),
+        ),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const read = yield* cli.readCodeScanningAlert({
+        cwd: "/w",
+        host: "github.com",
+        repository: "acme/web",
+        number: 7,
+      });
+
+      expect(restCallsTo("code-scanning").map((call) => call.path)).toEqual([
+        "repos/acme/web/code-scanning/alerts/7",
+        "repos/acme/web/code-scanning/alerts/7/instances?per_page=100",
+      ]);
+      expect(read.number).toBe(7);
+      expect(read.instances).toEqual([
+        {
+          ref: "refs/pull/3/merge",
+          commitSha: "d".repeat(40),
+          state: "open",
+          location: { path: "src/db.ts", startLine: 5, endLine: 5 },
+          message: "Query from user input.",
+        },
+      ]);
+    }),
+  );
+
+  it.effect("#952/AC-5 cuts third-party alert text at 4000 characters and marks it", () =>
+    Effect.gen(function* () {
+      const long = "x".repeat(4_001);
+      mockedExecute.mockImplementation((call) =>
+        Effect.succeed(
+          output(
+            encodeJson(
+              call.kind === "rest" && call.path.includes("/instances")
+                ? [{ ref: "refs/heads/main", message: { text: long } }]
+                : rawAlert(7, {
+                    dismissed_comment: long,
+                    rule: { id: "js/sql-injection", description: long },
+                  }),
+            ),
+          ),
+        ),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const read = yield* cli.readCodeScanningAlert({
+        cwd: "/w",
+        host: "github.com",
+        repository: "acme/web",
+        number: 7,
+      });
+
+      expect(read.ruleDescription).toHaveLength(4_000);
+      expect(read.dismissedComment).toHaveLength(4_000);
+      expect(read.instances?.[0]?.message).toHaveLength(4_000);
+      expect(read).toMatchObject({
+        ruleDescriptionTruncated: true,
+        dismissedCommentTruncated: true,
+      });
+      expect(read.instances?.[0]).toMatchObject({ messageTruncated: true });
+    }),
+  );
+
+  it.effect.each([
+    {
+      label: "not enabled",
+      error: new GitHubRequestPolicy.GitHubApiResponseError({
+        host: "github.com",
+        operation: "listCodeScanningAlerts",
+        status: 403,
+        githubErrors: [
+          "Advanced Security must be enabled for this repository to use code scanning.",
+        ],
+      }),
+      reason: "not-enabled",
+    },
+    {
+      label: "no analysis",
+      error: new GitHubRequestPolicy.GitHubApiNotFoundError({
+        host: "github.com",
+        operation: "listCodeScanningAlerts",
+        githubErrors: ["no analysis found"],
+      }),
+      reason: "not-enabled",
+    },
+    {
+      label: "no access",
+      error: new GitHubRequestPolicy.GitHubApiResponseError({
+        host: "github.com",
+        operation: "listCodeScanningAlerts",
+        status: 403,
+        githubErrors: ["Resource not accessible by integration"],
+      }),
+      reason: "no-access",
+    },
+  ])("#952/AC-3 names why code scanning cannot be read: $label", ({ error, reason }) =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValue(Effect.fail(error));
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      const failure = yield* cli
+        .listCodeScanningAlerts({
+          cwd: "/w",
+          host: "github.com",
+          repository: "acme/web",
+          page: 1,
+          perPage: 100,
+        })
+        .pipe(Effect.flip);
+
+      expect(failure).toMatchObject({ _tag: "GitHubCodeScanningUnavailableError", reason });
+      expect(failure.message).toContain("acme/web");
+      expect(failure.message).not.toContain("Resource not accessible");
+    }),
+  );
+
   it.effect("#950/AC-1 #950/AC-4 reads review feedback across pull requests in one search", () =>
     Effect.gen(function* () {
       const at = "2026-12-02T10:00:00Z";

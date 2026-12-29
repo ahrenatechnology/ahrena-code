@@ -222,6 +222,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   ),
   pull_request_feedback_search: PULL_REQUEST_SEARCH,
   pull_request_check_annotations: PULL_REQUEST_SEARCH,
+  code_scanning_alerts: PULL_REQUEST_SEARCH,
   pull_request_create: tool(
     ["Open", "Opening", "Opened", "a pull request"],
     "create-pr",
