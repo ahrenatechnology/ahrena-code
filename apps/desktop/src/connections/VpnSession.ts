@@ -31,6 +31,13 @@ const DISCONNECTED: DesktopVpnConnection = { phase: "disconnected" };
 const POLL_INTERVAL = "1 second";
 // The wait before each automatic reconnect of a dropped link; one attempt per entry.
 const RECONNECT_DELAYS = ["5 seconds", "15 seconds", "45 seconds"] as const;
+// A second attempt with the same profile and credentials cannot resolve these, and sending a
+// rejected password again counts against the account.
+const UNRETRYABLE_REASONS: ReadonlySet<DesktopVpnReason> = new Set([
+  "auth_failed",
+  "unauthorized",
+  "invalid_profile",
+]);
 const LIVE_STATES: ReadonlySet<HelperStatusReport["state"]> = new Set([
   "starting",
   "connecting",
@@ -178,6 +185,10 @@ export function makeSession(input: VpnSessionInput): VpnSession {
   ) {
     const previous = memory.reconnect?.profileId === id ? memory.reconnect : null;
     const dropped: ErrorConnection = { phase: "error", reason, dropped: true };
+    if (UNRETRYABLE_REASONS.has(reason)) {
+      if (previous !== null) yield* giveUp({ ...previous, reason });
+      return setConnection(id, dropped);
+    }
     if (previous === null && !reconnectsAlone(yield* profiles.find(id)))
       return setConnection(id, dropped);
     const attempt = (previous?.attempt ?? 0) + 1;

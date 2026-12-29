@@ -1186,6 +1186,24 @@ describe("VpnSession automatic reconnect", () => {
     }),
   );
 
+  it.effect("#957/AC-3 makes no further attempt once the password is rejected", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: stored });
+      yield* dropAfterUp(fixture);
+      yield* TestClock.adjust("5 seconds");
+      assert.equal(startsSent(fixture), 2);
+      fixture.helper.report = { ...idleReport, state: "failed", failure: "auth_failed" };
+      yield* fixture.session.refresh;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(startsSent(fixture), 2);
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "auth_failed",
+        dropped: true,
+      });
+    }),
+  );
+
   it.effect("#957/AC-4 tries three times with a growing delay, then stays in error", () =>
     Effect.gen(function* () {
       const fixture = yield* makeSessionFixture({ storedDocument: stored });
