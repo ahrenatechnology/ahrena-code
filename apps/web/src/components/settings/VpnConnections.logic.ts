@@ -66,6 +66,7 @@ function errorCause(reason: DesktopVpnReason, dropped: boolean): VpnErrorCause {
     case "no_prompt":
     case "invalid_answer":
     case "engine_unavailable":
+    case "helper_replaced":
     case "too_many_connections":
     case "internal":
     case "helper_unreachable":

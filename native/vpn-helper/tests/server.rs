@@ -377,8 +377,9 @@ fn a_flood_of_unauthorized_connections_does_not_leave_an_authorized_client_busy(
     assert_eq!(served["state"], "idle", "{served}");
 }
 
+/// #1013/AC-3
 #[test]
-fn a_start_on_a_replaced_helper_is_answered_engine_unavailable_before_the_exit() {
+fn a_start_on_a_replaced_helper_is_answered_helper_replaced_before_the_exit() {
     let h = harness(true);
     let exits = Arc::new(AtomicUsize::new(0));
     let retirement = Retirement::new(
@@ -397,7 +398,7 @@ fn a_start_on_a_replaced_helper_is_answered_engine_unavailable_before_the_exit()
         writer,
     };
     let refused = client.send(&json!({"type": "start", "profile": profile("connect.test")}));
-    assert_eq!(refused["code"], "engine_unavailable");
+    assert_eq!(refused["code"], "helper_replaced");
     assert_eq!(refused["message"], "the helper was updated; try again");
     drop(client);
     handle.join().expect("server thread");

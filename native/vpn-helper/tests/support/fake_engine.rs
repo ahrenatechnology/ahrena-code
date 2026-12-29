@@ -4,6 +4,8 @@
 //!
 //! - `connect.test`: reports CONNECTED, then waits to be stopped
 //! - `hold.test`: connects to the management socket and waits
+//! - `reconnecting.test`: reports RECONNECTING and never connects, as an
+//!   engine looping on `auth-failure` does
 //! - `silent.test`: never connects to the management socket
 //! - `fail.test`: exits with status 1 before connecting
 //! - `auth.test`: asks for credentials, then reports CONNECTED
@@ -191,6 +193,14 @@ fn main() {
         "authfail.test" => {
             send(&mut stream, ">PASSWORD:Verification Failed: 'Auth'");
             std::process::exit(1);
+        }
+        "reconnecting.test" => {
+            send(
+                &mut stream,
+                ">STATE:1700000000,RECONNECTING,auth-failure,,,,,",
+            );
+            wait_until_closed(&mut reader);
+            return;
         }
         _ => {}
     }

@@ -132,6 +132,9 @@ pub enum ErrorCode {
     NoPrompt,
     InvalidAnswer,
     EngineUnavailable,
+    /// An update replaced this helper. It exits once idle and launchd starts
+    /// the current one, so the client may try again in a few seconds.
+    HelperReplaced,
     Internal,
 }
 
@@ -406,6 +409,7 @@ mod tests {
             (ErrorCode::NoPrompt, "no_prompt"),
             (ErrorCode::InvalidAnswer, "invalid_answer"),
             (ErrorCode::EngineUnavailable, "engine_unavailable"),
+            (ErrorCode::HelperReplaced, "helper_replaced"),
             (ErrorCode::Internal, "internal"),
         ];
         for (code, name) in cases {
