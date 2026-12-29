@@ -99,6 +99,7 @@ import { withinUpdatedRange } from "@t3tools/source-control-core/server/pullRequ
 import {
   type ProviderArtifacts,
   ProviderFeedbackPage,
+  ProviderAnnotationsPage,
   type ProviderChangeRequest,
   type ProviderChangeRequestDetail,
   type ProviderChangeRequestActivity,
@@ -206,6 +207,21 @@ export interface PullRequestFeedbackInput {
   readonly first: number;
   readonly after?: string | undefined;
 }
+
+/** Check-run annotations of listed commits, or of the heads of PRs updated in a range. */
+export type PullRequestAnnotationsInput = {
+  readonly projectId: ProjectId;
+  readonly host: string;
+  readonly repository: string;
+} & (
+  | { readonly shas: ReadonlyArray<string> }
+  | {
+      readonly updatedSince?: string | undefined;
+      readonly updatedUntil?: string | undefined;
+      readonly first: number;
+      readonly after?: string | undefined;
+    }
+);
 
 /** What one agent-facing read of a pull request answers with. */
 export interface PullRequestReadSnapshot {
@@ -330,6 +346,10 @@ export class PullRequestService extends Context.Service<
     readonly feedback: (
       input: PullRequestFeedbackInput,
     ) => Effect.Effect<ProviderFeedbackPage, PullRequestError>;
+    /** Fails with operation `annotations-unsupported` on a host that cannot read them. */
+    readonly annotations: (
+      input: PullRequestAnnotationsInput,
+    ) => Effect.Effect<ProviderAnnotationsPage, PullRequestError>;
     readonly artifacts: (
       input: PullRequestArtifactsInput,
     ) => Effect.Effect<ProviderArtifacts, PullRequestError>;
@@ -802,6 +822,9 @@ function withRateLimitBackoff(
             api.searchChangeRequestFeedback,
           ),
         }),
+    ...(api.readCheckAnnotations === undefined
+      ? {}
+      : { readCheckAnnotations: wrap("readCheckAnnotations", api.readCheckAnnotations) }),
     getViewerPermissions: interactive("getViewerPermissions", api.getViewerPermissions),
     getDiff: wrap("getDiff", api.getDiff),
     ...(api.getDiffFilePaths === undefined
@@ -5105,6 +5128,78 @@ const make = Effect.gen(function* () {
     return Option.isSome(decoded) ? decoded.value : yield* lookup;
   });
 
+  const annotationsCodec = Schema.fromJsonString(ProviderAnnotationsPage);
+  const annotations: PullRequestService["Service"]["annotations"] = Effect.fn(
+    "PullRequestService.annotations",
+  )(function* (input) {
+    const project = yield* requireProject({ ...input, number: 1 });
+    const read = project.api.readCheckAnnotations;
+    if (read === undefined) {
+      return yield* new PullRequestOperationError({
+        operation: "annotations-unsupported",
+        detail: "This host cannot read check-run annotations.",
+      });
+    }
+    const ref = {
+      cwd: project.project.workspaceRoot,
+      host: project.host,
+      repository: project.repository,
+    };
+    const lookup = yield* Effect.cached(
+      read(
+        "shas" in input
+          ? { ...ref, shas: input.shas }
+          : {
+              ...ref,
+              updatedSince: input.updatedSince,
+              updatedUntil: input.updatedUntil,
+              first: input.first,
+              after: input.after,
+            },
+      ).pipe(Effect.mapError(toPullRequestError("annotations"))),
+    );
+    const key = [
+      "annotations",
+      project.api.kind,
+      project.host.toLowerCase(),
+      project.repository.toLowerCase(),
+      project.project.id,
+      project.credentialScope,
+      ...("shas" in input
+        ? ["shas", input.shas.join(",")]
+        : [
+            "range",
+            input.updatedSince ?? "",
+            input.updatedUntil ?? "",
+            String(input.first),
+            input.after ?? "",
+          ]),
+    ]
+      .map(encodeURIComponent)
+      .join(":");
+    const repo = repoScopeKey(project);
+    const payload = yield* readCache.get(
+      key,
+      lookup.pipe(
+        Effect.flatMap((page) =>
+          Schema.encodeEffect(annotationsCodec)(page).pipe(
+            Effect.mapError(
+              (cause) =>
+                new PullRequestOperationError({
+                  operation: "cache",
+                  detail: "Could not encode PR cache data.",
+                  cause,
+                }),
+            ),
+          ),
+        ),
+      ),
+      [EVERY_READ_SCOPE, `project:${input.projectId}`, ...(repo === null ? [] : [repo])],
+    );
+    const decoded = yield* Schema.decodeEffect(annotationsCodec)(payload).pipe(Effect.option);
+    return Option.isSome(decoded) ? decoded.value : yield* lookup;
+  });
+
   const DEFAULT_CHECK_LOGS = 5;
   const checkLogs: PullRequestService["Service"]["checkLogs"] = Effect.fn(
     "PullRequestService.checkLogs",
@@ -5428,6 +5523,7 @@ const make = Effect.gen(function* () {
       Cache.get(artifactsCache, [refCacheKey(input), input.page, input.headSha] as const),
     ),
     feedback,
+    annotations,
     changes,
     servesProject,
     addressedProject,

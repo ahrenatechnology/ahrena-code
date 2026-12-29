@@ -367,6 +367,71 @@ it.effect(
     }),
 );
 
+it.effect("#951/AC-3 reads check annotations through the read cache", () =>
+  Effect.gen(function* () {
+    let reads = 0;
+    const page = { commits: [], endCursor: null };
+    const service = yield* makeService({
+      projects: [project({ id: "p1", title: "web", workspaceRoot: "/w", repository: "acme/web" })],
+      providers: [
+        fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+          readCheckAnnotations: (input) =>
+            Effect.sync(() => {
+              reads += 1;
+              assert.deepStrictEqual("shas" in input ? input.shas : null, ["a".repeat(40)]);
+              return page;
+            }),
+        }),
+      ],
+    });
+    const input = {
+      projectId: "p1" as ProjectId,
+      host: "github.com",
+      repository: "acme/web",
+      shas: ["a".repeat(40)],
+    };
+    assert.deepStrictEqual(yield* service.annotations(input), page);
+    assert.deepStrictEqual(yield* service.annotations(input), page);
+    assert.strictEqual(reads, 1);
+  }),
+);
+
+it.effect(
+  "#951/AC-3 #951/AC-5 fails an annotations read on a spent quota instead of answering empty",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* makeService({
+        projects: [
+          project({ id: "p1", title: "web", workspaceRoot: "/w", repository: "acme/web" }),
+        ],
+        providers: [
+          fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+            readCheckAnnotations: () =>
+              Effect.fail(
+                new PullRequestProviderError({
+                  provider: SourceControlProviderKind.make("github"),
+                  operation: "readCheckAnnotations",
+                  reason: "rate-limited",
+                  detail: "GitHub's GraphQL quota is spent until 14:00.",
+                }),
+              ),
+          }),
+        ],
+      });
+      const failure = yield* service
+        .annotations({
+          projectId: "p1" as ProjectId,
+          host: "github.com",
+          repository: "acme/web",
+          updatedSince: "2026-12-01",
+          first: 10,
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(failure._tag, "PullRequestOperationError");
+      expect(failure.cause).toMatchObject({ reason: "rate-limited" });
+    }),
+);
+
 it.effect("#950/AC-4 searches review feedback through the read cache", () =>
   Effect.gen(function* () {
     let reads = 0;
