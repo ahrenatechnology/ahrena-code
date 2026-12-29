@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wireframe: environment row, update failed (#1025)</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fcfcfc;
+        --card: #fff;
+        --fg: #18181b;
+        --muted: #71717a;
+        --border: #e4e4e7;
+        --input: #d4d4d8;
+        --accent: #f4f4f5;
+        --primary: oklch(0.488 0.217 264);
+        --bad: #ef4444;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #000;
+          --card: #0f0f0f;
+          --fg: #f5f5f5;
+          --muted: #a3a3a3;
+          --border: rgb(255 255 255/8%);
+          --input: rgb(255 255 255/11%);
+          --accent: rgb(255 255 255/4%);
+          --primary: oklch(0.571 0.21 264);
+          --bad: #f15757;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 32px 16px;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          14px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Inter Variable",
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 18px;
+      }
+      h2 {
+        font-size: 16px;
+        margin: 32px 0 4px;
+      }
+      h3 {
+        font-size: 12px;
+        margin: 16px 0 6px;
+        color: var(--muted);
+      }
+      p {
+        margin: 0;
+      }
+      .note {
+        color: var(--muted);
+        font-size: 13px;
+        margin-bottom: 8px;
+      }
+      .group {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--card);
+      }
+      .row {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 12px;
+        padding: 10px 16px;
+      }
+      svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
+      }
+      .machine {
+        width: 16px;
+        height: 16px;
+        color: var(--muted);
+      }
+      .i {
+        width: 14px;
+        height: 14px;
+      }
+      .chev {
+        width: 12px;
+        height: 12px;
+      }
+      .id {
+        min-width: 0;
+      }
+      .name {
+        font-weight: 500;
+      }
+      .sub {
+        display: flex;
+        flex-wrap: nowrap;
+        white-space: nowrap;
+        overflow: hidden;
+        align-items: center;
+        gap: 4px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 1px;
+      }
+      .sub > span:not([aria-hidden]) {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .sub > [aria-hidden],
+      .sub > .text {
+        flex: none;
+      }
+      .text {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .icon {
+        display: grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 8px;
+        color: var(--muted);
+      }
+      .icon:hover {
+        background: var(--accent);
+        color: var(--fg);
+      }
+      .outline {
+        height: 24px;
+        padding: 0 8px;
+        border: 1px solid var(--input);
+        border-radius: 8px;
+        background: var(--card);
+        font-size: 12px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .switch {
+        width: 26px;
+        height: 16px;
+        padding: 2px;
+        border-radius: 99px;
+        background: var(--primary);
+        display: flex;
+        justify-content: flex-end;
+      }
+      .switch span {
+        width: 12px;
+        height: 12px;
+        border-radius: 99px;
+        background: #fff;
+      }
+      .diag,
+      .failure,
+      .progress {
+        font-size: 12px;
+      }
+      .diag p:last-child,
+      .log {
+        color: var(--muted);
+      }
+      .diag p:last-child {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+      }
+      .bad {
+        color: var(--bad);
+      }
+      .failure {
+        margin-top: 4px;
+        max-width: 448px;
+      }
+      .failure .bad,
+      .progress {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 99px;
+        background: currentColor;
+        flex: none;
+      }
+      .progress {
+        margin-top: 4px;
+        font-weight: 500;
+      }
+      code {
+        font:
+          11px ui-monospace,
+          "SF Mono",
+          Menlo,
+          monospace;
+        color: var(--fg);
+        overflow-wrap: anywhere;
+        user-select: all;
+      }
+      .narrow {
+        max-width: 480px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 13px;
+      }
+      td,
+      th {
+        border: 1px solid var(--border);
+        padding: 6px 8px;
+        text-align: left;
+        vertical-align: top;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Settings → Environments: the row of a remote SSH environment</h1>
+      <p class="note">
+        Wireframe for #1025 (part of #940). It fixes structure, states and flow, not visual design.
+        Desktop app only. Host, path and versions are examples. Approved as drawn by Fernando Seguim
+        (maintainer) on 2026-12-29, at commit 9dc2e5aabe363f0228a37ce181ed2724879ddb70.
+        "Unreachable" means the row's existing diagnosis headline. The log path, and a report when
+        the server does not come back, are built in #1027.
+      </p>
+
+      <h2>1. Normal</h2>
+      <p class="note">The row as it is today.</p>
+      <div class="group">
+        <div class="row">
+          <svg class="machine" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="8" rx="2" />
+            <rect x="2" y="13" width="20" height="8" rx="2" />
+            <path d="M6 7h.01M6 17h.01" />
+          </svg>
+          <div class="id">
+            <p class="name">build-box</p>
+            <div class="sub">
+              <span>SSH deploy@build-box · Connected</span> <span aria-hidden="true">·</span>
+              <button class="text">
+                Routes<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+              <span aria-hidden="true">·</span>
+              <button class="text">
+                Permissions<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="icon" aria-label="Pin build-box">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z"
+                />
+              </svg>
+            </button>
+            <button
+              class="switch"
+              role="switch"
+              aria-checked="true"
+              aria-label="Switch off build-box"
+            >
+              <span></span>
+            </button>
+            <button class="icon" aria-label="More actions for build-box">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="5" cy="12" r="1" />
+                <circle cx="12" cy="12" r="1" />
+                <circle cx="19" cy="12" r="1" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <h2>2. Unreachable (unchanged)</h2>
+      <p class="note">
+        The row as it is today when the host does not answer and no failed update is reported. It
+        prints the connection diagnosis headline, not the word "Unreachable". The headline varies
+        with the cause. Details opens the existing panel.
+      </p>
+      <div class="group">
+        <div class="row">
+          <svg class="machine" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="8" rx="2" />
+            <rect x="2" y="13" width="20" height="8" rx="2" />
+            <path d="M6 7h.01M6 17h.01" />
+          </svg>
+          <div class="id">
+            <p class="name">build-box</p>
+            <div class="sub">
+              <span>SSH deploy@build-box</span> <span aria-hidden="true">·</span>
+              <button class="text">
+                Routes<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+              <span aria-hidden="true">·</span>
+              <button class="text">
+                Permissions<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+            </div>
+            <div class="diag">
+              <p class="bad">Ahrena Code on build-box did not answer</p>
+              <p>
+                retrying in 8s <span aria-hidden="true">·</span> attempt 3
+                <span aria-hidden="true">·</span>
+                <button class="text">
+                  Details<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                </button>
+              </p>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="icon" aria-label="Pin build-box">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z"
+                />
+              </svg>
+            </button>
+            <button
+              class="switch"
+              role="switch"
+              aria-checked="true"
+              aria-label="Switch off build-box"
+            >
+              <span></span>
+            </button>
+            <button class="icon" aria-label="More actions for build-box">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="5" cy="12" r="1" />
+                <circle cx="12" cy="12" r="1" />
+                <circle cx="19" cy="12" r="1" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <h2>3. Update failed</h2>
+      <p class="note">
+        The environment still answers on the version its service kept, so the row stays connected
+        and shows that version. "Try again" takes the place of today's update icon button. The log
+        path must come from the desktop's report, which today carries only the target version.
+      </p>
+      <div class="group">
+        <div class="row">
+          <svg class="machine" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="8" rx="2" />
+            <rect x="2" y="13" width="20" height="8" rx="2" />
+            <path d="M6 7h.01M6 17h.01" />
+          </svg>
+          <div class="id">
+            <p class="name">build-box</p>
+            <div class="sub">
+              <span>SSH deploy@build-box · Connected · 0.12.0</span>
+              <span aria-hidden="true">·</span>
+              <button class="text">
+                Routes<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+              <span aria-hidden="true">·</span>
+              <button class="text">
+                Permissions<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+            </div>
+            <div class="failure" role="alert">
+              <p class="bad">
+                <span class="dot"></span><span>Update failed: 0.13.0 was not installed</span>
+              </p>
+              <p class="log">
+                Cause in the service log on build-box:
+                <code>~/.ahrena-code/ssh-launch/3f9a1c7e2b4d/service.log</code>
+              </p>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="outline">Try again</button>
+            <button class="icon" aria-label="Pin build-box">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z"
+                />
+              </svg>
+            </button>
+            <button
+              class="switch"
+              role="switch"
+              aria-checked="true"
+              aria-label="Switch off build-box"
+            >
+              <span></span>
+            </button>
+            <button class="icon" aria-label="More actions for build-box">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="5" cy="12" r="1" />
+                <circle cx="12" cy="12" r="1" />
+                <circle cx="19" cy="12" r="1" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <h3>3b. Same report while the connection is down: the failure replaces the diagnosis</h3>
+      <div class="group">
+        <div class="row">
+          <svg class="machine" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="8" rx="2" />
+            <rect x="2" y="13" width="20" height="8" rx="2" />
+            <path d="M6 7h.01M6 17h.01" />
+          </svg>
+          <div class="id">
+            <p class="name">build-box</p>
+            <div class="sub">
+              <span>SSH deploy@build-box</span> <span aria-hidden="true">·</span>
+              <button class="text">
+                Routes<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+              <span aria-hidden="true">·</span>
+              <button class="text">
+                Permissions<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+            </div>
+            <div class="failure" role="alert">
+              <p class="bad">
+                <span class="dot"></span><span>Update failed: 0.13.0 was not installed</span>
+              </p>
+              <p class="log">
+                Cause in the service log on build-box:
+                <code>~/.ahrena-code/ssh-launch/3f9a1c7e2b4d/service.log</code>
+              </p>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="outline">Try again</button>
+            <button class="icon" aria-label="Pin build-box">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z"
+                />
+              </svg>
+            </button>
+            <button
+              class="switch"
+              role="switch"
+              aria-checked="true"
+              aria-label="Switch off build-box"
+            >
+              <span></span>
+            </button>
+            <button class="icon" aria-label="More actions for build-box">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="5" cy="12" r="1" />
+                <circle cx="12" cy="12" r="1" />
+                <circle cx="19" cy="12" r="1" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <h3>3c. Narrow window: the log path wraps and is never cut off</h3>
+      <div class="narrow">
+        <div class="group">
+          <div class="row">
+            <svg class="machine" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="2" y="3" width="20" height="8" rx="2" />
+              <rect x="2" y="13" width="20" height="8" rx="2" />
+              <path d="M6 7h.01M6 17h.01" />
+            </svg>
+            <div class="id">
+              <p class="name">build-box</p>
+              <div class="sub">
+                <span>SSH deploy@build-box · Connected · 0.12.0</span>
+                <span aria-hidden="true">·</span>
+                <button class="text">
+                  Routes<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                </button>
+                <span aria-hidden="true">·</span>
+                <button class="text">
+                  Permissions<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                </button>
+              </div>
+              <div class="failure" role="alert">
+                <p class="bad">
+                  <span class="dot"></span><span>Update failed: 0.13.0 was not installed</span>
+                </p>
+                <p class="log">
+                  Cause in the service log on build-box:
+                  <code>~/.ahrena-code/ssh-launch/3f9a1c7e2b4d/service.log</code>
+                </p>
+              </div>
+            </div>
+            <div class="actions">
+              <button class="outline">Try again</button>
+              <button class="icon" aria-label="Pin build-box">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z"
+                  />
+                </svg>
+              </button>
+              <button
+                class="switch"
+                role="switch"
+                aria-checked="true"
+                aria-label="Switch off build-box"
+              >
+                <span></span>
+              </button>
+              <button class="icon" aria-label="More actions for build-box">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="5" cy="12" r="1" />
+                  <circle cx="12" cy="12" r="1" />
+                  <circle cx="19" cy="12" r="1" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h2>4. Retrying</h2>
+      <p class="note">
+        "Try again" is gone while the update runs, so it cannot be started twice. One progress line,
+        as the desktop's SSH path reports no stages. No spinner.
+      </p>
+      <div class="group">
+        <div class="row">
+          <svg class="machine" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="8" rx="2" />
+            <rect x="2" y="13" width="20" height="8" rx="2" />
+            <path d="M6 7h.01M6 17h.01" />
+          </svg>
+          <div class="id">
+            <p class="name">build-box</p>
+            <div class="sub">
+              <span>SSH deploy@build-box · Connected · 0.12.0</span>
+              <span aria-hidden="true">·</span>
+              <button class="text">
+                Routes<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+              <span aria-hidden="true">·</span>
+              <button class="text">
+                Permissions<svg class="chev" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+            </div>
+            <div class="progress" role="status">
+              <span class="dot"></span><span>Updating to 0.13.0…</span>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="icon" aria-label="Pin build-box">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z"
+                />
+              </svg>
+            </button>
+            <button
+              class="switch"
+              role="switch"
+              aria-checked="true"
+              aria-label="Switch off build-box"
+            >
+              <span></span>
+            </button>
+            <button class="icon" aria-label="More actions for build-box">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="5" cy="12" r="1" />
+                <circle cx="12" cy="12" r="1" />
+                <circle cx="19" cy="12" r="1" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <h2>Flow</h2>
+      <table>
+        <tr>
+          <th>From</th>
+          <th>Event</th>
+          <th>To</th>
+        </tr>
+        <tr>
+          <td>1 Normal</td>
+          <td>The desktop reports a failed remote update</td>
+          <td>3 Update failed</td>
+        </tr>
+        <tr>
+          <td>3 Update failed</td>
+          <td>Try again</td>
+          <td>4 Retrying</td>
+        </tr>
+        <tr>
+          <td>4 Retrying</td>
+          <td>Update succeeds</td>
+          <td>1 Normal</td>
+        </tr>
+        <tr>
+          <td>4 Retrying</td>
+          <td>Update fails again</td>
+          <td>3 Update failed</td>
+        </tr>
+        <tr>
+          <td>1 Normal</td>
+          <td>Host stops answering, no failed update reported</td>
+          <td>2 Unreachable</td>
+        </tr>
+        <tr>
+          <td>2 Unreachable</td>
+          <td>Connection returns</td>
+          <td>1 Normal</td>
+        </tr>
+      </table>
+      <p class="note">The row has no empty or first-load state in this scenario.</p>
+    </main>
+  </body>
+</html>
