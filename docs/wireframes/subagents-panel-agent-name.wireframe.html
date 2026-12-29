@@ -1,0 +1,1728 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wireframe: agent name on Subagents panel rows (#1078)</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #fcfcfc;
+        --card: #fff;
+        --fg: #18181b;
+        --muted: #71717a;
+        --border: #e4e4e7;
+        --accent: #f4f4f5;
+        --hover: rgb(244 244 245/0.6);
+        --info: #3b82f6;
+        --info-fg: #1d4ed8;
+        --success: #10b981;
+        --bad: #ef4444;
+        --bad-fg: #b91c1c;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #000;
+        --card: #000;
+        --fg: #f1f3f7;
+        --muted: #a3a3a3;
+        --border: rgb(255 255 255/8%);
+        --accent: #191a1d;
+        --hover: rgb(25 26 29/0.9);
+        --info-fg: #60a5fa;
+        --bad: #f15757;
+        --bad-fg: #f87171;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px 16px 48px;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          14px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Inter Variable",
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 1100px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 32px 0 4px;
+      }
+      p {
+        margin: 0 0 6px;
+      }
+      code {
+        font-size: 12px;
+        background: var(--accent);
+        padding: 1px 4px;
+        border-radius: 4px;
+      }
+      .note,
+      figcaption,
+      .muted {
+        color: var(--muted);
+      }
+      .note {
+        font-size: 13px;
+        max-width: 760px;
+      }
+      .tag {
+        font-size: 11px;
+        font-weight: 500;
+        border: 1px solid var(--border);
+        border-radius: 99px;
+        padding: 1px 8px;
+        margin-left: 6px;
+        color: var(--muted);
+      }
+      .tag.changes {
+        color: var(--info-fg);
+        border-color: currentColor;
+      }
+      .theme {
+        font: inherit;
+        color: inherit;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 4px 10px;
+        cursor: pointer;
+      }
+      .views {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 20px;
+        align-items: flex-start;
+        margin-top: 8px;
+      }
+      figure {
+        margin: 0;
+        max-width: 100%;
+      }
+      figcaption {
+        font-size: 11px;
+        margin-bottom: 4px;
+      }
+      .panel {
+        width: 340px;
+        max-width: 100%;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 6px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 6px 6px 8px;
+        border-radius: 6px;
+        outline: none;
+      }
+      .row:hover,
+      .row.hover,
+      .row:focus-within {
+        background: var(--hover);
+      }
+      .row:focus-visible {
+        box-shadow: inset 0 0 0 2px var(--info);
+      }
+      .ava {
+        position: relative;
+        display: inline-flex;
+        width: 24px;
+        height: 24px;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+      }
+      .ava.prov {
+        border-radius: 50%;
+        border: 1px solid var(--border);
+        background: var(--accent);
+        color: var(--muted);
+      }
+      .face {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background-size: cover;
+      }
+      .dot {
+        position: absolute;
+        right: -2px;
+        bottom: -2px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        box-shadow: 0 0 0 2px var(--bg);
+      }
+      .dot.info {
+        background: var(--info);
+      }
+      .dot.success {
+        background: var(--success);
+      }
+      .dot.bad {
+        background: var(--bad);
+      }
+      .body {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-width: 0;
+      }
+      .l1,
+      .l2,
+      .meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .title,
+      .agent {
+        font-size: 14px;
+        line-height: 18px;
+        font-weight: 500;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .task {
+        font-size: 12px;
+        line-height: 17px;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .meta {
+        font-size: 11px;
+        line-height: 16px;
+        color: var(--muted);
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .who {
+        font-weight: 500;
+        color: var(--fg);
+        flex: none;
+      }
+      .fix {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+      }
+      .mono {
+        font-family: ui-monospace, monospace;
+      }
+      .grow {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .faint {
+        opacity: 0.85;
+      }
+      .badge {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: 2px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .trail {
+        margin-left: auto;
+        flex: none;
+        font-size: 11px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .trail em {
+        font-style: normal;
+        color: var(--muted);
+      }
+      .trail b {
+        font-weight: 500;
+      }
+      .ago {
+        margin-left: auto;
+        flex: none;
+      }
+      .info-t {
+        color: var(--info-fg);
+      }
+      .bad-t {
+        color: var(--bad-fg);
+      }
+      .actions {
+        position: absolute;
+        right: 4px;
+        top: 50%;
+        transform: translateY(-50%);
+        display: flex;
+        gap: 2px;
+        padding: 2px 2px 2px 20px;
+        background: var(--bg);
+        mask-image: linear-gradient(to right, transparent, black 1rem);
+        opacity: 0;
+        pointer-events: none;
+      }
+      .actions.shift {
+        right: 36px;
+      }
+      .row button {
+        display: grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--fg);
+        cursor: pointer;
+      }
+      .row button.stop {
+        color: var(--bad);
+      }
+      .row:hover .actions,
+      .row.hover .actions,
+      .row:focus-within .actions {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .row.has-actions:hover .hides,
+      .row.has-actions.hover .hides,
+      .row.has-actions:focus-within .hides {
+        opacity: 0;
+      }
+      .elbow {
+        position: absolute;
+        top: 0;
+        height: 50%;
+        width: 8px;
+        border-left: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+        border-bottom-left-radius: 2px;
+      }
+      .rail {
+        width: 1px;
+        height: 32px;
+        margin-left: -8px;
+        flex: none;
+        background: var(--border);
+      }
+      .phase {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 8px 0 28px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .phase .rail {
+        height: 20px;
+      }
+      footer {
+        border-top: 1px solid var(--border);
+        margin-top: 6px;
+        padding: 6px 4px 0;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .empty {
+        height: 150px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 220px;
+      }
+      .retry {
+        font: inherit;
+        font-size: 12px;
+        color: inherit;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 10px;
+      }
+      .spin {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        border: 2px solid var(--border);
+        border-top-color: var(--fg);
+      }
+      table {
+        border-collapse: collapse;
+        font-size: 13px;
+        margin-top: 8px;
+      }
+      td,
+      th {
+        border: 1px solid var(--border);
+        padding: 6px 10px;
+        text-align: left;
+        vertical-align: top;
+      }
+      .face.athena {
+        background-image: url(data:image/jpeg;base64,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);
+      }
+      .face.argos {
+        background-image: url(data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBAUEBAYFBQUGBgYHCQ4JCQgICRINDQoOFRIWFhUSFBQXGiEcFxgfGRQUHScdHyIjJSUlFhwpLCgkKyEkJST/2wBDAQYGBgkICREJCREkGBQYJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCT/wAARCAAwADADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD5zoor2PR/B+g6r4FsNPmiImdEvDcQsFlMrLk9QQwwduPauXHY+GEjGVRaN2/4J3YHAVMZKUae6Vyh8OPgrca/LpGra5LEmj3Tb3t45Cs5jIOwnjhWbHQ5AOfozx38F7vR/wC1tX0aSJtKtSXS2kkJn2AfORxyqnPU5IB9Oex8OaBB4Tcy2Et1LJGWjM73LP5ka4AJQ/KqnPHAIx04wU1/Q4fF0az6i93DK21FkiuWTy0YhSQo+VlGSzcZIzjsK8D+1qv1i/N7t7W0232v+N/ke2snh7C9tbX677dvwsfP1Fewa/4R0HRvAl9YW0bNMhN39omYNKZFXjoBtXbkYx/FzzXj9e/gcfDFqUqa0TseJjsBUwjjGpu1cCcDNey+CfBeo6NbW82vNEXuoFOnR+csqxxFtzFSDtDHg4z0x715d4Xi0qfxFp0etuU0xp1FyQ235PTPYE4BPYE19T/Z/COlaRDptvYWFtHNbq4EEeVVWAIKgZJPPDfjmvNz6u1TVFdetv1/PyO/I4Wq+1te39f15nD+J/BuvTeE7jU9Hvbi5160vklghtV8rfagEMyqeZZN3DAk8KcLg8u0TwzrM+hHW70Xekarc3MQNneObj9yIwskzLgNCWf7igjGQMFenT6ZrWqaSlzaJpdxfaeZXYs7hJbc8HG7nrkEFhg8/Mag1DxRdau8el/YLqztI3ikkeMmaSQs2FVnAwpJ7AZ6civI+sx9h7PkXNb+tLf0z1Pq9X23tOZ8t+//AATzvx74R1DVbS4uNDEYFlAzamolWNWjzuBJJwWGCcZzjp2rx7rzX17JpnhPVtGbTp9PsL63WJsFh8rFQT8+CCrccn15r5X8U2um2PiTUrbSJTLp8U7LA5bd8vpnvg5Ge+M16+Q4i9N0XuvL+v8Ahjys7g3V9tsnp/X9bmWm3eu9iqZG4gZIHcgd6+iLW70jSdAt4tKsNYMMUCKgu9kfbjeQWYsfQDjOBivnmGVoZUlXbuRgw3DIyDnkHrXeaN8XdQgvUm1uzi1SMOCAhELIO+0AbckZ5Izz1rbOcHWxMYqmk0ul/wCkTk2Mo4aUnVbTfVf1f7j6Bt9AvdVWK9ij/sdo4FKIP3jnIU5bYeAAR0J69MU1vD2qXTLcC7s7tLVxJ9nhVljY/wB0EgAOTz0PPUgVzVj+0f4QuhO1zBq+nSGQSQkW6y7DtAx8rcjiorz9pnw8rb1tdUvTGCY40hWJWfoCxZug69O/tXj/ANnVOb+G/wCvmegsxXLbnX4dflcy/Gl7puo+HNZlaTUdFYxuqskW9SOPkcoSQrHgg5GGBzXz+OnTHt6V2XiT4oaprrzpbQW9haTK8bxKPMaRGJ4Yng4ycEAYrja93KcJUw9OSqJK7v8A1/w55Wa4qniKkXTbdlbU/9k=);
+      }
+      .face.daedalus {
+        background-image: url(data:image/jpeg;base64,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);
+      }
+      .face.apollo {
+        background-image: url(data:image/jpeg;base64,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);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Agent name on Subagents panel rows, without the repeated prefix</h1>
+      <p class="note">
+        Wireframe for #1078 (bug #1048). Status:
+        <strong>awaiting the design owner’s approval</strong>.
+      </p>
+      <p>
+        Given a subagent whose title starts with its agent’s name, when the Subagents panel lists
+        it, then the row names the agent once and the title reads as the task.
+      </p>
+      <p class="note">
+        Structure and tokens follow <code>ThreadSubagentsPanel.tsx</code>; name and portrait follow
+        the sidebar’s agent row. The provider avatar of a resolved row gives way to the agent’s
+        portrait, as in the sidebar and Lineage; the model stays on line three.
+      </p>
+      <button class="theme" id="theme" type="button">Toggle light / dark</button>
+      <section id="s1">
+        <h2>
+          1 · The title repeats the agent's name (local row) <span class="tag changes">changes</span
+          ><span class="tag">#1078/AC-1</span>
+        </h2>
+        <p class="note">
+          Thread agent Athena, title <code>Athena: Link the AWS account</code>. Recommended: the
+          name takes line one, as in the sidebar and Lineage; the task is line two; model, branch
+          and preview stay on line three.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>Today</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Athena: Link the AWS account</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="meta"
+                      ><span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Reading the SSM profile</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>A · recommended</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Link the AWS account</span></span
+                    ><span class="meta"
+                      ><span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Reading the SSM profile</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="s2">
+        <h2>
+          2 · Running, hover with actions, finished, failed <span class="tag changes">changes</span
+          ><span class="tag">#1078/AC-1</span><span class="tag">#1078/AC-3</span>
+        </h2>
+        <p class="note">
+          Order in each panel: running, the same row under the pointer, finished, failed. Hover
+          hides the status and time and shows the existing actions: Stop (only while active) and
+          Open in main view. Point at any row or focus it with Tab to try it.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>A · recommended</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Link the AWS account</span></span
+                    ><span class="meta"
+                      ><span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Reading the SSM profile</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row hover has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Link the AWS account</span></span
+                    ><span class="meta"
+                      ><span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Reading the SSM profile</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"
+                    ><span class="face argos"></span><i class="dot success"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Argos</span
+                      ><span class="trail hides"
+                        ><span><em>3m 10s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Review the pull request</span></span
+                    ><span class="meta"
+                      ><span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Approved, no findings</span
+                      ><span class="ago hides">2m ago</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face daedalus"></span><i class="dot bad"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Daedalus</span
+                      ><span class="trail hides"
+                        ><span class="bad-t">Failed · <em>1m 04s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Draw the panel wireframe</span></span
+                    ><span class="meta"
+                      ><span class="fix">Opus 4.6</span
+                      ><span class="grow bad-t">· Push rejected by the remote</span
+                      ><span class="ago hides">5m ago</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="s3">
+        <h2>
+          3 · Remote child row <span class="tag changes">changes</span
+          ><span class="tag">#1078/AC-1</span><span class="tag">#1078/AC-3</span>
+        </h2>
+        <p class="note">
+          The “on …” badge follows the task. A remote row has no row actions today, so hover keeps
+          its status and time.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>A · running, pointer over it</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row hover" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="l2"
+                      ><span class="task">Link the AWS account</span
+                      ><span class="badge">on mac-studio</span></span
+                    ><span class="meta"
+                      ><span class="grow faint">Reading the SSM profile</span></span
+                    ></span
+                  >
+                </li>
+              </ul>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>A · failed</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face argos"></span><i class="dot bad"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Argos</span
+                      ><span class="trail hides"
+                        ><span class="bad-t">Failed · <em>58s</em></span></span
+                      ></span
+                    ><span class="l2"
+                      ><span class="task">Review the pull request</span
+                      ><span class="badge">on mac-studio</span></span
+                    ><span class="meta"
+                      ><span class="grow bad-t">Connection lost</span
+                      ><span class="ago hides">1m ago</span></span
+                    ></span
+                  >
+                </li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="s4">
+        <h2>
+          4 · Workflow group <span class="tag changes">changes</span
+          ><span class="tag">#1078/AC-1</span><span class="tag">#1078/AC-2</span>
+        </h2>
+        <p class="note">
+          The group row is named after the workflow, so it gets no agent name (Lineage does the
+          same). A member titled <code>Argos: Review the contracts</code> follows the same rule as
+          any row; a member with no prefix is unchanged.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>A · expanded group</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">release-checks</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>4m</em></span></span
+                      ></span
+                    ><span class="meta"><span class="grow faint">2 of 3 done</span></span></span
+                  ><button class="chev" aria-label="Collapse release-checks">
+                    <svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg></button
+                  ><span class="actions shift"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="phase">
+                  <span class="rail"></span
+                  ><svg
+                    class=""
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 9 6 6 6-6" /></svg
+                  ><span class="grow">Review</span><span>1/2</span><span>3m</span>
+                </li>
+                <li class="row" tabindex="0" style="padding-left: 1.75rem">
+                  <span class="rail"></span
+                  ><span class="ava"
+                    ><span class="face argos"></span><i class="dot success"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Argos</span
+                      ><span class="trail hides"
+                        ><span><em>2m</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Review the contracts</span></span
+                    ><span class="meta"><span class="grow faint">No findings</span></span></span
+                  >
+                </li>
+                <li class="row" tabindex="0" style="padding-left: 1.75rem">
+                  <span class="rail"></span
+                  ><span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Summarise the results</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>40s</em></span></span
+                      ></span
+                    ><span class="meta"><span class="grow faint">Collecting</span></span></span
+                  >
+                </li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="s5">
+        <h2>
+          5 · Nested depth <span class="tag changes">changes</span
+          ><span class="tag">#1078/AC-1</span>
+        </h2>
+        <p class="note">
+          Indent and elbow as today, capped at three levels. Long tasks truncate on line two; the
+          name never competes with them for width.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>A · four levels</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>6m</em></span></span
+                      ></span
+                    ><span class="l2"
+                      ><span class="task">Link the AWS account</span
+                      ><span class="badge"
+                        ><svg
+                          class=""
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="12" cy="18" r="3" />
+                          <circle cx="6" cy="6" r="3" />
+                          <circle cx="18" cy="6" r="3" />
+                          <path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9M12 12v3" /></svg
+                        >1</span
+                      ></span
+                    ><span class="meta"
+                      ><span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Waiting on two agents</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 1.75rem">
+                  <span class="elbow" style="left: 1.25rem"></span
+                  ><span class="ava"
+                    ><span class="face daedalus"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Daedalus</span
+                      ><span class="trail hides"
+                        ><span class="info-t"><b>Needs approval</b> · <em>2m</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Draw the panel wireframe</span></span
+                    ><span class="meta"
+                      ><span class="fix">Sonnet 4.6</span
+                      ><span class="grow faint">· git push</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 3rem">
+                  <span class="elbow" style="left: 2.5rem"></span
+                  ><span class="ava"><span class="face argos"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Argos</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>31s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Review the wireframe</span></span
+                    ><span class="meta"
+                      ><span class="fix">Sonnet 4.6</span
+                      ><span class="fix mono"
+                        ><svg
+                          class=""
+                          width="10"
+                          height="10"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M6 3v12" />
+                          <circle cx="18" cy="6" r="3" />
+                          <circle cx="6" cy="18" r="3" />
+                          <path d="M18 9a9 9 0 0 1-9 9" /></svg
+                        >fix/1078</span
+                      ></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 4.25rem">
+                  <span class="elbow" style="left: 3.75rem"></span
+                  ><span class="ava"
+                    ><span class="face apollo"></span><i class="dot success"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Apollo</span
+                      ><span class="trail hides"
+                        ><span><em>12s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Check the links</span></span
+                    ><span class="meta"><span class="ago hides">now</span></span></span
+                  ><span class="actions"
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+              <footer>2 running · 1 waiting · 1 done · 4 subagents</footer>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="s6">
+        <h2>
+          6 · No resolvable agent, or a prefix that is not the agent
+          <span class="tag">unchanged</span><span class="tag">#1078/AC-2</span>
+        </h2>
+        <p class="note">
+          Today's row exactly: provider avatar, full title, no name. First: no thread agent and
+          <code>Fix:</code> is not an agent. Second: no thread agent and no prefix. Third: the
+          thread carries Athena and the title says <code>Apollo:</code>, so, as AC-2 reads, nothing
+          is stripped and no name is added.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>Unchanged</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Fix: the login redirect</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="meta"
+                      ><span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Editing the callback</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot success"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Explore the sync engine</span
+                      ><span class="trail hides"
+                        ><span><em>2m</em></span></span
+                      ></span
+                    ><span class="meta"
+                      ><span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Mapped 14 files</span
+                      ><span class="ago hides">4m ago</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot bad"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Apollo: Link the AWS account</span
+                      ><span class="trail hides"
+                        ><span class="bad-t">Failed · <em>20s</em></span></span
+                      ></span
+                    ><span class="meta"
+                      ><span class="fix">Opus 4.6</span
+                      ><span class="grow bad-t">· No credentials</span
+                      ><span class="ago hides">1m ago</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="alt">
+        <h2>
+          Alternative B · two lines, name leads the meta line
+          <span class="tag">not recommended</span>
+        </h2>
+        <p class="note">
+          Keeps today's row height, provider avatar and title position; the name opens line two,
+          before the model. Cost: it does not read like the sidebar or Lineage, and the name takes
+          width from the preview.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>B · same four states</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Link the AWS account</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="meta"
+                      ><span class="who">Athena</span>· <span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Reading the SSM profile</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row hover has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Link the AWS account</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="meta"
+                      ><span class="who">Athena</span>· <span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Reading the SSM profile</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot success"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Review the pull request</span
+                      ><span class="trail hides"
+                        ><span><em>3m 10s</em></span></span
+                      ></span
+                    ><span class="meta"
+                      ><span class="who">Argos</span>· <span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Approved, no findings</span
+                      ><span class="ago hides">2m ago</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot bad"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Draw the panel wireframe</span
+                      ><span class="trail hides"
+                        ><span class="bad-t">Failed · <em>1m 04s</em></span></span
+                      ></span
+                    ><span class="meta"
+                      ><span class="who">Daedalus</span>· <span class="fix">Opus 4.6</span
+                      ><span class="grow bad-t">· Push rejected by the remote</span
+                      ><span class="ago hides">5m ago</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="s7">
+        <h2>7 · Queued row, and the panel with no rows <span class="tag changes">changes</span></h2>
+        <p class="note">
+          A queued row keeps its queue line on line three. The empty, loading and error panels do
+          not change.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>A · queued</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span><em>3s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Link the AWS account</span></span
+                    ><span class="meta"
+                      ><span class="info-t grow">Queued for a test slot · 2nd</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>Empty</figcaption>
+            <div class="panel empty">
+              <span class="muted"
+                ><svg
+                  class=""
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 8V4H8" />
+                  <rect width="16" height="12" x="4" y="8" rx="2" />
+                  <path d="M2 14h2M20 14h2M15 13v2M9 13v2" /></svg></span
+              ><b>No subagents yet</b>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>Loading</figcaption>
+            <div class="panel empty">
+              <span class="spin"></span><span class="muted">Loading…</span>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>Error</figcaption>
+            <div class="panel empty">
+              <span class="muted"
+                ><svg
+                  class=""
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 8V4H8" />
+                  <rect width="16" height="12" x="4" y="8" rx="2" />
+                  <path d="M2 14h2M20 14h2M15 13v2M9 13v2" /></svg></span
+              ><b>Could not load subagents</b><button class="retry">Retry</button>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="flow">
+        <h2>States and flow</h2>
+        <table>
+          <tr>
+            <th>Step</th>
+            <th>What the person sees</th>
+          </tr>
+          <tr>
+            <td>Panel opens</td>
+            <td>Loading, then the rows, or Empty, or Error with Retry</td>
+          </tr>
+          <tr>
+            <td>Agent resolves (thread agent, or an agent-name prefix)</td>
+            <td>Portrait, name, task without the prefix. Until then the row is today's row.</td>
+          </tr>
+          <tr>
+            <td>Running or waiting</td>
+            <td>Status and time on line one; hover or focus swaps them for the actions</td>
+          </tr>
+          <tr>
+            <td>Finished or failed</td>
+            <td>
+              Time, or “Failed” in red; relative time on line three; only Open in main view on hover
+            </td>
+          </tr>
+          <tr>
+            <td>Click a row</td>
+            <td>The thread opens in the side panel, as today</td>
+          </tr>
+        </table>
+        <p class="note">
+          Rule: the same as the sidebar (<code>splitAgentTitle</code>, #1069): the prefix is
+          <code>Name:</code> or <code>Name ·</code>, any case. Out of scope: hover card, tooltips
+          and button labels.
+        </p>
+      </section>
+    </main>
+    <script>
+      const root = document.documentElement;
+      if (matchMedia("(prefers-color-scheme: dark)").matches) root.dataset.theme = "dark";
+      document.getElementById("theme").addEventListener("click", () => {
+        root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+      });
+    </script>
+  </body>
+</html>
