@@ -44,6 +44,13 @@ describe("#444/AC-4 the linked AWS session as the connection sees it", () => {
     assert.equal(found.cloud.sessionId, "acme");
   });
 
+  it("#1017/AC-1 reads a refreshable session near its token's end as valid, not expiring", () => {
+    const near = "2026-01-01T10:05:00.000Z";
+    assert.equal(cloudLookup(state([entry("valid", near)]), "acme", NOW).cloud.state, "expiring");
+    const refreshable = { ...entry("valid", near), refreshable: true };
+    assert.equal(cloudLookup(state([refreshable]), "acme", NOW).cloud.state, "valid");
+  });
+
   it("#518/AC-2 keeps a valid session valid when the cached access token's own end has passed", () => {
     const aws = state([entry("valid", "2020-01-01T00:00:00.000Z")]);
     assert.isTrue(credentialsLive(aws, "acme"));

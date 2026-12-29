@@ -50,6 +50,8 @@ export const DesktopAwsSessionEntry = Schema.Struct({
   status: Schema.Literals(["signed-out", "signing-in", "valid", "expired"]),
   /** When the CLI's cached access token ends; the CLI renews it, so it is not the session's end. */
   expiresAt: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
+  /** The CLI can renew the token without a sign-in; absent on an older desktop's state. */
+  refreshable: Schema.optionalKey(Schema.Boolean),
   profiles: Schema.Array(DesktopAwsProfile).check(Schema.isMaxLength(200)),
   activeProfile: Schema.NullOr(
     Schema.Struct({

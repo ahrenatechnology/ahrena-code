@@ -9,7 +9,7 @@ import { acceptVerificationUri } from "@t3tools/shared/machineAws";
 import { useEffect, useRef, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
-import { formatShortTimestamp } from "../../timestampFormat";
+import { formatUpcomingTimestamp } from "../../timestampFormat";
 import type { AwsSectionActions } from "./connectionsView";
 import type { MachineAwsEnvironmentsSource } from "./machineAwsEnvironments";
 import type {
@@ -371,7 +371,7 @@ export function useMachineAwsSessions(input: {
     sessionNowMs: aws.nowMs,
     signedInAtMs: aws.signedInAtMs,
     loginFailures: input.loginFailures,
-    formatTime: (iso) => formatShortTimestamp(iso, timestampFormat),
+    formatTime: (iso) => formatUpcomingTimestamp(iso, timestampFormat, nowMs),
     retrying,
     lastAttempts,
   });

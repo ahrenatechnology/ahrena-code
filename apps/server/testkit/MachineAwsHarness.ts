@@ -211,7 +211,7 @@ export const withMachine = <A, E>(
       fileSystem
         .writeFileString(
           opsCache,
-          `{"accessToken":"SECRET-ACCESS-TOKEN","refreshToken":"SECRET-REFRESH-TOKEN","clientSecret":"SECRET-CLIENT-SECRET","expiresAt":"${expiresAt}"}`,
+          `{"accessToken":"SECRET-ACCESS-TOKEN","refreshToken":"SECRET-REFRESH-TOKEN","clientId":"SECRET-CLIENT-ID","clientSecret":"SECRET-CLIENT-SECRET","registrationExpiresAt":"2027-01-01T00:00:00Z","expiresAt":"${expiresAt}"}`,
         )
         .pipe(Effect.orDie);
     yield* setOpsExpiry("2026-01-01T00:00:00Z");

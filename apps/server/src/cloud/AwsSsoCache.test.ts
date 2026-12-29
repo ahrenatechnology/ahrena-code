@@ -39,7 +39,11 @@ it.layer(NodeServices.layer)("AwsSsoCache", (it) => {
           }),
         );
         const reading = yield* readSsoCache(home, KEY);
-        assert.deepStrictEqual(reading, { exists: true, expiresAt: "2026-01-01T00:00:00.000Z" });
+        assert.deepStrictEqual(reading, {
+          exists: true,
+          expiresAt: "2026-01-01T00:00:00.000Z",
+          refreshable: false,
+        });
         assert.notInclude(JSON.stringify(reading), "SECRET");
       }),
     ),
@@ -48,13 +52,54 @@ it.layer(NodeServices.layer)("AwsSsoCache", (it) => {
   it.effect("tells a missing file from one that holds no usable expiry", () =>
     withHome((home, put) =>
       Effect.gen(function* () {
-        assert.deepStrictEqual(yield* readSsoCache(home, KEY), { exists: false, expiresAt: null });
+        const nothing = { expiresAt: null, refreshable: false } as const;
+        assert.deepStrictEqual(yield* readSsoCache(home, KEY), { exists: false, ...nothing });
         yield* put(ssoCacheFileName(KEY), "{ not json");
-        assert.deepStrictEqual(yield* readSsoCache(home, KEY), { exists: true, expiresAt: null });
+        assert.deepStrictEqual(yield* readSsoCache(home, KEY), { exists: true, ...nothing });
         yield* put(ssoCacheFileName(KEY), `{"expiresAt":"${"x".repeat(100_000)}"}`);
-        assert.deepStrictEqual(yield* readSsoCache(home, KEY), { exists: true, expiresAt: null });
+        assert.deepStrictEqual(yield* readSsoCache(home, KEY), { exists: true, ...nothing });
       }),
     ),
+  );
+
+  it.effect(
+    "#1017/AC-2 reports a refreshable token as a boolean and no token value leaves the reader",
+    () =>
+      withHome((home, put) =>
+        Effect.gen(function* () {
+          const secrets = {
+            accessToken: "SECRET-ACCESS-TOKEN",
+            refreshToken: "SECRET-REFRESH-TOKEN",
+            clientId: "SECRET-CLIENT-ID",
+            clientSecret: "SECRET-CLIENT-SECRET",
+            expiresAt: "1970-01-01T00:05:00Z",
+          };
+          yield* put(
+            ssoCacheFileName(KEY),
+            JSON.stringify({ ...secrets, registrationExpiresAt: "1970-04-01T00:00:00Z" }),
+          );
+          const refreshable = yield* readSsoCache(home, KEY);
+          assert.deepStrictEqual(refreshable, {
+            exists: true,
+            expiresAt: "1970-01-01T00:05:00.000Z",
+            refreshable: true,
+          });
+          assert.notInclude(JSON.stringify(refreshable), "SECRET");
+          yield* put(
+            ssoCacheFileName(KEY),
+            JSON.stringify({ ...secrets, registrationExpiresAt: "1969-12-31T00:00:00Z" }),
+          );
+          assert.isFalse((yield* readSsoCache(home, KEY)).refreshable);
+          const { refreshToken: _dropped, ...withoutRefresh } = secrets;
+          yield* put(
+            ssoCacheFileName(KEY),
+            JSON.stringify({ ...withoutRefresh, registrationExpiresAt: "1970-04-01T00:00:00Z" }),
+          );
+          const notRefreshable = yield* readSsoCache(home, KEY);
+          assert.isFalse(notRefreshable.refreshable);
+          assert.notInclude(JSON.stringify(notRefreshable), "SECRET");
+        }),
+      ),
   );
 
   it("names the file the way the CLI does: the session name, or the start URL of a legacy profile", () => {

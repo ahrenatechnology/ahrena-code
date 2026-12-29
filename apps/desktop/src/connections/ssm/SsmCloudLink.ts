@@ -41,7 +41,8 @@ export function cloudLookup(aws: DesktopAwsState, sessionId: string, now: number
   if (entry.status === "valid") {
     // A passed time is never shown beside a session that works: the CLI holds newer credentials.
     const ahead = entry.expiresAt !== null && Date.parse(entry.expiresAt) > now;
-    const state = isAwsSessionExpiring(entry.expiresAt, now) ? "expiring" : "valid";
+    const expiring = entry.refreshable !== true && isAwsSessionExpiring(entry.expiresAt, now);
+    const state = expiring ? "expiring" : "valid";
     return {
       cloud: link(state, ahead ? entry.expiresAt : null),
       loginPossible: true,

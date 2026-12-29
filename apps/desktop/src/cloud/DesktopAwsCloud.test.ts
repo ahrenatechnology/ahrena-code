@@ -670,6 +670,34 @@ it.effect("#771/AC-5 never shows a passed time beside a valid session", () => {
   );
 });
 
+it.effect(
+  "#1017/AC-3 keeps the expiry of a refreshable session whose cached access token has ended",
+  () => {
+    const fixture = setup({
+      probes: { "barte-admin": "ok", "corp-ops": "ok" },
+      cache: {
+        barte: JSON.stringify({
+          accessToken: ACCESS_TOKEN,
+          refreshToken: "refresh-token-value",
+          clientId: "client-id-value",
+          clientSecret: "client-secret-value",
+          registrationExpiresAt: "1970-04-01T00:00:00Z",
+          expiresAt: "1969-12-31T23:00:00Z",
+        }),
+      },
+    });
+    return withCloud(fixture, (cloud) =>
+      Effect.gen(function* () {
+        const barte = entry(yield* cloud.getState, "barte");
+        assert.strictEqual(barte?.status, "valid");
+        assert.strictEqual(barte?.expiresAt, "1969-12-31T23:00:00.000Z");
+        assert.strictEqual(barte?.refreshable, true);
+        assert.notMatch(JSON.stringify(barte), /token-value|client-id-value|client-secret-value/);
+      }),
+    );
+  },
+);
+
 it.effect("#771/AC-5 reads the expiry after the probe, which may have renewed the token", () => {
   const fixture = setup({
     cache: { barte: '{"expiresAt":"1970-01-01T00:10:00Z"}' },

@@ -118,6 +118,8 @@ export const MachineAwsSession = Schema.Struct({
    * `needs-login`: a legacy profile, or a renewal that failed; absent on an older server's answer.
    */
   renewal: Schema.optionalKey(Schema.Literals(["silent", "needs-login"])),
+  /** The CLI can renew the cached token without a sign-in; absent on an older server's answer. */
+  refreshable: Schema.optionalKey(Schema.Boolean),
 });
 export type MachineAwsSession = typeof MachineAwsSession.Type;
 
@@ -203,6 +205,8 @@ export const MachineAwsRow = Schema.Struct({
   name: Text(128),
   state: MachineAwsSessionState,
   expiresAt: Schema.NullOr(IsoInstant),
+  /** Absent where the machine did not say. */
+  refreshable: Schema.optionalKey(Schema.Boolean),
   signingIn: Schema.Boolean,
   signInAvailable: Schema.Boolean,
   deviceCode: Schema.NullOr(MachineAwsDeviceCode),

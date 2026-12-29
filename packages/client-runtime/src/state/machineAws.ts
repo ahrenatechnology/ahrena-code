@@ -105,6 +105,7 @@ const macRows = (state: DesktopAwsState): ReadonlyArray<MachineAwsRow> =>
       name: entry.id,
       state: MAC_STATE[entry.status],
       expiresAt: entry.expiresAt,
+      ...(entry.refreshable === undefined ? {} : { refreshable: entry.refreshable }),
       signingIn,
       signInAvailable: state.status !== "disabled" && !signingIn && !noCli,
       deviceCode:
@@ -132,6 +133,7 @@ const environmentRows = (input: MachineAwsEnvironmentInput): ReadonlyArray<Machi
       name: session.name,
       state: session.state,
       expiresAt: session.expiresAt,
+      ...(session.refreshable === undefined ? {} : { refreshable: session.refreshable }),
       signingIn: running,
       signInAvailable: session.loginSupported && connector.cli.deviceCodeSupported && !running,
       deviceCode: running ? (signIns?.get(session.name)?.deviceCode ?? null) : null,

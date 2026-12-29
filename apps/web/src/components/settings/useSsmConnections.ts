@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { formatShortTimestamp } from "../../timestampFormat";
+import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { toastManager } from "../ui/toast";
 import type {
   AwsSectionActions,
@@ -273,7 +273,7 @@ export function useSsmConnections(aws: {
       ? null
       : mapSsmState(state, {
           nowMs,
-          formatTime: (iso) => formatShortTimestamp(iso, timestampFormat),
+          formatTime: (iso) => formatUpcomingTimestamp(iso, timestampFormat, nowMs),
           aws: aws.state,
           awsView: aws.view,
           signedInAtMs: aws.signedInAtMs,

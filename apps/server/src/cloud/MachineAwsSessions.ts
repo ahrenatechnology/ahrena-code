@@ -425,6 +425,7 @@ const make = Effect.gen(function* () {
       login: sessionLoginView(state.runs.get(session.name)),
       renewal:
         session.kind === "legacy" || state.needsLogin.has(session.name) ? "needs-login" : "silent",
+      refreshable: cache.refreshable,
     } satisfies AwsSessionView;
   });
 

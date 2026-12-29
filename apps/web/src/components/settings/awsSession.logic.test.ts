@@ -169,6 +169,38 @@ describe("#810/AC-1 #810/AC-3 one rule for the AWS session's word and time", () 
   });
 });
 
+describe("#1017/AC-1 a session the CLI can refresh", () => {
+  it("#1017/AC-1 reads a refreshable token near its end as valid", () => {
+    expect(read(aws({ expiresAt: SOON, refreshable: true }), null)).toEqual({
+      state: "valid",
+      time: at("expires", SOON),
+    });
+  });
+
+  it("#1017/AC-1 reads a token that cannot be refreshed near its end as expiring", () => {
+    expect(read(aws({ expiresAt: SOON, refreshable: false }), null).state).toBe("expiring");
+    expect(read(aws({ expiresAt: SOON }), null).state).toBe("expiring");
+  });
+
+  it("#1017/AC-3 keeps a valid refreshable session valid once its token's time has passed", () => {
+    expect(read(aws({ expiresAt: PAST, refreshable: true }), null)).toEqual({
+      state: "valid",
+      time: at("last-known", PAST),
+    });
+    expect(read(aws({ status: "expired", expiresAt: PAST, refreshable: true }), null)).toEqual({
+      state: "expired",
+      time: at("expired", PAST),
+    });
+  });
+
+  it("#1017/AC-1 reads a token with no date as valid with no time", () => {
+    expect(read(aws({ expiresAt: null, refreshable: true }), null)).toEqual({
+      state: "valid",
+      time: null,
+    });
+  });
+});
+
 const connection = (
   sessionId: string,
   lastError: NonNullable<DesktopSsmState["connections"][number]["lastError"]> | null,

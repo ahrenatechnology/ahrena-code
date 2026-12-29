@@ -101,7 +101,7 @@ interface ActiveFlow {
 }
 
 const EMPTY_CONFIG: AwsConfig = { sessions: [], outOfScope: [] };
-const NO_CACHE: SsoCacheReading = { exists: false, expiresAt: null };
+const NO_CACHE: SsoCacheReading = { exists: false, expiresAt: null, refreshable: false };
 
 const probeProfileOf = (
   session: AwsConfigSession,
@@ -139,13 +139,16 @@ const entryOf = (
   const checked = session.profiles.find((profile) => profile.name === probe?.profile);
   const unchecked =
     probe?.result === "unknown" && (status === "signed-out" || status === "expired");
-  // Kept after a failed check; never a passed time beside `valid`, nor a coming one beside `expired`.
-  const contradicts = (status === "valid" && ended) || (status === "expired" && !ended);
+  // Kept after a failed check; never a coming time beside `expired`, nor a passed one beside a
+  // `valid` the CLI cannot refresh. A refreshable token's end passes while role credentials last.
+  const contradicts =
+    (status === "valid" && ended && !cache.refreshable) || (status === "expired" && !ended);
   return {
     id: session.name,
     setup: { startUrl: session.startUrl, region: session.region },
     status,
     expiresAt: state === "never" || contradicts ? null : cache.expiresAt,
+    refreshable: cache.refreshable,
     profiles: session.profiles.map((p) => ({
       name: p.name,
       accountId: p.accountId,
