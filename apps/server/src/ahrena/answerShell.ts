@@ -73,7 +73,7 @@ import {
   type ShellVerdict,
   type Words,
 } from "./answerShellWords.ts";
-import { expandHome } from "./protectedPaths.ts";
+import { expandHome, type ProtectedPathOptions } from "./protectedPaths.ts";
 import {
   abbreviatesLongOption,
   parseShellCommands,
@@ -528,19 +528,35 @@ function judgeCommand(command: ShellCommand, context: Context): ShellVerdict {
   return worst(verdicts);
 }
 
+const lineContext = (line: string, options: AnswerShellOptions): Context => ({
+  options,
+  line,
+  moved: false,
+  ownTmpdir: false,
+  links: false,
+  depth: 0,
+  judgeLine,
+  judgeWords: (words, context) =>
+    judgeCommand({ words, fed: false, redirects: [], writes: [] }, context),
+});
+
 export function judgeAnswerShell(command: unknown, options: AnswerShellOptions = {}): ShellVerdict {
   if (typeof command !== "string") return "needs-ask";
-  return judgeLine(command, {
-    options,
-    line: command,
-    moved: false,
-    ownTmpdir: false,
-    links: false,
-    depth: 0,
-    judgeLine,
-    judgeWords: (words, context) =>
-      judgeCommand({ words, fed: false, redirects: [], writes: [] }, context),
-  });
+  return judgeLine(command, lineContext(command, options));
+}
+
+/**
+ * The words of `command` that name a file `names` matches and the command may write, judged as the
+ * protected-file ask judges them: a read names none. A line the parser cannot read names none.
+ */
+export function shellWritesNaming(
+  command: string,
+  names: (word: string, options: ProtectedPathOptions) => boolean,
+  options: AnswerShellOptions = {},
+): ReadonlyArray<string> {
+  const found: Array<string> = [];
+  judgeLine(command, { ...lineContext(command, options), writesNaming: { names, found } });
+  return [...new Set(found)];
 }
 
 // Programs that print names, sizes and dates and read no file's contents.

@@ -4,7 +4,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { judgeAnswerShell, type ShellVerdict } from "./answerShell.ts";
+import { judgeAnswerShell, shellWritesNaming, type ShellVerdict } from "./answerShell.ts";
+import { namesDeniedPath } from "./protectedPaths.ts";
 
 const base = NodeFS.realpathSync(
   NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "answer-shell-")),
@@ -720,6 +721,21 @@ describe("#662 writes to files that later execute or grant access need the ask",
     "echo x >> .claude/CLAUDE.md",
     "cat ~/.claude.json",
   ])("allows %j", expectAll("allowed"));
+});
+
+describe("#1059 the words of a command that write a denied path", () => {
+  const denied = (command: string) =>
+    shellWritesNaming(command, namesDeniedPath, { ...OPTIONS, home: "/Users/x" });
+
+  it.each([
+    ['cp app.asar "/Applications/Ahrena Code.app/Contents/Resources/app.asar"', true],
+    ["echo key >> ~/.ssh/authorized_keys", true],
+    ["bash -c 'rm ~/.t3/userdata/state.sqlite'", true],
+    ["cat ~/.t3/userdata/attachments/a.png", false],
+    ["echo x > .git/hooks/pre-commit", false],
+  ] as const)("finds whether %j writes a denied path: %s", (command, writes) => {
+    expect(denied(command).length > 0).toBe(writes);
+  });
 });
 
 describe("judgeAnswerShell, computed values that name no action", () => {

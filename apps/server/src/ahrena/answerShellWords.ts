@@ -25,6 +25,11 @@ export interface Context {
   // The line creates a link, so a path may lead elsewhere by the time it is used.
   readonly links: boolean;
   readonly depth: number;
+  // Collects the written words that name a file `names` matches, in place of the protected-file ask.
+  readonly writesNaming?: {
+    readonly names: (word: string, options: ProtectedPathOptions) => boolean;
+    readonly found: Array<string>;
+  };
   readonly judgeLine: (line: string, context: Context) => ShellVerdict;
   readonly judgeWords: (words: Words, context: Context) => ShellVerdict;
 }

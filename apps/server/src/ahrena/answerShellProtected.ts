@@ -95,11 +95,12 @@ function copiedInto(args: Words): ReadonlyArray<string> {
 const COPIES = new Set(["cp", "mv", "ln", "install", "rsync"]);
 
 export function writesProtected(words: ReadonlyArray<string>, context: Context): ShellVerdict {
-  const { options, moved, movedTo } = context;
+  const { options, moved, movedTo, writesNaming } = context;
   const from = [moved ? null : options.cwd, ...(movedTo === undefined ? [] : [movedTo])];
-  return ask(
-    words.some((word) => from.some((cwd) => namesProtectedPath(word, { ...options, cwd }))),
-  );
+  const names = writesNaming?.names ?? namesProtectedPath;
+  const found = words.filter((word) => from.some((cwd) => names(word, { ...options, cwd })));
+  writesNaming?.found.push(...found);
+  return ask(found.length > 0);
 }
 
 function written(program: string, args: Words): ReadonlyArray<string> {
