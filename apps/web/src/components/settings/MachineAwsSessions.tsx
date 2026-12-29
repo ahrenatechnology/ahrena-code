@@ -3,14 +3,19 @@ import { CircleAlertIcon, InfoIcon, LaptopIcon, ServerIcon } from "lucide-react"
 import { T, useGT } from "gt-react";
 import type { ReactElement } from "react";
 
-import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { AwsSignInPanel } from "./AwsSignInPanel";
-import { awsSessionPhrase, awsSessionWord, DisabledReason } from "./ConnectionsParts";
+import {
+  awsSessionPhrase,
+  awsSessionWord,
+  ClosableAlert,
+  DisabledReason,
+} from "./ConnectionsParts";
 import type { AwsSessionTime, AwsSessionWord } from "./connectionsView";
 import { SettingsSection } from "./settingsLayout";
 
@@ -39,9 +44,22 @@ export type MachineAwsEntry =
       /** Remaining time of the device code as `m:ss`, from the state layer's clock. */
       readonly codeRemaining: string;
       readonly outcome: MachineAwsSignInOutcome | null;
+      /** `offer`: this row signs the session in on every machine; `covered`: another row does. */
+      readonly signInAll?: "offer" | "covered" | null;
     }
   | { readonly kind: "loading"; readonly key: string; readonly machine: MachineAwsMachine }
-  | { readonly kind: "unreadable"; readonly key: string; readonly machine: MachineAwsMachine }
+  | {
+      readonly kind: "unreadable";
+      readonly key: string;
+      readonly machine: MachineAwsMachine;
+      /** Read again from its retry, waiting for the machine's answer. */
+      readonly retrying?: boolean;
+      /** The last retry that failed, and why. */
+      readonly lastAttempt?: {
+        readonly atTime: string;
+        readonly reason: "not-connected" | "no-answer";
+      } | null;
+    }
   | {
       readonly kind: "no-sessions";
       readonly key: string;
@@ -66,6 +84,8 @@ export interface MachineAwsSessionsActions {
   readonly onOpenBrowser: (row: MachineAwsRow) => void;
   readonly onCopyCode: (code: string) => void;
   readonly onRetryMachine: (machine: MachineAwsMachine) => void;
+  /** Signs the session in on this Mac and on every connected environment that has it. */
+  readonly onSignInAll: (session: string) => void;
 }
 
 const COLUMN_COUNT = 6;
@@ -150,6 +170,14 @@ function SignInButton({
   const { row } = entry;
   if (row.signingIn) return null;
   const again = entry.state === "expired" || entry.state === "expiring";
+  if (entry.signInAll === "offer") {
+    return (
+      <Button size="sm" onClick={() => actions.onSignInAll(row.name)}>
+        <T context="AWS sign-in button, every machine of the session">Sign in to all</T>
+      </Button>
+    );
+  }
+  if (entry.signInAll === "covered" && again) return null;
   const primary = again || entry.state === "none";
   const reason = row.signInAvailable
     ? null
@@ -248,11 +276,11 @@ function OutcomeAlert({ entry }: { readonly entry: SessionEntry }): ReactElement
     },
   }[outcome];
   return (
-    <Alert variant="error">
+    <ClosableAlert key={outcome} variant="error">
       <CircleAlertIcon />
       <AlertTitle>{copy.title}</AlertTitle>
       <AlertDescription>{copy.description}</AlertDescription>
-    </Alert>
+    </ClosableAlert>
   );
 }
 
@@ -320,9 +348,18 @@ function BandRow({
         {gt`Reading the sessions of ${{ machine: name }}`}
       </span>
     ) : entry.kind === "unreadable" ? (
-      <span className="inline-flex items-center gap-2">
-        <CircleAlertIcon className="size-4 shrink-0" aria-hidden />
-        {gt`Could not read the sessions of ${{ machine: name }}. Its sessions stay out until it answers.`}
+      <span className="inline-flex flex-col gap-1">
+        <span className="inline-flex items-center gap-2">
+          <CircleAlertIcon className="size-4 shrink-0" aria-hidden />
+          {gt`Could not read the sessions of ${{ machine: name }}. Its sessions stay out until it answers.`}
+        </span>
+        {entry.lastAttempt == null ? null : (
+          <span className="text-xs">
+            {entry.lastAttempt.reason === "not-connected"
+              ? gt`Last attempt at ${{ time: entry.lastAttempt.atTime }}: ${{ machine: name }} is not connected.`
+              : gt`Last attempt at ${{ time: entry.lastAttempt.atTime }}: ${{ machine: name }} did not answer.`}
+          </span>
+        )}
       </span>
     ) : entry.reason === "missing-cli" ? (
       gt`The AWS CLI v2 is not installed on ${{ machine: name }}.`
@@ -347,8 +384,10 @@ function BandRow({
               <Button
                 size="sm"
                 variant="outline"
+                disabled={entry.retrying === true}
                 onClick={() => actions.onRetryMachine(entry.machine)}
               >
+                {entry.retrying === true ? <Spinner /> : null}
                 <T context="AWS machine whose sessions could not be read">Try again</T>
               </Button>
             )}

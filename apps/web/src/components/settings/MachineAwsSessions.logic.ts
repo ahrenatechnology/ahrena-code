@@ -35,6 +35,8 @@ export interface MachineAwsEnvironment {
   /** The server the desktop itself hosts: its sessions are the Mac's, so it has no entry of its own. */
   readonly isLocal: boolean;
   readonly read: MachineAwsRead;
+  /** Whether the connection to the environment is up; absent where the caller does not know. */
+  readonly connected?: boolean;
 }
 
 /** A sign-in this screen started on an environment; `login` is null until the start answer is in. */
@@ -58,6 +60,10 @@ export interface MachineAwsViewInput {
   readonly sessionNowMs?: number | undefined;
   /** Formats an ISO instant as the time of day the person reads (`22:02`). */
   readonly formatTime: (iso: string) => string;
+  /** The environments read again from their retry, until the machine answers. */
+  readonly retrying?: ReadonlySet<EnvironmentId>;
+  /** When each environment's last retry that failed was pressed. */
+  readonly lastAttempts?: ReadonlyMap<EnvironmentId, number>;
 }
 
 type SessionEntry = Extract<MachineAwsEntry, { readonly kind: "session" }>;
@@ -195,7 +201,19 @@ function environmentEntries(
   const band = environment.environmentId;
   const { read } = environment;
   if (read.status !== "ready") {
-    return [{ kind: read.status, key: `${band}/band`, machine }];
+    const retrying = input.retrying?.has(band) ?? false;
+    if (read.status === "loading" && !retrying) {
+      return [{ kind: "loading", key: `${band}/band`, machine }];
+    }
+    const attemptMs = input.lastAttempts?.get(band);
+    const lastAttempt =
+      retrying || attemptMs === undefined
+        ? null
+        : ({
+            atTime: input.formatTime(new Date(attemptMs).toISOString()),
+            reason: environment.connected === false ? "not-connected" : "no-answer",
+          } as const);
+    return [{ kind: "unreadable", key: `${band}/band`, machine, retrying, lastAttempt }];
   }
   const connector: AwsConnectorView = {
     ...read.connector,
@@ -277,10 +295,31 @@ function outOfScopeGroups(input: MachineAwsViewInput): ReadonlyArray<MachineGrou
  */
 export function buildMachineAwsView(input: MachineAwsViewInput): MachineAwsSessionsView {
   return {
-    entries: [
+    entries: withSignInAll([
       ...(input.local === null ? [] : macEntries(input, input.local)),
       ...input.environments.flatMap((environment) => environmentEntries(input, environment)),
-    ],
+    ]),
     outOfScope: outOfScopeGroups(input),
   };
+}
+
+const needsSignInAgain = (entry: SessionEntry): boolean =>
+  entry.state === "expired" || entry.state === "expiring";
+
+/**
+ * A session to sign in again on several machines gets one "sign in to all" on the first of those
+ * rows; the others leave their own sign-in again to it.
+ */
+function withSignInAll(entries: ReadonlyArray<MachineAwsEntry>): ReadonlyArray<MachineAwsEntry> {
+  const needing = new Map<string, SessionEntry[]>();
+  for (const entry of entries) {
+    if (entry.kind !== "session" || !needsSignInAgain(entry)) continue;
+    needing.set(entry.row.name, [...(needing.get(entry.row.name) ?? []), entry]);
+  }
+  return entries.map((entry) => {
+    if (entry.kind !== "session") return entry;
+    const group = needing.get(entry.row.name) ?? [];
+    if (group.length < 2 || !group.includes(entry)) return { ...entry, signInAll: null };
+    return { ...entry, signInAll: group[0] === entry ? "offer" : "covered" };
+  });
 }

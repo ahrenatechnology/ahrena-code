@@ -19,7 +19,12 @@ import { Label } from "../ui/label";
 import { MenuItem } from "../ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
-import { ConfirmConnectionDialog, DisabledReason, RowMenu } from "./ConnectionsParts";
+import {
+  ClosableAlert,
+  ConfirmConnectionDialog,
+  DisabledReason,
+  RowMenu,
+} from "./ConnectionsParts";
 import type {
   VpnAnswer,
   VpnInvalidReason,
@@ -281,21 +286,34 @@ function ProfileAlert({
       action: gt`Try again`,
     },
   }[profile.error];
+  const pending = profile.connectPending === true;
+  const lastAttempt = profile.lastAttemptTime ?? null;
   return (
-    <Alert variant="error">
+    <ClosableAlert key={`${profile.error}:${lastAttempt ?? ""}`} variant="error">
       <CircleAlertIcon />
       <AlertTitle>{copy.title}</AlertTitle>
-      <AlertDescription>{copy.description}</AlertDescription>
+      <AlertDescription>
+        <span>{copy.description}</span>
+        {lastAttempt === null ? null : (
+          <span className="text-xs">{gt`Last attempt at ${{ time: lastAttempt }}.`}</span>
+        )}
+      </AlertDescription>
       {copy.action === null ? null : (
         <AlertAction>
           <DisabledReason reason={retryReason}>
-            <Button size="sm" variant="outline" disabled={retryReason !== null} onClick={onRetry}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={retryReason !== null || pending}
+              onClick={onRetry}
+            >
+              {pending ? <Spinner /> : null}
               {copy.action}
             </Button>
           </DisabledReason>
         </AlertAction>
       )}
-    </Alert>
+    </ClosableAlert>
   );
 }
 
@@ -509,7 +527,10 @@ export function VpnSettingsSection({
       ) : null}
       {view.invalidImport ? (
         <SettingsRow title={gt`Could not import the profile`} description={view.invalidImport.file}>
-          <Alert variant="error">
+          <ClosableAlert
+            key={`${view.invalidImport.file}:${view.invalidImport.reason.kind}`}
+            variant="error"
+          >
             <CircleAlertIcon />
             <AlertTitle>
               <T>Invalid profile</T>
@@ -520,7 +541,7 @@ export function VpnSettingsSection({
                 <T>Choose another file</T>
               </Button>
             </AlertAction>
-          </Alert>
+          </ClosableAlert>
         </SettingsRow>
       ) : null}
       {view.platform === "supported"

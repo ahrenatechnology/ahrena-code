@@ -52,6 +52,10 @@ export interface VpnProfileView {
   readonly browserSignInNotFinished: boolean;
   /** The user name of the attempt that credentials were refused for, kept for the retry only. */
   readonly previousUsername: string | null;
+  /** A connect is on its way to the desktop. */
+  readonly connectPending?: boolean;
+  /** When the last connect was pressed, on a failed profile only. */
+  readonly lastAttemptTime?: string | null;
 }
 
 export type VpnInvalidReason =

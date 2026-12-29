@@ -3,6 +3,7 @@ import type {
   EnvironmentId,
   MachineAwsMachine,
   MachineAwsRow,
+  MachineAwsSignInAllStarted,
 } from "@t3tools/contracts";
 import { acceptVerificationUri } from "@t3tools/shared/machineAws";
 import { useEffect, useRef, useState } from "react";
@@ -11,8 +12,12 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { formatShortTimestamp } from "../../timestampFormat";
 import type { AwsSectionActions } from "./connectionsView";
 import type { MachineAwsEnvironmentsSource } from "./machineAwsEnvironments";
-import type { MachineAwsSessionsActions, MachineAwsSessionsView } from "./MachineAwsSessions";
-import type { MachineAwsSignInOutcome } from "./MachineAwsSessions";
+import type {
+  MachineAwsEntry,
+  MachineAwsSessionsActions,
+  MachineAwsSessionsView,
+  MachineAwsSignInOutcome,
+} from "./MachineAwsSessions";
 import {
   buildMachineAwsView,
   machineAwsKey,
@@ -26,6 +31,8 @@ const CODE_TICK_MS = 1_000;
 /** After this many dropped waits in a row, the row stays failed until the person acts. */
 const MAX_DROPS = 3;
 const REREAD_BASE_MS = 1_000;
+
+type SessionEntry = Extract<MachineAwsEntry, { readonly kind: "session" }>;
 
 /**
  * The state layer of the every-machine AWS table. The Mac's rows and its sign-in come from the
@@ -50,6 +57,10 @@ export function useMachineAwsSessions(input: {
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, MachineAwsSignInOutcome>>(new Map());
   const [dropped, setDropped] = useState<ReadonlySet<string>>(new Set());
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [retrying, setRetrying] = useState<ReadonlySet<EnvironmentId>>(new Set());
+  const [lastAttempts, setLastAttempts] = useState<ReadonlyMap<EnvironmentId, number>>(new Map());
+  /** When each environment's retry was pressed, until a new read of it settles the attempt. */
+  const attempts = useRef(new Map<EnvironmentId, number>());
   /** The sign-in each row is waiting on now; an answer for an older one is ignored. */
   const current = useRef(new Map<string, number>());
   const counter = useRef(0);
@@ -179,7 +190,28 @@ export function useMachineAwsSessions(input: {
     if (end(key, id, outcome)) machines.refresh(environmentId);
   };
 
-  const signInOnEnvironment = async (row: MachineAwsRow): Promise<void> => {
+  /** Ends the environment's retry by the read that answered it: a failed one keeps its time. */
+  const settleRetry = (environmentId: EnvironmentId, read: MachineAwsRead) => {
+    const attemptedAtMs = attempts.current.get(environmentId);
+    if (attemptedAtMs === undefined || read.status === "loading") return;
+    attempts.current.delete(environmentId);
+    setRetrying((previous) => new Set([...previous].filter((id) => id !== environmentId)));
+    setLastAttempts((previous) => {
+      const next = new Map(previous);
+      if (read.status === "unreadable") next.set(environmentId, attemptedAtMs);
+      else next.delete(environmentId);
+      return next;
+    });
+  };
+
+  const retryOnEnvironment = (environmentId: EnvironmentId) => {
+    attempts.current.set(environmentId, Date.now());
+    setRetrying((previous) => new Set([...previous, environmentId]));
+    machines.refresh(environmentId);
+  };
+
+  /** `all` renews the session through sign-in to all, which may need no sign-in at all. */
+  const signInOnEnvironment = async (row: MachineAwsRow, all = false): Promise<void> => {
     const { environmentId } = row.machine;
     if (environmentId === null) return;
     const key = machineAwsKey(row.machine, row.name);
@@ -193,15 +225,21 @@ export function useMachineAwsSessions(input: {
     setOutcome(key, null);
     setRun(key, { login: null });
     // A refusal or a failed call says nothing of why on screen: the machine's own text stays out.
-    let started;
+    let answer: MachineAwsSignInAllStarted;
     try {
-      started = await machines.signIn(environmentId, row.name);
+      answer = all
+        ? await machines.signInAll(environmentId, row.name)
+        : { status: "started", login: await machines.signIn(environmentId, row.name) };
     } catch {
       if (end(key, id, "refused")) readAgain(environmentId, key);
       return;
     }
     if (current.current.get(key) !== id) return;
-    setRun(key, { login: started });
+    if (answer.status === "renewed") {
+      if (end(key, id, null)) readAgain(environmentId, key);
+      return;
+    }
+    setRun(key, { login: answer.login });
     await awaitEnd(environmentId, row.name, key, id);
   };
 
@@ -254,6 +292,7 @@ export function useMachineAwsSessions(input: {
       listed.add(environmentId);
       if (seen.current.get(environmentId) === read) continue;
       seen.current.set(environmentId, read);
+      settleRetry(environmentId, read);
       const running = followRunning(environment);
       unfollow((key, owner) => owner === environmentId && !running.has(key));
     }
@@ -298,6 +337,44 @@ export function useMachineAwsSessions(input: {
     readAgain(environmentId, key);
   };
 
+  /**
+   * Renews the Mac's session on the server the desktop hosts. The Mac's sign-in is followed through
+   * the desktop, so when the renewal needs a browser, the server's own sign-in is set aside for it.
+   */
+  const signInAllOnMac = async (entry: SessionEntry): Promise<void> => {
+    const session = entry.row.name;
+    const server = machines.macEnvironmentId ?? null;
+    if (server !== null) {
+      try {
+        const answer = await machines.signInAll(server, session);
+        if (answer.status === "renewed") {
+          aws.actions.onImportFromConfig();
+          return;
+        }
+        if (answer.status === "started") await machines.cancelSignIn(server, session);
+      } catch {
+        // The machine's own text stays out; the desktop's sign-in below is the way left.
+      }
+    }
+    const needed =
+      entry.state === "expired" || entry.state === "expiring" || entry.state === "none";
+    if (needed && entry.row.signInAvailable) aws.actions.onSignIn(session);
+  };
+
+  const view = buildMachineAwsView({
+    local: aws.state,
+    environments: machines.environments,
+    runs,
+    outcomes,
+    dropped,
+    nowMs,
+    sessionNowMs: aws.nowMs,
+    signedInAtMs: aws.signedInAtMs,
+    loginFailures: input.loginFailures,
+    formatTime: (iso) => formatShortTimestamp(iso, timestampFormat),
+    retrying,
+    lastAttempts,
+  });
   const actions: MachineAwsSessionsActions = {
     onRefresh: () => {
       setOutcomes(new Map());
@@ -328,20 +405,15 @@ export function useMachineAwsSessions(input: {
     onRetryMachine: (machine: MachineAwsMachine) =>
       machine.environmentId === null
         ? aws.actions.onImportFromConfig()
-        : machines.refresh(machine.environmentId),
+        : retryOnEnvironment(machine.environmentId),
+    onSignInAll: (session) => {
+      for (const entry of view.entries) {
+        if (entry.kind !== "session" || entry.row.name !== session || entry.row.signingIn) continue;
+        if (entry.row.machine.kind === "environment") void signInOnEnvironment(entry.row, true);
+        else void signInAllOnMac(entry);
+      }
+    },
   };
 
-  const view = buildMachineAwsView({
-    local: aws.state,
-    environments: machines.environments,
-    runs,
-    outcomes,
-    dropped,
-    nowMs,
-    sessionNowMs: aws.nowMs,
-    signedInAtMs: aws.signedInAtMs,
-    loginFailures: input.loginFailures,
-    formatTime: (iso) => formatShortTimestamp(iso, timestampFormat),
-  });
   return { view, actions };
 }

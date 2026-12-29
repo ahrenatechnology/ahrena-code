@@ -333,6 +333,7 @@ describe("CloudConnectionsSettings sessions of every machine", () => {
       signIn: vi.fn<MachineAwsEnvironmentsSource["signIn"]>(),
       waitForSignIn: vi.fn<MachineAwsEnvironmentsSource["waitForSignIn"]>(),
       cancelSignIn: vi.fn<MachineAwsEnvironmentsSource["cancelSignIn"]>(async () => undefined),
+      signInAll: vi.fn<MachineAwsEnvironmentsSource["signInAll"]>(),
     };
     return {
       source,

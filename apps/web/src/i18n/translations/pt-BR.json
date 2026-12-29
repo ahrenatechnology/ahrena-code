@@ -16572,6 +16572,7 @@
   "921e608e5fef7ef6": "Erro",
   "81f117fc04288ace": ["expirou às ", ["time"]],
   "1dfff38791da3b81": ["última expiração conhecida ", ["time"]],
+  "419a140e33a9917d": "Entrar em todos",
   "937b7f25a549ac5a": "Região",
   "4f1c7fdfd093a841": "AWS",
   "f2c751af35c5bd06": "O código expirou",
@@ -17149,6 +17150,7 @@
   "23f769dd2971059d": "Tentar agora",
   "0d67a123a8dd869d": "Copiar diagnóstico",
   "6d8afa770f773281": "Adicionar rota direta",
+  "3b7728c38e8bed03": "Fechar alerta",
   "3d7bbc303ccd2dd1": "Mais ações",
   "cc02b788b6488cf4": "Ative o Acesso à rede para detectar o Tailscale.",
   "0c2a66276421595f": "Inicie o Tailscale para configurar o acesso HTTPS pelo MagicDNS.",
@@ -18519,6 +18521,8 @@
     ["machine"],
     ". As sessões de lá ficam de fora até ela responder."
   ],
+  "46c469ad38cbf1d6": ["Última tentativa às ", ["time"], ": ", ["machine"], " não está conectado."],
+  "9a138e58423d79e1": ["Última tentativa às ", ["time"], ": ", ["machine"], " não respondeu."],
   "21f08d294a92be6c": ["A AWS CLI v2 não está instalada em ", ["machine"], "."],
   "f935d0c406ff9526": [
     ["machine"],
@@ -22273,6 +22277,7 @@
   "22704fda52dcb823": "Remova o perfil e importe um arquivo .ovpn corrigido.",
   "c2f02e741639cdd2": "O motor da VPN não iniciou",
   "7cbbe0e05ddd3a0c": "Reinicie o Ahrena Code e tente de novo. Se continuar, abra o Diagnóstico.",
+  "9f2ac1753e55617e": ["Última tentativa às ", ["time"], "."],
   "589f02aa5e6cdae9": "Aprove antes o ajudante de rede nos Ajustes do Sistema.",
   "a50761b5b96b397b": ["Desconecte ", ["name"], " primeiro."],
   "54b7b0ebc8ad45df": "Autenticando e configurando as rotas. Isso leva alguns segundos.",

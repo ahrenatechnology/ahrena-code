@@ -318,3 +318,28 @@ describe("mapVpnState refused imports", () => {
     expect(mapVpnState(state(), context())?.invalidImport).toBeNull();
   });
 });
+
+describe("mapVpnState retry", () => {
+  const failed: DesktopVpnConnection = { phase: "error", reason: "engine_exited" };
+
+  it("marks the connect on its way to the desktop as pending (#932/AC-2)", () => {
+    const profile = only(
+      state({ profiles: [entry(failed)] }),
+      context({ connecting: ["empresa-prod"] }),
+    );
+    expect(profile.connectPending).toBe(true);
+    expect(only(state({ profiles: [entry(failed)] })).connectPending).toBe(false);
+  });
+
+  it("shows the time of the last attempt on a failed profile only (#932/AC-2)", () => {
+    const attemptedAt = { "empresa-prod": "2026-12-19T14:10:00.000Z" };
+    expect(
+      only(state({ profiles: [entry(failed)] }), context({ attemptedAt })).lastAttemptTime,
+    ).toBe("14:10");
+    expect(
+      only(state({ profiles: [entry({ phase: "connecting" })] }), context({ attemptedAt }))
+        .lastAttemptTime,
+    ).toBeNull();
+    expect(only(state({ profiles: [entry(failed)] })).lastAttemptTime).toBeNull();
+  });
+});

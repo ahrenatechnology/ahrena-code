@@ -344,3 +344,52 @@ describe("#810/AC-1 the word and time of a row", () => {
     ).toEqual([{ state: "expired", time: "last-known" }]);
   });
 });
+
+describe("buildMachineAwsView retry", () => {
+  const bandOf = (view: ReturnType<typeof build>) =>
+    view.entries.find((entry) => entry.kind !== "session");
+
+  it("keeps a machine being read again after a retry drawn as unreadable, retrying (#932/AC-2)", () => {
+    const view = build({
+      local: null,
+      environments: [environment({ read: { status: "loading" } })],
+      retrying: new Set([RENDER]),
+    });
+    expect(bandOf(view)).toMatchObject({ kind: "unreadable", retrying: true });
+  });
+
+  it("gives a failed retry the time of the attempt and its reason (#932/AC-2)", () => {
+    const view = build({
+      local: null,
+      environments: [environment({ read: { status: "unreadable" }, connected: false })],
+      lastAttempts: new Map([[RENDER, NOW]]),
+    });
+    expect(bandOf(view)).toMatchObject({
+      kind: "unreadable",
+      retrying: false,
+      lastAttempt: { atTime: "t(14:00)", reason: "not-connected" },
+    });
+  });
+});
+
+describe("buildMachineAwsView sign in to all", () => {
+  it("offers it once per session to sign in again on several machines, in place of each sign in again (#932/AC-4)", () => {
+    const view = build({
+      local: macState({ sessions: [macEntry({ status: "expired" })] }),
+      environments: [
+        environment(),
+        environment({ environmentId: LAB, label: "Lab" }),
+        environment(
+          { environmentId: EnvironmentId.make("solo"), label: "Solo" },
+          connector({ sessions: [session({ name: "other" })] }),
+        ),
+      ],
+    });
+    expect(sessionsOf(view.entries).map((entry) => [entry.row.name, entry.signInAll])).toEqual([
+      ["acme", "offer"],
+      ["acme", "covered"],
+      ["acme", "covered"],
+      ["other", null],
+    ]);
+  });
+});

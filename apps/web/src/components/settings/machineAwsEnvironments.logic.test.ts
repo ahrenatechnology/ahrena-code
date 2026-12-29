@@ -1,7 +1,11 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { listMachineAwsEnvironments } from "./machineAwsEnvironments.logic";
+import {
+  listMachineAwsEnvironments,
+  phasesOf,
+  reconnectedEnvironments,
+} from "./machineAwsEnvironments.logic";
 
 const LOCAL = EnvironmentId.make("local");
 
@@ -46,5 +50,23 @@ describe("listMachineAwsEnvironments", () => {
     ];
 
     expect(listedIds(environments)).toEqual(["b", "d", "a", "c"]);
+  });
+});
+
+describe("reconnectedEnvironments", () => {
+  it("names each environment that went from not connected to connected, once (#932/AC-3)", () => {
+    const lab = EnvironmentId.make("lab");
+    const render = EnvironmentId.make("render");
+    const previous = new Map([
+      [lab, "reconnecting" as const],
+      [render, "connected" as const],
+    ]);
+    const now = [
+      { environmentId: lab, connection: { phase: "connected" as const } },
+      { environmentId: render, connection: { phase: "connected" as const } },
+      { environmentId: EnvironmentId.make("new"), connection: { phase: "connected" as const } },
+    ];
+    expect(reconnectedEnvironments(previous, now)).toEqual([lab]);
+    expect(reconnectedEnvironments(phasesOf(now), now)).toEqual([]);
   });
 });

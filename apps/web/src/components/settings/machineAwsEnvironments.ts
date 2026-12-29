@@ -1,4 +1,8 @@
-import type { EnvironmentId, MachineAwsLogin } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  MachineAwsLogin,
+  MachineAwsSignInAllStarted,
+} from "@t3tools/contracts";
 
 import type { MachineAwsEnvironment } from "./MachineAwsSessions.logic";
 
@@ -15,6 +19,8 @@ export interface MachineAwsEnvironmentsSource {
    * `read` is what opens a wait, so one rebuilt per render polls a failing machine in a loop.
    */
   readonly environments: ReadonlyArray<MachineAwsEnvironment>;
+  /** The server the desktop hosts, where sign-in to all renews the Mac's sessions; null without one. */
+  readonly macEnvironmentId?: EnvironmentId | null;
   /** Reads one environment again, or every environment when none is named. */
   readonly refresh: (environmentId?: EnvironmentId) => void;
   /** Starts the sign-in on that environment; rejects when the machine refuses it. */
@@ -30,4 +36,12 @@ export interface MachineAwsEnvironmentsSource {
     signal: AbortSignal,
   ) => Promise<MachineAwsLogin>;
   readonly cancelSignIn: (environmentId: EnvironmentId, session: string) => Promise<void>;
+  /**
+   * Renews the session on that environment, silently when it can; a `started` answer carries the
+   * device-code sign-in to follow like `signIn`'s. Rejects when the machine refuses it.
+   */
+  readonly signInAll: (
+    environmentId: EnvironmentId,
+    session: string,
+  ) => Promise<MachineAwsSignInAllStarted>;
 }
