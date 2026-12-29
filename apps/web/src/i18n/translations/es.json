@@ -19583,6 +19583,9 @@
   "587680cf8c576047": ["Más acciones para ", ["label"]],
   "72d9ee76f49fdc3f": "Ocultar rutas",
   "ef20582ba8216c2d": "Quitar de este dispositivo…",
+  "a49df2499137365b": ["Actualizando a ", ["targetVersion"], "…"],
+  "19695f4eb0efa102": ["Error al actualizar: no se instaló ", ["targetVersion"]],
+  "c64c9bc4f15d3c0f": ["La causa está en el registro del servicio en ", ["hostLabel"], ":"],
   "aaa7548f8f1caed4": [
     "Túnel conectado. Dale esta URL a un agente alojado, como ChatGPT: ",
     ["url"]
