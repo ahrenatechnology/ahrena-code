@@ -62,43 +62,50 @@ nav a{margin-right:12px;font-size:13px}
 .card{border:1px solid var(--border);border-radius:12px;padding:10px 12px;display:flex;gap:12px;align-items:center}
 .flow{font-size:13px;border:1px solid var(--border);border-radius:12px;background:var(--card);padding:12px 16px;overflow-x:auto;white-space:pre;font-family:ui-monospace,Menlo,Consolas,monospace}
 table{border-collapse:collapse;font-size:13px}td,th{border:1px solid var(--border);padding:5px 10px;text-align:left;vertical-align:top}
+.ex{font-size:9px;font-weight:400;color:var(--muted);border:1px dashed var(--input);border-radius:4px;padding:0 3px;margin-left:3px;vertical-align:super;line-height:1}
 @media(max-width:640px){.side{display:none}}
 </style>
 </head>
 <body>
 <main>
 <h1>Image model and a custom icon for Ahrena Auto</h1>
-<p class="note">Wireframe for #1192 (story #1154). It fixes structure, states and flow, not visual design. A blue bar marks what is new. "Kleber" stands for the configured Auto name; the model names are examples of what the sources list. Status: <b>proposed, awaiting the design owner</b>.</p>
-<p class="note">Scenario: <i>Given an image model is selected, when the person generates an icon for Ahrena Auto and chooses "Use this icon", then that icon replaces the default wherever Auto's portrait is shown; "Discard" or a model failure leaves the current icon unchanged.</i></p>
+<p class="note">Wireframe for #1192 (story #1154). It fixes structure, states and flow, not visual design. A blue bar marks what is new. "Kleber" stands for the configured Auto name. Every model and source name tagged <span class="ex">ex</span> is an example from one installation, not a fixed list. Status: <b>proposed, awaiting the design owner</b>.</p>
+<p class="note">Scenario: <i>Given Ahrena Auto in Settings &gt; Labs, when the person uploads an image, or generates one with a selected image model, and chooses "Use this icon", then that icon replaces the default wherever Auto's portrait is shown; "Discard", a wrong or too large file, or a model failure leaves the current icon unchanged.</i></p>
 <nav><a href="#flow">Flow</a><a href="#model">1. Image model</a><a href="#icon">2. Auto icon</a><a href="#places">3. Where the icon shows</a><a href="#open">Open questions</a> <button class="btn" onclick="var r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'':'dark'">Light / dark</button></nav>
 
 <h2 id="flow">Flow</h2>
-<div class="flow">Settings > Labs
- Image model = None ................ today's Labs, no icon row
-   | pick a model
- Auto icon (default) -- Generate --> Generating -- ok ----> Preview -- Use this icon --> Auto icon (custom)
-   ^        ^                           |  |                  |                             |
-   |        |            Cancel --------+  +-- fails --> Error (icon unchanged; Generate retries)
-   |        +---------------------------------------- Discard (back to the icon held before)
-   +------------------------------------------------- Remove custom icon -------------------+</div>
+<div class="flow">Settings > Labs: the "Auto icon" row is always there, showing the default or the custom icon
+
+ Upload image (with or without a model)
+   |-- wrong type, or over 2 MB --> message, nothing changes
+   |-- valid PNG, JPEG or WebP ---------------------------------+
+                                                                |
+ Generate (only with a model selected)                          v
+   |--> Generating -- ok -------------------------------------> Preview
+          |-- Cancel --> icon unchanged                          |-- Discard --> icon held before
+          |-- unavailable / refused / quota                      |-- Use this icon --> Saving
+              --> icon unchanged; Generate or Upload image              |-- ok ----> custom icon
+                                                                        |-- fails -> Preview, retry
+
+ Custom icon -- Remove custom icon --> default icon
+ Model set back to None, custom icon held --> Upload image + Remove custom icon</div>
 
 <h2 id="model">1. Image model row</h2>
 <p class="note">Sits under "Auto name" in Settings > Labs > Beta, above "Default execution machine".</p>
 <div id="s-model"></div>
 
 <h2 id="icon">2. Auto icon row</h2>
-<p class="note">Appears right under "Image model" only when a model is selected (one exception, state 2.11). The other Labs rows do not change and are omitted here.</p>
+<p class="note">Always shown, right under "Image model". "Upload image" is always offered; "Generate" and its description only with a model selected. "Upload image" opens the system file picker. The other Labs rows do not change and are omitted here.</p>
 <div id="s-icon"></div>
 
 <h2 id="places">3. Where the Auto portrait shows, default and custom</h2>
 <p class="note">Read from the code today: only the sidebar coordinator draws an icon for Auto (a generic bot). The agent shelf draws Auto as text. Lineage and the Subagents panel draw subagents (specialist portraits or the provider's icon); their bot icon is a generic fallback, not Auto's portrait. A specialist coordinating under Auto ("Auto · Athena") keeps the specialist portrait, and the plain "Ahrena" row keeps the bot.</p>
 <div id="s-places"></div>
 
-<h2 id="open">Open questions for the design owner</h2>
+<h2 id="open">Open question for the design owner</h2>
 <table>
 <tr><th>Question</th><th>Drawn as (recommended)</th><th>Alternative</th></tr>
 <tr><td>Agent shelf, Lineage and Subagents panel show no Auto portrait today. Add it?</td><td>Shelf: yes, on the Auto card, detail panel and composer button, only when a custom icon exists. Lineage and Subagents panel: unchanged.</td><td>Also put the icon on a Lineage row that points to an Auto chat (3.3, option B).</td></tr>
-<tr><td>Model set back to "None" while a custom icon exists?</td><td>Icon stays; the row offers only "Remove custom icon" (2.11).</td><td>Hide the row entirely; the icon can then only be removed after picking a model again.</td></tr>
 </table>
 </main>
 <script>
@@ -109,36 +116,47 @@ function btn(t,c){return '<span class="btn '+(c||'')+'">'+t+'</span>'}
 function sel(t,off){return '<span class="select'+(off?' btn off':'')+'"><span>'+t+'</span><span>&#8964;</span></span>'}
 function row(title,desc,ctl,status,cls){return '<div class="row '+(cls||'')+'"><div class="text"><div class="title">'+title+'</div><div class="desc">'+desc+'</div>'+(status||'')+'</div><div class="ctl">'+ctl+'</div></div>'}
 function st(t,k){return '<div class="status '+(k||'')+'">'+t+'</div>'}
-var MD='The model that draws a custom icon for Ahrena Auto. Uses an API key set up for Voice, and that account is billed for each image. Applies to every client of this server.';
-var ID='The icon shown for Kleber. The name and your description are sent to the image model. Applies to every client of this server.';
+function x(n){return n+'<span class="ex" title="Example from one installation">ex</span>'}
+var MD='The model that draws a custom icon for Ahrena Auto. The models listed come from what this installation has configured (cloud keys and provider instances that expose image models), looked up at runtime, with no fixed list. The account behind the chosen model is billed for each image. Applies to every client of this server.';
+var ID='The icon shown for Kleber. Upload a PNG, JPEG or WebP up to 2 MB. Applies to every client of this server.';
+var IDG='The icon shown for Kleber. Upload a PNG, JPEG or WebP up to 2 MB, or generate one: the name and your description are then sent to the image model. Applies to every client of this server.';
 function model(ctl,status){return row('Image model',MD,ctl,status,'new')}
 function labs(rows){return '<div class="group">'+rows+'</div>'}
 function state(el,n,h,note,body){document.getElementById(el).innerHTML+='<h4>'+n+' '+h+'</h4>'+(note?'<p class="note">'+note+'</p>':'')+body}
 var sidebar='<div class="side"><div>General</div><div>Providers</div><div>Voice</div><div class="on">Labs</div><div>About</div></div>';
 var above=row('Ahrena Auto','Choose Auto for new chats on this environment. Requires the agent catalog.','<span class="btn primary">On</span>')+row('Auto persona','Changes how Auto talks and which specialist new work enters through.',sel('Tech Lead'))+row('Auto name','The name Auto shows in the composer, the agent shelf and the sidebar.','<span class="input typed">Kleber</span>');
 var below=row('Default execution machine','(unchanged)',sel('This machine'));
-state('s-model','1.1','No image model selected (the default), in the whole screen','Everything else is exactly today\'s Labs: no icon row, no generate action.','<div class="screen">'+sidebar+'<div class="page"><div class="sec">Beta</div>'+labs(above+model(sel('None'))+below)+'</div></div>');
-state('s-model','1.2','Select open, options grouped by source','Only sources with a key on this server appear, and only models that generate images.',labs(model(sel('None')))+'<div class="popup"><div class="on">None</div><hr><div class="g">OpenAI</div><div>gpt-image-1</div><div class="g">xAI</div><div>grok-2-image</div><div class="g">OpenRouter</div><div>google/gemini-2.5-flash-image</div></div>');
-state('s-model','1.3','No image-capable source configured (empty state)','The select stays at "None" and cannot be opened.',labs(model(sel('None',1),st('No source can generate images yet. Add an OpenAI, xAI or OpenRouter API key in <a href="#">Voice settings</a>.'))));
-state('s-model','1.4','Loading the model list','',labs(model(sel('Loading models…',1))));
-state('s-model','1.5','One source fails to list its models','The other sources stay selectable. If every source fails, only "None" and the retry remain.',labs(model(sel('None'),st('Couldn\'t load models from OpenRouter. '+btn('Try again'),'bad'))));
-state('s-model','1.6','The selected model is no longer available (key removed or model withdrawn)','The choice is kept. Generate is off; an icon already applied stays.',labs(model(sel('grok-2-image (unavailable)'),st('Add the xAI key again in <a href="#">Voice settings</a> or choose another model.','warn'))+row('Auto icon',ID,ico(1)+btn('Generate','off')+btn('Remove custom icon','ghost'),'','new')));
+var up=btn('Upload image');
+function plain(custom){return row('Auto icon',ID,ico(custom)+up+(custom?btn('Remove custom icon','ghost'):''),'','new')}
+var LINKS='<a href="#">Voice settings</a> or <a href="#">Providers</a>';
+state('s-model','1.1','No image model selected (the default), in the whole screen','The "Auto icon" row offers "Upload image" only: no description, no "Generate".','<div class="screen">'+sidebar+'<div class="page"><div class="sec">Beta</div>'+labs(above+model(sel('None'))+plain(0)+below)+'</div></div>');
+state('s-model','1.2','Select open, options grouped by source','A source is a cloud key or a provider instance. Only those configured here that expose image models appear. All names below are examples from one installation.',labs(model(sel('None'))+'<div class="popup"><div class="on">None</div><hr><div class="g">'+x('OpenAI')+'</div><div>'+x('gpt-image-1')+'</div><div class="g">'+x('xAI')+'</div><div>'+x('grok-2-image')+'</div><div class="g">'+x('OpenRouter')+'</div><div>'+x('google/gemini-2.5-flash-image')+'</div></div>'+plain(0)));
+state('s-model','1.3','No image-capable source configured (empty state)','The select stays at "None" and cannot be opened. Uploading still works.',labs(model(sel('None',1),st('No configured source can generate images yet. Add a cloud key in <a href="#">Voice settings</a>, or set up a provider that offers image models in <a href="#">Providers</a>.'))+plain(0)));
+state('s-model','1.4','Loading the model list','Uploading does not wait for the list.',labs(model(sel('Loading models…',1))+plain(0)));
+state('s-model','1.5','One source fails to list its models','The other sources stay selectable. If every source fails, only "None" and the retry remain.',labs(model(sel('None'),st('Couldn\'t load models from '+x('OpenRouter')+'. '+btn('Try again'),'bad'))+plain(0)));
+state('s-model','1.6','The selected model is no longer available (key or provider removed, or model withdrawn)','The choice is kept. "Generate" is off, "Upload image" works, and an icon already applied stays.',labs(model(sel(x('grok-2-image')+' (unavailable)'),st('Configure '+x('xAI')+' again in '+LINKS+', or choose another model.','warn'))+row('Auto icon',ID,ico(1)+up+btn('Generate','off')+btn('Remove custom icon','ghost'),'','new')));
 state('s-model','1.7','Selected environments disagree','Same "Mixed" treatment as the other rows. The icon belongs to one server, so it is not edited across several.',labs(model(sel('Mixed'))+row('Auto icon',ID,'',st('Choose a single environment to change its icon.'),'new')));
-function icon(ctl,status,custom){return labs(model(sel('gpt-image-1'))+row('Auto icon',ID,ico(custom)+ctl,status,'new'))}
+function icon(ctl,status,custom){return labs(model(sel(x('gpt-image-1')))+row('Auto icon',IDG,ico(custom)+ctl,status,'new'))}
+function noModel(ctl,status,custom){return labs(model(sel('None'))+row('Auto icon',ID,ico(custom)+ctl,status,'new'))}
 var desc='<span class="input">Description (optional)</span>';
 var typed='<span class="input typed">friendly, purple cap</span>';
-state('s-icon','2.1','Model selected, default icon','',icon(desc+btn('Generate','primary')));
-state('s-icon','2.2','Generating','The current icon stays in place everywhere. Leaving the page cancels, as does "Cancel".',icon(typed+btn('<span class="spin"></span>Generating…','off')+btn('Cancel','ghost'),st('This can take up to a minute.')));
-function preview(from){return icon('<span>&rarr;</span>'+ico(1,'s48')+btn('Discard')+btn('Use this icon','primary'),st('Preview. Nothing changes until you use it.'),from)}
-state('s-icon','2.3','Preview','Current icon, then the new one. To try again: discard, adjust the description, generate.',preview(0));
-state('s-icon','2.4','Applying','',icon('<span>&rarr;</span>'+ico(1,'s48')+btn('Discard','off')+btn('<span class="spin"></span>Saving…','off'),'',0));
-state('s-icon','2.5','Applying or removing fails','The preview is kept so it can be retried.',icon('<span>&rarr;</span>'+ico(1,'s48')+btn('Discard')+btn('Use this icon','primary'),st('Couldn\'t save the icon. Try again.','bad')));
-state('s-icon','2.6','Custom icon applied','',icon(desc+btn('Generate')+btn('Remove custom icon','ghost'),'',1));
-state('s-icon','2.7','Failure: model unavailable','All failures keep the current icon (default or custom) and the typed description.',icon(typed+btn('Generate','primary'),st('gpt-image-1 didn\'t respond. Try again or choose another model. Your icon is unchanged.','bad')));
-state('s-icon','2.8','Failure: request refused','',icon(typed+btn('Generate','primary'),st('OpenAI refused this request. Change the description and try again. Your icon is unchanged.','bad')));
-state('s-icon','2.9','Failure: quota or billing','',icon(typed+btn('Generate','primary')+btn('Remove custom icon','ghost'),st('Your OpenAI account is over its quota or has no credit. Your icon is unchanged.','bad'),1));
-state('s-icon','2.10','Removed','"Remove custom icon" restores the default at once, with no confirmation, and the row returns to 2.1.',icon(desc+btn('Generate','primary')));
-state('s-icon','2.11','Model set back to "None" while a custom icon exists (proposed)','No generate action. Without a custom icon there is no row at all (1.1).',labs(model(sel('None'))+row('Auto icon',ID,ico(1)+btn('Remove custom icon','ghost'),'','new')));
+var gen=btn('Generate','primary');
+var rm=btn('Remove custom icon','ghost');
+var pv='<span>&rarr;</span>'+ico(1,'s48')+btn('Discard')+btn('Use this icon','primary');
+state('s-icon','2.1','Model selected, default icon','',icon(desc+up+gen));
+state('s-icon','2.2','Generating','The current icon stays in place everywhere. Leaving the page cancels, as does "Cancel".',icon(typed+btn('Upload image','off')+btn('<span class="spin"></span>Generating…','off')+btn('Cancel','ghost'),st('This can take up to a minute.')));
+state('s-icon','2.3','Preview of a generated icon','Current icon, then the new one. To try again: discard, adjust the description, generate.',icon(pv,st('Preview. Nothing changes until you use it.'),0));
+state('s-icon','2.4','Applying','Same for a generated and an uploaded image.',icon('<span>&rarr;</span>'+ico(1,'s48')+btn('Discard','off')+btn('<span class="spin"></span>Saving…','off'),'',0));
+state('s-icon','2.5','Applying or removing fails','The preview is kept so it can be retried.',icon(pv,st('Couldn\'t save the icon. Try again.','bad')));
+state('s-icon','2.6','Custom icon applied','',icon(desc+up+btn('Generate')+rm,'',1));
+state('s-icon','2.7','Failure: model unavailable','All generation failures keep the current icon (default or custom) and the typed description, and offer "Upload image".',icon(typed+up+gen,st(x('gpt-image-1')+' didn\'t respond. Try again, choose another model or upload an image. Your icon is unchanged.','bad')));
+state('s-icon','2.8','Failure: request refused','',icon(typed+up+gen,st(x('OpenAI')+' refused this request. Change the description and try again, or upload an image. Your icon is unchanged.','bad')));
+state('s-icon','2.9','Failure: quota or billing','Drawn with a custom icon already applied.',icon(typed+up+gen+rm,st('Your '+x('OpenAI')+' account is over its quota or has no credit. You can upload an image instead. Your icon is unchanged.','bad'),1));
+state('s-icon','2.10','Removed','"Remove custom icon" restores the default at once, with no confirmation. The row returns to 2.1, or to 1.1 with no model.',icon(desc+up+gen));
+state('s-icon','2.11','Model set back to "None" while a custom icon exists','The icon stays. No description, no "Generate".',noModel(up+rm,'',1));
+state('s-icon','2.12','Upload preview','After picking a valid file. Drawn with no model; identical with one. A non-square image is cropped to its centre (proposed).',noModel(pv,st('Preview of my-icon.png. Nothing changes until you use it.'),0));
+state('s-icon','2.13','Upload: wrong file type','The message shows under the row; the icon and the other controls stay as they were.',icon(desc+up+gen,st('notes.pdf isn\'t a PNG, JPEG or WebP image. Your icon is unchanged.','bad')));
+state('s-icon','2.14','Upload: file too large','Drawn with no model and a custom icon already applied.',noModel(up+rm,st('photo.jpg is larger than 2 MB. Choose a PNG, JPEG or WebP up to 2 MB. Your icon is unchanged.','bad'),1));
 function places(n,h,note,a,b,la,lb){state('s-places',n,h,note,'<div class="pair"><div class="box"><div class="cap">'+(la||'Default (today)')+'</div>'+a+'</div><div class="box"><div class="cap">'+(lb||'Custom icon')+'</div>'+b+'</div></div>')}
 function co(c){return '<div class="thread"><div><div>Fix the login redirect</div><span class="small">'+ico(c,'s16')+'Kleber</span></div></div><div class="thread"><div><div>Review the release notes</div><span class="small">'+ico(0,'s16')+'Ahrena (not Auto: unchanged)</span></div></div>'}
 places('3.1','Sidebar coordinator','16 px, round, replaces the bot.',co(0),co(1));
