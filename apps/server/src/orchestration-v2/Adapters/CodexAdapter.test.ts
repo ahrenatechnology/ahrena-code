@@ -79,7 +79,7 @@ import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as CodexAdapterTestkit from "./CodexAdapter.testkit.ts";
-import { codexProtectedTargetGuard } from "./codexPushGateConfig.ts";
+import { codexProtectedTargetGuard, codexPushGateConfig } from "./codexPushGateConfig.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapter.testkit.ts";
 import packageJson from "../../../package.json" with { type: "json" };
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
@@ -95,6 +95,7 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
+import * as AgentPushGate from "../AgentPushGate.ts";
 import {
   CODEX_DEFAULT_INSTANCE_ID,
   CODEX_DRIVER_KIND,
@@ -1097,6 +1098,8 @@ function makeCodexReplayTurn(input: {
   };
 }
 
+const PROTECTED_GUARD_PATH = "/ahrena/agent-push-gate/agent-protected-guard";
+
 function codexReplayPreamble(input: {
   readonly nativeThreadId: string;
   readonly nativeTurnId: string;
@@ -1108,6 +1111,8 @@ function codexReplayPreamble(input: {
     typeof CodexClient.V2TurnStartParams.Type,
     "approvalPolicy" | "sandboxPolicy"
   >;
+  /** The protected guard the session's gate supplies, which its thread config then carries. */
+  readonly protectedGuard?: string;
 }): Array<CodexReplay.CodexAppServerReplayEntry> {
   return [
     {
@@ -1148,7 +1153,16 @@ function codexReplayPreamble(input: {
       frame: {
         id: 2,
         method: "thread/start",
-        params: { config: CodexAdapter.CODEX_THREAD_CONFIG },
+        params: {
+          config:
+            input.protectedGuard === undefined
+              ? CodexAdapter.CODEX_THREAD_CONFIG
+              : {
+                  ...CodexAdapter.CODEX_THREAD_CONFIG,
+                  "shell_environment_policy.set.AHRENA_PROTECTED_GUARD": input.protectedGuard,
+                  ...codexPushGateConfig({ AHRENA_PROTECTED_GUARD: input.protectedGuard }),
+                },
+        },
       },
     },
     {
@@ -1636,6 +1650,17 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
     }).pipe(Effect.scoped, Effect.provide(layerReplayTest)),
   );
 
+  // Full access starts only under an enforced protected guard, which the server's gate supplies.
+  const layerProtectedGuardGate = Layer.succeed(
+    AgentPushGate.AgentPushGate,
+    AgentPushGate.AgentPushGate.of({
+      forCheckout: () =>
+        Effect.succeed({
+          AHRENA_PROTECTED_GUARD: Redacted.make(PROTECTED_GUARD_PATH),
+        }),
+    }),
+  );
+
   it.effect(
     "blocks Codex shutdown recovery durably when subscription-only eligibility is unverified",
     () =>
@@ -1650,6 +1675,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           nativeThreadId: "shutdown-native",
           nativeTurnId: "never-accepted",
           prompt,
+          protectedGuard: PROTECTED_GUARD_PATH,
         });
         const transcript = yield* decodeReplayTranscriptJson(
           (yield* encodeReplayTranscriptJson(
@@ -1735,6 +1761,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
               CodexAdapterTestkit.layer({ transcript, driver: replay }),
               {
                 runEffectWorker: false,
+                pushGate: layerProtectedGuardGate,
                 projectProviderRecovery: { environmentId, workspaceRoot: cwd },
                 providerInstances: {
                   getInstance: (id) => Effect.succeed(id === targetId ? target : undefined),
@@ -1939,6 +1966,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           nativeThreadId: "cross-provider-shutdown",
           nativeTurnId: "never-accepted",
           prompt,
+          protectedGuard: PROTECTED_GUARD_PATH,
         });
         const transcript = yield* decodeReplayTranscriptJson(
           (yield* encodeReplayTranscriptJson(
@@ -1951,6 +1979,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
                         nativeThreadId: "cross-provider-shutdown",
                         nativeTurnId: "prior-completed",
                         prompt: priorPrompt,
+                        protectedGuard: PROTECTED_GUARD_PATH,
                       }),
                       {
                         type: "emit_inbound" as const,
@@ -2141,6 +2170,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
               registry,
               {
                 runEffectWorker: false,
+                pushGate: layerProtectedGuardGate,
                 projectProviderRecovery: { environmentId, workspaceRoot: cwd },
                 providerInstances: {
                   getInstance: (id) => Effect.succeed(id === targetId ? target : undefined),

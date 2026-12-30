@@ -59,6 +59,7 @@ import type * as ProviderSessionManager from "../src/orchestration-v2/ProviderSe
 import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "../src/orchestration-v2/runtimeLayer.ts";
 import * as RuntimePolicy from "../src/orchestration-v2/RuntimePolicy.ts";
+import * as AgentPushGate from "../src/orchestration-v2/AgentPushGate.ts";
 import * as ThreadCommandExecutor from "../src/orchestration-v2/ThreadCommandExecutor.ts";
 import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
 import {
@@ -242,6 +243,8 @@ export interface ProviderReplayLayerOptions {
    * orchestrator offers. It is a reference, so the layer's type cannot name it.
    */
   readonly continuationRequests?: Layer.Layer<never>;
+  /** Gates each turn's agent processes, as the server does; ungated by default. */
+  readonly pushGate?: Layer.Layer<AgentPushGate.AgentPushGate>;
 }
 
 export function runOrchestratorV2ProviderReplayScenario<
@@ -346,16 +349,22 @@ export function layerWithRegistry<Error>(
       const workspace = yield* checkpointWorkspace(
         scenario.name.replace(/[^a-z0-9_-]+/gi, "-"),
       ).pipe(Effect.orDie);
+      const pushGate = yield* AgentPushGate.AgentPushGate;
       return {
         resolve: (input) =>
-          Effect.succeed({
-            runtimeMode: input.thread.runtimeMode,
-            interactionMode: input.thread.interactionMode,
-            cwd: input.thread.worktreePath ?? workspace,
+          Effect.gen(function* () {
+            const cwd = input.thread.worktreePath ?? workspace;
+            const environment = yield* pushGate.forCheckout(cwd, {});
+            return {
+              runtimeMode: input.thread.runtimeMode,
+              interactionMode: input.thread.interactionMode,
+              cwd,
+              ...(Object.keys(environment).length === 0 ? {} : { environment }),
+            };
           }),
       };
     }),
-  );
+  ).pipe(Layer.provide(options.pushGate ?? AgentPushGate.layerNone));
   const layerSettings = layerServerSettings(options);
   const wrapProjectionStore = options.wrapProjectionStore;
   // Projection writes go through the event sink's own store; the graph reads through this one.

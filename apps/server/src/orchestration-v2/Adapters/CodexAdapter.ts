@@ -2491,7 +2491,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
     openSession: Effect.fn("CodexAdapter.openSession")(
       function* (input) {
         // The last thread config Codex loaded is what holds the protected guard.
-        let protectedTargetGuard: "enforced" | "missing" = "missing";
+        let protectedTargetGuard: "enforced" | "missing" | undefined;
         const guardedThreadParams = (params: Parameters<typeof codexThreadRuntimeParams>[0]) => {
           const runtimeParams = codexThreadRuntimeParams(params);
           protectedTargetGuard = codexProtectedTargetGuard(runtimeParams.config);

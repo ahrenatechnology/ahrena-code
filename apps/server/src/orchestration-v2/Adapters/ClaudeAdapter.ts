@@ -7557,7 +7557,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     openSession: Effect.fn("ClaudeAdapter.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterOpenSessionInput) {
         // What the last query this session launched carries of the protected guard.
-        let protectedTargetGuard: "enforced" | "missing" = "missing";
+        let protectedTargetGuard: "enforced" | "missing" | undefined;
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const readGitHubToolGuard = input.githubToolGuard ?? (() => Effect.undefined);

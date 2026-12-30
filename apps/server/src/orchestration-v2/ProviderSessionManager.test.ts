@@ -104,6 +104,7 @@ import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import { PROTECTED_TARGET_GUARD_UNENFORCED } from "./protectedTargetGuard.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -343,6 +344,9 @@ const runtimePolicy = {
   cwd: process.cwd(),
 } satisfies ProviderAdapter.ProviderAdapterRuntimePolicy;
 
+// For a provider whose guard is unsupported, which may not run full-access.
+const unguardedRuntimePolicy = { ...runtimePolicy, runtimeMode: "approval-required" as const };
+
 function makeProviderSession(input: {
   readonly providerSessionId: ProviderSessionId;
   readonly now: DateTime.Utc;
@@ -503,6 +507,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
     /** Defaults to codex; the MCP capability grant reads the driver. */
     readonly driver?: ProviderDriverKind;
+    /** Read live, as the real adapters report it once a turn has loaded the guard. Defaults to enforced. */
+    readonly protectedTargetGuard?: { current: "enforced" | "missing" | undefined };
   } = {},
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -620,6 +626,11 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.enforcesAutoAnswerGuard === false
             ? {}
             : { enforcesAutoAnswerGuard: true as const }),
+          get protectedTargetGuard() {
+            return options.protectedTargetGuard === undefined
+              ? ("enforced" as const)
+              : options.protectedTargetGuard.current;
+          },
           ...(options.carriesFrameworkInstructions === true
             ? { carriesFrameworkInstructions: true as const }
             : {}),
@@ -795,6 +806,7 @@ function layerTest(input: {
   /** Every provider event the manager ingests fails to publish. */
   readonly ingestFails?: boolean;
   readonly driver?: ProviderDriverKind;
+  readonly protectedTargetGuard?: { current: "enforced" | "missing" | undefined };
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -870,6 +882,9 @@ function layerTest(input: {
         ? {}
         : { eventStreamsEnded: input.eventStreamsEnded }),
       ...(input.driver === undefined ? {} : { driver: input.driver }),
+      ...(input.protectedTargetGuard === undefined
+        ? {}
+        : { protectedTargetGuard: input.protectedTargetGuard }),
     }).pipe(
       Effect.map((adapter) =>
         ProviderAdapterRegistry.layerSingle({
@@ -4908,7 +4923,7 @@ it.effect.each([
   { enforced: true, answer: false, lookup: "delivery-timeout" },
   { enforced: true, answer: false, lookup: "pages" },
 ])(
-  "#777/AC-2 #777/AC-3 #430/AC-7 #430/AC-8 #698/AC-4 #698/AC-1 #232/AC-1 #650/AC-1 Auto checks memory and fetches (enforced: $enforced, answer: $answer, lookup: $lookup)",
+  "#777/AC-2 #777/AC-3 #430/AC-7 #430/AC-8 #698/AC-1 #232/AC-1 #650/AC-1 Auto checks memory and fetches (enforced: $enforced, answer: $answer, lookup: $lookup)",
   ({ enforced: firstGuard, answer, lookup }) => {
     const shared = [
       "shared",
@@ -5130,7 +5145,7 @@ it.effect.each([
               attachments: [],
             },
             modelSelection,
-            runtimePolicy,
+            runtimePolicy: lookup === "other-driver" ? unguardedRuntimePolicy : runtimePolicy,
           }),
         ).pipe(Effect.forkChild);
         if (lookup === "timeout") {
@@ -5576,6 +5591,121 @@ it.effect.each([
   }),
 );
 
+// A turn whose guard the adapter loads during its own setup reads `undefined` until then.
+const PROTECTED_GUARD_CASES = [
+  { name: "an enforced guard", driver: CODEX_DRIVER, guard: "enforced", refused: false },
+  { name: "a guard not loaded yet", driver: CODEX_DRIVER, guard: undefined, refused: false },
+  { name: "a missing guard", driver: CODEX_DRIVER, guard: "missing", refused: true },
+  {
+    name: "an unsupported provider",
+    driver: ProviderDriverKind.make("cursor"),
+    guard: undefined,
+    refused: true,
+  },
+] as const;
+
+it.effect.each(PROTECTED_GUARD_CASES)(
+  "#1062/AC-1 a full-access turn with $name is refused: $refused",
+  (scenario) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+      const guard: { current: "enforced" | "missing" | undefined } = { current: scenario.guard };
+      yield* Effect.gen(function* () {
+        const turn = yield* openGuardedTurn();
+        const exit = yield* Effect.exit(turn.start("full-access"));
+        if (scenario.refused) {
+          assert.include(JSON.stringify(exit), PROTECTED_TARGET_GUARD_UNENFORCED);
+          assert.deepEqual(yield* Ref.get(started), []);
+        } else {
+          assert.isTrue(Exit.isSuccess(exit));
+          assert.lengthOf(yield* Ref.get(started), 1);
+        }
+        // Approval-required needs no guard on any provider.
+        assert.isTrue(Exit.isSuccess(yield* Effect.exit(turn.start("approval-required"))));
+      }).pipe(
+        Effect.provide(
+          layerTest({ state, started, driver: scenario.driver, protectedTargetGuard: guard }),
+        ),
+      );
+    }),
+);
+
+it.effect("#1062/AC-3 full access follows the guard status read on each turn", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const started = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterTurnInput>>([]);
+    const guard: { current: "enforced" | "missing" | undefined } = { current: "missing" };
+    yield* Effect.gen(function* () {
+      const turn = yield* openGuardedTurn();
+      const refused = (exit: Exit.Exit<unknown, unknown>) =>
+        JSON.stringify(exit).includes(PROTECTED_TARGET_GUARD_UNENFORCED);
+      assert.isTrue(refused(yield* Effect.exit(turn.start("full-access"))));
+      guard.current = "enforced";
+      assert.isTrue(Exit.isSuccess(yield* Effect.exit(turn.start("full-access"))));
+      guard.current = "missing";
+      assert.isTrue(refused(yield* Effect.exit(turn.start("full-access"))));
+      assert.lengthOf(yield* Ref.get(started), 1);
+    }).pipe(Effect.provide(layerTest({ state, started, protectedTargetGuard: guard })));
+  }),
+);
+
+// Opens a session and starts numbered turns on one thread, each in the runtime mode given.
+const openGuardedTurn = Effect.fnUntraced(function* () {
+  const eventSink = yield* EventSink.EventSinkV2;
+  const idAllocator = yield* IdAllocator.IdAllocatorV2;
+  const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+  const now = yield* DateTime.now;
+  const threadId = ThreadId.make("thread-protected-guard-full-access");
+  const providerSessionId = idAllocator.derive.providerSession({
+    providerInstanceId: modelSelection.instanceId,
+  });
+  yield* eventSink.write({
+    events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+  });
+  const runtime = yield* manager.open({
+    threadId,
+    providerSessionId,
+    modelSelection,
+    runtimePolicy,
+  });
+  const providerThread = makeProviderThread({
+    idAllocator,
+    threadId,
+    providerSessionId,
+    now,
+    nativeThreadId: `native-${threadId}`,
+  });
+  let ordinal = 0;
+  return {
+    start: (runtimeMode: "full-access" | "approval-required") =>
+      Effect.gen(function* () {
+        ordinal += 1;
+        const runId = idAllocator.derive.run({ threadId, ordinal });
+        return yield* runtime.startTurn({
+          appThread: (yield* projectionStore.getThreadProjection(threadId)).thread,
+          threadId,
+          runId,
+          runOrdinal: ordinal,
+          providerTurnOrdinal: ordinal,
+          attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+          rootNodeId: idAllocator.derive.rootNode({ runId }),
+          providerThread,
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: MessageId.make(`message-protected-guard-${ordinal}`),
+            text: "Run the checks.",
+            attachments: [],
+          },
+          modelSelection,
+          runtimePolicy: { ...runtimePolicy, runtimeMode },
+        });
+      }),
+  };
+});
+
 it.effect("#818/AC-8 hands every started and resumed turn the native spawn guard", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
@@ -5966,7 +6096,7 @@ it.effect.each([
           nativeThreadId: `native-${threadId}`,
         }),
         modelSelection,
-        runtimePolicy,
+        runtimePolicy: unguardedRuntimePolicy,
       };
       const messageId = MessageId.make(`framework-role-${native}-message`);
       const message = {
@@ -6071,7 +6201,7 @@ it.effect.each([
         threadId,
         providerSessionId,
         modelSelection,
-        runtimePolicy,
+        runtimePolicy: unguardedRuntimePolicy,
       });
       const providerThread = makeProviderThread({
         idAllocator,
@@ -6134,7 +6264,7 @@ it.effect.each([
           attachments: [],
         },
         modelSelection,
-        runtimePolicy,
+        runtimePolicy: unguardedRuntimePolicy,
       });
       const handed = (yield* Ref.get(started))[0]!;
       if (ownChannel) {

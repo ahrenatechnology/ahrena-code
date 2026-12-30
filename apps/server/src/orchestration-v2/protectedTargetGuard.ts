@@ -1,4 +1,8 @@
-import type { ProtectedTargetGuardStatus, ProviderDriverKind } from "@t3tools/contracts";
+import type {
+  ProtectedTargetGuardStatus,
+  ProviderDriverKind,
+  RuntimeMode,
+} from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 /** `runtime`: the session reports its own guard. The other drivers refuse no protected target yet. */
@@ -25,4 +29,21 @@ export function protectedTargetGuardStatus(runtime: {
   return PROTECTED_TARGET_GUARD_BY_DRIVER[runtime.driver] === "runtime"
     ? (runtime.protectedTargetGuard ?? "missing")
     : "unsupported";
+}
+
+// Why a full-access turn will not start on a provider that cannot refuse a write to a protected target.
+export const PROTECTED_TARGET_GUARD_UNENFORCED =
+  "This provider cannot refuse writes to protected targets, so the full-access turn was not started. Run it approval-required, or use a provider whose guard is enforced.";
+
+/**
+ * Whether a turn in `runtimeMode` must not start. A guarded driver that has not loaded its guard
+ * yet reads `undefined`; its adapter refuses the turn itself once its setup reports `missing`.
+ */
+export function refusesFullAccess(
+  runtime: Parameters<typeof protectedTargetGuardStatus>[0],
+  runtimeMode: RuntimeMode,
+): boolean {
+  if (runtimeMode !== "full-access") return false;
+  if (PROTECTED_TARGET_GUARD_BY_DRIVER[runtime.driver] !== "runtime") return true;
+  return runtime.protectedTargetGuard === "missing";
 }
