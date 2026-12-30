@@ -1,4 +1,5 @@
 import { useGT, useMessages } from "gt-react";
+import { ArrowUpIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
@@ -9,6 +10,7 @@ import {
   useVoiceInputSessionSnapshot,
   useVoiceOwnerPresented,
 } from "../../speech/voiceInputSession";
+import { useClientSettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
@@ -32,6 +34,7 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
     hidden || presented || !session ? IDLE_VOICE_STATE : state,
     () => session?.cancel(),
   );
+  const finishAndSendEnabled = useClientSettings((settings) => settings.voiceFinishAndSendEnabled);
   if (hidden || !session || !target || state.phase === "idle" || presented) return null;
   const recording = state.phase === "recording";
   const threadLabel = target.label ?? gt`Untitled thread`;
@@ -103,21 +106,39 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
             onDismiss={() => session.cancel()}
           />
         ) : recording ? (
-          <SharedTooltipTrigger
-            render={
-              <Button
-                type="button"
-                size="icon-sm-pill"
-                variant="ghost"
-                aria-label={gt`Stop voice input`}
-                onClick={() => void session.stop()}
-                className="shrink-0"
-              />
-            }
-            label={gt`Stop voice input`}
-          >
-            <StopGlyph />
-          </SharedTooltipTrigger>
+          <>
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-sm-pill"
+                  variant="ghost"
+                  aria-label={gt`Stop voice input`}
+                  onClick={() => void session.stop()}
+                  className="shrink-0"
+                />
+              }
+              label={gt`Stop voice input`}
+            >
+              <StopGlyph />
+            </SharedTooltipTrigger>
+            {finishAndSendEnabled && target.submit ? (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon-sm-pill"
+                    aria-label={gt`Finish and send`}
+                    onClick={() => void session.finishAndSend()}
+                    className="shrink-0"
+                  />
+                }
+                label={gt`Finish and send`}
+              >
+                <ArrowUpIcon />
+              </SharedTooltipTrigger>
+            ) : null}
+          </>
         ) : (
           <span
             role="status"

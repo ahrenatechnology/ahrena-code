@@ -1188,6 +1188,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const chatGroups = useClientSettings((settings) => settings.sidebarChatGroups);
   const pinnedGroupIds = useClientSettings((settings) => settings.sidebarPinnedGroupIds);
   const [chatStatusFilter, setChatStatusFilter] = useState<ChatStatusFilter>("all");
+  const voiceFinishAndSendEnabled = useClientSettings(
+    (settings) => settings.voiceFinishAndSendEnabled,
+  );
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const manualProjectOrder = useClientSettings(
     (settings) => settings.sidebarProjectSortOrder === "manual",
@@ -4347,6 +4350,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           organizationStatus={chatGroupsEnabled}
+                          recordingMarkEnabled={voiceFinishAndSendEnabled}
                           onSelectTag={selectTag}
                           search={
                             isSearchingThreads

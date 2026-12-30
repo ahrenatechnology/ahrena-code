@@ -33,6 +33,7 @@ import {
   type VoiceShortcutMode,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolveSpeechPostProcessingModelSelection } from "@t3tools/shared/serverSettings";
 import {
@@ -155,6 +156,7 @@ import { useLocalModelSelection, useOtherEnvironmentCatalogs } from "./useLocalM
 import { ModelCatalogToolbar } from "./ModelCatalogToolbar";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
+  SettingResetButton,
   SettingsPageContainer,
   SettingsRow,
   SettingsSearchTarget,
@@ -2015,6 +2017,39 @@ export function VoiceSettingsPanel() {
               aria-label={gt`Raw audio`}
               checked={rawAudio === true}
               onCheckedChange={setRawAudio}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("voice-finish-and-send")}
+          devicePreference
+          title={gt`Finish and send from anywhere`}
+          description={
+            <T>
+              Mark the chat you are dictating into in the sidebar, and add Finish and send to the
+              floating recording pill, so the message goes out even after you open another chat.
+            </T>
+          }
+          resetAction={
+            settings.voiceFinishAndSendEnabled !==
+            DEFAULT_CLIENT_SETTINGS.voiceFinishAndSendEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset finish and send from anywhere to default`}
+                onClick={() =>
+                  void updateClientSettings({
+                    voiceFinishAndSendEnabled: DEFAULT_CLIENT_SETTINGS.voiceFinishAndSendEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.voiceFinishAndSendEnabled}
+              onCheckedChange={(checked) =>
+                void updateClientSettings({ voiceFinishAndSendEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Finish and send from anywhere`}
             />
           }
         />

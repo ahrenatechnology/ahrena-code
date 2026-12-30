@@ -104,6 +104,7 @@ export type VoiceInputPersistentDraft = {
   readonly readStoredText: () => string | null;
   readonly commitStoredText: (text: string) => void;
   readonly open: () => void;
+  readonly submit?: VoiceInputTarget["submit"];
 };
 
 type HookInput = {
@@ -443,6 +444,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       label: latestRef.current.input.label ?? null,
       persistent: persistent !== null,
       open: persistent?.open ?? null,
+      submit: persistent?.submit ?? null,
       waitForSubmission: latestRef.current.input.waitForSubmission,
       waitForDraft: (signal) =>
         live() ? latestRef.current.input.waitForDraft?.(signal) : undefined,
