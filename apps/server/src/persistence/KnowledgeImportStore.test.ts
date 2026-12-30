@@ -137,10 +137,12 @@ it.effect(
       assert.lengthOf(audit, 2);
       assert.equal(audit[0]?.action, "reject");
       assert.isNull(audit[0]?.edit);
-      assert.lengthOf(yield* store.approved(scope, 1), 1);
+      const accepted = yield* store.approved(scope);
+      assert.lengthOf(accepted, 1);
       const active = yield* store.progress(scope);
       assert.isDefined(active);
       yield* store.revoke(scope, active.grantId);
+      assert.deepStrictEqual(yield* store.approved(scope), accepted);
       assert.lengthOf(yield* store.pending(second, 0, grants), 1);
       assert.deepStrictEqual(yield* store.history(scope, audit[0]?.sequence), audit.slice(1));
       assert.lengthOf(yield* store.pending(scope), 0);
@@ -173,7 +175,7 @@ it.effect("#786/AC-2 #786/AC-5 rolls back the entire batch on unsafe input", () 
 );
 
 it.effect(
-  "#786/AC-4 #786/AC-5 requires fresh review after reauthorization while retaining audit",
+  "#786/AC-4 #786/AC-5 #1176/AC-2 #1176/AC-3 #1176/AC-4 requires fresh review after reauthorization while keeping earlier acceptances",
   () =>
     Effect.gen(function* () {
       const store = yield* make;
@@ -192,46 +194,61 @@ it.effect(
       assert.equal(fresh.startCursor, "");
       assert.equal(fresh.generation, 4);
       assert.deepStrictEqual(yield* store.pending(scope, fresh.id), []);
-      assert.deepStrictEqual(yield* store.approved(scope, 4), []);
-      assert.deepStrictEqual(yield* store.approved(scope, 1), []);
+      const [earlier, ...rest] = yield* store.approved(scope);
+      assert.deepStrictEqual(rest, []);
+      assert.equal(earlier?.edit, review.edit);
       assert.deepStrictEqual((yield* store.progress(scope))?.filters, grant.filters);
-      yield* store.decide(scope, fresh.id, review);
+      yield* store.decide(scope, fresh.id, { ...review, edit: "Bound the queue." });
       assert.lengthOf(yield* store.history(scope), 2);
-      assert.lengthOf(yield* store.approved(scope, 4), 1);
+      const [newest, ...duplicates] = yield* store.approved(scope);
+      assert.deepStrictEqual(duplicates, []);
+      assert.equal(newest?.edit, "Bound the queue.");
+      assert.isAbove(newest?.sequence ?? 0, earlier?.sequence ?? 0);
+      const renewed = yield* store.progress(scope);
+      assert.isDefined(renewed);
+      yield* store.revoke(scope, renewed.grantId);
+      yield* store.advance(scope, 6, grant);
+      yield* store.advance(scope, 7, batch);
+      const [again] = yield* store.pending(scope);
+      assert.isDefined(again);
+      assert.equal(again.generation, 7);
+      yield* store.decide(scope, again.id, { action: "reject", actor: review.actor });
+      assert.deepStrictEqual(yield* store.approved(scope), []);
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
-it.effect("#786/AC-5 persists only references before acceptance and pages past 100 decisions", () =>
-  Effect.gen(function* () {
-    const store = yield* make;
-    yield* store.advance(scope, 0, grant);
-    yield* store.advance(scope, 1, batch);
-    const [first] = yield* store.pending(scope);
-    assert.isDefined(first);
-    assert.notProperty(first, "summary");
-    const sql = yield* SqlClient.SqlClient;
-    assert.lengthOf(
-      yield* sql`SELECT 1 FROM pragma_table_info('knowledge_import_evidence') WHERE name='summary'`,
-      0,
-    );
-    yield* store.decide(scope, first.id, review);
-    const items = Array.from({ length: 100 }, (_, i) => {
-      const key = i.toString(16).padStart(64, "0");
-      return { ...evidence, reference: key, fingerprint: key };
-    });
-    yield* store.advance(scope, 2, { ...batch, cursor: "13", items });
-    for (const item of yield* store.pending(scope)) yield* store.decide(scope, item.id, review);
-    const page = yield* store.approved(scope, 1);
-    assert.lengthOf(page, 100);
-    assert.equal(
-      (yield* store.approved(scope, 1, page.at(-1)?.sequence))[0]?.fingerprint,
-      evidence.fingerprint,
-    );
-    const active = yield* store.progress(scope);
-    assert.isDefined(active);
-    yield* store.revoke(scope, active.grantId);
-    assert.deepStrictEqual(yield* store.approved(scope, 1), []);
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+it.effect(
+  "#786/AC-5 #1176/AC-1 #1176/AC-4 persists only references before acceptance and pages past 100 decisions",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* make;
+      yield* store.advance(scope, 0, grant);
+      yield* store.advance(scope, 1, batch);
+      const [first] = yield* store.pending(scope);
+      assert.isDefined(first);
+      assert.notProperty(first, "summary");
+      const sql = yield* SqlClient.SqlClient;
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM pragma_table_info('knowledge_import_evidence') WHERE name='summary'`,
+        0,
+      );
+      yield* store.decide(scope, first.id, review);
+      const items = Array.from({ length: 100 }, (_, i) => {
+        const key = i.toString(16).padStart(64, "0");
+        return { ...evidence, reference: key, fingerprint: key };
+      });
+      yield* store.advance(scope, 2, { ...batch, cursor: "13", items });
+      for (const item of yield* store.pending(scope)) yield* store.decide(scope, item.id, review);
+      const page = yield* store.approved(scope);
+      assert.lengthOf(page, 100);
+      const next = yield* store.approved(scope, page.at(-1)?.sequence);
+      assert.equal(next[0]?.fingerprint, evidence.fingerprint);
+      const active = yield* store.progress(scope);
+      assert.isDefined(active);
+      yield* store.revoke(scope, active.grantId);
+      assert.deepStrictEqual(yield* store.approved(scope), page);
+      assert.deepStrictEqual(yield* store.approved(scope, page.at(-1)?.sequence), next);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("#786/AC-4 rejects a case-only change even when the normalized fingerprint matches", () =>
@@ -462,21 +479,30 @@ it.effect("#1140/AC-4 pauses until a reset time and leaves only by resume, cance
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
-it.effect("#1140/AC-5 revoking keeps accepted decisions and refuses to resume the job", () =>
-  Effect.gen(function* () {
-    const store = yield* make;
-    yield* store.advance(scope, 0, grant);
-    yield* store.advance(scope, 1, batch);
-    const [item] = yield* store.pending(scope);
-    assert.isDefined(item);
-    yield* store.decide(scope, item.id, review);
-    const paused = yield* store.advance(scope, 2, { kind: "pause", until: 1 });
-    yield* store.revoke(scope, paused.grantId);
-    const [kept] = yield* store.history(scope);
-    assert.equal(kept?.action, "accept");
-    assert.equal(kept?.edit, review.edit);
-    for (const change of [{ kind: "resume" }, { ...batch, cursor: "13" }] as const)
-      assert.equal(yield* Effect.flip(store.advance(scope, 4, change)), "invalid");
-    assert.equal((yield* store.progress(scope))?.status, "revoked");
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+it.effect(
+  "#1140/AC-5 #1176/AC-1 #1176/AC-3 revoking keeps accepted decisions and refuses to resume the job",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* make;
+      yield* store.advance(scope, 0, grant);
+      const unreviewed = { ...evidence, reference: "2".repeat(64), fingerprint: "2".repeat(64) };
+      yield* store.advance(scope, 1, { ...batch, items: [evidence, unreviewed] });
+      const [item] = yield* store.pending(scope);
+      assert.isDefined(item);
+      yield* store.decide(scope, item.id, review);
+      const paused = yield* store.advance(scope, 2, { kind: "pause", until: 1 });
+      yield* store.revoke(scope, paused.grantId);
+      const [kept] = yield* store.history(scope);
+      assert.equal(kept?.action, "accept");
+      assert.equal(kept?.edit, review.edit);
+      const recalled = yield* store.approved(scope);
+      assert.deepStrictEqual(
+        recalled.map((row) => [row.fingerprint, row.edit]),
+        [[evidence.fingerprint, review.edit]],
+      );
+      assert.deepStrictEqual(yield* store.pending(scope), []);
+      for (const change of [{ kind: "resume" }, { ...batch, cursor: "13" }] as const)
+        assert.equal(yield* Effect.flip(store.advance(scope, 4, change)), "invalid");
+      assert.equal((yield* store.progress(scope))?.status, "revoked");
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

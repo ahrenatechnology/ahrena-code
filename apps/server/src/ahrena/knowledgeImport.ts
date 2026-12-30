@@ -431,7 +431,7 @@ export const approved = Effect.fn("KnowledgeImport.approved")(function* (
   const hits: { path: string; text: string }[] = [];
   let before = Number.MAX_SAFE_INTEGER;
   while (terms.length && hits.length < 3) {
-    const rows = yield* store.approved(scope, state.generation, before);
+    const rows = yield* store.approved(scope, before);
     for (const row of rows) {
       const text = row.edit;
       if (safeClaim(text) && terms.some((term) => text.toLowerCase().includes(term))) {
