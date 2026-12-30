@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { parse } from "graphql";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -384,6 +385,36 @@ it.effect("#1142/AC-6 items the login cannot read are skipped with permission", 
         status.skipped?.map((s) => s.limit),
         ["permission"],
       );
+    }),
+  ),
+);
+
+it.effect("#1142/AC-1 #1142/AC-3 every query sent to GitHub is well-formed GraphQL", () =>
+  withRoot((root) =>
+    Effect.gen(function* () {
+      for (const source of ["github-issue", "github-pr", "github-discussion"] as const) {
+        const { api, calls } = fake(({ fields }) =>
+          fields.after === "expired"
+            ? reply(
+                200,
+                {},
+                {
+                  data: { viewer: { login: "octo" }, repository: { items: null } },
+                  errors: [{ type: "INVALID_CURSOR_ARGUMENTS" }],
+                },
+              )
+            : fields.q !== undefined
+              ? searched([])
+              : listed([], null),
+        );
+        const reader = yield* connect(github(source, api), context(root, source));
+        if (!reader) return assert.fail(source);
+        yield* reader.read(
+          JSON.stringify({ code: "expired", last: { number: 1, createdAt: at(1) } }),
+        );
+        assert.lengthOf(calls, 2);
+        for (const { fields } of calls) assert.doesNotThrow(() => parse(fields.query ?? ""));
+      }
     }),
   ),
 );
