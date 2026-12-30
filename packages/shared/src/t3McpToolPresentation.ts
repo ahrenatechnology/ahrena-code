@@ -549,6 +549,14 @@ const T3_MCP_TOOL_DEFINITIONS = {
   ahrena_memory_create: tool(["Create", "Creating", "Created", "a project note"], "project-update"),
   ahrena_memory_edit: tool(["Edit", "Editing", "Edited", "a project note"], "project-update"),
   ahrena_memory_delete: tool(["Delete", "Deleting", "Deleted", "a project note"], "project-update"),
+  ahrena_memory_claude_sources: tool(
+    ["List", "Listing", "Listed", "Claude Code memory"],
+    "project-read",
+  ),
+  ahrena_memory_claude_revoke: tool(
+    ["Revoke", "Revoking", "Revoked", "Claude Code memory"],
+    "project-update",
+  ),
   ahrena_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
   ahrena_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
   ahrena_project_create: tool(

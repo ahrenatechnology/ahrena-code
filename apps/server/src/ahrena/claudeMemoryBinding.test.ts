@@ -10,11 +10,13 @@ import { claudeProjectFolder, discoverClaudeMemory } from "./claudeMemoryBinding
 import { makeClaudeMemorySessions } from "./claudeMemorySessions.ts";
 import { originOf } from "./knowledgeImport.ts";
 import {
+  listClaudeMemory,
   claudeSessionSource,
   resolveClaudeMemory,
   resolveSource,
   type Context,
 } from "./knowledgeSources.ts";
+import { manageMemory } from "./ownedMemoryManagement.ts";
 
 const fs = NodeFS.promises;
 const projectId = ProjectId.make("project");
@@ -49,7 +51,7 @@ const fixture = Effect.fnUntraced(function* () {
       Effect.succeed(
         grants.has(scope.origin)
           ? {
-              grantId: "grant",
+              grantId: pageId,
               filters: { from: 0, to: 1, categories: ["decision" as const] },
               revision: 1,
               generation: 1,
@@ -62,6 +64,12 @@ const fixture = Effect.fnUntraced(function* () {
           : undefined,
       ),
   };
+  const revoked: string[] = [];
+  const revoke = (scope: { readonly origin: string }, grantId: string) =>
+    Effect.sync(() => {
+      revoked.push(grantId);
+      grants.set(scope.origin, "revoked");
+    }).pipe(Effect.andThen(() => store.progress(scope)));
   const deps = { store, environmentId: "env" };
   const confirm = Effect.fnUntraced(function* (name: string) {
     const source = yield* resolveSource(
@@ -75,7 +83,7 @@ const fixture = Effect.fnUntraced(function* () {
     grants.set(originOf(source!), "running");
     return originOf(source!);
   });
-  return { base, root, ctx, home, memory, make, grants, deps, confirm };
+  return { base, root, ctx, home, memory, make, grants, deps, confirm, revoke, revoked };
 });
 
 function session(f: Effect.Success<ReturnType<typeof fixture>>) {
@@ -272,4 +280,89 @@ it.effect("#697/AC-7 ignores Claude sources in AHRENA_KNOWLEDGE_SOURCES", () =>
     const { claude: _claude, ...withoutHomes } = f.ctx;
     assert.isUndefined(yield* resolveSource({ ...withoutHomes, bindings }, "claude"));
   }),
+);
+
+it.effect("#1206/AC-1 lists every candidate with its real directory and marks the bound one", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    const unbound = [
+      { account: f.home("account-a"), directory: f.memory("account-a"), bound: false },
+      { account: f.home("account-b"), directory: f.memory("account-b"), bound: false },
+    ];
+    assert.deepEqual(yield* listClaudeMemory(f.ctx, f.deps), unbound);
+    yield* f.confirm("account-b");
+    assert.deepEqual(yield* listClaudeMemory(f.ctx, f.deps), [
+      unbound[0],
+      { ...unbound[1]!, bound: true, grantId: pageId },
+    ]);
+  }),
+);
+
+it.effect("#1206/AC-2 lists no candidate that discovery excludes", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    const colliding = NodePath.join(f.base, "work-app");
+    const shared = { ...f.ctx, claude: { ...f.ctx.claude!, roots: [f.root, colliding] } };
+    assert.deepEqual(yield* listClaudeMemory(shared, f.deps), []);
+    const outside = NodePath.join(f.base, "outside");
+    yield* Effect.promise(async () => {
+      await fs.mkdir(outside);
+      await fs.mkdir(NodePath.dirname(f.memory("account-c")), { recursive: true });
+      await fs.symlink(outside, f.memory("account-c"));
+    });
+    const escaping = { ...f.ctx, claude: { homes: [f.home("account-c")], roots: [f.root] } };
+    assert.deepEqual(yield* listClaudeMemory(escaping, f.deps), []);
+  }),
+);
+
+it.effect(
+  "#1206/AC-3 after a revoke nothing new is imported and imported entries stay in use",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      yield* f.confirm("account-a");
+      const { adapter, scope, instance, writes } = session(f);
+      yield* adapter.prepare(scope);
+      assert.equal((yield* adapter.importedMemory.importedPaths(scope)).size, 1);
+      const result = yield* manageMemory(
+        {
+          actor: "thread:thread",
+          getInstance: Effect.succeedSome(instance),
+          authorize: () => Effect.succeed(true),
+          knowledge: (id) =>
+            ({
+              store: { ...f.deps.store, revoke: f.revoke },
+              environmentId: "env",
+              projectId: id,
+              launch: () => Effect.die("an MCP revoke never launches"),
+              resolve: resolveClaudeMemory(f.ctx, f.deps, { confirmedOnly: false }),
+            }) as never,
+        },
+        {
+          scope: { kind: "project", projectId },
+          action: {
+            kind: "knowledge",
+            selection: {
+              source: "claude",
+              from: 0,
+              to: 1,
+              provider: "local",
+              destination: "project",
+              categories: ["decision"],
+            },
+            command: { kind: "revoke", grantId: pageId },
+          },
+        },
+      );
+      assert.equal(result.status, "knowledgeProgress");
+      assert.deepEqual(f.revoked, [pageId]);
+      assert.strictEqual(yield* adapter.importedMemory.forSession(scope), instance);
+      assert.equal((yield* adapter.importedMemory.importedPaths(scope)).size, 1);
+      yield* Effect.promise(() =>
+        fs.writeFile(NodePath.join(f.memory("account-a"), "MEMORY.md"), "After revoke"),
+      );
+      yield* adapter.prepare(scope);
+      assert.equal(writes.length, 1);
+      assert.equal((yield* adapter.importedMemory.importedPaths(scope)).size, 1);
+    }),
 );

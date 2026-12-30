@@ -13,6 +13,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
+  type KnowledgeAction,
   type ResolvedMcpServer,
   RunId,
   ThreadId,
@@ -1305,6 +1306,120 @@ it.effect("#697/AC-9 reauthorizes only fresh auto reads on the replacement runti
     assert.isUndefined(yield* deliver);
     assert.deepEqual(yield* lookup, [{ path, text: "replacement" }]);
   }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
+);
+
+it.effect(
+  "#1206/AC-3 #1206/AC-4 an MCP tool lists and revokes a Claude binding, never confirms",
+  () =>
+    Effect.gen(function* () {
+      const { scope, messageId } = yield* seedMemoryLearning;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const shell = yield* store.getThreadShell(threadA);
+      const message = (yield* store.getMessagesById(threadA, [messageId])).get(messageId);
+      if (!shell || !message) throw new Error("missing fixture");
+      const runId = RunId.make("current");
+      const grantId = "01960000-0000-7000-8000-000000000002";
+      const base = yield* McpSessionRegistry.McpSessionRegistry;
+      const memory = yield* buildMemory(() => ({
+        instanceId: "test",
+        callTool: () => Effect.die("no memory tool call"),
+      }));
+      const owned = Context.get(memory, Memory.OwnedMemory);
+      yield* owned.setEnabled(true, "shared");
+      yield* TestClock.adjust(0);
+      let text = "Remember that our services use events.";
+      const calls: string[] = [];
+      const state = {
+        grantId,
+        filters: { from: 0, to: 1, categories: ["decision" as const] },
+        revision: 1,
+        generation: 1,
+        selection: "",
+        status: "running" as "running" | "revoked",
+        cursor: "",
+        batch: 0,
+        resumeAt: null,
+      };
+      const candidate = {
+        account: "/home/a/.claude",
+        directory: "/home/a/.claude/projects/p/memory",
+      };
+      const knowledge = () => (projectId: ProjectId, source: string) =>
+        ({
+          environmentId: "env",
+          projectId,
+          launch: () => Effect.die("an MCP call never launches an import"),
+          store: {
+            progress: () => Effect.sync(() => (calls.push("progress"), state)),
+            revoke: (_scope: unknown, id: string) =>
+              Effect.sync(() => {
+                calls.push("revoke " + id);
+                state.status = "revoked";
+                return state;
+              }),
+          },
+          resolve: Effect.sync(() => {
+            calls.push("resolve " + source);
+            return { identity: "claude", ...candidate, read: () => Effect.die("no read") };
+          }),
+          candidates: Effect.succeed([{ ...candidate, bound: true, grantId }]),
+        }) as never;
+      const execute = (action: Parameters<typeof McpGateway.projectMemory>[1]) =>
+        McpGateway.projectMemory(scope, action, runId).pipe(
+          Effect.provide(memory),
+          Effect.provideService(McpGateway.ImportedMemory, {
+            forSession: () => Effect.undefined,
+            knowledge,
+          }),
+          Effect.provideService(McpSessionRegistry.McpSessionRegistry, {
+            ...base,
+            isActive: () => Effect.succeed(true),
+          }),
+          Effect.provideService(ProjectionStore.ProjectionStoreV2, {
+            ...store,
+            getThreadShell: () => Effect.succeed({ ...shell, activeRunId: runId }),
+            getRunMessage: () => Effect.sync(() => ({ ...message, text })),
+          }),
+        );
+      const selection = {
+        source: "claude",
+        from: 0,
+        to: 1,
+        provider: "local",
+        destination: "project",
+        categories: ["decision"],
+      } as const;
+      const knowledgeAction = (command: KnowledgeAction["command"]) =>
+        ({ kind: "knowledge", selection, command }) as const;
+      assert.deepEqual(yield* execute({ kind: "claudeMemoryCandidates" }), {
+        status: "claudeMemoryCandidates",
+        candidates: [{ ...candidate, bound: true, grantId }],
+      });
+      const digest = "a".repeat(64);
+      const confirm = {
+        kind: "start",
+        confirmed: true,
+        digest,
+        ...candidate,
+        activate: true,
+      } as const;
+      text = `Revoke Claude memory: ${grantId}`;
+      for (const command of [
+        { kind: "preview", ...candidate },
+        confirm,
+        { kind: "resume" },
+      ] as const)
+        assert.equal((yield* execute(knowledgeAction(command))).status, "denied");
+      assert.equal((yield* execute(knowledgeAction(confirm))).status, "denied");
+      assert.deepEqual(calls, []);
+      text = "Revoke it";
+      assert.equal((yield* execute(knowledgeAction({ kind: "revoke", grantId }))).status, "denied");
+      assert.deepEqual(calls, []);
+      text = `Revoke Claude memory: ${grantId}`;
+      const revoked = yield* execute(knowledgeAction({ kind: "revoke", grantId }));
+      assert.equal(revoked.status, "knowledgeProgress");
+      assert.include(calls, "revoke " + grantId);
+    }).pipe(Effect.provide(Layer.mergeAll(makeShared(), registry, ProviderSessions.layer))),
 );
 
 it.effect("#777/AC-1 #777/AC-3 checks project access, human intent and revocation", () =>

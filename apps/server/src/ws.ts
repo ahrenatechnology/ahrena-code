@@ -262,7 +262,7 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 import * as ManagedProviders from "./policy/managedProviders.ts";
 import * as KnowledgeImportStore from "./persistence/KnowledgeImportStore.ts";
 import type { Selection as KnowledgeSelection } from "./ahrena/knowledgeImport.ts";
-import { resolveClaudeMemory, resolveSource } from "./ahrena/knowledgeSources.ts";
+import { listClaudeMemory, resolveClaudeMemory, resolveSource } from "./ahrena/knowledgeSources.ts";
 import { claudeAccountHomes } from "./ahrena/claudeMemoryBinding.ts";
 import * as LinearKnowledge from "./ahrena/linearKnowledge.ts";
 import { ProjectionStoreV2 } from "./orchestration-v2/ProjectionStore.ts";
@@ -2504,12 +2504,9 @@ export const layerServerConfigWsRpc = (options: {
           manageMemory(
             {
               actor: currentSession.sessionId,
-              knowledge: (projectId, source, choice) => ({
-                store: importStore,
-                environmentId,
-                projectId,
-                launch: (job) => job.pipe(Effect.forkDetach, Effect.asVoid),
-                resolve: Effect.gen(function* () {
+              knowledge: (projectId, source, choice) => {
+                const grants = { store: importStore, environmentId };
+                const knowledgeContext = Effect.gen(function* () {
                   const project = yield* projectService.getById(projectId);
                   if (Option.isNone(project)) return;
                   const ctx = {
@@ -2522,30 +2519,41 @@ export const layerServerConfigWsRpc = (options: {
                       onSome: (linear) => ({ linear }),
                     }),
                   };
-                  if (source !== "claude") return yield* resolveSource(ctx, source);
+                  if (source !== "claude") return ctx;
                   const roots = (yield* knowledgeProjects.list({ includeDeleted: true })).map(
                     (row) => row.workspaceRoot,
                   );
                   const instances = Object.values(
                     (yield* serverSettings.getSettings).providerInstances,
                   );
-                  return yield* resolveClaudeMemory(
-                    {
-                      ...ctx,
-                      claude: {
-                        homes: claudeAccountHomes(hostHome, hostEnvironment, instances),
-                        roots,
-                      },
-                    },
-                    { store: importStore, environmentId },
-                    { confirmedOnly: false, ...(choice ? { choice } : {}) },
-                  );
-                }).pipe(
-                  Effect.mapError((error) =>
-                    error === "not_connected" ? error : ("unavailable" as const),
+                  const homes = claudeAccountHomes(hostHome, hostEnvironment, instances);
+                  return { ...ctx, claude: { homes, roots } };
+                });
+                return {
+                  ...grants,
+                  projectId,
+                  launch: (job) => job.pipe(Effect.forkDetach, Effect.asVoid),
+                  resolve: Effect.gen(function* () {
+                    const ctx = yield* knowledgeContext;
+                    if (!ctx) return;
+                    if (source !== "claude") return yield* resolveSource(ctx, source);
+                    return yield* resolveClaudeMemory(ctx, grants, {
+                      confirmedOnly: false,
+                      ...(choice ? { choice } : {}),
+                    });
+                  }).pipe(
+                    Effect.mapError((error) =>
+                      error === "not_connected" ? error : ("unavailable" as const),
+                    ),
                   ),
-                ),
-              }),
+                  candidates: knowledgeContext.pipe(
+                    Effect.flatMap((ctx) =>
+                      ctx ? listClaudeMemory(ctx, grants) : Effect.succeed([]),
+                    ),
+                    Effect.mapError(() => "unavailable" as const),
+                  ),
+                };
+              },
               getInstance: ownedMemory.getInstance,
               authorize: Effect.fn("OwnedMemory.authorize")(
                 function* (projectId: ProjectId, source?: KnowledgeSelection["source"]) {

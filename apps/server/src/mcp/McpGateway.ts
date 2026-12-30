@@ -15,7 +15,11 @@ import {
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 import * as Config from "effect/Config";
-import { manageMemory, memoryUnavailable } from "../ahrena/ownedMemoryManagement.ts";
+import {
+  manageMemory,
+  memoryUnavailable,
+  type KnowledgeFactory,
+} from "../ahrena/ownedMemoryManagement.ts";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -395,6 +399,8 @@ export class ImportedMemory extends Context.Service<
     ) => Effect.Effect<ReadonlySet<string>>;
     readonly prepare?: (scope: McpThreadInvocationScope) => Effect.Effect<void>;
     readonly forSession: (scope: McpThreadInvocationScope) => Effect.Effect<Instance | undefined>;
+    // The gateway uses it only to list Claude Code memory and revoke its binding.
+    readonly knowledge?: (scope: McpThreadInvocationScope) => KnowledgeFactory;
   }
 >()("ahrena-code/mcp/McpGateway/ImportedMemory") {}
 
@@ -884,6 +890,14 @@ function matchesIntent(action: Action, text: string) {
         text === `Confirm memory deletion: ${action.path} ${action.revision}` ||
         text === `Confirmo excluir memória: ${action.path} ${action.revision}`
       );
+    case "knowledge": {
+      if (action.command.kind !== "revoke") return false;
+      const { grantId } = action.command;
+      return (
+        text === `Revoke Claude memory: ${grantId}` ||
+        text === `Revogar memória do Claude: ${grantId}`
+      );
+    }
     default:
       return false;
   }
@@ -911,6 +925,14 @@ export const projectMemory = Effect.fn("McpGateway.projectMemory")(function* (
       return denied;
     action = suggestion(message.text);
   } else action = input;
+  // Agents list Claude Code memory and revoke its binding; only the person confirms or imports.
+  const knowledgeReach =
+    action.kind === "claudeMemoryCandidates" ||
+    (action.kind === "knowledge" &&
+      action.selection.source === "claude" &&
+      action.command.kind === "revoke");
+  if ((action.kind === "knowledge" || action.kind === "knowledgeSources") && !knowledgeReach)
+    return denied;
   const memory = yield* Effect.serviceOption(OwnedMemory);
   if (Option.isNone(memory)) return yield* memoryUnavailable(action.kind, "runtime");
   const captured = yield* captureMemory;
@@ -955,7 +977,12 @@ export const projectMemory = Effect.fn("McpGateway.projectMemory")(function* (
         )) === "propose"
       );
     }
-    if (action.kind !== "page" && action.kind !== "history" && action.kind !== "search") {
+    if (
+      action.kind !== "page" &&
+      action.kind !== "history" &&
+      action.kind !== "search" &&
+      action.kind !== "claudeMemoryCandidates"
+    ) {
       if (
         !origin ||
         typeof origin !== "string" ||
@@ -976,11 +1003,16 @@ export const projectMemory = Effect.fn("McpGateway.projectMemory")(function* (
     Effect.provide(services),
     Effect.orElseSucceed(() => false),
   );
+  const knowledge = knowledgeReach
+    ? Option.getOrUndefined(yield* Effect.serviceOption(ImportedMemory))?.knowledge?.(scope)
+    : undefined;
+  if (knowledgeReach && !knowledge) return yield* memoryUnavailable(action.kind, "runtime");
   return yield* manageMemory(
     {
       actor: `thread:${threadId}`,
       getInstance: memory.value.getInstance,
       authorize: () => authorize,
+      ...(knowledge ? { knowledge } : {}),
     },
     { scope: { kind: "project", projectId }, action },
   );

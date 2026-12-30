@@ -21,6 +21,7 @@ import { digest, type Document } from "./knowledgeEvidence.ts";
 import { linearReader, type LinearKnowledge } from "./linearKnowledge.ts";
 import {
   grantStatus,
+  originOf,
   type Cursor,
   type Selection,
   type Source,
@@ -469,6 +470,39 @@ export const resolveClaudeMemory = Effect.fn("KnowledgeImport.resolveClaude")(fu
         Effect.map((status) => status !== undefined),
       ),
   });
+});
+
+// Every discovered directory, marked bound when the person's grant on it is active. No contents.
+export const listClaudeMemory = Effect.fn("KnowledgeImport.listClaude")(function* (
+  ctx: Context,
+  grants: {
+    readonly store: Parameters<typeof grantStatus>[0];
+    readonly environmentId: string;
+  },
+) {
+  const homes = ctx.claude;
+  if (!homes) return [];
+  const { choice: _picked, ...found } = homes;
+  const candidates = yield* claudeCandidates({ ...ctx, claude: found });
+  return yield* Effect.forEach(candidates, (candidate) =>
+    Effect.gen(function* () {
+      const source = yield* resolveSource(
+        { ...ctx, claude: { ...found, choice: candidate } },
+        "claude",
+      ).pipe(Effect.orElseSucceed(() => undefined));
+      const state = source
+        ? yield* grants.store.progress({
+            environmentId: grants.environmentId,
+            projectId: ctx.projectId,
+            source: "claude",
+            origin: originOf(source),
+          })
+        : undefined;
+      return state && state.status !== "revoked"
+        ? { ...candidate, bound: true, grantId: state.grantId }
+        : { ...candidate, bound: false };
+    }),
+  );
 });
 
 /** A session's Claude source: a revoked binding keeps its imported entries and imports nothing new. */
