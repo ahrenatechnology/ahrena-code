@@ -82,6 +82,7 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as OwnedMemory from "../src/ahrena/OwnedMemory.ts";
+import * as OwnedMemoryEmbeddingModel from "../src/ahrena/OwnedMemoryEmbeddingModel.ts";
 import { eventStreamResponse } from "../src/eventStreamResponse.ts";
 import * as ServerHttp from "../src/http.ts";
 import * as CommandOutputHub from "../src/orchestration-v2/CommandOutputHub.ts";
@@ -988,7 +989,16 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         getStatus: unexpectedMemoryCall,
         setEnabled: () => unexpectedMemoryCall,
         restart: unexpectedMemoryCall,
-      });
+      }).pipe(
+        Layer.merge(
+          Layer.succeed(OwnedMemoryEmbeddingModel.OwnedMemoryEmbeddingModel, {
+            status: unexpectedMemoryCall,
+            install: unexpectedMemoryCall,
+            cancel: unexpectedMemoryCall,
+            remove: unexpectedMemoryCall,
+          }),
+        ),
+      );
       const layerBenchmarkWsRoute = Ws.makeWsRoute((connection) =>
         RpcServer.make(BenchmarkWsRpcGroup, Ws.WS_RPC_SERVER_OPTIONS).pipe(
           Effect.provide(

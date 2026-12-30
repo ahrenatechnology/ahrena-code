@@ -724,6 +724,10 @@ export const WS_METHODS = {
   serverGetOwnedMemoryPreferences: "server.getOwnedMemoryPreferences",
   serverSetOwnedMemoryPreferences: "server.setOwnedMemoryPreferences",
   serverRestartOwnedMemory: "server.restartOwnedMemory",
+  serverGetOwnedMemoryEmbeddingModel: "server.getOwnedMemoryEmbeddingModel",
+  serverInstallOwnedMemoryEmbeddingModel: "server.installOwnedMemoryEmbeddingModel",
+  serverCancelOwnedMemoryEmbeddingModelInstall: "server.cancelOwnedMemoryEmbeddingModelInstall",
+  serverRemoveOwnedMemoryEmbeddingModel: "server.removeOwnedMemoryEmbeddingModel",
   serverGetSettings: "server.getSettings",
   chatGroupsSync: "chatGroups.sync",
   serverUpdateSettings: "server.updateSettings",
@@ -1349,6 +1353,47 @@ const WsServerSetOwnedMemoryPreferencesRpc = Rpc.make(WS_METHODS.serverSetOwnedM
   ]),
   error: EnvironmentAuthorizationError,
 });
+
+export const OwnedMemoryEmbeddingModelStatus = Schema.Struct({
+  model: Schema.Literal("all-MiniLM-L6-v2"),
+  state: Schema.Literals(["missing", "installing", "verifying", "installed"]),
+  /** Bytes of all model files together. */
+  size: NonNegativeInt,
+  downloaded: NonNegativeInt,
+  /** Why the last install or removal did not finish; cleared when the next one starts. */
+  failure: Schema.NullOr(
+    Schema.Struct({
+      reason: Schema.Literals([
+        "cancelled",
+        "download_failed",
+        "verification_failed",
+        "storage_unavailable",
+        "in_use",
+      ]),
+      correlationId: Schema.String.check(Schema.isUUID()),
+    }),
+  ),
+});
+export type OwnedMemoryEmbeddingModelStatus = typeof OwnedMemoryEmbeddingModelStatus.Type;
+const embeddingModelRpc = <const Tag extends string>(tag: Tag) =>
+  Rpc.make(tag, {
+    payload: Schema.Struct({}),
+    success: OwnedMemoryEmbeddingModelStatus,
+    error: EnvironmentAuthorizationError,
+  });
+const WsServerGetOwnedMemoryEmbeddingModelRpc = embeddingModelRpc(
+  WS_METHODS.serverGetOwnedMemoryEmbeddingModel,
+);
+/** Resolves when the install ends; status polls report its progress meanwhile. */
+const WsServerInstallOwnedMemoryEmbeddingModelRpc = embeddingModelRpc(
+  WS_METHODS.serverInstallOwnedMemoryEmbeddingModel,
+);
+const WsServerCancelOwnedMemoryEmbeddingModelInstallRpc = embeddingModelRpc(
+  WS_METHODS.serverCancelOwnedMemoryEmbeddingModelInstall,
+);
+const WsServerRemoveOwnedMemoryEmbeddingModelRpc = embeddingModelRpc(
+  WS_METHODS.serverRemoveOwnedMemoryEmbeddingModel,
+);
 
 const WsServerRestartOwnedMemoryRpc = Rpc.make(WS_METHODS.serverRestartOwnedMemory, {
   payload: Schema.Struct({}),
@@ -3130,6 +3175,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetOwnedMemoryPreferencesRpc,
   WsServerSetOwnedMemoryPreferencesRpc,
   WsServerRestartOwnedMemoryRpc,
+  WsServerGetOwnedMemoryEmbeddingModelRpc,
+  WsServerInstallOwnedMemoryEmbeddingModelRpc,
+  WsServerCancelOwnedMemoryEmbeddingModelInstallRpc,
+  WsServerRemoveOwnedMemoryEmbeddingModelRpc,
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsChatGroupsSyncRpc,
