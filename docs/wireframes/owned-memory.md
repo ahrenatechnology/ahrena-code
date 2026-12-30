@@ -4,8 +4,9 @@ Issue: #699, part of #430. Round 1. **Approved by Fernando on 2026-12-23 (São P
 subject to the Ahrena Code design system. Use the shared SettingsSection and
 SettingsRow layout, native UI controls, Settings navigation and search.
 
-**Proposed addition for #1231, pending approval:** only the last section, “Restart
-history and live status”, is new. The approval above does not cover it.
+**Addition for #1231, approved by Fernando on 2026-12-30 at 2326ccae:** the last
+section, “Restart history and live status”, as drawn. The controls now render in
+the Memory settings screen.
 
 ## Future access to memory screens
 
@@ -106,7 +107,7 @@ accessible names and feedback. English source labels include “Integrations”,
 Translate each complete error sentence per action. Format counts for the locale
 and allow long translated labels and safe reasons to wrap.
 
-## Restart history and live status (proposed for #1231)
+## Restart history and live status (#1231)
 
 The section now renders under Memory settings, so the history goes there with it.
 It sits directly below “Reinícios”, inside the same section, in every state that

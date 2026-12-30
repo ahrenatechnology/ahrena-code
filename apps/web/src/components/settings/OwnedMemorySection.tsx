@@ -15,11 +15,14 @@ import { AtomRegistry } from "effect/reactivity";
 import { useContext, useId, useLayoutEffect, useState } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
+import { formatDateTimeTimestamp } from "../../timestampFormat";
+import { RelativeTime } from "../RelativeTime";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -31,6 +34,7 @@ import {
 } from "../ui/alert-dialog";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { observeMemory, type MemoryControls } from "./ServicesSettingsPanel.logic";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 
@@ -48,6 +52,12 @@ const mutations = {
   enable: msg("Turn back on"),
 };
 type Mutation = keyof typeof mutations;
+const restartCauses = {
+  process_exited: msg("The process exited and an automatic restart began."),
+  restart_limit: msg("The process exited at the restart limit and restarts stopped."),
+  start_failed: msg("The automatic restart failed to start memory and stopped."),
+};
+type RestartHistory = NonNullable<OwnedMemoryStatus["restartHistory"]>;
 const rejections = {
   mode: msg("Could not change memory access."),
   restart: msg("Could not restart memory."),
@@ -72,6 +82,7 @@ export type OwnedMemoryView =
   | {
       state: keyof typeof statuses;
       restartCount: number | null;
+      restartHistory?: RestartHistory;
       enabled?: boolean;
       mode?: OwnedMemoryMode;
       saveMode?: (mode: OwnedMemoryMode, confirmed?: boolean) => "confirm" | undefined;
@@ -173,6 +184,42 @@ function MemoryAccess({
   );
 }
 
+function RestartHistoryList({ entries }: { entries: RestartHistory }) {
+  const gt = useGT();
+  const m = useMessages();
+  const label = useId();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  if (entries.length === 0) return null;
+  return (
+    <div className="space-y-2 px-4 py-3 text-sm">
+      <h4 id={label} className="font-medium">{gt`Restart history`}</h4>
+      <ul aria-labelledby={label} className="space-y-2">
+        {entries.toReversed().map(({ at, cause }) => {
+          const exact = formatDateTimeTimestamp(at, timestampFormat);
+          return (
+            <li key={`${at}-${cause}`} className="flex flex-col gap-x-4 sm:flex-row">
+              <SharedTooltipTrigger
+                render={
+                  <time
+                    dateTime={at}
+                    tabIndex={0}
+                    className="shrink-0 text-muted-foreground tabular-nums sm:w-28"
+                  />
+                }
+                label={exact}
+              >
+                <RelativeTime timestamp={at} />
+                <span className="sr-only">, {exact}, </span>
+              </SharedTooltipTrigger>
+              <span className="wrap-anywhere">{m(restartCauses[cause])}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function restoreFocus(button: HTMLButtonElement | null) {
   if (!button) return;
   const section = button.closest("section");
@@ -262,6 +309,7 @@ export function OwnedMemorySection({ view }: { view: OwnedMemoryView }): React.J
               </span>
             }
           />
+          {view.restartHistory ? <RestartHistoryList entries={view.restartHistory} /> : null}
           {view.mode ? (
             <MemoryAccess
               key={view.mode}

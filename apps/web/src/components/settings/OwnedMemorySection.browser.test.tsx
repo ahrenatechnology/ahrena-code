@@ -13,8 +13,9 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { auditAccessibility } from "../../../test/axe";
-import { act, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import { serverEnvironment } from "../../state/server";
+import { formatDateTimeTimestamp } from "../../timestampFormat";
 import { environmentSession } from "../../state/session";
 import {
   MemoryModalEntry,
@@ -413,4 +414,88 @@ it("#1045/AC-2 leaves Integrations a row that opens the Memory modal on its sett
   await expect.element(screen.getByText("Memory access")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Open memory settings" }).click();
   await expect.poll(() => screen.router?.state.location.href).toBe("/memory?section=settings");
+});
+
+const restartHistory = [
+  { at: "2026-12-29T10:00:00.000Z", cause: "restart_limit" },
+  { at: "2026-12-30T09:00:00.000Z", cause: "start_failed" },
+  { at: "2026-12-30T11:58:00.000Z", cause: "process_exited" },
+] as const;
+
+it("#1231/AC-1 shows a restart on the open panel without a manual refresh and keeps focus", async () => {
+  using _timers = fakeTimers();
+  const ready = {
+    state: "ready",
+    enabled: true,
+    restartCount: 0,
+    reason: null,
+    restartHistory: [],
+  } satisfies OwnedMemoryStatus;
+  const read = vi
+    .fn<() => Promise<OwnedMemoryStatus>>()
+    .mockResolvedValueOnce(ready)
+    .mockResolvedValue({ ...ready, restartCount: 1, restartHistory: restartHistory.slice(2) });
+  await using screen = await render(
+    <OwnedMemoryState environmentId="remote" controls={{ read, actions: { restart: read } }} />,
+  );
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  const region = screen.getByRole("region", { name: "Ahrena memory" });
+  const restart = region.getByRole("button", { name: "Restart" });
+  restart.element().focus();
+  expect(region.getByRole("group", { name: "Restarts" }).element().textContent).toBe("0");
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(region.getByRole("group", { name: "Restarts" }).element().textContent).toBe("1");
+  expect(region.getByRole("list", { name: "Restart history" }).element().textContent).toContain(
+    "The process exited and an automatic restart began.",
+  );
+  expect(screen.container.textContent).not.toContain("Checking memory…");
+  expect(document.activeElement).toBe(restart.element());
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("#1231/AC-2 lists restarts newest first with when and why and keeps them through a restart", async () => {
+  vi.setSystemTime(new Date("2026-12-30T12:00:00.000Z"));
+  await using _clock = { [Symbol.asyncDispose]: async () => void vi.useRealTimers() };
+  const view = {
+    state: "ready",
+    restartCount: 0,
+    restartHistory,
+    actions: { restart: vi.fn() },
+    refresh: vi.fn(),
+  } satisfies OwnedMemoryView;
+  const section = (next: OwnedMemoryView) => <OwnedMemorySection view={next} />;
+  await using screen = await render(section(view), { locale: "pt-BR" });
+  const list = screen.getByRole("list", { name: "Histórico de reinícios" });
+  const items = () =>
+    list
+      .getByRole("listitem")
+      .all()
+      .map((item) => item.element().textContent);
+  await expect.element(list).toBeVisible();
+  expect(items()).toEqual([
+    expect.stringMatching(/^há 2min.*O processo encerrou e um reinício automático começou\.$/),
+    expect.stringMatching(/^há 3h.*O reinício automático não iniciou a memória e parou\.$/),
+    expect.stringMatching(/^há 1d.*O processo encerrou no limite e os reinícios pararam\.$/),
+  ]);
+  const time = list.getByRole("listitem").first().element().querySelector("time");
+  expect(time?.dateTime).toBe(restartHistory[2].at);
+  expect(time?.tabIndex).toBe(0);
+  expect(items()[0]).toContain(formatDateTimeTimestamp(restartHistory[2].at, "locale"));
+  for (const state of ["restarting", "disabled", "unavailable"] as const) {
+    await screen.rerender(section({ ...view, state }));
+    expect(items()).toHaveLength(3);
+  }
+  expect(await auditAccessibility(screen.container)).toEqual([]);
+});
+
+it("#1231/AC-4 shows the panel as before when the server sends no restart history", async () => {
+  const view = { state: "ready", restartCount: 3, actions: {}, refresh: vi.fn() } as const;
+  await using screen = await render(<OwnedMemorySection view={view} />);
+  const region = screen.getByRole("region", { name: "Ahrena memory" });
+  await expect.element(region.getByText("3", { exact: true })).toBeVisible();
+  for (const next of [view, { ...view, restartHistory: [] }]) {
+    await screen.rerender(<OwnedMemorySection view={next} />);
+    await expect.element(region.getByRole("list")).not.toBeInTheDocument();
+    await expect.element(region.getByText("Restart history")).not.toBeInTheDocument();
+  }
 });
