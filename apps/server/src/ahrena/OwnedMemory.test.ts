@@ -110,6 +110,7 @@ it.effect("isolates launches, rotates credentials and stops on shutdown", () =>
         state: "ready",
         reason: null,
         restartCount: 0,
+        restartHistory: [],
       });
       const first = f.launches[0]!;
       assert.strictEqual(first.directory, f.storage.directory);
@@ -125,48 +126,137 @@ it.effect("isolates launches, rotates credentials and stops on shutdown", () =>
   }),
 );
 
-it.effect("bounds crash recovery and allows manual recovery", () =>
+it.effect(
+  "#1230/AC-1 #1230/AC-2 bounds crash recovery, records each restart and allows manual recovery",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      const warnings: unknown[] = [];
+      const logger = Logger.layer(
+        [
+          Logger.make(({ logLevel, message }) => {
+            if (logLevel === "Warn") warnings.push(message);
+          }),
+        ],
+        { mergeWithExisting: false },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Memory.OwnedMemory;
+        yield* drain;
+        yield* Deferred.succeed(f.crash, undefined);
+        yield* Deferred.succeed(f.handles[0]!.exited, undefined);
+        yield* drain;
+        yield* TestClock.adjust("10 seconds");
+        assert.deepStrictEqual(yield* service.getStatus, {
+          enabled: true,
+          mode: "protected",
+          state: "unavailable",
+          reason: "restart_limit",
+          restartCount: 3,
+          restartHistory: [
+            { at: "1970-01-01T00:00:00.000Z", cause: "process_exited" },
+            { at: "1970-01-01T00:00:01.000Z", cause: "process_exited" },
+            { at: "1970-01-01T00:00:03.000Z", cause: "process_exited" },
+            { at: "1970-01-01T00:00:07.000Z", cause: "restart_limit" },
+          ],
+        });
+        assert.strictEqual(f.launches.length, 4);
+        assert.strictEqual(f.handles.filter((h) => Deferred.isDoneUnsafe(h.exited)).length, 4);
+        yield* service.restart;
+        yield* drain;
+        assert.strictEqual(f.launches.length, 5);
+        yield* service.setEnabled(false);
+        yield* drain;
+        yield* TestClock.adjust("10 seconds");
+        assert.strictEqual(f.launches.length, 5);
+      }).pipe(Effect.provide(f.build().pipe(Layer.provideMerge(logger))));
+      assert.deepStrictEqual(warnings, [
+        [
+          "Owned memory restart limit reached",
+          { operation: "OwnedMemory.supervise", category: "restart_limit", restartCount: 3 },
+        ],
+      ]);
+    }),
+);
+
+const timeAndCauseOnly = (status: Memory.OwnedMemoryStatus) =>
+  (status.restartHistory ?? []).every(
+    (entry) => Object.keys(entry).toSorted().join() === "at,cause",
+  );
+
+it.effect("#1230/AC-1 records a restart that fails to start", () =>
   Effect.gen(function* () {
     const f = yield* fixture();
-    const warnings: unknown[] = [];
-    const logger = Logger.layer(
-      [
-        Logger.make(({ logLevel, message }) => {
-          if (logLevel === "Warn") warnings.push(message);
-        }),
-      ],
-      { mergeWithExisting: false },
-    );
+    let starts = 0;
+    const flaky = Memory.Runtime.of({
+      start: (input) => (starts++ === 0 ? f.runtime : f.failure("start_failed")).start(input),
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* Memory.OwnedMemory;
+      yield* drain;
+      yield* Deferred.succeed(f.handles[0]!.exited, undefined);
+      yield* drain;
+      yield* TestClock.adjust("40 seconds");
+      const status = yield* service.getStatus;
+      assert.strictEqual(status.reason, "start_failed");
+      assert.deepStrictEqual(status.restartHistory, [
+        { at: "1970-01-01T00:00:00.000Z", cause: "process_exited" },
+        { at: "1970-01-01T00:00:01.000Z", cause: "start_failed" },
+      ]);
+      assert.isTrue(timeAndCauseOnly(status));
+    }).pipe(Effect.provide(f.build(flaky)));
+  }),
+);
+
+it.effect("#1230/AC-3 keeps the newest 10 restarts over the server's life", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
     yield* Effect.gen(function* () {
       const service = yield* Memory.OwnedMemory;
       yield* drain;
       yield* Deferred.succeed(f.crash, undefined);
       yield* Deferred.succeed(f.handles[0]!.exited, undefined);
-      yield* drain;
-      yield* TestClock.adjust("10 seconds");
-      assert.deepStrictEqual(yield* service.getStatus, {
-        enabled: true,
-        mode: "protected",
-        state: "unavailable",
-        reason: "restart_limit",
-        restartCount: 3,
+      for (let cycle = 0; cycle < 3; cycle++) {
+        if (cycle > 0) yield* service.restart;
+        yield* drain;
+        yield* TestClock.adjust("10 seconds");
+      }
+      const history = (yield* service.getStatus).restartHistory ?? [];
+      assert.strictEqual(history.length, 10);
+      assert.deepStrictEqual(history[0], {
+        at: "1970-01-01T00:00:03.000Z",
+        cause: "process_exited",
       });
-      assert.strictEqual(f.launches.length, 4);
-      assert.strictEqual(f.handles.filter((h) => Deferred.isDoneUnsafe(h.exited)).length, 4);
-      yield* service.restart;
+      assert.deepStrictEqual(history.at(-1), {
+        at: "1970-01-01T00:00:27.000Z",
+        cause: "restart_limit",
+      });
+    }).pipe(Effect.provide(f.build()));
+  }),
+);
+
+it.effect("#1230/AC-4 keeps the history across manual restart, disable and enable", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    const history = [{ at: "1970-01-01T00:00:00.000Z", cause: "process_exited" }] as const;
+    yield* Effect.gen(function* () {
+      const service = yield* Memory.OwnedMemory;
       yield* drain;
-      assert.strictEqual(f.launches.length, 5);
-      yield* service.setEnabled(false);
+      yield* Deferred.succeed(f.handles[0]!.exited, undefined);
       yield* drain;
-      yield* TestClock.adjust("10 seconds");
-      assert.strictEqual(f.launches.length, 5);
-    }).pipe(Effect.provide(f.build().pipe(Layer.provideMerge(logger))));
-    assert.deepStrictEqual(warnings, [
-      [
-        "Owned memory restart limit reached",
-        { operation: "OwnedMemory.supervise", category: "restart_limit", restartCount: 3 },
-      ],
-    ]);
+      yield* TestClock.adjust("1 second");
+      const recovered = yield* service.getStatus;
+      assert.strictEqual(recovered.state, "ready");
+      assert.strictEqual(recovered.restartCount, 1);
+      assert.deepStrictEqual(recovered.restartHistory, history);
+      for (const change of [service.restart, service.setEnabled(false), service.setEnabled(true)]) {
+        yield* change;
+        yield* drain;
+        const status = yield* service.getStatus;
+        assert.strictEqual(status.restartCount, 0);
+        assert.deepStrictEqual(status.restartHistory, history);
+      }
+    }).pipe(Effect.provide(f.build()));
   }),
 );
 
@@ -240,6 +330,7 @@ it.effect("contains adapter defects and times out stalled readiness", () =>
           state: "unavailable",
           reason: "start_failed",
           restartCount: 0,
+          restartHistory: [],
         });
       }).pipe(Effect.provide(f.build(adapter)));
     }
@@ -258,6 +349,7 @@ it.effect("refuses an unverified listener before authenticated readiness", () =>
         state: "unavailable",
         reason: "start_failed",
         restartCount: 0,
+        restartHistory: [],
       });
     }).pipe(Effect.provide(f.build(f.failure("identity_uncertain"))));
   }),

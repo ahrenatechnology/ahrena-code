@@ -1294,6 +1294,14 @@ export const OwnedMemoryStatus = Schema.Struct({
       "storage_unavailable",
     ]),
   ),
+  restartHistory: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        at: IsoDateTime,
+        cause: Schema.Literals(["process_exited", "start_failed", "restart_limit"]),
+      }),
+    ),
+  ),
 }).check(consistentMemoryMode);
 export type OwnedMemoryStatus = typeof OwnedMemoryStatus.Type;
 

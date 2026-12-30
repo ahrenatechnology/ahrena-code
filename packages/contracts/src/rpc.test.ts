@@ -158,6 +158,31 @@ describe("owned memory RPC contracts", () => {
       expect(() => encode({ ...status, reason: "private runtime message" })).toThrow();
     },
   );
+
+  it("#1230/AC-5 decodes status with or without restart history and emits only time and cause", () => {
+    const rpc = WsRpcGroup.requests.get(WS_METHODS.serverGetOwnedMemoryStatus);
+    if (!rpc) throw new Error("Missing memory status RPC");
+    const decode = Schema.decodeUnknownSync(rpc.successSchema);
+    const encode = Schema.encodeUnknownSync(rpc.successSchema);
+    const status = { enabled: true, state: "ready", restartCount: 1, reason: null };
+    const entry = { at: "2026-12-30T12:00:00.000Z", cause: "process_exited" };
+    expect(decode(status)).toEqual(status);
+    for (const cause of ["process_exited", "start_failed", "restart_limit"]) {
+      const value = { ...status, restartHistory: [{ ...entry, cause }] };
+      expect(decode(value)).toEqual(value);
+    }
+    expect(() =>
+      decode({ ...status, restartHistory: [{ ...entry, cause: "exit code 137" }] }),
+    ).toThrow();
+    expect(
+      encode({
+        ...status,
+        restartHistory: [
+          { ...entry, path: "/private", pid: 42, port: 8123, token: "secret", output: "trace" },
+        ],
+      }),
+    ).toEqual({ ...status, restartHistory: [entry] });
+  });
 });
 
 describe("owned memory management", () => {

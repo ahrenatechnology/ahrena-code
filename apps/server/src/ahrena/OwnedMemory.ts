@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Deferred from "effect/Deferred";
 import * as Option from "effect/Option";
+import * as DateTime from "effect/DateTime";
 
 import * as ServerActivation from "../serverActivation.ts";
 
@@ -26,6 +27,12 @@ export interface OwnedMemoryStatus {
     | "restart_limit"
     | "storage_unavailable"
     | null;
+  readonly restartHistory?: ReadonlyArray<OwnedMemoryRestart>;
+}
+
+export interface OwnedMemoryRestart {
+  readonly at: string;
+  readonly cause: "process_exited" | "start_failed" | "restart_limit";
 }
 
 export interface Instance {
@@ -118,13 +125,21 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   let closed = false;
   const lock = yield* Semaphore.make(1);
-  let status: OwnedMemoryStatus & { readonly mode: OwnedMemoryMode } = {
+  let status: OwnedMemoryStatus & {
+    readonly mode: OwnedMemoryMode;
+    readonly restartHistory: ReadonlyArray<OwnedMemoryRestart>;
+  } = {
     mode: "protected",
     enabled: true,
     state: "starting",
     restartCount: 0,
     reason: null,
+    restartHistory: [],
   };
+  const recordRestart = Effect.fnUntraced(function* (cause: OwnedMemoryRestart["cause"]) {
+    const at = DateTime.formatIso(yield* DateTime.now);
+    status = { ...status, restartHistory: [...status.restartHistory, { at, cause }].slice(-10) };
+  });
   let worker: Fiber.Fiber<void> | undefined;
 
   let owner: RuntimeHandle | undefined;
@@ -255,10 +270,12 @@ const make = Effect.gen(function* () {
               ? "runtime_unavailable"
               : "start_failed",
         };
+        if (status.restartCount > 0) yield* recordRestart("start_failed");
         return;
       }
       if (status.restartCount >= 3) {
         status = { ...status, state: "unavailable", reason: "restart_limit" };
+        yield* recordRestart("restart_limit");
         yield* Effect.logWarning("Owned memory restart limit reached", {
           operation: "OwnedMemory.supervise",
           category: "restart_limit",
@@ -266,6 +283,7 @@ const make = Effect.gen(function* () {
         });
         return;
       }
+      yield* recordRestart("process_exited");
       status = { ...status, state: "restarting", restartCount: status.restartCount + 1 };
       yield* Effect.sleep(1000 * 2 ** (status.restartCount - 1));
     }
@@ -286,6 +304,7 @@ const make = Effect.gen(function* () {
       state: mode === "disabled" ? "disabled" : "starting",
       restartCount: 0,
       reason: null,
+      restartHistory: status.restartHistory,
     };
     if (!stopped || closed) {
       status = { ...status, state: "unavailable", reason: "start_failed" };
