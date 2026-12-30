@@ -525,12 +525,16 @@ const makeUpdateState = (status: "unchanged" | "running") =>
 // One Codex instance whose probe returns whatever `snapshot` currently holds.
 const buildRegistryOverSnapshot = Effect.fn("buildRegistryOverSnapshot")(function* (
   snapshot: Ref.Ref<ServerProvider>,
+  driverName = "codex",
 ) {
-  const driver = ProviderDriverKind.make("codex");
+  const driver = ProviderDriverKind.make(driverName);
   const instance = {
-    instanceId: ProviderInstanceId.make("codex"),
+    instanceId: ProviderInstanceId.make(driverName),
     driverKind: driver,
-    continuationIdentity: { driverKind: driver, continuationKey: "codex:instance:codex" },
+    continuationIdentity: {
+      driverKind: driver,
+      continuationKey: `${driverName}:instance:${driverName}`,
+    },
     displayName: undefined,
     enabled: true,
     snapshot: {
@@ -3166,6 +3170,36 @@ it.layer(
           }),
       );
     });
+
+    it.effect(
+      "#1158/AC-1 a claudeAgent session reporting a missing guard refuses full access",
+      () =>
+        Effect.gen(function* () {
+          const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
+          const snapshot = yield* Ref.make<ServerProvider>({
+            ...codexUpdateSnapshot("current"),
+            instanceId: claudeInstanceId,
+            driver: ProviderDriverKind.make("claudeAgent"),
+          });
+          const runtimeServices = yield* buildRegistryOverSnapshot(snapshot, "claudeAgent");
+
+          yield* Effect.gen(function* () {
+            const registry = yield* ProviderRegistry.ProviderRegistry;
+            yield* registry.reportProtectedTargetGuard({
+              instanceId: claudeInstanceId,
+              status: "missing",
+            });
+
+            const [reported] = yield* registry.getProviders;
+            expect(reported?.protectedTargetGuard).toBe("missing");
+            expect(reported?.fullAccessAllowed).toBe(false);
+
+            const [refreshed] = yield* registry.refresh(ProviderDriverKind.make("claudeAgent"));
+            expect(refreshed?.protectedTargetGuard).toBe("missing");
+            expect(refreshed?.fullAccessAllowed).toBe(false);
+          }).pipe(Effect.provide(runtimeServices));
+        }),
+    );
 
     it.effect("re-probes when settings change the codex binaryPath", () =>
       Effect.gen(function* () {

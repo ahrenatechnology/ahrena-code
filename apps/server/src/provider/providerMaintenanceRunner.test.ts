@@ -246,6 +246,7 @@ function makeRegistry(
       getProviderMaintenanceCapabilitiesForInstance: (_instanceId, provider) =>
         Effect.succeed(lifecycleFor(provider)),
       setProviderMaintenanceActionState,
+      reportProtectedTargetGuard: () => Effect.void,
       streamChanges: Stream.empty,
     };
 

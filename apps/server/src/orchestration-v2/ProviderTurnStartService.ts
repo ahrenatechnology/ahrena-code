@@ -128,7 +128,10 @@ import {
   stoppedDelegatedTasksNote,
   stoppedPullRequestWatchesNote,
 } from "./RestartBackgroundNote.ts";
-import { PROTECTED_TARGET_GUARD_UNENFORCED } from "./protectedTargetGuard.ts";
+import {
+  PROTECTED_TARGET_GUARD_UNENFORCED,
+  protectedTargetGuardStatus,
+} from "./protectedTargetGuard.ts";
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
   "ProviderTurnStartError",
@@ -523,6 +526,14 @@ export const layer: Layer.Layer<
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     // Optional so the orchestration core keeps running without the provider registry in tests.
     const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+    // A guarded session that has not loaded its guard yet reports nothing rather than `missing`.
+    const reportProtectedTargetGuard = (session: ProviderAdapter.ProviderAdapterSessionRuntime) =>
+      Option.isNone(providerRegistry) || session.protectedTargetGuard === undefined
+        ? Effect.void
+        : providerRegistry.value.reportProtectedTargetGuard({
+            instanceId: session.instanceId,
+            status: protectedTargetGuardStatus(session),
+          });
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -1826,6 +1837,7 @@ export const layer: Layer.Layer<
         return;
       }
       const session = sessionResult.success;
+      yield* reportProtectedTargetGuard(session);
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       // A compaction carries no inline history, so with a full summary still pending the native
       // session holds none of the conversation: compacting it would summarize nothing.
@@ -3401,7 +3413,11 @@ export const layer: Layer.Layer<
       // A turn start reloads a thread let go since the resume, and can be refused the same way.
       const turnSession: typeof session = {
         ...session,
-        startTurn: (input) => Effect.suspend(() => session.startTurn(input)).pipe(retryThreadInUse),
+        startTurn: (input) =>
+          Effect.suspend(() => session.startTurn(input)).pipe(
+            retryThreadInUse,
+            Effect.ensuring(reportProtectedTargetGuard(session)),
+          ),
         ...(session.resumeTurn === undefined
           ? {}
           : {
