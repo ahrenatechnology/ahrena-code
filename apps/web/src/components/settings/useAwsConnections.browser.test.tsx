@@ -179,7 +179,10 @@ describe("useAwsConnections device-code countdown", () => {
 describe("useAwsConnections session end", () => {
   // The desktop looks at a stopped card only on its own slow tick, and after a sleep not until asked.
   it("asks the desktop to look again once as the end nears, and once when it passes", async () => {
-    using _timers = fakeTimers();
+    // The app's Effect connection runtime shares this page and sleeps on setTimeout: with the full
+    // set, each advanced minute also runs its polls, and the 18 minutes below outlast the timeout.
+    // oxlint-disable-next-line t3code/no-frame-waits-in-browser-tests -- the hook ticks on setInterval and reads Date; faking setTimeout would capture the runtime's timers.
+    using _timers = fakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     vi.setSystemTime(Date.parse("2026-12-19T14:00:00.000Z"));
     using desktop = installDesktop(
       awsState({
