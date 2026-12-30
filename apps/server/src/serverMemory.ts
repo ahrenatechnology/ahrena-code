@@ -1,11 +1,14 @@
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import type { ProjectId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as KnowledgeStore from "./persistence/KnowledgeImportStore.ts";
 import { approved } from "./ahrena/knowledgeImport.ts";
-import { resolveSource } from "./ahrena/knowledgeSources.ts";
+import { resolveClaudeMemory, resolveSource } from "./ahrena/knowledgeSources.ts";
+import { claudeAccountHomes } from "./ahrena/claudeMemoryBinding.ts";
+import { ServerSettingsService } from "./serverSettings.ts";
 import { LinearKnowledge } from "./ahrena/linearKnowledge.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -20,6 +23,41 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const registry = yield* McpSessionRegistry;
     const projections = yield* ProjectionStoreV2;
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+    const host = yield* HostProcess.Environment;
+    const home = yield* HostProcess.HomeDirectory;
+    const settings = yield* Effect.serviceOption(ServerSettingsService);
+    const linear = yield* Effect.serviceOption(LinearKnowledge);
+    const stores = Option.isNone(sql)
+      ? undefined
+      : yield* Effect.all([ProjectStore.make, KnowledgeStore.make]).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql.value),
+        );
+    const context = Effect.fnUntraced(function* (
+      projects: NonNullable<typeof stores>[0],
+      projectId: ProjectId,
+    ) {
+      const project = yield* projects.get(projectId);
+      if (Option.isNone(project)) return;
+      const roots = (yield* projects.list({ includeDeleted: true })).map((p) => p.workspaceRoot);
+      const instances = Option.isNone(settings)
+        ? []
+        : yield* settings.value.getSettings.pipe(
+            Effect.map((value) => Object.values(value.providerInstances)),
+            Effect.orElseSucceed(() => []),
+          );
+      return {
+        projectId,
+        projections,
+        root: project.value.workspaceRoot,
+        bindings: host.AHRENA_KNOWLEDGE_SOURCES ?? "[]",
+        claude: { homes: claudeAccountHomes(home, host, instances), roots },
+        ...Option.match(linear, {
+          onNone: () => ({}),
+          onSome: (service) => ({ linear: service }),
+        }),
+      };
+    });
     const sessions = makeClaudeMemorySessions({
       memory: yield* OwnedMemory,
       sessions: yield* McpProviderSessions,
@@ -40,36 +78,35 @@ export const layer = Layer.effect(
           return;
         const source = yield* registry.resolveMemorySource(scope);
         if (source?.projectId !== thread.projectId) return;
-        // A credential proves project access, not ownership of a legacy Claude directory.
-        return { kind: "absent" as const, projectId: thread.projectId };
+        // A credential proves project access; only the person's confirmed binding proves ownership.
+        const absent = { kind: "absent" as const, projectId: thread.projectId };
+        if (!stores) return absent;
+        const ctx = yield* context(stores[0], thread.projectId).pipe(
+          Effect.mapError(() => "unavailable" as const),
+        );
+        if (!ctx) return absent;
+        const bound = yield* resolveClaudeMemory(
+          ctx,
+          { store: stores[1], environmentId: scope.environmentId },
+          { confirmedOnly: true },
+        ).pipe(Effect.mapError(() => "unavailable" as const));
+        return bound?.directory
+          ? { kind: "claude" as const, projectId: thread.projectId, directory: bound.directory }
+          : absent;
       }),
     });
-    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-    const host = yield* HostProcess.Environment;
-    const linear = yield* Effect.serviceOption(LinearKnowledge);
     const base = { ...sessions.importedMemory, prepare: sessions.prepare };
-    if (Option.isNone(sql)) return ImportedMemory.of(base);
-    const [projects, store] = yield* Effect.all([ProjectStore.make, KnowledgeStore.make]).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql.value),
-    );
+    if (!stores) return ImportedMemory.of(base);
+    const [projects, store] = stores;
     return ImportedMemory.of({
       ...base,
       approved: Effect.fn("ImportedMemory.approved")(
         function* (scope, query) {
           const projectId = scope.thread.projectId;
           if (!projectId || !(yield* registry.isActive(scope))) return [];
-          const project = yield* projects.get(projectId);
-          if (Option.isNone(project)) return [];
-          const ctx = {
-            projectId,
-            projections,
-            root: project.value.workspaceRoot,
-            bindings: host.AHRENA_KNOWLEDGE_SOURCES ?? "[]",
-            ...Option.match(linear, {
-              onNone: () => ({}),
-              onSome: (service) => ({ linear: service }),
-            }),
-          };
+          const ctx = yield* context(projects, projectId);
+          if (!ctx) return [];
+          const environmentId = scope.environmentId;
           const sources = [
             "ahrena",
             "adr",
@@ -89,7 +126,13 @@ export const layer = Layer.effect(
                 scope.environmentId,
                 projectId,
                 source,
-                resolveSource(ctx, source),
+                source === "claude"
+                  ? resolveClaudeMemory(
+                      ctx,
+                      { store, environmentId },
+                      { confirmedOnly: true },
+                    ).pipe(Effect.mapError(() => "unavailable" as const))
+                  : resolveSource(ctx, source),
                 query,
               ).pipe(Effect.orElseSucceed(() => [])),
             { concurrency: 2 },

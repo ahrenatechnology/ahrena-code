@@ -48,11 +48,11 @@ it.effect(
       const file = path.join(directory, "MEMORY.md");
       const text = "Decision: Use queues";
       yield* fs.writeFileString(file, text);
-      const binding = { projectId: "p", root, source: "claude", account: "fixture", directory };
+      const binding = { projectId: "p", root, source: "codex", account: "fixture", directory };
       const resolve = (rows: readonly (typeof binding)[]) =>
         resolveSource(
           { root, projectId: ProjectId.make("p"), bindings: JSON.stringify(rows) },
-          "claude",
+          "codex",
         );
       assert.isUndefined(yield* resolve([binding, binding]));
       assert.isUndefined(yield* resolve([{ ...binding, projectId: "other" }]));

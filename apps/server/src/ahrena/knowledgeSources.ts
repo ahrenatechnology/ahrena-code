@@ -9,10 +9,23 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { importClaudeMemory } from "./claudeMemoryImport.ts";
+import {
+  discoverClaudeMemory,
+  resolveClaudeBinding,
+  sameCandidate,
+  type ClaudeMemoryCandidate,
+  type ClaudeMemoryHomes,
+} from "./claudeMemoryBinding.ts";
 import { gh, githubReader, type Gh, type GitHubSource } from "./githubKnowledge.ts";
 import { digest, type Document } from "./knowledgeEvidence.ts";
 import { linearReader, type LinearKnowledge } from "./linearKnowledge.ts";
-import type { Cursor, Selection, Source, SourceLimits } from "./knowledgeImport.ts";
+import {
+  activeGrant,
+  type Cursor,
+  type Selection,
+  type Source,
+  type SourceLimits,
+} from "./knowledgeImport.ts";
 
 export interface Context {
   readonly root: string;
@@ -20,6 +33,8 @@ export interface Context {
   readonly bindings: string;
   readonly projections?: ProjectionStoreV2["Service"];
   readonly linear?: LinearKnowledge["Service"];
+  // Claude Code memory is discovered in these homes, never read from `bindings`.
+  readonly claude?: ClaudeMemoryHomes;
 }
 const bindings = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -309,18 +324,31 @@ export const github = (source: GitHubSource, api: Gh = gh): KnowledgeSourceProvi
       };
     }),
 });
-const memory = (source: "claude" | "codex"): KnowledgeSourceProvider => ({
+const claudeCandidates = ({ root, claude }: Context) =>
+  claude
+    ? Effect.tryPromise({ try: () => discoverClaudeMemory(root, claude), catch: unavailable }).pipe(
+        Effect.map((found) => {
+          const { choice } = claude;
+          return choice ? found.filter((candidate) => sameCandidate(candidate, choice)) : found;
+        }),
+      )
+    : Effect.succeed([]);
+const memory = (
+  scopes: KnowledgeSourceProvider["scopes"],
+  owns: (ctx: Context, account: string, directory: string) => Promise<boolean>,
+): KnowledgeSourceProvider => ({
   limits: tenPerPage,
-  scopes: bound(source),
-  open: ({ root, projectId, bindings: raw }, { account, directory }) =>
+  scopes,
+  open: (ctx, { account, directory }) =>
     attempt(async () => {
+      const { root, projectId } = ctx;
       const identity = await rootIdentity(root);
       if (
         !identity ||
         !account ||
         !directory ||
         !NodePath.isAbsolute(directory) ||
-        bindings(raw).filter((b) => b.directory === directory).length !== 1 ||
+        !(await owns(ctx, account, directory)) ||
         (await NodeFSP.realpath(directory)) !== directory
       )
         return;
@@ -352,6 +380,19 @@ const memory = (source: "claude" | "codex"): KnowledgeSourceProvider => ({
       };
     }),
 });
+const claude = memory(
+  (ctx) => claudeCandidates(ctx),
+  async ({ root, claude: homes }, account, directory) =>
+    !!homes &&
+    (await discoverClaudeMemory(root, homes)).some((candidate) =>
+      sameCandidate(candidate, { account, directory }),
+    ),
+);
+const codex = memory(
+  bound("codex"),
+  async ({ bindings: raw }, _account, directory) =>
+    bindings(raw).filter((b) => b.directory === directory).length === 1,
+);
 
 const linearConnection = ({ linear, projectId }: Context) =>
   linear ? linear.connection(projectId) : Effect.undefined;
@@ -388,8 +429,8 @@ export const providers: Record<(typeof knowledgeSourceNames)[number], KnowledgeS
   "github-pr": github("github-pr"),
   "github-discussion": github("github-discussion"),
   linear,
-  claude: memory("claude"),
-  codex: memory("codex"),
+  claude,
+  codex,
 };
 export const resolveSource = Effect.fn("KnowledgeImport.resolve")(function* (
   ctx: Context,
@@ -401,4 +442,28 @@ export const resolveSource = Effect.fn("KnowledgeImport.resolve")(function* (
       () => Effect.undefined,
     ),
   );
+});
+
+// Claude Code memory resolves to one source: the one picked, the only one found, or the one the
+// person confirmed. A session passes `confirmedOnly`, so it never reads an unconfirmed directory.
+export const resolveClaudeMemory = Effect.fn("KnowledgeImport.resolveClaude")(function* (
+  ctx: Context,
+  grants: {
+    readonly store: Parameters<typeof activeGrant>[0];
+    readonly environmentId: string;
+  },
+  options: { readonly confirmedOnly: boolean; readonly choice?: ClaudeMemoryCandidate },
+) {
+  const homes = ctx.claude;
+  if (!homes) return;
+  const { choice: _picked, ...found } = homes;
+  const candidates = yield* claudeCandidates({ ...ctx, claude: found });
+  return yield* resolveClaudeBinding({
+    candidates,
+    confirmedOnly: options.confirmedOnly,
+    ...(options.choice ? { choice: options.choice } : {}),
+    open: (choice) => resolveSource({ ...ctx, claude: { ...homes, choice } }, "claude"),
+    confirmed: (source) =>
+      activeGrant(grants.store, grants.environmentId, ctx.projectId, "claude", source),
+  });
 });

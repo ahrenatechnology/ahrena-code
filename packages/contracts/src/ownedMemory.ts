@@ -77,7 +77,12 @@ export const KnowledgeAction = Schema.Struct({
   kind: Schema.Literal("knowledge"),
   selection: knowledgeSelection,
   command: Schema.Union([
-    Schema.Struct({ kind: Schema.Literals(["preview", "cancel", "resume"]) }),
+    Schema.Struct({ kind: Schema.Literals(["cancel", "resume"]) }),
+    Schema.Struct({
+      kind: Schema.Literal("preview"),
+      account: Schema.optionalKey(binding),
+      directory: Schema.optionalKey(binding),
+    }),
     Schema.Struct({
       kind: Schema.Literal("start"),
       confirmed: Schema.Literal(true),

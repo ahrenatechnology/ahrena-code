@@ -262,7 +262,8 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 import * as ManagedProviders from "./policy/managedProviders.ts";
 import * as KnowledgeImportStore from "./persistence/KnowledgeImportStore.ts";
 import type { Selection as KnowledgeSelection } from "./ahrena/knowledgeImport.ts";
-import { resolveSource } from "./ahrena/knowledgeSources.ts";
+import { resolveClaudeMemory, resolveSource } from "./ahrena/knowledgeSources.ts";
+import { claudeAccountHomes } from "./ahrena/claudeMemoryBinding.ts";
 import * as LinearKnowledge from "./ahrena/linearKnowledge.ts";
 import { ProjectionStoreV2 } from "./orchestration-v2/ProjectionStore.ts";
 import { manageMemory } from "./ahrena/ownedMemoryManagement.ts";
@@ -2307,6 +2308,8 @@ export const layerServerConfigWsRpc = (options: {
       const projections = yield* ProjectionStoreV2;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const hostEnvironment = yield* HostProcess.Environment;
+      const hostHome = yield* HostProcess.HomeDirectory;
+      const knowledgeProjects = yield* ProjectStore.ProjectStoreV2;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const projectService = yield* ProjectService.ProjectService;
       const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -2501,7 +2504,7 @@ export const layerServerConfigWsRpc = (options: {
           manageMemory(
             {
               actor: currentSession.sessionId,
-              knowledge: (projectId, source) => ({
+              knowledge: (projectId, source, choice) => ({
                 store: importStore,
                 environmentId,
                 projectId,
@@ -2509,18 +2512,33 @@ export const layerServerConfigWsRpc = (options: {
                 resolve: Effect.gen(function* () {
                   const project = yield* projectService.getById(projectId);
                   if (Option.isNone(project)) return;
-                  return yield* resolveSource(
+                  const ctx = {
+                    projectId,
+                    root: project.value.workspaceRoot,
+                    projections,
+                    bindings: hostEnvironment.AHRENA_KNOWLEDGE_SOURCES ?? "[]",
+                    ...Option.match(linearKnowledge, {
+                      onNone: () => ({}),
+                      onSome: (linear) => ({ linear }),
+                    }),
+                  };
+                  if (source !== "claude") return yield* resolveSource(ctx, source);
+                  const roots = (yield* knowledgeProjects.list({ includeDeleted: true })).map(
+                    (row) => row.workspaceRoot,
+                  );
+                  const instances = Object.values(
+                    (yield* serverSettings.getSettings).providerInstances,
+                  );
+                  return yield* resolveClaudeMemory(
                     {
-                      projectId,
-                      root: project.value.workspaceRoot,
-                      projections,
-                      bindings: hostEnvironment.AHRENA_KNOWLEDGE_SOURCES ?? "[]",
-                      ...Option.match(linearKnowledge, {
-                        onNone: () => ({}),
-                        onSome: (linear) => ({ linear }),
-                      }),
+                      ...ctx,
+                      claude: {
+                        homes: claudeAccountHomes(hostHome, hostEnvironment, instances),
+                        roots,
+                      },
                     },
-                    source,
+                    { store: importStore, environmentId },
+                    { confirmedOnly: false, ...(choice ? { choice } : {}) },
                   );
                 }).pipe(
                   Effect.mapError((error) =>
