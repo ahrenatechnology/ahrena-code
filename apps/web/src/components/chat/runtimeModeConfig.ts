@@ -6,6 +6,7 @@ import type {
   ManagedPolicySummary,
   ProviderRuntimeModeLimit,
   RuntimeMode,
+  ServerProvider,
 } from "@t3tools/contracts";
 import { mSource, msg, type Msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
@@ -132,6 +133,20 @@ export function runtimeModeDenial(
   );
 }
 
+type ProviderGuardSnapshot = Pick<ServerProvider, "protectedTargetGuard" | "fullAccessAllowed">;
+
+/** Full access needs the protected-target guard; the provider snapshot says when it is not in force. */
+function providerGuardDenial(
+  provider: ProviderGuardSnapshot | undefined,
+  mode: RuntimeMode,
+  resolve: MessageResolver = mSource,
+) {
+  if (mode !== "full-access" || provider?.fullAccessAllowed !== false) return undefined;
+  return provider.protectedTargetGuard === "unsupported"
+    ? resolve(msg`Full access locked: this provider does not protect protected targets yet.`)
+    : resolve(msg`Full access locked: the protection did not load on this machine.`);
+}
+
 /**
  * `limits` are modes the provider cannot run in the current folder. They stay listed, disabled
  * with the reason; a thread already in one keeps it and shows that reason as its description.
@@ -141,11 +156,13 @@ export function resolveRuntimeModeOptions(
   managedPolicy: ManagedPolicySummary | undefined,
   resolve: MessageResolver = mSource,
   limits?: ReadonlyArray<ProviderRuntimeModeLimit>,
+  provider?: ProviderGuardSnapshot,
 ) {
   return modes.map((mode) => {
     const option = resolveRuntimeModeOption(mode, resolve);
     const disabledReason =
       runtimeModeDenial(managedPolicy, mode, resolve) ??
+      providerGuardDenial(provider, mode, resolve) ??
       providerRuntimeModeLimitMessage(limits, mode, resolve);
     return disabledReason === undefined ? option : { ...option, disabledReason };
   });

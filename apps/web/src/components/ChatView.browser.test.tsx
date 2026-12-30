@@ -39,6 +39,7 @@ import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
+  CODEX_PROVIDER,
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
@@ -1423,23 +1424,39 @@ function guardedThread(name: string, guard: ProtectedTargetGuardStatus): FakeThr
   };
 }
 
-// quarantine: #1063 red until plan 6 of #1024 builds the provider guard tier in the web client.
-it.skip.each([
-  ["missing", "Full access locked: the protection did not load on this machine."],
-  ["unsupported", "Full access locked: this provider does not protect protected targets yet."],
+it.each([
+  ["enforced", "full-access", undefined],
+  [
+    "missing",
+    "approval-required",
+    "Full access locked: the protection did not load on this machine.",
+  ],
+  [
+    "unsupported",
+    "approval-required",
+    "Full access locked: this provider does not protect protected targets yet.",
+  ],
 ] as const)(
-  "#1063/AC-1 keeps full access when the guard is enforced and drops back when it is %s",
-  async (guard, reason) => {
-    const unlocked = guardedThread(`unlocked-${guard}`, "enforced");
-    const locked = guardedThread(`locked-${guard}`, guard);
-    using _environment = installFakeEnvironment([unlocked, locked], { acceptCommands: true });
+  "#1064/AC-1 offers full access only while the guard is enforced (%s)",
+  async (guard, runtimeMode, reason) => {
+    const thread = { ...guardedThread(`thread-${guard}`, guard), runtimeMode };
+    using _environment = installFakeEnvironment([thread], {
+      acceptCommands: true,
+      providers: [
+        {
+          ...CODEX_PROVIDER,
+          protectedTargetGuard: guard,
+          fullAccessAllowed: reason === undefined,
+        },
+      ],
+    });
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
       onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     });
     await page.viewport(1400, 900);
     const router = getRouter(
-      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${unlocked.id}`] }),
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
     );
     await router.load();
     await using _app = await render(<AppRoot router={router} />, {
@@ -1448,20 +1465,18 @@ it.skip.each([
     });
     const fullAccess = page.getByRole("menuitemradio", { name: "Full access" });
 
-    await expect.element(page.getByText(`Answer 0 for ${unlocked.id}.`)).toBeVisible();
+    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
     // A server thread holds Permissions one level inside the model picker.
-    const model = page.getByRole("button", { name: "GPT-5.4" });
-    await userEvent.click(model);
-    await userEvent.click(page.getByRole("button", { name: "Permissions: Full access" }));
-    await expect.element(fullAccess).toBeEnabled();
-    await expect.element(fullAccess).toHaveAttribute("aria-checked", "true");
-    await userEvent.keyboard("{Escape}{Escape}");
-
-    await router.navigate({ to: `/${ENVIRONMENT_ID}/${locked.id}` });
-
-    await expect.element(page.getByText("The next turn will ask for approval")).toBeVisible();
-    await userEvent.click(model);
-    await userEvent.click(page.getByRole("button", { name: "Permissions: Supervised" }));
+    await userEvent.click(page.getByRole("button", { name: "GPT-5.4" }));
+    const picker = page.getByRole("dialog", { name: "Choose model" });
+    if (reason === undefined) {
+      await userEvent.click(picker.getByRole("button", { name: "Permissions: Full access" }));
+      await expect.element(fullAccess).toBeEnabled();
+      await expect.element(fullAccess).toHaveAttribute("aria-checked", "true");
+      return;
+    }
+    // The server already dropped this thread back to Supervised.
+    await userEvent.click(picker.getByRole("button", { name: "Permissions: Supervised" }));
     await expect
       .element(page.getByRole("menuitemradio", { name: "Supervised" }))
       .toHaveAttribute("aria-checked", "true");

@@ -253,6 +253,8 @@ export interface FakeThread {
   /** The first is the thread's active provider thread. */
   readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;
   readonly providerSessions?: OrchestrationV2ThreadProjection["providerSessions"];
+  /** Defaults to Full access. */
+  readonly runtimeMode?: OrchestrationV2ThreadShell["runtimeMode"];
   readonly issues?: OrchestrationV2ThreadShell["issues"];
   readonly tags?: OrchestrationV2ThreadShell["tags"];
   readonly agentSelection?: OrchestrationV2ThreadShell["agentSelection"];
@@ -306,7 +308,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     title: thread.title,
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
-    runtimeMode: "full-access",
+    runtimeMode: thread.runtimeMode ?? "full-access",
     interactionMode: "default",
     branch: "main",
     worktreePath: null,
