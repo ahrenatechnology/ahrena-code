@@ -96,7 +96,7 @@ const selection = {
   categories: ["decision"],
 } as const;
 const importAll = Effect.fn("test.importAll")(function* (
-  resolve: Effect.Effect<Source | undefined, "unavailable">,
+  resolve: Effect.Effect<Source | undefined, "unavailable" | "not_connected">,
   source: "github-issue" | "github-discussion" = "github-issue",
 ) {
   const store = yield* Store.make;

@@ -292,6 +292,8 @@ import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerMemory from "./serverMemory.ts";
+import * as LinearKnowledge from "./ahrena/linearKnowledge.ts";
+import * as IssueTrackerHostLive from "./issue/IssueTrackerHostLive.ts";
 import * as OwnedMemory from "./ahrena/OwnedMemory.ts";
 import * as OwnedMemoryRuntime from "./ahrena/OwnedMemoryRuntime.ts";
 import * as OwnedMemoryStorage from "./ahrena/OwnedMemoryStorage.ts";
@@ -1521,6 +1523,15 @@ const layerMakeServer = Layer.unwrap(
       ),
       Layer.provideMerge(
         ServerMemory.layer.pipe(
+          // Knowledge import reads Linear with the key and team bindings the issue tracker keeps.
+          Layer.provideMerge(
+            LinearKnowledge.layer.pipe(
+              Layer.provide(
+                IssueTrackerHostLive.layer.pipe(Layer.provide(ServerSecretStore.layer)),
+              ),
+              Layer.provide(IssueTrackerBindings.layer.pipe(Layer.provide(layerPersistence))),
+            ),
+          ),
           Layer.provide(layerPersistence),
           Layer.provide(McpProviderSessions.layer),
           Layer.provide(ProjectionStoreV2.layer.pipe(Layer.provide(layerPersistence))),

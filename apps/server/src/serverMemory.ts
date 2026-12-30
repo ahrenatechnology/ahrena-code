@@ -6,6 +6,7 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as KnowledgeStore from "./persistence/KnowledgeImportStore.ts";
 import { approved } from "./ahrena/knowledgeImport.ts";
 import { resolveSource } from "./ahrena/knowledgeSources.ts";
+import { LinearKnowledge } from "./ahrena/linearKnowledge.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { makeClaudeMemorySessions } from "./ahrena/claudeMemorySessions.ts";
@@ -45,6 +46,7 @@ export const layer = Layer.effect(
     });
     const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
     const host = yield* HostProcess.Environment;
+    const linear = yield* Effect.serviceOption(LinearKnowledge);
     const base = { ...sessions.importedMemory, prepare: sessions.prepare };
     if (Option.isNone(sql)) return ImportedMemory.of(base);
     const [projects, store] = yield* Effect.all([ProjectStore.make, KnowledgeStore.make]).pipe(
@@ -63,6 +65,10 @@ export const layer = Layer.effect(
             projections,
             root: project.value.workspaceRoot,
             bindings: host.AHRENA_KNOWLEDGE_SOURCES ?? "[]",
+            ...Option.match(linear, {
+              onNone: () => ({}),
+              onSome: (service) => ({ linear: service }),
+            }),
           };
           const sources = [
             "ahrena",
@@ -71,6 +77,7 @@ export const layer = Layer.effect(
             "github-issue",
             "github-pr",
             "github-discussion",
+            "linear",
             "claude",
             "codex",
           ] as const;
