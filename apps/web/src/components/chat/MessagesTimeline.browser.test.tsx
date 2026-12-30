@@ -158,6 +158,9 @@ const trace1195 = vi.hoisted(() => {
     active: false,
     t0: 0,
     events: [] as Array<Record<string, unknown>>,
+    // Snapshots Legend's own view at a moment: its scroll, content length (footer included),
+    // follow state, and how many imperative scrollToEnd requests have not resolved yet.
+    snapshot: (() => ({})) as () => Record<string, unknown>,
     record(kind: string, data: Record<string, unknown> = {}) {
       if (!state.active) return;
       // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- trace timestamps only, nothing asserts on them
@@ -168,7 +171,7 @@ const trace1195 = vi.hoisted(() => {
 });
 vi.mock(import("@legendapp/list/react"), async (original) => {
   const actual = await original();
-  const { createElement, useMemo } = await import("react");
+  const { createElement, useLayoutEffect, useMemo } = await import("react");
   type Props = Parameters<typeof actual.LegendList>[0];
   function TracedLegendList(props: Props) {
     const { onLoad, onItemSizeChanged } = props;
@@ -193,11 +196,16 @@ vi.mock(import("@legendapp/list/react"), async (original) => {
             index: info.index,
             size: info.size,
             previous: info.previous,
+            ...trace1195.snapshot(),
           });
           onItemSizeChanged(info);
         }),
       [onItemSizeChanged],
     );
+    // Runs after Legend's own layout effects for the same commit, before the ResizeObserver.
+    useLayoutEffect(() => {
+      trace1195.record("commit", trace1195.snapshot());
+    });
     return createElement(actual.LegendList, {
       ...props,
       onLoad: tracedOnLoad,
@@ -230,14 +238,21 @@ function startTrace1195(revealedText: string): {
   trace1195.events = [];
   let current: LegendListRef | null = null;
   let viewport: HTMLElement | null = null;
+  let pendingScrollToEnd = 0;
   const legendState = (list: LegendListRef) => {
     const state = list.getState();
     return {
       legendScroll: state.scroll,
+      contentLength: state.contentLength,
       isFollowingEnd: state.isFollowingEnd,
       isAtEnd: state.isAtEnd,
+      pendingScrollToEnd,
     };
   };
+  trace1195.snapshot = () => ({
+    ...(viewport ? viewportMetrics(viewport) : {}),
+    ...(current ? legendState(current) : {}),
+  });
   const methods = ["scrollToEnd", "scrollToIndex", "scrollToOffset", "scrollToKey"] as const;
   const instrument = (list: LegendListRef) => {
     for (const name of methods) {
@@ -251,7 +266,15 @@ function startTrace1195(revealedText: string): {
             ...legendState(list),
             stack: new Error().stack?.split("\n").slice(2, 6).join(" | "),
           });
-          return method.apply(list, args);
+          const result = method.apply(list, args);
+          if (name === "scrollToEnd" && result instanceof Promise) {
+            pendingScrollToEnd += 1;
+            void result.finally(() => {
+              pendingScrollToEnd -= 1;
+              trace1195.record("list.scrollToEnd resolved", trace1195.snapshot());
+            });
+          }
+          return result;
         },
       });
     }
@@ -290,8 +313,7 @@ function startTrace1195(revealedText: string): {
   });
   return {
     listRef,
-    mark: (label) =>
-      trace1195.record("mark", { label, ...(viewport ? viewportMetrics(viewport) : {}) }),
+    mark: (label) => trace1195.record("mark", { label, ...trace1195.snapshot() }),
   };
 }
 
