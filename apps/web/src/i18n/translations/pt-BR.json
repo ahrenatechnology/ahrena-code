@@ -10648,6 +10648,20 @@
   "ee1b8b0d0a07148c": "Nenhuma sugestão pendente",
   "0887770e729dc210": "Aceitar e salvar",
   "f574e91662aef3a8": "Recusar",
+  "f01d8bb740bcbb5f": "Limite de requisições atingido",
+  "0ba76756bca13f23": "Cota esgotada",
+  "f75282949996e042": "Limite de leituras desta execução atingido",
+  "248b1b476e5e0574": "Sem permissão de leitura",
+  "ac5d7517db557bd6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item ignorado por um limite"],
+        "other": [["count"], " itens ignorados por um limite"]
+      }
+    ]
+  ],
   "3aabb57555ce9350": "Lista de links",
   "17a26127d9e6c769": "Criar grupo",
   "b1d47cb8da547ee1": "As threads permanecem nas listas atuais.",
@@ -11115,7 +11129,8 @@
   "8e87a705b94895b2": "Em execução",
   "958b3266afb45674": "Concluída",
   "cc226f56964080b0": "Acesso revogado",
-  "46e237f04a5e1fb8": "Revogar o acesso a esta fonte e deixar de usar as sugestões aceitas dela?",
+  "e0ba7569129c8853": "A importação parou. As memórias aceitas continuam no histórico, e a recuperação deixa de usá-las.",
+  "5d36227bf3842486": "Revogar o acesso a esta fonte? A importação para. As memórias aceitas continuam guardadas e no histórico, mas a recuperação deixa de usá-las.",
   "e9a5b8cd21d26ffc": "Confirmar revogação",
   "0f5b427987aa98b9": "Rascunho",
   "da9ea5b042584463": "Novo chat",
@@ -11528,13 +11543,17 @@
   "e5bc62326bbcbdd7": "Nenhuma sugestão para revisar.",
   "b29e16cc132ee9d4": "Lote",
   "32225698b860a9e7": "Posição",
+  "ccc8444e671b2590": ["Retoma em ", ["time"]],
   "167a622a42ba7df1": "Cancelar análise",
   "201d23b39a70d0df": "Retomar",
   "64c854615175c2b5": "Abrir revisão",
   "4a13faf9059c88a7": "Revogar acesso",
   "fed3717c4f086593": "Esta fonte não está disponível para este projeto.",
   "9600e82c6f246c73": "Não foi possível verificar a análise. Confira o status antes de tentar novamente.",
-  "231a7441b0f218e0": "Esta fonte não está conectada para este projeto. Conecte-a nas Configurações.",
+  "0ccdb7bdfa487362": [
+    ["source"],
+    " não está conectado a este projeto. Conecte nas Configurações."
+  ],
   "bfc291aa6436013c": "Importar conhecimento",
   "6efd4a06ff70a849": "Alterar escopo",
   "5b2cf51e7db16b2b": "Página não encontrada",

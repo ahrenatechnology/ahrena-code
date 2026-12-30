@@ -10705,6 +10705,20 @@
   "ee1b8b0d0a07148c": "Keine offenen Vorschläge",
   "0887770e729dc210": "Annehmen und speichern",
   "f574e91662aef3a8": "Ablehnen",
+  "f01d8bb740bcbb5f": "Ratenlimit erreicht",
+  "0ba76756bca13f23": "Kontingent aufgebraucht",
+  "f75282949996e042": "Lesebudget für diesen Lauf erreicht",
+  "248b1b476e5e0574": "Keine Leseberechtigung",
+  "ac5d7517db557bd6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Element wegen eines Limits übersprungen"],
+        "other": [["count"], " Elemente wegen eines Limits übersprungen"]
+      }
+    ]
+  ],
   "3aabb57555ce9350": "Linkliste",
   "17a26127d9e6c769": "Gruppe erstellen",
   "b1d47cb8da547ee1": "Threads bleiben in ihren aktuellen Listen.",
@@ -11210,7 +11224,8 @@
   "8e87a705b94895b2": "Läuft",
   "958b3266afb45674": "Abgeschlossen",
   "cc226f56964080b0": "Zugriff widerrufen",
-  "46e237f04a5e1fb8": "Zugriff auf diese Quelle widerrufen und ihre angenommenen Vorschläge nicht mehr verwenden?",
+  "e0ba7569129c8853": "Der Import wurde gestoppt. Die angenommenen Erinnerungen bleiben im Verlauf, und der Abruf verwendet sie nicht mehr.",
+  "5d36227bf3842486": "Zugriff auf diese Quelle widerrufen? Der Import stoppt. Angenommene Erinnerungen bleiben gespeichert und im Verlauf, aber der Abruf verwendet sie nicht mehr.",
   "e9a5b8cd21d26ffc": "Widerruf bestätigen",
   "0f5b427987aa98b9": "Draft",
   "da9ea5b042584463": "New chat",
@@ -11623,13 +11638,17 @@
   "e5bc62326bbcbdd7": "Keine Vorschläge zu prüfen.",
   "b29e16cc132ee9d4": "Stapel",
   "32225698b860a9e7": "Position",
+  "ccc8444e671b2590": ["Wird fortgesetzt um ", ["time"]],
   "167a622a42ba7df1": "Analyse abbrechen",
   "201d23b39a70d0df": "Fortsetzen",
   "64c854615175c2b5": "Prüfung öffnen",
   "4a13faf9059c88a7": "Zugriff widerrufen",
   "fed3717c4f086593": "Diese Quelle ist für dieses Projekt nicht verfügbar.",
   "9600e82c6f246c73": "Analyse konnte nicht überprüft werden. Prüfe vor einem erneuten Versuch den Status.",
-  "231a7441b0f218e0": "Diese Quelle ist für dieses Projekt nicht verbunden. Verbinde sie in den Einstellungen.",
+  "0ccdb7bdfa487362": [
+    ["source"],
+    " ist für dieses Projekt nicht verbunden. Verbinde es in den Einstellungen."
+  ],
   "bfc291aa6436013c": "Wissen importieren",
   "6efd4a06ff70a849": "Umfang ändern",
   "5b2cf51e7db16b2b": "Seite nicht gefunden",

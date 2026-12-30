@@ -1,5 +1,5 @@
 import type { KnowledgeAction, OwnedMemoryResult, OwnedMemoryRequest } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { useFormattingLocale } from "../i18n/I18nProvider";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -15,6 +15,7 @@ type Command = KnowledgeAction["command"];
 type Preview = Extract<OwnedMemoryResult, { status: "knowledgePreview" }>;
 type Progress = Extract<OwnedMemoryResult, { status: "knowledgeProgress" }>;
 type Item = Progress["pending"][number];
+type Limit = NonNullable<Progress["skipped"]>[number]["limit"];
 type Props = {
   project: { title: string; label: string };
   run: (
@@ -275,19 +276,66 @@ function Suggestion({ item, decide }: { item: Item; decide: (command: Command) =
   );
 }
 
+function Skipped({ skipped }: { skipped: NonNullable<Progress["skipped"]> }) {
+  const gt = useGT();
+  const reasons: Record<Limit, string> = {
+    rate_limit: gt`Rate limit reached`,
+    quota: gt`Quota used up`,
+    run_budget: gt`Read budget for this run reached`,
+    permission: gt`No permission to read`,
+  };
+  const counts = new Map<Limit, number>();
+  for (const { limit } of skipped) counts.set(limit, (counts.get(limit) ?? 0) + 1);
+  const count = skipped.length;
+  return (
+    <div className="space-y-1">
+      <p>
+        {gt`${plural(
+          { count },
+          {
+            one: part`${{ count }} item skipped by a limit`,
+            other: part`${{ count }} items skipped by a limit`,
+          },
+        )}`}
+      </p>
+      <ul className="text-muted-foreground">
+        {[...counts].map(([limit, n]) => (
+          <li key={limit}>
+            {reasons[limit]} · {n}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// A pause with a resume time still ahead resumes on its own; any other pause waits for the person.
+function scheduledResume(progress: OwnedMemoryResult | undefined, at: number) {
+  return progress?.status === "knowledgeProgress" &&
+    progress.phase === "paused" &&
+    progress.resumeAt !== undefined &&
+    progress.resumeAt > at
+    ? progress.resumeAt
+    : null;
+}
+
 function Analysis({
   progress,
   send,
   listed,
+  at,
 }: {
   progress: Progress;
   listed: boolean;
   send: (command: Command) => void;
+  at: number;
 }) {
   const gt = useGT();
+  const locale = useFormattingLocale();
   const [review, open] = useState(false);
   const [revokeGrantId, setRevokeGrantId] = useState<string | null>(null);
-  const { phase, batch, cursor, pending, grantId } = progress;
+  const { phase, batch, cursor, pending, grantId, skipped = [] } = progress;
+  const resumeAt = scheduledResume(progress, at);
   const labels = {
     running: gt`Running`,
     paused: gt`Paused`,
@@ -296,11 +344,17 @@ function Analysis({
     complete: gt`Complete`,
     revoked: gt`Access revoked`,
   };
-  if (phase === "revoked") return <p role="status">{labels.revoked}</p>;
+  if (phase === "revoked")
+    return (
+      <>
+        <p role="status">{labels.revoked}</p>
+        <p className="text-muted-foreground">{gt`The import stopped. Its accepted memories stay in history, and recall no longer uses them.`}</p>
+      </>
+    );
   if (revokeGrantId === grantId)
     return (
       <>
-        <p>{gt`Revoke access to this source and stop using its accepted suggestions?`}</p>
+        <p>{gt`Revoke access to this source? The import stops. Accepted memories stay stored and in history, but recall no longer uses them.`}</p>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setRevokeGrantId(null)}>{gt`Back`}</Button>
           <Button
@@ -337,14 +391,20 @@ function Analysis({
       <p role="status">
         {labels[phase]} · {gt`Batch`} {batch} · {gt`Position`} {cursor}
       </p>
+      {resumeAt !== null && (
+        <p>{gt`Resumes at ${{ time: new Date(resumeAt).toLocaleString(locale) }}`}</p>
+      )}
+      {skipped.length > 0 && <Skipped skipped={skipped} />}
       <div className="flex flex-wrap gap-2">
-        {phase === "running" && (
+        {(phase === "running" || phase === "paused") && (
           <Button
             variant="outline"
             onClick={() => send({ kind: "cancel" })}
           >{gt`Cancel analysis`}</Button>
         )}
-        {(phase === "failed" || phase === "cancelled") && (
+        {(phase === "failed" ||
+          phase === "cancelled" ||
+          (phase === "paused" && resumeAt === null)) && (
           <Button onClick={() => send({ kind: "resume" })}>{gt`Resume`}</Button>
         )}
         {phase === "complete" && (
@@ -367,7 +427,7 @@ function Analysis({
   );
 }
 
-type State = { selection: Selection; listed?: boolean; result: Preview | Progress };
+type State = { selection: Selection; listed?: boolean; result: Preview | Progress; at: number };
 function validBinding(source: Source, preview: Preview) {
   const external =
     source === "claude" ||
@@ -397,7 +457,9 @@ function ImportSession({ project, run, denied, close }: Props): React.JSX.Elemen
   const lock = useRef(false);
   const sequence = useRef(0);
   const result = state?.result;
-  const running = result?.status === "knowledgeProgress" && result.phase === "running";
+  const resumeAt = state ? scheduledResume(result, state.at) : null;
+  const watching =
+    (result?.status === "knowledgeProgress" && result.phase === "running") || resumeAt !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- discard replies after the project or session unmounts
   useEffect(() => {
     active.current = true;
@@ -421,7 +483,7 @@ function ImportSession({ project, run, denied, close }: Props): React.JSX.Elemen
   const send = useStableCallback(async (selection: Selection, command: Command) => {
     if (!active.current || lock.current) return;
     const id = ++sequence.current;
-    if (command.kind !== "status" || !running) {
+    if (command.kind !== "status" || !watching) {
       lock.current = true;
       setBusy(true);
     }
@@ -439,7 +501,7 @@ function ImportSession({ project, run, denied, close }: Props): React.JSX.Elemen
       response?.status === "knowledgePreview" &&
       validBinding(selection.source, response)
     ) {
-      setState({ selection, result: response });
+      setState({ selection, result: response, at: Date.now() });
       return;
     }
     if (
@@ -458,24 +520,27 @@ function ImportSession({ project, run, denied, close }: Props): React.JSX.Elemen
         result: append
           ? { ...response, pending: [...result.pending, ...response.pending] }
           : response,
+        at: Date.now(),
       });
       return;
     }
     setState(null);
+    const source = sources[selection.source];
     fail(
       response?.status === "notConnected"
-        ? gt`This source is not connected for this project. Connect it in Settings.`
+        ? gt`${{ source }} is not connected for this project. Connect it in Settings.`
         : response?.status === "unsupported"
           ? gt`This source is unavailable for this project.`
           : gt`Could not verify the analysis. Check its status before trying again.`,
     );
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh only the current server job while it is running
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh only the current server job while it runs or waits to resume
   useEffect(() => {
-    if (!running || !state || busy) return;
-    const timer = window.setTimeout(() => void send(state.selection, { kind: "status" }), 2000);
+    if (!watching || !state || busy) return;
+    const wait = resumeAt === null ? 2000 : Math.min(resumeAt - state.at + 2000, 2 ** 31 - 1);
+    const timer = window.setTimeout(() => void send(state.selection, { kind: "status" }), wait);
     return () => window.clearTimeout(timer);
-  }, [state, running, busy, send]);
+  }, [state, watching, resumeAt, busy, send]);
   return (
     <section className="space-y-4" aria-busy={busy}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -519,6 +584,7 @@ function ImportSession({ project, run, denied, close }: Props): React.JSX.Elemen
                 key={state.selection.source}
                 listed={state.listed === true}
                 progress={result}
+                at={state.at}
                 send={(command) => void send(state.selection, command)}
               />
             )}
@@ -533,6 +599,7 @@ function ImportSession({ project, run, denied, close }: Props): React.JSX.Elemen
                 selection,
                 listed: true,
                 result: { status: "knowledgeProgress", ...progress, pending: [] },
+                at: Date.now(),
               });
             }}
           />

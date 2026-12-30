@@ -10615,6 +10615,20 @@
   "ee1b8b0d0a07148c": "No hay sugerencias pendientes",
   "0887770e729dc210": "Aceptar y guardar",
   "f574e91662aef3a8": "Rechazar",
+  "f01d8bb740bcbb5f": "Límite de solicitudes alcanzado",
+  "0ba76756bca13f23": "Cuota agotada",
+  "f75282949996e042": "Límite de lecturas de esta ejecución alcanzado",
+  "248b1b476e5e0574": "Sin permiso de lectura",
+  "ac5d7517db557bd6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " elemento omitido por un límite"],
+        "other": [["count"], " elementos omitidos por un límite"]
+      }
+    ]
+  ],
   "3aabb57555ce9350": "Lista de enlaces",
   "17a26127d9e6c769": "Crear grupo",
   "b1d47cb8da547ee1": "Los hilos se quedan en sus listas actuales.",
@@ -11083,7 +11097,8 @@
   "8e87a705b94895b2": "En ejecución",
   "958b3266afb45674": "Completado",
   "cc226f56964080b0": "Acceso revocado",
-  "46e237f04a5e1fb8": "¿Revocar el acceso a esta fuente y dejar de usar sus sugerencias aceptadas?",
+  "e0ba7569129c8853": "La importación se detuvo. Sus memorias aceptadas siguen en el historial y la recuperación ya no las usa.",
+  "5d36227bf3842486": "¿Revocar el acceso a esta fuente? La importación se detiene. Las memorias aceptadas siguen guardadas y en el historial, pero la recuperación ya no las usa.",
   "e9a5b8cd21d26ffc": "Confirmar revocación",
   "0f5b427987aa98b9": "Draft",
   "da9ea5b042584463": "New chat",
@@ -11496,13 +11511,17 @@
   "e5bc62326bbcbdd7": "No hay sugerencias para revisar.",
   "b29e16cc132ee9d4": "Lote",
   "32225698b860a9e7": "Posición",
+  "ccc8444e671b2590": ["Se reanuda el ", ["time"]],
   "167a622a42ba7df1": "Cancelar análisis",
   "201d23b39a70d0df": "Reanudar",
   "64c854615175c2b5": "Abrir revisión",
   "4a13faf9059c88a7": "Revocar acceso",
   "fed3717c4f086593": "Esta fuente no está disponible para este proyecto.",
   "9600e82c6f246c73": "No se pudo verificar el análisis. Comprueba su estado antes de volver a intentarlo.",
-  "231a7441b0f218e0": "Esta fuente no está conectada para este proyecto. Conéctala en Ajustes.",
+  "0ccdb7bdfa487362": [
+    ["source"],
+    " no está conectado a este proyecto. Conéctalo en Configuración."
+  ],
   "bfc291aa6436013c": "Importar conocimiento",
   "6efd4a06ff70a849": "Cambiar alcance",
   "5b2cf51e7db16b2b": "Página no encontrada",

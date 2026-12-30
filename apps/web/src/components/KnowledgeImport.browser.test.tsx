@@ -1,6 +1,8 @@
 import "~/index.css";
 import type { KnowledgeAction, OwnedMemoryResult } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import { auditAccessibility } from "../../test/axe";
 import { render } from "../../test/render";
 import { KnowledgeImport } from "./KnowledgeImport";
 
@@ -266,4 +268,123 @@ it("#786/AC-5 discards an open revocation when polling finds a different grant a
   await expect.element(screen.getByRole("alert")).toBeVisible();
   await expect.element(button("Confirm revocation")).not.toBeInTheDocument();
   expect(commands).toEqual([{ kind: "status" }]);
+});
+
+const linearPreview = { account: "synthetic", directory: "Synthetic team", digest: "d".repeat(64) };
+
+async function chooseLinear() {
+  for (const [name, option] of [
+    ["Date range", "Last 7 days"],
+    ["Provider", "Local"],
+  ] as const) {
+    await page.getByRole("combobox", { name }).click();
+    await page.getByRole("option", { name: option }).click();
+  }
+  await page.getByRole("checkbox", { name: "Linear", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Decisions" }).click();
+  await page.getByRole("button", { name: "Preview scope", exact: true }).click();
+}
+
+it("#1144/AC-1 lists Linear and says when the environment has no Linear connection", async () => {
+  let connected = false;
+  const commands: KnowledgeAction["command"][] = [];
+  const run = async (
+    action: KnowledgeAction | { kind: "knowledgeSources" },
+  ): Promise<OwnedMemoryResult> => {
+    if (action.kind === "knowledgeSources") return { status: "knowledgeSources", sources: [] };
+    expect(action.selection.source).toBe("linear");
+    commands.push(action.command);
+    return connected
+      ? { status: "knowledgePreview", ...linearPreview }
+      : { status: "notConnected" };
+  };
+  await using _screen = await render(
+    <KnowledgeImport
+      project={{ title: "Orbit", label: "Synthetic" }}
+      scope="linear"
+      run={run}
+      denied={vi.fn()}
+      close={vi.fn()}
+    />,
+  );
+  await chooseLinear();
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("Linear is not connected for this project. Connect it in Settings.");
+  connected = true;
+  await page.getByRole("button", { name: "Preview scope", exact: true }).click();
+  await expect.element(page.getByText("Synthetic team")).toBeVisible();
+  await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  expect(commands).toEqual([{ kind: "preview" }, { kind: "preview" }]);
+});
+
+it("#1144/AC-2 #1144/AC-3 #1144/AC-4 shows a paused import's resume time and skips, and cancels or revokes it", async () => {
+  const resumeAt = Date.UTC(2100, 0, 1);
+  const commands: KnowledgeAction["command"][] = [];
+  const skipped = (["rate_limit", "rate_limit", "permission"] as const).map((limit, at) => ({
+    reference: String(at).repeat(64),
+    limit,
+    skippedAt: at,
+  }));
+  const run = async (
+    action: KnowledgeAction | { kind: "knowledgeSources" },
+  ): Promise<OwnedMemoryResult> => {
+    if (action.kind === "knowledgeSources") return { status: "knowledgeSources", sources: [] };
+    const { command } = action;
+    commands.push(command);
+    if (command.kind === "preview") return { status: "knowledgePreview", ...linearPreview };
+    const progress = {
+      status: "knowledgeProgress",
+      grantId,
+      generation: 3,
+      cursor: 40,
+      batch: 2,
+    } as const;
+    if (command.kind === "start")
+      return { ...progress, phase: "paused", resumeAt, skipped, pending: [] };
+    if (command.kind === "cancel") return { ...progress, phase: "cancelled", skipped, pending: [] };
+    if (command.kind === "resume") return { ...progress, phase: "paused", skipped, pending: [] };
+    return { ...progress, phase: "revoked", pending: [] };
+  };
+  await using screen = await render(
+    <KnowledgeImport
+      project={{ title: "Orbit", label: "Synthetic" }}
+      scope="paused"
+      run={run}
+      denied={vi.fn()}
+      close={vi.fn()}
+    />,
+  );
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await chooseLinear();
+  await page.getByRole("checkbox", { name: /activate/i }).click();
+  await page.getByRole("checkbox", { name: /authorize/i }).click();
+  await button("Start analysis").click();
+  await expect.element(page.getByText(/^Resumes at /)).toBeVisible();
+  await expect.element(page.getByText("3 items skipped by a limit")).toBeVisible();
+  await expect.element(page.getByText("Rate limit reached · 2")).toBeVisible();
+  await expect.element(page.getByText("No permission to read · 1")).toBeVisible();
+  await expect.element(button("Resume")).not.toBeInTheDocument();
+  expect(await auditAccessibility(screen.container)).toEqual([]);
+  await button("Cancel analysis").click();
+  await expect.element(button("Resume")).toBeVisible();
+  await button("Resume").click();
+  await expect.element(page.getByText(/^Resumes at /)).not.toBeInTheDocument();
+  await expect.element(button("Resume")).toBeVisible();
+  await expect.element(button("Cancel analysis")).toBeVisible();
+  await button("Revoke access").click();
+  await expect
+    .element(page.getByText(/Accepted memories stay stored and in history/))
+    .toBeVisible();
+  await button("Confirm revocation").click();
+  await expect.element(page.getByText("Access revoked")).toBeVisible();
+  await expect
+    .element(page.getByText(/accepted memories stay in history, and recall no longer uses them/))
+    .toBeVisible();
+  expect(commands.slice(1).map((command) => command.kind)).toEqual([
+    "start",
+    "cancel",
+    "resume",
+    "revoke",
+  ]);
 });
