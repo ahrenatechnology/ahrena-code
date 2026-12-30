@@ -3,6 +3,7 @@ import {
   AuthSessionId,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
+  EnvironmentAutoIconBodyLimit,
   EnvironmentHttpApi,
   EnvironmentVoiceBodyLimit,
   type AuthBrowserSessionRequest,
@@ -74,6 +75,7 @@ export async function installEnvironmentHttpTest(scenario: EnvironmentHttpTestSc
       Effect.provide([
         NodeHttpServer.layerHttpServices,
         Layer.succeed(EnvironmentVoiceBodyLimit, () => unexpectedEndpoint("voice")),
+        Layer.succeed(EnvironmentAutoIconBodyLimit, () => unexpectedEndpoint("autoIcon")),
         HttpApiBuilder.group(EnvironmentHttpApi, "metadata", (handlers) =>
           handlers
             .handle(
