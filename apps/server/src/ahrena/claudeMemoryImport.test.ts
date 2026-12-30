@@ -35,8 +35,8 @@ it("#697/AC-9 imports standing decisions once and updates changed sources in pla
   NodeAssert.deepEqual(
     [...first.entries.values()],
     [
-      { sourcePath: index, rank: "standing-decision", content: body },
-      { sourcePath: note, rank: "standing-decision", content: "Short answers. [Other](other.md)" },
+      { sourcePath: index, rank: "context", content: body },
+      { sourcePath: note, rank: "context", content: "Short answers. [Other](other.md)" },
     ],
   );
   NodeAssert.deepEqual(await importClaudeMemory(owner, root, first), first);
@@ -47,6 +47,63 @@ it("#697/AC-9 imports standing decisions once and updates changed sources in pla
   NodeAssert.ok(first.entries.get(note)?.content.includes("Short answers."));
   NodeAssert.equal(await NodeFS.promises.readFile(index, "utf8"), body);
   NodeAssert.equal(await NodeFS.promises.readFile(note, "utf8"), "Detailed answers.");
+});
+
+async function ranks(root: string, index: string, notes: Record<string, string>) {
+  await NodeFS.promises.writeFile(
+    index,
+    Object.keys(notes)
+      .map((name) => `- [${name}](${name})`)
+      .join("\n"),
+  );
+  for (const [name, content] of Object.entries(notes)) {
+    await NodeFS.promises.writeFile(NodePath.join(root, name), content);
+  }
+  const { entries } = await importClaudeMemory(owner, root);
+  return Object.fromEntries(
+    Object.keys(notes).map((name) => [name, entries.get(NodePath.join(root, name))?.rank]),
+  );
+}
+
+it("#1202/AC-1 imports feedback and project entries as standing decisions", async (ctx) => {
+  const { root, index } = await fixture(ctx.onTestFinished);
+  NodeAssert.deepEqual(
+    await ranks(root, index, {
+      "feedback.md": "---\nname: tone\nmetadata:\n  type: feedback\n---\nShort answers.",
+      "project.md": "---\r\ntype: project\r\n---\r\nShip on Friday.",
+      "quoted.md": "---\nmetadata:\n  type: 'project'\n---\nQuoted type.",
+    }),
+    {
+      "feedback.md": "standing-decision",
+      "project.md": "standing-decision",
+      "quoted.md": "standing-decision",
+    },
+  );
+});
+
+it("#1202/AC-2 imports user, reference, untyped and unknown entries as context", async (ctx) => {
+  const { root, index } = await fixture(ctx.onTestFinished);
+  NodeAssert.deepEqual(
+    await ranks(root, index, {
+      "user.md": "---\nmetadata:\n  type: user\n---\nA backend engineer.",
+      "reference.md": "---\ntype: reference\n---\nThe dashboard URL.",
+      "missing.md": "---\nname: plain\n---\nNo type.",
+      "none.md": "No frontmatter. type: feedback",
+      "unknown.md": "---\ntype: decision\n---\nUnknown type.",
+      "broken.md": "---\ntype: [feedback\n---\nInvalid frontmatter.",
+      "body.md": "Intro\n---\ntype: feedback\n---\nNot at the top.",
+    }),
+    {
+      "user.md": "context",
+      "reference.md": "context",
+      "missing.md": "context",
+      "none.md": "context",
+      "unknown.md": "context",
+      "broken.md": "context",
+      "body.md": "context",
+    },
+  );
+  NodeAssert.equal((await importClaudeMemory(owner, root)).entries.get(index)?.rank, "context");
 });
 
 it("#697/AC-9 refuses traversal, external links, transcripts and linked escapes", async (ctx) => {

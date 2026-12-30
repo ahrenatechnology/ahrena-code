@@ -7,7 +7,11 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { Instance, OwnedMemory } from "./OwnedMemory.ts";
-import { importClaudeMemory, type ClaudeMemoryImport } from "./claudeMemoryImport.ts";
+import {
+  CLAUDE_MEMORY_RANKS,
+  importClaudeMemory,
+  type ClaudeMemoryImport,
+} from "./claudeMemoryImport.ts";
 import { ownedMemoryScope } from "./ownedMemoryScope.ts";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -73,13 +77,13 @@ const readPage = Effect.fnUntraced(function* (
 const syncPage = Effect.fnUntraced(function* (
   call: ReturnType<typeof session>["call"],
   target: Target,
-  source: { readonly header: string; readonly body: string },
+  source: { readonly owners: readonly string[]; readonly body: string },
   mode: Mode,
 ) {
-  const { header, body } = source;
+  const { owners, body } = source;
   if (Array.from(body).length > maxChars) return "source" as const;
   const page = mode === "create-only" ? null : yield* readPage(call, target);
-  if (page === undefined || (page !== null && !page.body.startsWith(header)))
+  if (page === undefined || (page !== null && !owners.some((owner) => page.body.startsWith(owner))))
     return "read" as const;
   if (page?.body === body) return;
   const condition = page === null ? { create_only: true } : { expected_page_id: page.page_id };
@@ -132,12 +136,13 @@ const sync = Effect.fn("ClaudeMemory.sync")(function* (
         "imports/claude/" +
         NodeCrypto.hash("sha256", encodeJson([sourceId, relative]), "hex") +
         ".md";
-      const header =
-        encodeJson({ source: "claude", sourceId, path: relative, rank: entry.rank }) + "\n\n";
+      // A page under any rank is still this entry's, so a changed type re-ranks it in place.
+      const header = (rank: string) =>
+        encodeJson({ source: "claude", sourceId, path: relative, rank }) + "\n\n";
       const operation = yield* syncPage(
         call,
         { ...scope, path },
-        { header, body: header + entry.content },
+        { owners: CLAUDE_MEMORY_RANKS.map(header), body: header(entry.rank) + entry.content },
         mode,
       );
       if (operation) failures.push({ operation, correlationId: NodeCrypto.randomUUID() });

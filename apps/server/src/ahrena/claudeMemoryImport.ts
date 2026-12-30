@@ -19,10 +19,36 @@ export interface ClaudeMemoryImport {
   readonly failures: readonly ImportFailure[];
 }
 
+export const CLAUDE_MEMORY_RANKS = ["standing-decision", "context"] as const;
+type ClaudeMemoryRank = (typeof CLAUDE_MEMORY_RANKS)[number];
+
 interface ClaudeMemoryEntry {
   readonly sourcePath: string;
-  readonly rank: "standing-decision";
+  readonly rank: ClaudeMemoryRank;
   readonly content: string;
+}
+
+const STANDING_TYPES = new Set(["feedback", "project"]);
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?(?:\n|$)/u;
+
+function field(value: unknown, key: string): unknown {
+  return value && typeof value === "object" && key in value
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+}
+
+async function rankOf(content: string): Promise<ClaudeMemoryRank> {
+  const frontmatter = FRONTMATTER.exec(content)?.[1];
+  if (frontmatter === undefined) return "context";
+  const { parse } = await import("yaml");
+  let document: unknown;
+  try {
+    document = parse(frontmatter);
+  } catch {
+    return "context";
+  }
+  const type = field(field(document, "metadata"), "type") ?? field(document, "type");
+  return typeof type === "string" && STANDING_TYPES.has(type) ? "standing-decision" : "context";
 }
 
 const MAX_FILE_BYTES = 256 * 1024;
@@ -77,7 +103,7 @@ async function readNote(
       if ((await NodeFS.promises.realpath(sourcePath)) !== sourcePath) return undefined;
       const content = await readContent(file, opened.size, state);
       if (content === undefined) return undefined;
-      return { sourcePath, rank: "standing-decision", content };
+      return { sourcePath, rank: await rankOf(content), content };
     } finally {
       await file.close();
     }
