@@ -61,6 +61,19 @@ const baseProviderSnapshot = {
   models: [],
 };
 
+describe("provider protected-target guard", () => {
+  it("#1158/AC-1 decodes the guard fields and snapshots that predate them", () => {
+    const legacy = decodeServerProvider(baseProviderSnapshot);
+    expect("protectedTargetGuard" in legacy || "fullAccessAllowed" in legacy).toBe(false);
+    const guarded = decodeServerProvider({
+      ...baseProviderSnapshot,
+      protectedTargetGuard: "missing",
+      fullAccessAllowed: false,
+    });
+    expect(guarded).toMatchObject({ protectedTargetGuard: "missing", fullAccessAllowed: false });
+  });
+});
+
 describe("provider status deltas", () => {
   it("send a provider's lists only when they change and rebuild the full list", () => {
     const codex = decodeServerProvider({

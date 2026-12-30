@@ -10,6 +10,7 @@ import { codexProtectedTargetGuard, codexPushGateConfig } from "./Adapters/codex
 import {
   PROTECTED_TARGET_GUARD_BY_DRIVER,
   protectedTargetGuardStatus,
+  withProtectedTargetGuard,
 } from "./protectedTargetGuard.ts";
 
 const DRIVERS = [
@@ -107,5 +108,33 @@ describe("protected-target guard status", () => {
       ),
       "missing",
     );
+  });
+
+  it("#1158/AC-1 the provider snapshot carries the guard and whether full access is allowed", () => {
+    for (const driver of DRIVERS) {
+      const guarded = driver === "claudeAgent" || driver === "codex";
+      const snapshot = withProtectedTargetGuard({ driver: ProviderDriverKind.make(driver) });
+      assert.deepStrictEqual(
+        snapshot,
+        guarded
+          ? { driver, fullAccessAllowed: true }
+          : { driver, protectedTargetGuard: "unsupported", fullAccessAllowed: false },
+        driver,
+      );
+    }
+  });
+
+  it("#1158/AC-1 a guarded driver's snapshot follows the live guard it reports", () => {
+    const codex = { driver: ProviderDriverKind.make("codex") };
+    assert.deepStrictEqual(withProtectedTargetGuard(codex, "enforced"), {
+      ...codex,
+      protectedTargetGuard: "enforced",
+      fullAccessAllowed: true,
+    });
+    assert.deepStrictEqual(withProtectedTargetGuard(codex, "missing"), {
+      ...codex,
+      protectedTargetGuard: "missing",
+      fullAccessAllowed: false,
+    });
   });
 });

@@ -87,6 +87,7 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 import * as ProviderHostPathWatcher from "./ProviderHostPathWatcher.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { providerHostEnvironment } from "../policy/managedProviders.ts";
+import { withProtectedTargetGuard } from "../orchestration-v2/protectedTargetGuard.ts";
 
 const decodeServerProvider = Schema.decodeSync(ServerProvider);
 const encodeServerProvider = Schema.encodeSync(ServerProvider);
@@ -3122,13 +3123,13 @@ it.layer(
           const registry = yield* ProviderRegistry.ProviderRegistry;
 
           assert.deepStrictEqual(yield* registry.getProviders, [
-            withBundledCompatibility(cachedProvider),
+            withProtectedTargetGuard(withBundledCompatibility(cachedProvider)),
           ]);
           assert.deepStrictEqual(yield* registry.refresh(codexDriver), [
-            withBundledCompatibility(cachedProvider),
+            withProtectedTargetGuard(withBundledCompatibility(cachedProvider)),
           ]);
           assert.deepStrictEqual(yield* registry.refreshInstance(codexInstanceId), [
-            withBundledCompatibility(cachedProvider),
+            withProtectedTargetGuard(withBundledCompatibility(cachedProvider)),
           ]);
         }).pipe(Effect.provide(runtimeServices));
       }),

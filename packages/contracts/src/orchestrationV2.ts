@@ -89,6 +89,7 @@ import {
   UserInputAttachments,
   UserInputAttachmentAnswerPayload,
   RuntimeMode,
+  ProtectedTargetGuardStatus,
 } from "./providerPolicy.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
@@ -1506,13 +1507,6 @@ export const OrchestrationV2CheckpointScope = Schema.Struct({
   createdAt: Schema.DateTimeUtc,
 });
 export type OrchestrationV2CheckpointScope = typeof OrchestrationV2CheckpointScope.Type;
-
-/**
- * Whether the session refuses writes to protected targets (the installed app, its live data, keys):
- * `missing` when the provider can enforce it but the guard is not in force.
- */
-export const ProtectedTargetGuardStatus = Schema.Literals(["enforced", "missing", "unsupported"]);
-export type ProtectedTargetGuardStatus = typeof ProtectedTargetGuardStatus.Type;
 
 export const OrchestrationV2ProviderSession = Schema.Struct({
   id: ProviderSessionId,

@@ -60,6 +60,7 @@ import {
   latestProviderVersionCacheKeys,
 } from "@t3tools/provider-core/server/maintenanceResolver";
 import type { ProviderSnapshotSource } from "./builtInProviderCatalog.ts";
+import { withProtectedTargetGuard } from "../orchestration-v2/protectedTargetGuard.ts";
 
 export type ProviderMaintenanceActionKind = "update";
 
@@ -721,7 +722,9 @@ export const layer = Layer.effect(
     ) {
       const manifest = yield* manifestService.current;
       const nextProvidersWithUpdateState = yield* Effect.forEach(
-        nextProviders,
+        nextProviders.map((provider) =>
+          withProtectedTargetGuard(provider, provider.protectedTargetGuard),
+        ),
         applyProviderUpdateState,
         {
           concurrency: "unbounded",
