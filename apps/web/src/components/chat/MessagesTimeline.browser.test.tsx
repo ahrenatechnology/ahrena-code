@@ -510,7 +510,7 @@ describe("MessagesTimeline work rows", () => {
     await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
   });
 
-  it("pins the live end immediately when the timeline narrows or shrinks during a turn", async () => {
+  it("#1157/AC-2 pins the live end immediately when the timeline narrows or shrinks during a turn", async () => {
     const props = { ...baseProps(), isWorking: true };
     const runId = RunId.make("live-run");
     const container = document.createElement("div");
@@ -1140,6 +1140,45 @@ describe("MessagesTimeline messages", () => {
     });
 
     expect(shortfalls).toEqual(shortfalls.map(() => 0));
+  });
+
+  it("#1157/AC-1 stays at the end when rows arrive while the list's first scroll is settling", async () => {
+    setup();
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextFrame = 0;
+    let frameTime = 0;
+    using _raf = stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.set(++nextFrame, callback);
+      return nextFrame;
+    });
+    using _caf = stubGlobal("cancelAnimationFrame", (handle: number) => frames.delete(handle));
+    const runFrame = () =>
+      act(async () => {
+        const due = [...frames.entries()];
+        frames.clear();
+        frameTime += 16;
+        for (const [, callback] of due) callback(frameTime);
+      });
+    const scrollTo = vi.spyOn(Element.prototype, "scrollTo");
+    onTestFinished(() => scrollTo.mockRestore());
+    const props = { ...baseProps(), isWorking: true };
+    const entries = Array.from({ length: 20 }, (_, index) =>
+      message(`Turn ${index}:\n\n${"x ".repeat(200)}`, {}, `turn-${index}`),
+    );
+    await using screen = await renderElement(
+      <MessagesTimeline {...props} timelineEntries={entries} />,
+    );
+
+    for (let index = 0; index < 24; index += 1) {
+      entries.push(message(`Follow-up ${index}`, {}, `follow-up-${index}`));
+      await screen.rerender(<MessagesTimeline {...props} timelineEntries={[...entries]} />);
+      await runFrame();
+    }
+
+    const tops = scrollTo.mock.calls.map(([options]) =>
+      typeof options === "object" ? (options as ScrollToOptions).top : undefined,
+    );
+    expect(tops).not.toContain(0);
   });
 
   it("opens at the last user message and lets go of the end when the reply overflows", async () => {

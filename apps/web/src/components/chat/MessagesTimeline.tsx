@@ -1028,7 +1028,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onManualNavigation: navigateTimeline,
   });
   const [findListReady, setFindListReady] = useState(false);
+  const initialScrollAtEnd = !findActive && citationRequest === null && !opensAwayFromEnd;
+  // Legend 3.9 retargets its first-scroll bootstrap on every new row, before that row has a
+  // position, and when the bootstrap gives up it scrolls to that stale offset (often the top).
+  // A list opened at the live end ends the bootstrap itself once its rows have laid out.
+  const bootstrapListRef = useRef<LegendListRef | null>(null);
   const handleListLoad = () => {
+    bootstrapListRef.current = null;
     onCitationListLoad();
     setFindListReady(true);
   };
@@ -1417,6 +1423,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     // The first laid-out content of a newly shown thread ends its settling; a
     // frame the previous thread scheduled laid out the previous thread's rows.
     if (laidOutData === rows) {
+      const list = listRef.current;
+      if (list && bootstrapListRef.current === list) {
+        bootstrapListRef.current = null;
+        void list.scrollToEnd({ animated: false });
+      }
       setSettlingListIdentity((current) => (current === listIdentityKey ? null : current));
       if (historyAutoLoadRef.current.phase === "settling") {
         cancelAutoLoadSettleFrame();
@@ -1683,6 +1694,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // Stable so the list attaches once per mount, not on every render.
   const setTimelineList = useStableCallback((list: LegendListRef | null) => {
     listRef.current = list;
+    bootstrapListRef.current = initialScrollAtEnd ? list : null;
     const scrollNode: HTMLElement | null = list?.getScrollableNode() ?? null;
     registerTimeline?.(scrollNode);
     const viewport = scrollNode
@@ -1980,7 +1992,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               getItemType={getItemType}
               renderItem={renderItem}
               estimatedItemSize={90}
-              initialScrollAtEnd={!findActive && citationRequest === null && !opensAwayFromEnd}
+              initialScrollAtEnd={initialScrollAtEnd}
               // Legend needs a data refresh to mount new pins without a scroll event.
               dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
               {...(alwaysRender ? { alwaysRender } : {})}
