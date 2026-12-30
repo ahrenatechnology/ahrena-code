@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -14,6 +14,7 @@ import {
   EVENT_LOG_PRUNED_THROUGH,
 } from "../persistence/OrchestrationEventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 
 export class ProjectionMaintenanceError extends Schema.TaggedError<ProjectionMaintenanceError>()(
   "ProjectionMaintenanceError",
@@ -94,10 +95,15 @@ type MetadataRow = {
   readonly updated_at: string;
 };
 
-export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlClient> = Layer.effect(
+export const layer: Layer.Layer<
+  ProjectionMaintenanceV2,
+  never,
+  SqlClient.SqlClient | ProviderAdapterRegistry.ProviderAdapterRegistryV2
+> = Layer.effect(
   ProjectionMaintenanceV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const adapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
 
     const writeMetadata = (name: string, sequence: number, at: DateTime.Utc) => sql`
       INSERT INTO orchestration_v2_projection_metadata (
@@ -585,6 +591,60 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         }
     `.pipe(NodeSqliteClient.readOnly);
 
+    // The provider's stored copy of the conversation, under every session id the thread ever had: a
+    // compaction or /clear moves the provider thread on, and only an attempt still names the old one.
+    const deleteProviderSessions = Effect.fn("ProjectionMaintenance.deleteProviderSessions")(
+      function* (threadId: string) {
+        const sessions = yield* sql<{
+          readonly provider_instance_id: ProviderInstanceId;
+          readonly native_id: string;
+        }>`
+          WITH session(thread_id, provider_instance_id, native_id) AS (
+            SELECT thread_id, provider_instance_id,
+              json_extract(payload_json, '$.nativeThreadRef.nativeId')
+            FROM orchestration_v2_projection_provider_threads
+            UNION ALL
+            SELECT thread_id, provider_instance_id, json_extract(payload_json, '$.nativeThreadId')
+            FROM orchestration_v2_projection_run_attempts
+          )
+          SELECT DISTINCT provider_instance_id, native_id
+          FROM session
+          WHERE thread_id = ${threadId}
+            AND provider_instance_id IS NOT NULL
+            AND native_id IS NOT NULL
+            AND native_id NOT IN (
+              SELECT session.native_id
+              FROM session
+              JOIN orchestration_v2_projection_threads AS thread
+                ON thread.thread_id = session.thread_id
+              WHERE session.native_id IS NOT NULL
+                AND (
+                  -- An imported session belongs to the user, who can import it again.
+                  json_extract(thread.payload_json, '$.historyOrigin') = 'v1_import'
+                  OR (
+                    thread.thread_id <> ${threadId}
+                    -- A deleted thread that is not purged yet can still be shown by a live fork.
+                    AND (thread.deleted_at IS NULL OR thread.title <> ${DELETED_THREAD_TITLE})
+                  )
+                )
+            )
+        `.pipe(NodeSqliteClient.readOnly);
+        for (const { provider_instance_id: providerInstanceId, native_id: nativeId } of sessions) {
+          yield* adapters.get(providerInstanceId).pipe(
+            Effect.flatMap((adapter) => adapter.deleteNativeThread?.(nativeId) ?? Effect.void),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("orchestration-v2.provider-session-delete-failed", {
+                threadId,
+                providerInstanceId,
+                nativeId,
+                cause,
+              }),
+            ),
+          );
+        }
+      },
+    );
+
     const purgeThreads = Effect.fnUntraced(function* (
       deletedThreadId: ThreadId | undefined,
       betweenPages: Effect.Effect<void>,
@@ -703,6 +763,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
           SET transcript_imported_at = ${now}
           WHERE thread_id = ${threadId} AND transcript_imported_at IS NULL AND ${stillDeleted}
         `;
+        yield* deleteProviderSessions(threadId);
         // Last, because the new title is what marks the purge as done.
         yield* sql`
           UPDATE projection_threads SET title = ${DELETED_THREAD_TITLE}

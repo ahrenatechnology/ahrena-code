@@ -486,6 +486,62 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("deletes a Claude session from its own instance's home only", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-delete-" });
+      const sessionId = "11111111-1111-4111-8111-111111111111";
+      const otherSessionId = "22222222-2222-4222-8222-222222222222";
+      const writeSession = Effect.fnUntraced(function* (project: string, id: string) {
+        yield* fs.makeDirectory(path.join(root, project, id, "subagents"), { recursive: true });
+        yield* fs.writeFileString(path.join(root, project, id, "subagents", "agent-a.jsonl"), "{}");
+        yield* fs.writeFileString(path.join(root, project, `${id}.jsonl`), "{}");
+      });
+      yield* writeSession("mine/projects/-work", sessionId);
+      yield* writeSession("mine/projects/-work", otherSessionId);
+      yield* writeSession("mine/projects/-worktree", sessionId);
+      yield* writeSession("other/projects/-work", sessionId);
+      yield* writeSession("outside", sessionId);
+      yield* fs.symlink(path.join(root, "outside"), path.join(root, "mine/projects/-linked"));
+
+      const mine = ProviderInstanceId.make("claude_mine");
+      const claudeAt = (homePath: string): ProviderInstanceConfig => ({
+        driver: ClaudeDriver.driverKind,
+        enabled: false,
+        config: makeClaudeConfig({ homePath }),
+      });
+      const { registry } = yield* makeProviderInstanceRegistry<ClaudeDriverEnv>({
+        drivers: [ClaudeDriver],
+        configMap: {
+          [mine]: claudeAt(path.join(root, "mine")),
+          [ProviderInstanceId.make("claude_other")]: claudeAt(path.join(root, "other")),
+        },
+      });
+      const { deleteNativeThread } = (yield* registry.getInstance(mine))!.orchestrationAdapter;
+      expect(deleteNativeThread).toBeDefined();
+      // The second pass finds nothing left; a native id that is no session id names no file.
+      for (const id of [sessionId, sessionId, "", "..", `../-work/${otherSessionId}`]) {
+        yield* deleteNativeThread!(id);
+      }
+
+      // A recursive listing also walks the link, repeating what "outside" shows.
+      const left = (yield* fs.readDirectory(root, { recursive: true })).filter(
+        (file) => file.endsWith(".jsonl") && !file.includes("-linked"),
+      );
+      expect(left.toSorted()).toEqual(
+        [
+          `mine/projects/-work/${otherSessionId}.jsonl`,
+          `mine/projects/-work/${otherSessionId}/subagents/agent-a.jsonl`,
+          `other/projects/-work/${sessionId}.jsonl`,
+          `other/projects/-work/${sessionId}/subagents/agent-a.jsonl`,
+          `outside/${sessionId}.jsonl`,
+          `outside/${sessionId}/subagents/agent-a.jsonl`,
+        ].map((file) => path.normalize(file)),
+      );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.live("runs Codex and Claude readiness probes from configured tilde paths", () =>
     Effect.gen(function* () {
       if (yield* HostProcess.isWindows) return;

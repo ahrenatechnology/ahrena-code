@@ -21,6 +21,7 @@ import * as LegacyV1ThreadImporter from "./LegacyV1ThreadImporter.ts";
 import * as ProjectionMaintenance from "../ProjectionMaintenance.ts";
 import * as ProjectionReplay from "../../../testkit/ProjectionReplay.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
 
@@ -47,7 +48,10 @@ const layerTest = Layer.mergeAll(
   layerEventSinkProvided,
   layerImporterProvided,
   layerProjectionReplayProvided,
-  ProjectionMaintenance.layer.pipe(Layer.provide(layerDatabase)),
+  ProjectionMaintenance.layer.pipe(
+    Layer.provide(layerDatabase),
+    Layer.provide(ProviderAdapterRegistry.layerFromAdapters([])),
+  ),
 );
 
 const seedLegacyThreads = Effect.gen(function* () {

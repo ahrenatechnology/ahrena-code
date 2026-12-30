@@ -70,7 +70,10 @@ const persistence = Layer.mergeAll(
   EventSink.layer.pipe(Layer.provide(stores)),
   ProviderSessionRuntime.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
   IdAllocator.layer,
-  ProjectionMaintenance.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+  ProjectionMaintenance.layer.pipe(
+    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provide(ProviderAdapterRegistry.layerFromAdapters([])),
+  ),
 ).pipe(Layer.provideMerge(NodeCrypto.layerSecureRandom));
 
 function candidate(

@@ -14,6 +14,7 @@ import * as Scope from "effect/Scope";
 import {
   ProviderAdapterCapabilitiesError,
   ProviderAdapterOpenSessionError,
+  ProviderAdapterProtocolError,
   ProviderAdapter,
   type ProviderAdapterError,
 } from "./ProviderAdapter.ts";
@@ -62,6 +63,7 @@ export interface LazyProviderAdapterOptions<Module, E, R> {
     input: ProviderSelectionTransitionInput,
   ) => Effect.Effect<ProviderSelectionTransitionPlan, ProviderAdapterError>;
   readonly hasNeedsOwnTurn?: boolean;
+  readonly hasDeleteNativeThread?: boolean;
   readonly loadModule: () => Promise<Module>;
   readonly create: (
     module: Module,
@@ -69,8 +71,8 @@ export interface LazyProviderAdapterOptions<Module, E, R> {
 }
 
 /**
- * A viewer can start the import. Only a session or a capability read without
- * a static answer can construct the adapter.
+ * A viewer can start the import. Only a session, a native thread deletion or a
+ * capability read without a static answer can construct the adapter.
  */
 export const makeLazyProviderAdapter = Effect.fn("ProviderAdapter.makeLazy")(function* <
   Module,
@@ -147,6 +149,25 @@ export const makeLazyProviderAdapter = Effect.fn("ProviderAdapter.makeLazy")(fun
       ? {
           needsOwnTurn: (input) =>
             loaded?.needsOwnTurn ? loaded.needsOwnTurn(input) : Effect.succeed(false),
+        }
+      : {}),
+    ...(options.hasDeleteNativeThread
+      ? {
+          deleteNativeThread: Effect.fn("ProviderAdapter.lazyDeleteNativeThread")(function* (
+            nativeThreadId: string,
+          ) {
+            const adapter = yield* Cache.get(cache, "adapter").pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapterProtocolError({
+                    driver: options.driver,
+                    detail: "The provider did not load to delete a stored thread.",
+                    cause,
+                  }),
+              ),
+            );
+            yield* adapter.deleteNativeThread?.(nativeThreadId) ?? Effect.void;
+          }),
         }
       : {}),
     openSession: Effect.fn("ProviderAdapter.lazyOpenSession")(function* (input) {

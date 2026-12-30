@@ -21,6 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { checkMigrations, checkDatabaseFile, isDatabaseBusy } from "./Migrations.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { rebuildMessageSearch } from "../orchestration-v2/messageSearchIndex.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 
@@ -409,6 +410,8 @@ const make = Effect.gen(function* () {
       }).pipe(
         Effect.provide(
           ProjectionMaintenance.layer.pipe(
+            // No provider runs here, and the offline purge asks none.
+            Layer.provide(ProviderAdapterRegistry.layerFromAdapters([])),
             Layer.provideMerge(NodeSqliteClient.layer({ filename })),
           ),
         ),

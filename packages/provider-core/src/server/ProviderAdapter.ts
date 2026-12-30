@@ -1296,6 +1296,13 @@ export class ProviderAdapter extends Context.Service<
       readonly text: string;
       readonly providerThreadId: ProviderThreadId;
     }) => Effect.Effect<boolean>;
+    /**
+     * Deletes a conversation the provider stored, with no session open. One that is already gone
+     * succeeds. Absent means the provider cannot.
+     */
+    readonly deleteNativeThread?: (
+      nativeThreadId: string,
+    ) => Effect.Effect<void, ProviderAdapterError>;
     readonly openSession: (
       input: ProviderAdapterOpenSessionInput,
     ) => Effect.Effect<ProviderAdapterSessionRuntime, ProviderAdapterError, Scope.Scope>;

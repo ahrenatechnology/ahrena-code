@@ -32,6 +32,7 @@ import * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as EventStore from "../src/orchestration-v2/EventStore.ts";
 import * as ProjectionMaintenance from "../src/orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProjectionReplay from "./ProjectionReplay.ts";
 
 export const TEST_PROVIDER_INSTANCE_ID = ProviderInstanceId.make("codex");
@@ -52,7 +53,10 @@ export function makePersistenceLayers() {
   const layerEventSink = EventSink.layer.pipe(Layer.provide(layerStores));
   const layerEffectOutbox = EffectOutbox.layer.pipe(Layer.provide(layerDatabase));
   const layerCommandReceiptStore = CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase));
-  const layerProjectionMaintenance = ProjectionMaintenance.layer.pipe(Layer.provide(layerDatabase));
+  const layerProjectionMaintenance = ProjectionMaintenance.layer.pipe(
+    Layer.provide(layerDatabase),
+    Layer.provide(ProviderAdapterRegistry.layerFromAdapters([])),
+  );
   const layerProjectionReplay = ProjectionReplay.layer.pipe(Layer.provide(layerStores));
 
   const layerAll = Layer.mergeAll(

@@ -35,6 +35,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionReplay from "../../testkit/ProjectionReplay.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 
 vi.mock("node:worker_threads", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeWorkerThreads>();
@@ -84,6 +85,7 @@ const layerCommandReceiptStoreProvided = CommandReceiptStore.layer.pipe(
 
 const layerProjectionMaintenanceProvided = ProjectionMaintenance.layer.pipe(
   Layer.provide(layerDatabase),
+  Layer.provide(ProviderAdapterRegistry.layerFromAdapters([])),
 );
 
 const layerProjectionReplayProvided = ProjectionReplay.layer.pipe(

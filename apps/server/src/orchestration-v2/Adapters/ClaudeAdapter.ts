@@ -7219,6 +7219,15 @@ function claudeProposedPlan(input: unknown): string | null {
   return typeof plan === "string" && plan.trim().length > 0 ? plan.trim() : null;
 }
 
+const isClaudeSessionId = Schema.is(Schema.String.check(Schema.isUUID()));
+
+const claudeTranscriptDeleteError = (cause: unknown) =>
+  new ProviderAdapter.ProviderAdapterProtocolError({
+    driver: CLAUDE_PROVIDER,
+    detail: "Could not delete a Claude session's transcript.",
+    cause,
+  });
+
 export interface ClaudeAdapterOptions {
   readonly instanceId: ProviderInstanceId;
   readonly settings: ClaudeSettings;
@@ -7559,6 +7568,40 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       return Effect.succeed(
         skills !== undefined && planClaudeSkillDispatch(text, skills) !== undefined,
       );
+    }),
+    deleteNativeThread: Effect.fn("ClaudeAdapter.deleteNativeThread")(function* (
+      nativeThreadId: string,
+    ) {
+      // A subagent's native id is not a session id and has no transcript of its own.
+      if (!isClaudeSessionId(nativeThreadId)) return;
+      const configuredDir = adapterOptions.environment.CLAUDE_CONFIG_DIR?.trim() ?? "";
+      if (configuredDir.length > 0 && !path.isAbsolute(configuredDir)) {
+        return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+          driver: CLAUDE_PROVIDER,
+          detail: "A relative CLAUDE_CONFIG_DIR names no folder without a session's cwd.",
+        });
+      }
+      const projectsDir = path.join(configuredDir || path.join(hostHome, ".claude"), "projects");
+      const projects = yield* fileSystem.readDirectoryEntries(projectsDir).pipe(
+        Effect.catchIf(
+          (error) => error.reason._tag === "NotFound",
+          () => Effect.succeed([]),
+        ),
+        Effect.mapError(claudeTranscriptDeleteError),
+      );
+      // Linked project folders are skipped: their files can live outside this home.
+      const copies = projects
+        .filter(({ type }) => type === "Directory")
+        .flatMap(({ name }) => [
+          path.join(projectsDir, name, `${nativeThreadId}.jsonl`),
+          path.join(projectsDir, name, nativeThreadId),
+        ]);
+      // Tries every copy, so one that cannot be removed leaves no other behind.
+      yield* Effect.validate(
+        copies,
+        (copy) => fileSystem.remove(copy, { recursive: true, force: true }),
+        { discard: true },
+      ).pipe(Effect.mapError(claudeTranscriptDeleteError));
     }),
     openSession: Effect.fn("ClaudeAdapter.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterOpenSessionInput) {

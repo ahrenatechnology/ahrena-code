@@ -14,6 +14,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
+  RunAttemptId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -32,11 +33,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import type * as Tracer from "effect/Tracer";
 
+import { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
+
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import {
   makeDynamicToolItem,
@@ -65,12 +70,45 @@ const projectionStoreProvided = ProjectionStore.layer.pipe(
   Layer.provideMerge(database),
 );
 const stores = Layer.mergeAll(database, eventStoreProvided, projectionStoreProvided);
-const layerTest = Layer.mergeAll(
-  stores,
-  OrchestrationEventStore.layer.pipe(Layer.provide(database)),
-  EventSink.layer.pipe(Layer.provide(stores)),
-  ProjectionMaintenance.layer.pipe(Layer.provide(stores)),
-);
+const layerWithAdapters = (
+  adapters: Parameters<typeof ProviderAdapterRegistry.layerFromAdapters>[0],
+) =>
+  Layer.mergeAll(
+    stores,
+    OrchestrationEventStore.layer.pipe(Layer.provide(database)),
+    EventSink.layer.pipe(Layer.provide(stores)),
+    ProjectionMaintenance.layer.pipe(
+      Layer.provide(stores),
+      Layer.provide(ProviderAdapterRegistry.layerFromAdapters(adapters)),
+    ),
+  );
+const layerTest = layerWithAdapters([]);
+
+const UNDELETABLE_SESSION = "session:undeletable";
+
+/** A provider that records which of its stored sessions it was asked to delete. */
+const makeSessionStore = () => {
+  const deleted: Array<string> = [];
+  const layer = layerWithAdapters([
+    {
+      instanceId: ProviderInstanceId.make("codex"),
+      driver: ProviderDriverKind.make("codex"),
+      getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+      planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+      openSession: () => Effect.die("A purge opens no session."),
+      deleteNativeThread: (nativeThreadId) =>
+        nativeThreadId === UNDELETABLE_SESSION
+          ? Effect.fail(
+              new ProviderAdapterProtocolError({
+                driver: ProviderDriverKind.make("codex"),
+                detail: "The session cannot be removed.",
+              }),
+            )
+          : Effect.sync(() => void deleted.push(nativeThreadId)),
+    },
+  ]);
+  return { deleted, layer };
+};
 
 const providerInstanceId = ProviderInstanceId.make("codex");
 const providerDriver = ProviderDriverKind.make("codex");
@@ -413,6 +451,60 @@ function messageUpdated(threadId: ThreadId, now: DateTime.Utc, text: string) {
   } satisfies OrchestrationV2DomainEvent;
 }
 
+const recordSession = (
+  threadId: ThreadId,
+  now: DateTime.Utc,
+  nativeId: string,
+  instanceId = providerInstanceId,
+) =>
+  Effect.flatMap(EventSink.EventSinkV2, (sink) =>
+    sink.write({
+      events: [
+        providerThreadUpdatedEvent(
+          `event:purge:${threadId}:${nativeId}`,
+          makeProviderThread(
+            threadId,
+            ProviderThreadId.make(`provider-thread:${threadId}:${nativeId}`),
+            now,
+            {
+              providerInstanceId: instanceId,
+              nativeThreadRef: { driver: providerDriver, nativeId, strength: "strong" },
+            },
+          ),
+        ),
+      ],
+    }),
+  );
+
+const recordAttempt = (threadId: ThreadId, now: DateTime.Utc, nativeThreadId: string) =>
+  Effect.flatMap(EventSink.EventSinkV2, (sink) =>
+    sink.write({
+      events: [
+        {
+          id: EventId.make(`event:purge:${threadId}:attempt:${nativeThreadId}`),
+          type: "run-attempt.updated",
+          threadId,
+          providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: RunAttemptId.make(`attempt:${threadId}:${nativeThreadId}`),
+            nativeThreadId,
+            runId: RunId.make(`run:${threadId}:${nativeThreadId}`),
+            attemptOrdinal: 1,
+            rootNodeId: NodeId.make(`node:${threadId}`),
+            providerInstanceId,
+            providerThreadId: ProviderThreadId.make(`provider-thread:${threadId}`),
+            providerTurnId: null,
+            reason: "initial",
+            status: "completed",
+            startedAt: now,
+            completedAt: now,
+          },
+        },
+      ],
+    }),
+  );
+
 const writeThread = (thread: OrchestrationV2AppThread, now: DateTime.Utc) =>
   Effect.flatMap(EventSink.EventSinkV2, (sink) =>
     Effect.gen(function* () {
@@ -420,6 +512,7 @@ const writeThread = (thread: OrchestrationV2AppThread, now: DateTime.Utc) =>
         events: [{ ...threadCreated(thread, now), id: EventId.make(`event:purge:${thread.id}`) }],
       });
       yield* sink.write({ events: [messageUpdated(thread.id, now, `secret in ${thread.id}`)] });
+      yield* recordSession(thread.id, now, `session:${thread.id}`);
       yield* sink.write({
         events: [itemEvent(thread.id, now, itemSpecs[0], 0, `event:purge:${thread.id}:item`)],
       });
@@ -507,8 +600,9 @@ it.effect("a deleted thread keeps only its tombstone", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("a deleted run-fork source stays until its last live fork is deleted", () =>
-  Effect.gen(function* () {
+it.effect("a deleted run-fork source stays until its last live fork is deleted", () => {
+  const sessions = makeSessionStore();
+  return Effect.gen(function* () {
     const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
     const now = yield* DateTime.now;
     const source = makeThread(ThreadId.make("thread:purge-source"), now);
@@ -522,18 +616,56 @@ it.effect("a deleted run-fork source stays until its last live fork is deleted",
     yield* deleteThread(source, now);
     assert.equal(yield* maintenance.purgeDeletedThread(source.id), 0);
     assert.isAbove(yield* contentRowCount(source.id), 0);
+    assert.deepEqual(sessions.deleted, []);
 
     yield* deleteThread(fork, now);
     yield* maintenance.purgeDeletedThread(fork.id);
     assert.equal(yield* contentRowCount(source.id), 0);
     assert.equal(yield* contentRowCount(fork.id), 0);
-  }).pipe(Effect.provide(layerTest)),
-);
+    assert.sameMembers(sessions.deleted, [`session:${source.id}`, `session:${fork.id}`]);
+  }).pipe(Effect.provide(sessions.layer));
+});
+
+it.effect("a purge deletes only the provider sessions no other thread needs", () => {
+  const sessions = makeSessionStore();
+  return Effect.gen(function* () {
+    const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+    const now = yield* DateTime.now;
+    const deleted = makeThread(ThreadId.make("thread:purge-sessions"), now);
+    const live = makeThread(ThreadId.make("thread:purge-sessions-live"), now);
+    // The user's own CLI session, which a later import can bring back.
+    const imported: OrchestrationV2AppThread = {
+      ...makeThread(ThreadId.make("thread:purge-sessions-imported"), now),
+      historyOrigin: "v1_import",
+    };
+    for (const thread of [deleted, live, imported]) yield* writeThread(thread, now);
+    // A compaction moves the provider thread on, so only the attempt still names this session.
+    yield* recordAttempt(deleted.id, now, "session:before-compaction");
+    yield* recordAttempt(deleted.id, now, "session:shared");
+    yield* recordAttempt(live.id, now, "session:shared");
+    yield* recordAttempt(deleted.id, now, `session:${imported.id}`);
+    yield* recordSession(deleted.id, now, UNDELETABLE_SESSION);
+    yield* recordSession(
+      deleted.id,
+      now,
+      "session:removed-instance",
+      ProviderInstanceId.make("removed"),
+    );
+
+    for (const thread of [imported, deleted]) {
+      yield* deleteThread(thread, now);
+      yield* maintenance.purgeDeletedThread(thread.id);
+      assert.equal(yield* contentRowCount(thread.id), 0);
+    }
+    assert.sameMembers(sessions.deleted, [`session:${deleted.id}`, "session:before-compaction"]);
+  }).pipe(Effect.provide(sessions.layer));
+});
 
 it.effect.each([false, true])(
   "the maintenance pass purges threads deleted before purging existed (offline=%s)",
-  (offline) =>
-    Effect.gen(function* () {
+  (offline) => {
+    const sessions = makeSessionStore();
+    return Effect.gen(function* () {
       const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
       const prune = () => maintenance.pruneEventStore(Effect.void, { offline });
       const now = yield* DateTime.now;
@@ -592,7 +724,10 @@ it.effect.each([false, true])(
       `;
       assert.equal(renamedLeaks[0]?.count, 0);
       assert.equal((yield* prune()).purgedRowCount, 0);
-    }).pipe(Effect.provide(layerTest)),
+      // The offline repair has no providers to ask.
+      assert.deepEqual(sessions.deleted, offline ? [] : [`session:${deleted.id}`]);
+    }).pipe(Effect.provide(sessions.layer));
+  },
 );
 
 it.effect("an interrupted purge leaves a stream that still decodes", () =>
@@ -1031,7 +1166,10 @@ it.effect.each(["events", "receipts"] as const)(
       const path = yield* Path.Path;
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "compaction-reader-" });
       const database = SqlitePersistence.layerFromPath(path.join(directory, "statev2.sqlite"));
-      const maintenanceLayer = ProjectionMaintenance.layer.pipe(Layer.provideMerge(database));
+      const maintenanceLayer = ProjectionMaintenance.layer.pipe(
+        Layer.provide(ProviderAdapterRegistry.layerFromAdapters([])),
+        Layer.provideMerge(database),
+      );
 
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
