@@ -22,15 +22,17 @@ Auto uses the current local server, provider instance and model. Independent tas
 
 Open **Settings → Memory** on web or desktop and select the environment. **Settings → Integrations** opens the same controls. The setting applies to all clients of that server. A note goes to global memory, which every project reads, unless you say it is for this project. Project notes, including those saved before global memory existed, stay in their project.
 
-- **Protected** is the default. Auto can read notes only with providers whose tool calls Ahrena can block before execution. With other providers, Auto can still save an explicit correction, decision or piece of feedback.
-- **Shared** lets any selected provider receive project memory, even when Ahrena cannot block tool calls in advance. External tools may receive it too. Select **Save** and confirm **Share memory** to allow this. Cancel to keep the current setting.
+- **Protected** is the default. Notes are read only with providers whose tool calls Ahrena can block before execution, such as Claude. With other providers, such as Codex, a manual agent can still save an explicit correction, decision or piece of feedback, but nothing is read back. Auto does not answer directly with those providers, so it saves nothing from them either.
+- **Shared** lets any selected provider receive project memory, even when Ahrena cannot block tool calls in advance. A correction saved from a Claude chat reaches a Codex chat with a manual agent such as Apollo, and the other way around. External tools may receive it too. Select **Save** and confirm **Share memory** to allow this. Cancel to keep the current setting.
 - **Disabled** blocks new reads and writes and keeps saved notes. **Turn back on** restores Protected access.
 
 Changes affect future access only. Switching back cannot recall information already sent. Changing access restarts the service, so memory may briefly be unavailable. Check the reported status before trying again after an interruption. Older servers only support turning memory off and back on.
 
 If Auto cannot read project memory, it is instructed to let you know briefly and continue with the conversation. That notice says nothing about whether a note was saved. A search that finds no matching notes produces no warning.
 
-Importing existing Claude Code notes is paused. Auto does not automatically copy notes from your Claude Code folders. Include any context you need for this chat in your message.
+A message that starts with `Correction:`, `Decision:` or `Feedback:` and states the fact plainly, without a question, or that asks to remember something ("Remember that …"), becomes a suggested note. It waits in **Memory → Review** until you accept it.
+
+To use notes you already keep in Claude Code, open **Memory → Review → Import knowledge** and pick the Claude Code memory to bind. Revoking a binding stops new imports; notes already imported stay saved and keep being read.
 
 ### Auto persona
 
