@@ -276,6 +276,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.equal((yield* service.getSettings).autoDisplayName, "");
       }).pipe(Effect.provide(layerServerSettings())),
   );
+  it.effect("#1193/AC-2 keeps a chosen image model across a reload and clears it", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      assert.equal((yield* service.getSettings).imageGenerationModel, null);
+      const model = { source: "openai", model: "gpt-image-1" } as const;
+      yield* service.updateSettings({ imageGenerationModel: model });
+      const reloaded = yield* decodeServerSettingsJson(
+        yield* fs.readFileString(config.settingsPath),
+      );
+      assert.deepStrictEqual(reloaded.imageGenerationModel, model);
+      yield* service.updateSettings({ imageGenerationModel: null });
+      assert.equal((yield* service.getSettings).imageGenerationModel, null);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

@@ -27,6 +27,7 @@ import {
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
+import { ImageGenerationModel } from "./autoIcon.ts";
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
@@ -1565,6 +1566,12 @@ export const ServerSettings = Schema.Struct({
   frameworkAutoEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   autoPersona: AutoPersona.pipe(Schema.withDecodingDefault(Effect.succeed("neutral" as const))),
   autoDisplayName: AutoDisplayName.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Null offers no icon generation and makes no catalog request; uploads still work. */
+  imageGenerationModel: Schema.NullOr(ImageGenerationModel).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  /** Server-maintained: changes when an Auto icon is accepted or removed; empty is the default icon. */
+  autoIconRevision: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   explicitHandoffEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 
   chatGroupSync: ChatGroupSyncState.pipe(
@@ -2447,6 +2454,8 @@ export const ServerSettingsPatch = Schema.Struct({
   frameworkAutoEnabled: Schema.optionalKey(Schema.Boolean),
   autoPersona: Schema.optionalKey(AutoPersona),
   autoDisplayName: Schema.optionalKey(AutoDisplayName),
+  imageGenerationModel: Schema.optionalKey(Schema.NullOr(ImageGenerationModel)),
+  autoIconRevision: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
   explicitHandoffEnabled: Schema.optionalKey(Schema.Boolean),
 
   frameworkAgentDefaults: Schema.optionalKey(
