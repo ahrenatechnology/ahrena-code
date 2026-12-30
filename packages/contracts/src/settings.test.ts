@@ -77,6 +77,23 @@ describe("Auto display name setting", () => {
       "Ahrena Auto",
     );
   });
+  it("#1193/AC-1 #1193/AC-2 has no image model and no Auto icon by default", () => {
+    expect(DEFAULT_SERVER_SETTINGS.imageGenerationModel).toBeNull();
+    expect(DEFAULT_SERVER_SETTINGS.autoIconRevision).toBe("");
+  });
+
+  it("#1193/AC-2 takes a source and model, and null to clear it", () => {
+    const model = { source: "openrouter", model: "google/gemini-2.5-flash-image" } as const;
+    expect(decodeServerSettings({ imageGenerationModel: model }).imageGenerationModel).toEqual(
+      model,
+    );
+    expect(decodeServerSettingsPatch({ imageGenerationModel: null }).imageGenerationModel).toBe(
+      null,
+    );
+    expect(() =>
+      decodeServerSettingsPatch({ imageGenerationModel: { source: "elevenlabs", model: "x" } }),
+    ).toThrow();
+  });
 });
 
 describe("Auto persona setting", () => {

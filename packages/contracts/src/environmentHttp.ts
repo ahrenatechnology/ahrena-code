@@ -11,6 +11,13 @@ import {
   SpeechSynthesisTimings,
   SpeechSynthesisTimingsRequest,
 } from "./readAloud.ts";
+import {
+  AutoIconAcceptRequest,
+  AutoIconError,
+  AutoIconGenerateRequest,
+  AutoIconPreview,
+  ImageModelCatalog,
+} from "./autoIcon.ts";
 import { BrowserLinkTarget } from "./settings.ts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
@@ -1297,6 +1304,65 @@ const WebhookParams = Schema.Struct({
   hookId: TrimmedNonEmptyString,
   token: TrimmedNonEmptyString,
 });
+/** Raises the API body limit to fit one Auto icon upload; a larger body is a typed too-large. */
+export class EnvironmentAutoIconBodyLimit extends HttpApiMiddleware.Service<EnvironmentAutoIconBodyLimit>()(
+  "EnvironmentAutoIconBodyLimit",
+  { error: AutoIconError },
+) {}
+
+/**
+ * Ahrena Auto's custom icon. Generate and upload return a preview and change nothing; accept
+ * applies one and bumps `ServerSettings.autoIconRevision`; `image` serves the applied icon.
+ */
+export class EnvironmentAutoIconHttpApi extends HttpApiGroup.make("autoIcon")
+  .add(
+    // Asked only when the person opens the picker; nothing requests it on its own.
+    HttpApiEndpoint.get("imageModels", "/api/auto-icon/models", {
+      headers: OptionalBearerHeaders,
+      success: ImageModelCatalog,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("generate", "/api/auto-icon/generate", {
+      headers: OptionalBearerHeaders,
+      payload: AutoIconGenerateRequest,
+      success: AutoIconPreview,
+      error: [...EnvironmentScopedOperationErrors, AutoIconError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("upload", "/api/auto-icon/upload", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
+      success: AutoIconPreview,
+      error: [...EnvironmentScopedOperationErrors, AutoIconError],
+    })
+      .middleware(EnvironmentAutoIconBodyLimit)
+      .middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("accept", "/api/auto-icon/accept", {
+      headers: OptionalBearerHeaders,
+      payload: AutoIconAcceptRequest,
+      success: HttpApiSchema.NoContent,
+      error: [...EnvironmentScopedOperationErrors, AutoIconError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("remove", "/api/auto-icon/remove", {
+      headers: OptionalBearerHeaders,
+      success: HttpApiSchema.NoContent,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("image", "/api/auto-icon/image", {
+      headers: OptionalBearerHeaders,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 const WebhookAccepted = Schema.Struct({ deliveryId: TrimmedNonEmptyString }).pipe(
   HttpApiSchema.status(202),
 );
@@ -1322,6 +1388,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentPreviewHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)
+  .add(EnvironmentAutoIconHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
   .add(EnvironmentPeerLinkHttpApi) {}

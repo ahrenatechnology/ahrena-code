@@ -4,6 +4,7 @@
   "supportUrl": "https://it.example/t3",
   "settings": {
     "autoDisplayName": { "value": "", "locked": true },
+    "autoIconRevision": { "value": "", "locked": true },
     "autoPersona": { "value": "neutral", "locked": true },
     "chatGroupSync": { "value": { "groups": {}, "chats": {} }, "locked": true },
     "explicitHandoffEnabled": { "value": true, "locked": true },
@@ -11,6 +12,7 @@
     "frameworkAgentDefaults": { "value": {}, "locked": true },
     "frameworkAutoEnabled": { "value": true, "locked": true },
     "githubToolSteeringEnabled": { "value": true, "locked": true },
+    "imageGenerationModel": { "value": null, "locked": true },
     "maxHeavyAgentRuns": { "value": 4, "locked": true },
     "projectProviderPolicies": { "value": {}, "locked": true },
     "projectProviderRecoveryEnabled": { "value": false, "locked": true },
