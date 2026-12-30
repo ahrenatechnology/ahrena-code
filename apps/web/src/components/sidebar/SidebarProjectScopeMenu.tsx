@@ -1,5 +1,6 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
+import type { TagCount } from "@t3tools/client-runtime/state/thread-tags";
 import type {
   EnvironmentId,
   EnvironmentMachineKind,
@@ -22,6 +23,7 @@ import { shortcutLabelForCommand } from "~/keybindings";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { textDirection } from "~/textDirection";
 import { SidebarEnvironmentFilter } from "./SidebarEnvironmentFilter";
+import { SidebarTagFilter } from "./SidebarTagFilter";
 import { ProjectRowActions } from "../ProjectComboboxRow";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -44,6 +46,7 @@ const ALL_PROJECTS_SCOPE_VALUE = "all";
 
 const EMPTY_PROJECT_GROUP_MAP: ReadonlyMap<string, SidebarProjectSnapshot> = new Map();
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+const EMPTY_TAG_COUNTS: readonly TagCount[] = [];
 
 function identityKey(value: string) {
   return value;
@@ -80,6 +83,11 @@ export interface SidebarProjectScopeMenuProps {
   readonly onToggleProjectScopeKey: (key: string) => void;
   readonly onOpenProjectSettings: (projectGroup: SidebarProjectSnapshot) => void;
   readonly onOpenAddProject: () => void;
+  /** The `#tag` the sidebar search lists, if any. */
+  readonly activeTag: string | null;
+  /** Counted only while the menu is open, so a closed menu costs nothing per render. */
+  readonly countTags: () => readonly TagCount[];
+  readonly onSelectTag: (tag: string | null) => void;
 }
 
 /**
@@ -101,6 +109,9 @@ export function SidebarProjectScopeMenu({
   onToggleProjectScopeKey,
   onOpenProjectSettings,
   onOpenAddProject,
+  activeTag,
+  countTags,
+  onSelectTag,
 }: SidebarProjectScopeMenuProps) {
   const gt = useGT();
   const selected = environments.filter(
@@ -132,6 +143,8 @@ export function SidebarProjectScopeMenu({
   });
   const [popupMounted, setPopupMounted] = useState(false);
   const hasPopupContent = menuState.open || popupMounted;
+  const tagCounts = hasPopupContent ? countTags() : EMPTY_TAG_COUNTS;
+  const showTagFilter = tagCounts.length > 0 || activeTag !== null;
   const baseFilter = ComboboxPrimitive.useFilter();
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
   const combobox = useVirtualizedCombobox();
@@ -319,7 +332,7 @@ export function SidebarProjectScopeMenu({
       </ComboboxTrigger>
       {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
       <ComboboxPopup
-        maxHeight={showEnvironmentFilter ? "available" : "default"}
+        maxHeight={showEnvironmentFilter || showTagFilter ? "available" : "default"}
         aria-label={gt`Projects`}
         align="start"
         collisionAvoidance={{ side: "flip", align: "shift" }}
@@ -477,6 +490,16 @@ export function SidebarProjectScopeMenu({
             );
           }}
         />
+        {showTagFilter ? (
+          <SidebarTagFilter
+            tags={tagCounts}
+            activeTag={activeTag}
+            onSelectTag={(tag) => {
+              dispatchMenu({ type: "open-changed", open: false });
+              onSelectTag(tag);
+            }}
+          />
+        ) : null}
         {showEnvironmentFilter ? (
           <SidebarEnvironmentFilter
             label={environmentLabel}
