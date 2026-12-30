@@ -190,6 +190,11 @@ const browserTestProject = {
         resetPointer: async ({ page }) => {
           await page.mouse.move(-1, -1);
         },
+        // DIAGNOSTIC, do not merge: prints from the runner, which a passing test's console
+        // output does not reach.
+        printTrace1195: (_context, line: string) => {
+          process.stdout.write(`${line}\n`);
+        },
         // A press held across a render: userEvent only offers whole clicks.
         pointerDown: async ({ page }) => {
           await page.mouse.down();

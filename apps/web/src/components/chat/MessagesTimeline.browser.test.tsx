@@ -1,5 +1,5 @@
 import { AudioPreview } from "../files/AudioPreview";
-import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { cdp, commands, page, userEvent } from "vite-plus/test/browser";
 import { RegistryContext } from "@effect/atom-react";
 import {
   CheckpointId,
@@ -31,7 +31,7 @@ import {
 import { createPortal } from "react-dom";
 import * as DateTime from "effect/DateTime";
 import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it, onTestFailed, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import "~/index.css";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -152,7 +152,8 @@ vi.mock(import("~/state/session"), async (original) => {
 });
 
 // DIAGNOSTIC, do not merge: records scroll, measurement and pin events for the two
-// end-following tests and prints them as one `TRACE1195 {json}` line when a test fails.
+// end-following tests and prints them as one `TRACE1195 [json]` line for every attempt, its
+// first event naming the attempt and whether it passed.
 const trace1195 = vi.hoisted(() => {
   const state = {
     active: false,
@@ -303,18 +304,23 @@ function startTrace1195(revealedText: string): {
       current = list;
     },
   };
-  // onTestFinished runs before onTestFailed, so the failure prints this test's own array.
   const events = trace1195.events;
-  onTestFailed(() => {
-    console.log(`TRACE1195 ${JSON.stringify(events)}`);
-  });
-  onTestFinished(() => {
+  onTestFinished(({ task }) => {
     trace1195.active = false;
+    const result = { kind: "result", name: task.name, state: task.result?.state };
+    return commands.printTrace1195(`TRACE1195 ${JSON.stringify([result, ...events])}`);
   });
   return {
     listRef,
     mark: (label) => trace1195.record("mark", { label, ...trace1195.snapshot() }),
   };
+}
+
+declare module "vite-plus/test/browser" {
+  interface BrowserCommands {
+    /** Defined in vite.config.ts. Prints a diagnostic trace line from the runner. */
+    printTrace1195: (line: string) => Promise<void>;
+  }
 }
 
 const TRACE1195_ATTEMPTS = Array.from({ length: 15 }, (_, index) => index + 1);
@@ -567,7 +573,9 @@ describe("MessagesTimeline work rows", () => {
       const clampedScrollTop = settledScrollTop - (initialInset - shrunkInset);
       viewport.addEventListener("scroll", () => {
         const top = viewport.scrollTop;
-        if (top !== settledScrollTop && top !== clampedScrollTop) shortfalls.push(distance());
+        const counted = top !== settledScrollTop && top !== clampedScrollTop;
+        trace1195.record("shortfall", { counted, ...trace1195.snapshot() });
+        if (counted) shortfalls.push(distance());
       });
 
       trace.mark(
