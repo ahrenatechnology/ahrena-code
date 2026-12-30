@@ -1080,6 +1080,13 @@ it("#786/AC-3, #786/AC-5 binds external consent and revocation to the preview an
               : [],
           };
         }
+        if (action.kind === "claudeMemoryCandidates") {
+          const { account, directory } = binding;
+          return {
+            status: "claudeMemoryCandidates",
+            candidates: [{ account, directory, bound: false }],
+          };
+        }
         if (action.kind !== "knowledge") return { status: "hits", hits: [] };
         calls.push(action);
         const { kind } = action.command;
@@ -1113,10 +1120,12 @@ it("#786/AC-3, #786/AC-5 binds external consent and revocation to the preview an
   await page.getByRole("checkbox", { name: "Claude" }).click();
   await page.getByRole("checkbox", { name: "Lessons" }).click();
   expect(calls).toHaveLength(0);
+  await expect.element(button("Preview scope")).toBeDisabled();
+  await page.getByRole("radio", { name: `${binding.account} · ${binding.directory}` }).click();
+  await button("Confirm directory").click();
   await button("Preview scope").click();
-  await page.getByRole("checkbox", { name: /authorize/i }).click();
   await expect.element(button("Start analysis")).toBeDisabled();
-  await page.getByRole("checkbox", { name: /activate/i }).click();
+  await page.getByRole("checkbox", { name: /authorize/i }).click();
   await button("Start analysis").click();
   await button("Cancel analysis").click();
   await expect.element(button("Resume")).toBeEnabled();
