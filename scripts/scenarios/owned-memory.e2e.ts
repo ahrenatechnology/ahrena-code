@@ -18,6 +18,8 @@ test(
     await screen.getByLabel("Language", { exact: true }).tap();
     await screen.getByText("Português (Brasil)", { exact: true }).tap();
     await screen.getByText("Integrações", { exact: true }).tap();
+    const openSettings = screen.getByRole("button", "Abrir configurações da memória");
+    await openSettings.tap();
 
     const memory = screen.getByRole("region", "Memória do Ahrena");
     const status = memory.getByRole("status", "Estado");
@@ -48,6 +50,7 @@ test(
     await expect(memory).toContainText("Os dados salvos foram mantidos.");
 
     await t3.open("/settings/services");
+    await openSettings.tap();
     await expect(status).toHaveText("Desligada");
     await memory.getByRole("button", "Reativar").tap();
     await expectRuntime();

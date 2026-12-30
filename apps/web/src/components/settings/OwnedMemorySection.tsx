@@ -32,7 +32,6 @@ import {
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Button } from "../ui/button";
 import { observeMemory, type MemoryControls } from "./ServicesSettingsPanel.logic";
-import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 
 const reasons = {
@@ -109,63 +108,67 @@ function MemoryAccess({
   const title = gt`Memory access`;
   if (!save) return <SettingsRow title={title} control={m(modeLabels[mode])} />;
   return (
-    <div className="space-y-3 px-4 py-3 text-sm">
+    <div className="text-sm">
       <SettingsRow title={title} control={m(modeLabels[mode])} />
-      <RadioGroup
-        aria-label={title}
-        value={choice}
-        onValueChange={(value) => {
-          if (value === "protected" || value === "shared" || value === "disabled") choose(value);
-        }}
-      >
-        {(["protected", "shared", "disabled"] as const).map((level) => (
-          <label key={level} className="flex cursor-pointer items-start gap-3">
-            <Radio
-              value={level}
-              aria-label={m(modeLabels[level])}
-              aria-describedby={`memory-${level}`}
-            />
-            <span>
-              {m(modeLabels[level])}
-              <span id={`memory-${level}`} className="block text-xs text-muted-foreground">
-                {descriptions[level]}
+      <div className="space-y-3 px-4 pb-3">
+        <RadioGroup
+          aria-label={title}
+          value={choice}
+          onValueChange={(value) => {
+            if (value === "protected" || value === "shared" || value === "disabled") choose(value);
+          }}
+        >
+          {(["protected", "shared", "disabled"] as const).map((level) => (
+            <label key={level} className="flex cursor-pointer items-start gap-3">
+              <Radio
+                value={level}
+                aria-label={m(modeLabels[level])}
+                aria-describedby={`memory-${level}`}
+              />
+              <span>
+                {m(modeLabels[level])}
+                <span id={`memory-${level}`} className="block text-xs text-muted-foreground">
+                  {descriptions[level]}
+                </span>
               </span>
-            </span>
-          </label>
-        ))}
-      </RadioGroup>
-      <p className="text-xs text-muted-foreground">{gt`Changes affect future access in this environment. Memory may be briefly unavailable during restart.`}</p>
-      <Button
-        size="sm"
-        ref={restoreFocus}
-        disabled={choice === mode}
-        onClick={() => {
-          if (save(choice) === "confirm") confirm(true);
-        }}
-      >{gt`Save`}</Button>
-      <AlertDialog
-        open={confirming}
-        onOpenChange={(open) => {
-          confirm(open);
-          if (!open) choose(mode);
-        }}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{gt`Share project memory?`}</AlertDialogTitle>
-            <AlertDialogDescription>{warning}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>{gt`Cancel`}</AlertDialogClose>
-            <Button
-              onClick={() => {
-                confirm(false);
-                save("shared", true);
-              }}
-            >{gt`Share memory`}</Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+            </label>
+          ))}
+        </RadioGroup>
+        <p className="text-xs text-muted-foreground">{gt`Changes affect future access in this environment. Memory may be briefly unavailable during restart.`}</p>
+        <Button
+          size="sm"
+          ref={restoreFocus}
+          disabled={choice === mode}
+          onClick={() => {
+            if (save(choice) === "confirm") confirm(true);
+          }}
+        >{gt`Save`}</Button>
+        <AlertDialog
+          open={confirming}
+          onOpenChange={(open) => {
+            confirm(open);
+            if (!open) choose(mode);
+          }}
+        >
+          <AlertDialogPopup>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{gt`Share project memory?`}</AlertDialogTitle>
+              <AlertDialogDescription>{warning}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogClose
+                render={<Button variant="outline" />}
+              >{gt`Cancel`}</AlertDialogClose>
+              <Button
+                onClick={() => {
+                  confirm(false);
+                  save("shared", true);
+                }}
+              >{gt`Share memory`}</Button>
+            </AlertDialogFooter>
+          </AlertDialogPopup>
+        </AlertDialog>
+      </div>
     </div>
   );
 }
@@ -337,9 +340,48 @@ export function OwnedMemorySection({ view }: { view: OwnedMemoryView }): React.J
   );
 }
 
+/** Memory controls live in the Memory modal; Integrations only leads there. */
 export function ServicesSettingsPanel(): React.JSX.Element {
-  const { environments, search } = useSettingsScope();
-  return <ServicesSettingsContent environments={environments} machine={search.machine} />;
+  return (
+    <SettingsPageContainer>
+      <MemoryModalEntry />
+    </SettingsPageContainer>
+  );
+}
+
+export function MemoryModalEntry(): React.JSX.Element {
+  const gt = useGT();
+  const navigate = useNavigate();
+  return (
+    <SettingsSection id="ahrena-memory" title={gt`Ahrena memory`}>
+      <SettingsRow
+        title={gt`Memory settings`}
+        description={gt`Access, restarts and storage are in Memory.`}
+        control={
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void navigate({ to: "/memory", search: { section: "settings" } })}
+          >{gt`Open memory settings`}</Button>
+        }
+      />
+    </SettingsSection>
+  );
+}
+
+/** The service state as Memory's navigation shows it. */
+export function useMemoryServiceLabel(): (state: OwnedMemoryStatus["state"]) => string {
+  const m = useMessages();
+  return (state) =>
+    m(
+      {
+        ready: statuses.ready,
+        unavailable: statuses.unavailable,
+        disabled: statuses.disabled,
+        starting: statuses.starting,
+        restarting: statuses.restarting,
+      }[state],
+    );
 }
 
 export function ServicesSettingsContent({

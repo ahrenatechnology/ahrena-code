@@ -27,7 +27,7 @@ type Props = {
 
 type Recent = Extract<OwnedMemoryResult, { status: "knowledgeSources" }>["sources"];
 
-function useLabels() {
+export function useKnowledgeLabels() {
   const gt = useGT();
   const sources: Record<Source, string> = {
     claude: "Claude",
@@ -75,7 +75,7 @@ function Setup({
   restore: (entry: Recent[number]) => void;
 }) {
   const gt = useGT();
-  const { sources, categories } = useLabels();
+  const { sources, categories } = useKnowledgeLabels();
   const [source, setSource] = useState<Source | null>(null);
   const [days, setDays] = useState<number | null>(null);
   const [provider, setProvider] = useState<"local" | null>(null);
@@ -221,7 +221,7 @@ function Consent({ preview, start }: { preview: Preview; start: (command: Comman
 function Suggestion({ item, decide }: { item: Item; decide: (command: Command) => void }) {
   const gt = useGT();
   const locale = useFormattingLocale();
-  const { categories } = useLabels();
+  const { categories } = useKnowledgeLabels();
   const [edit, setEdit] = useState<string | null>(null);
   const conflict = item.relation === "conflict";
   const superseded = item.relation === "superseded";
@@ -383,7 +383,7 @@ export function KnowledgeImport(props: Props): React.JSX.Element {
 function ImportSession({ project, run, denied, close }: Props): React.JSX.Element {
   const gt = useGT();
   const locale = useFormattingLocale();
-  const { sources, categories } = useLabels();
+  const { sources, categories } = useKnowledgeLabels();
   const [recent, setRecent] = useState<Recent>([]);
   const [state, setState] = useState<State | null>(null);
   const [error, fail] = useState("");

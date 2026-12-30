@@ -17,6 +17,7 @@ import { act, render } from "../../../test/render";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";
 import {
+  MemoryModalEntry,
   ServicesSettingsContent,
   OwnedMemoryState,
   OwnedMemorySection,
@@ -405,4 +406,11 @@ it("#797/AC-1 gates storage preferences and resets drafts across environments", 
   await screen.rerender(panel(other));
   await expect.element(embeddings).not.toBeInTheDocument();
   expect(write).not.toHaveBeenCalled();
+});
+
+it("#1045/AC-2 leaves Integrations a row that opens the Memory modal on its settings", async () => {
+  await using screen = await render(<MemoryModalEntry />, { router: "/settings/services" });
+  await expect.element(screen.getByText("Memory access")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Open memory settings" }).click();
+  await expect.poll(() => screen.router?.state.location.href).toBe("/memory?section=settings");
 });

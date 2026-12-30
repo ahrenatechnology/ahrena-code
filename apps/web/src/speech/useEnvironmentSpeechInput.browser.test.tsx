@@ -32,6 +32,7 @@ import {
   pendingCloudAudioChoice,
 } from "./voiceConsent";
 import { writeBrowserClientSettings } from "../clientPersistenceStorage";
+import { SidebarProvider } from "../components/ui/sidebar";
 
 const mocks = vi.hoisted(() => ({
   voice: undefined as unknown as ReturnType<typeof useEnvironmentSpeechInput>,
@@ -85,14 +86,29 @@ vi.mock("../state/session", () => ({
     return Option.some(prepared);
   },
 }));
-vi.mock("../state/clientHostEnvironment", () => ({ useIsClientHostEnvironment: () => false }));
+vi.mock("../state/clientHostEnvironment", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const notHost = Atom.make(false);
+  return { useIsClientHostEnvironment: () => false, clientHostEnvironmentAtom: () => notHost };
+});
 vi.mock("../state/environments", () => ({
   usePrimaryEnvironmentId: () => mocks.primaryEnvironmentId,
+  useEnvironments: () => ({ environments: [] }),
 }));
+vi.mock("../state/server", async () => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const status = Atom.make(AsyncResult.initial());
+  const config = Atom.make(null);
+  return {
+    serverEnvironment: { ownedMemoryStatus: () => status, configValueAtom: () => config },
+    themeServerEnvironmentThemesAtom: Atom.make([]),
+  };
+});
 vi.mock("../state/presentation", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
     environmentPresentations: {
+      presentationsAtom: Atom.make(new Map()),
       presentationAtom: (environmentId: string) =>
         Atom.make(
           mocks.connected.has(environmentId)
@@ -833,7 +849,7 @@ async function otherMemory(action: OwnedMemoryRequest["action"]): Promise<OwnedM
 }
 
 const memorySearch = vi.hoisted(() => vi.fn());
-vi.mock("../state/entities", () => ({ useThreadShell: () => null }));
+vi.mock("../state/entities", () => ({ useThreadShell: () => null, useProjects: () => [] }));
 vi.mock("../state/memory", () => ({
   useMemoryProjects: () => [
     { environmentId: THREAD_ENV, id: "orbit", title: "Orbit", label: "Synthetic" },
@@ -892,11 +908,15 @@ it("#780/AC-2 #1031/AC-2 #1031/AC-3 #1031/AC-4 dictates like the composer and se
         async () => ({ locale: "en", transcribe }),
       ),
     async () => {
-      await using screen = await render(<MemoryWorkspace />);
-      const dialog = page.getByRole("dialog");
+      await using _screen = await render(
+        <SidebarProvider>
+          <MemoryWorkspace />
+        </SidebarProvider>,
+      );
+      const dialog = page.getByRole("dialog", { name: "Dictate search" });
       const begin = async () => {
         signal = Promise.withResolvers<void>();
-        await screen.getByRole("button", { name: "Dictate search" }).click();
+        await page.getByRole("button", { name: "Dictate search" }).click();
         await context.resume();
         await dialog.getByRole("button", { name: "Start voice input" }).click();
         await expect
@@ -934,14 +954,14 @@ it("#780/AC-2 #1031/AC-2 #1031/AC-3 #1031/AC-4 dictates like the composer and se
       );
       expect.soft(dialog.element().textContent).not.toContain("Use transcript");
       await dialog.getByRole("button", { name: "Search", exact: true }).click();
-      await expect.element(screen.getByRole("searchbox")).toHaveValue("confirmed orbit");
-      await expect.element(screen.getByText("No pages found")).toBeVisible();
+      await expect.element(page.getByRole("searchbox")).toHaveValue("confirmed orbit");
+      await expect.element(page.getByText("No pages found")).toBeVisible();
       expect(memorySearch).toHaveBeenCalledWith(
         { kind: "search", query: "confirmed orbit" },
         expect.any(AbortSignal),
       );
       // Dictated content keeps its own action and lands in the page editor.
-      await screen.getByRole("button", { name: "New page" }).click();
+      await page.getByRole("button", { name: "New page" }).click();
       await page.getByRole("button", { name: "Dictate content" }).click();
       const content = page.getByRole("dialog", { name: "Dictate content" });
       await content.getByRole("button", { name: "Start voice input" }).click();
@@ -1005,32 +1025,36 @@ it("#786/AC-1, #786/AC-2, #786/AC-4 confirms scope before reading and reviews af
         };
       },
     );
-  await using screen = await render(<MemoryWorkspace />);
-  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  await using _screen = await render(
+    <SidebarProvider>
+      <MemoryWorkspace />
+    </SidebarProvider>,
+  );
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
   await expect.element(button("Import Markdown")).toBeEnabled();
-  await expect.element(button("Import knowledge")).toBeVisible();
-  await button("Import knowledge").click();
+  await expect.element(button("Import knowledge").first()).toBeVisible();
+  await button("Import knowledge").first().click();
   for (const [name, option] of [
     ["Date range", "Last 7 days"],
     ["Provider", "Local"],
   ] as const) {
-    await screen.getByRole("combobox", { name }).click();
+    await page.getByRole("combobox", { name }).click();
     await page.getByRole("option", { name: option }).click();
   }
-  await screen.getByRole("checkbox", { name: "Git", exact: true }).click();
-  await screen.getByRole("checkbox", { name: "Decisions" }).click();
+  await page.getByRole("checkbox", { name: "Git", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Decisions" }).click();
   await button("Preview scope").click();
   await expect.element(button("Start analysis")).toBeDisabled();
   expect(commands).toEqual([{ kind: "preview" }]);
-  await screen.getByRole("checkbox", { name: /authorize/i }).click();
+  await page.getByRole("checkbox", { name: /authorize/i }).click();
   await button("Start analysis").click();
   await button("Resume").click();
   expect(commands).toContainEqual({ kind: "start", confirmed: true, digest });
-  await screen.getByRole("button", { name: /open review/i }).click();
-  await expect.element(screen.getByText(summary)).toBeVisible();
+  await page.getByRole("button", { name: /open review/i }).click();
+  await expect.element(page.getByText(summary)).toBeVisible();
   expect(commands.some((command) => command.kind === "review")).toBe(false);
   await button("Accept as new version").click();
-  await expect.element(screen.getByText(summary)).not.toBeInTheDocument();
+  await expect.element(page.getByText(summary)).not.toBeInTheDocument();
   expect(commands).toContainEqual({ kind: "review", id: 7, decision: "accept" });
 });
 
@@ -1071,36 +1095,40 @@ it("#786/AC-3, #786/AC-5 binds external consent and revocation to the preview an
         };
       },
     );
-  await using screen = await render(<MemoryWorkspace />);
-  const button = (name: string) => screen.getByRole("button", { name, exact: true });
-  await expect.element(button("Import knowledge")).toBeEnabled();
-  await button("Import knowledge").click();
+  await using _screen = await render(
+    <SidebarProvider>
+      <MemoryWorkspace />
+    </SidebarProvider>,
+  );
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await expect.element(button("Import knowledge").first()).toBeEnabled();
+  await button("Import knowledge").first().click();
   for (const [name, option] of [
     ["Date range", "Last 30 days"],
     ["Provider", "Local"],
   ] as const) {
-    await screen.getByRole("combobox", { name }).click();
+    await page.getByRole("combobox", { name }).click();
     await page.getByRole("option", { name: option }).click();
   }
-  await screen.getByRole("checkbox", { name: "Claude" }).click();
-  await screen.getByRole("checkbox", { name: "Lessons" }).click();
+  await page.getByRole("checkbox", { name: "Claude" }).click();
+  await page.getByRole("checkbox", { name: "Lessons" }).click();
   expect(calls).toHaveLength(0);
   await button("Preview scope").click();
-  await screen.getByRole("checkbox", { name: /authorize/i }).click();
+  await page.getByRole("checkbox", { name: /authorize/i }).click();
   await expect.element(button("Start analysis")).toBeDisabled();
-  await screen.getByRole("checkbox", { name: /activate/i }).click();
+  await page.getByRole("checkbox", { name: /activate/i }).click();
   await button("Start analysis").click();
   await button("Cancel analysis").click();
   await expect.element(button("Resume")).toBeEnabled();
   await button("Revoke access").click();
   await expect.element(button("Confirm revocation")).toBeVisible();
-  await screen.getByRole("combobox", { name: "Project" }).click();
-  await page.getByRole("option", { name: "Orbit · Other" }).click();
-  await button("Import knowledge").click();
+  await page.getByRole("combobox", { name: "Environment" }).click();
+  await page.getByRole("option", { name: "Other" }).click();
+  await button("Import knowledge").first().click();
   await expect.element(button("Claude")).not.toBeInTheDocument();
-  await screen.getByRole("combobox", { name: "Project" }).click();
-  await page.getByRole("option", { name: "Orbit · Synthetic" }).click();
-  await button("Import knowledge").click();
+  await page.getByRole("combobox", { name: "Environment" }).click();
+  await page.getByRole("option", { name: "Synthetic" }).click();
+  await button("Import knowledge").first().click();
   await button("Claude").click();
   await expect.element(button("Confirm revocation")).not.toBeInTheDocument();
   expect(calls.at(-1)?.command).toEqual({ kind: "cancel" });
