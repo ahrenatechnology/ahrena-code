@@ -69,9 +69,9 @@ table{border-collapse:collapse;font-size:13px}td,th{border:1px solid var(--borde
 <body>
 <main>
 <h1>Image model and a custom icon for Ahrena Auto</h1>
-<p class="note">Wireframe for #1192 (story #1154). It fixes structure, states and flow, not visual design. A blue bar marks what is new. "Kleber" stands for the configured Auto name. Every model and source name tagged <span class="ex">ex</span> is an example from one installation, not a fixed list. Status: <b>proposed, awaiting the design owner</b>.</p>
+<p class="note">Wireframe for #1192 (story #1154). It fixes structure, states and flow, not visual design. A blue bar marks what is new. "Kleber" stands for the configured Auto name. Every model and source name tagged <span class="ex">ex</span> is an example from one installation, not a fixed list. Status: <b>approved</b> by Fernando (design owner) on 2026-12-30, at commit <code>67b6b3a5e3ac7ee15b61d1473a570083864bd346</code>.</p>
 <p class="note">Scenario: <i>Given Ahrena Auto in Settings &gt; Labs, when the person uploads an image, or generates one with a selected image model, and chooses "Use this icon", then that icon replaces the default wherever Auto's portrait is shown; "Discard", a wrong or too large file, or a model failure leaves the current icon unchanged.</i></p>
-<nav><a href="#flow">Flow</a><a href="#model">1. Image model</a><a href="#icon">2. Auto icon</a><a href="#places">3. Where the icon shows</a><a href="#open">Open questions</a> <button class="btn" onclick="var r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'':'dark'">Light / dark</button></nav>
+<nav><a href="#flow">Flow</a><a href="#model">1. Image model</a><a href="#icon">2. Auto icon</a><a href="#places">3. Where the icon shows</a><button class="btn" onclick="var r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'':'dark'">Light / dark</button></nav>
 
 <h2 id="flow">Flow</h2>
 <div class="flow">Settings > Labs: the "Auto icon" row is always there, showing the default or the custom icon
@@ -102,11 +102,6 @@ table{border-collapse:collapse;font-size:13px}td,th{border:1px solid var(--borde
 <p class="note">Read from the code today: only the sidebar coordinator draws an icon for Auto (a generic bot). The agent shelf draws Auto as text. Lineage and the Subagents panel draw subagents (specialist portraits or the provider's icon); their bot icon is a generic fallback, not Auto's portrait. A specialist coordinating under Auto ("Auto · Athena") keeps the specialist portrait, and the plain "Ahrena" row keeps the bot.</p>
 <div id="s-places"></div>
 
-<h2 id="open">Open question for the design owner</h2>
-<table>
-<tr><th>Question</th><th>Drawn as (recommended)</th><th>Alternative</th></tr>
-<tr><td>Agent shelf, Lineage and Subagents panel show no Auto portrait today. Add it?</td><td>Shelf: yes, on the Auto card, detail panel and composer button, only when a custom icon exists. Lineage and Subagents panel: unchanged.</td><td>Also put the icon on a Lineage row that points to an Auto chat (3.3, option B).</td></tr>
-</table>
 </main>
 <script>
 var BOT='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>';
@@ -154,7 +149,7 @@ state('s-icon','2.8','Failure: request refused','',icon(typed+up+gen,st(x('OpenA
 state('s-icon','2.9','Failure: quota or billing','Drawn with a custom icon already applied.',icon(typed+up+gen+rm,st('Your '+x('OpenAI')+' account is over its quota or has no credit. You can upload an image instead. Your icon is unchanged.','bad'),1));
 state('s-icon','2.10','Removed','"Remove custom icon" restores the default at once, with no confirmation. The row returns to 2.1, or to 1.1 with no model.',icon(desc+up+gen));
 state('s-icon','2.11','Model set back to "None" while a custom icon exists','The icon stays. No description, no "Generate".',noModel(up+rm,'',1));
-state('s-icon','2.12','Upload preview','After picking a valid file. Drawn with no model; identical with one. A non-square image is cropped to its centre (proposed).',noModel(pv,st('Preview of my-icon.png. Nothing changes until you use it.'),0));
+state('s-icon','2.12','Upload preview','After picking a valid file. Drawn with no model; identical with one. A non-square image is cropped to its centre.',noModel(pv,st('Preview of my-icon.png. Nothing changes until you use it.'),0));
 state('s-icon','2.13','Upload: wrong file type','The message shows under the row; the icon and the other controls stay as they were.',icon(desc+up+gen,st('notes.pdf isn\'t a PNG, JPEG or WebP image. Your icon is unchanged.','bad')));
 state('s-icon','2.14','Upload: file too large','Drawn with no model and a custom icon already applied.',noModel(up+rm,st('photo.jpg is larger than 2 MB. Choose a PNG, JPEG or WebP up to 2 MB. Your icon is unchanged.','bad'),1));
 function places(n,h,note,a,b,la,lb){state('s-places',n,h,note,'<div class="pair"><div class="box"><div class="cap">'+(la||'Default (today)')+'</div>'+a+'</div><div class="box"><div class="cap">'+(lb||'Custom icon')+'</div>'+b+'</div></div>')}
@@ -162,8 +157,8 @@ function co(c){return '<div class="thread"><div><div>Fix the login redirect</div
 places('3.1','Sidebar coordinator','16 px, round, replaces the bot.',co(0),co(1));
 function shelf(c){return '<div class="card">'+(c?ico(1,'s48'):'')+'<div><b>Kleber</b><div class="small">Choose and delegate to the right agent for each step.</div></div></div><p class="note">Composer button</p>'+btn((c?ico(1,'s24'):'&#9638;')+'Agents · Kleber')}
 places('3.2','Agent shelf: Auto card, selected-agent panel and composer button','The default stays text only, as today. The detail panel shows the same 48 px portrait beside the name, as specialists do.',shelf(0),shelf(1));
-function lin(c){return '<div class="small">Lineage</div><div class="thread">'+(c?ico(1,'s24'):'&#8624;')+'<span>Kleber chat (parent)</span></div><div class="thread">&#9678;<span>Run the tests</span></div>'}
-places('3.3','Lineage','Recommended is A: no change with or without a custom icon, since these rows show which provider ran.',lin(0),lin(1),'A: recommended, today and custom identical','B: alternative, parent Auto row carries the icon');
+function lin(){return '<div class="small">Lineage</div><div class="thread">'+'&#8624;'+'<span>Kleber chat (parent)</span></div><div class="thread">&#9678;<span>Run the tests</span></div>'}
+places('3.3','Lineage','No change with or without a custom icon: the parent row keeps its back arrow, since these rows show which provider ran.',lin(),lin(),'Default (today)','Custom icon: identical');
 var sub='<div class="small">Subagents</div><div class="thread">&#9678;<span>Run the tests</span></div><div class="thread">&#9678;<span>Read the logs</span></div>';
 places('3.4','Subagents panel','Lists delegated subagents only, never Auto itself, so nothing changes.',sub,sub,'Default (today)','Custom icon: identical');
 </script>
