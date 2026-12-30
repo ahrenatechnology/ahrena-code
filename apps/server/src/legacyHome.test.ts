@@ -266,14 +266,26 @@ it("#938/AC-5 points a unit's home, program and log at ~/.ahrena-code", () => {
   );
 });
 
-const gitEnv = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
-);
+// A commit's hash covers its timestamp: fixtures built a second apart must still get one HEAD.
+const FIXTURE_COMMIT_DATE = "2026-01-01T00:00:00Z";
+const gitEnv = {
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
+  GIT_AUTHOR_DATE: FIXTURE_COMMIT_DATE,
+  GIT_COMMITTER_DATE: FIXTURE_COMMIT_DATE,
+};
 
 const git = (cwd: string, ...args: ReadonlyArray<string>) =>
   NodeChildProcess.execFileSync(
     "git",
-    ["-c", "user.name=test", "-c", "user.email=test@example.com", ...args],
+    [
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
     { cwd, env: gitEnv, encoding: "utf8" },
   );
 
