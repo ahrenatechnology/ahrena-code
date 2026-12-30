@@ -1,3 +1,4 @@
+import { providerGuardTier } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { Spinner } from "~/components/ui/spinner";
 
@@ -81,7 +82,6 @@ import {
 } from "./customModelSaves.logic";
 import { getProviderRestartNotice } from "../ProviderUpdateLaunchNotification.logic";
 import {
-  getProviderGuardTier,
   getProviderReinstallCommand,
   getProviderVersionAdvisoryPresentation,
   PROVIDER_STATUS_STYLES,
@@ -885,7 +885,7 @@ export function ProviderInstanceCard({
   const summary = enabled
     ? getProviderSummary(effectiveProvider, m)
     : { headline: gt({ context: "provider status" })`Disabled`, detail: null };
-  const guardTier = enabled ? getProviderGuardTier(liveProvider, m) : null;
+  const guardTier = enabled ? providerGuardTier(liveProvider, m) : null;
   const authEmail = liveProvider?.auth.email?.trim();
   const isAuthenticated = enabled && liveProvider?.auth.status === "authenticated";
   const authLabel =

@@ -1,5 +1,7 @@
 import {
   managedRuntimeModeDenial,
+  providerGuardDenial,
+  type ProviderGuardSnapshot,
   providerRuntimeModeLimitMessage,
 } from "@t3tools/client-runtime/contract-labels";
 import type {
@@ -81,6 +83,19 @@ export function withProviderRuntimeModeLimits(
   return choices.map((choice) => {
     if (choice.disabledReason !== undefined) return choice;
     const reason = providerRuntimeModeLimitMessage(limits, choice.mode, resolve);
+    return reason === undefined ? choice : { ...choice, disabledReason: reason };
+  });
+}
+
+/** Locks Full access when the provider reports its protected-target guard is not in force. */
+export function withProviderGuardLimit(
+  choices: ReadonlyArray<RuntimeModeChoice>,
+  provider: ProviderGuardSnapshot | undefined,
+  resolve: MessageResolver = mSource,
+): ReadonlyArray<RuntimeModeChoice> {
+  return choices.map((choice) => {
+    if (choice.disabledReason !== undefined) return choice;
+    const reason = providerGuardDenial(provider, choice.mode, resolve);
     return reason === undefined ? choice : { ...choice, disabledReason: reason };
   });
 }

@@ -1,12 +1,13 @@
 import {
   managedRuntimeModeDenial,
+  providerGuardDenial,
+  type ProviderGuardSnapshot,
   providerRuntimeModeLimitMessage,
 } from "@t3tools/client-runtime/contract-labels";
 import type {
   ManagedPolicySummary,
   ProviderRuntimeModeLimit,
   RuntimeMode,
-  ServerProvider,
 } from "@t3tools/contracts";
 import { mSource, msg, type Msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
@@ -131,23 +132,6 @@ export function runtimeModeDenial(
   return resolve(
     msg`${{ organization: managedPolicy!.organization }} limits threads to ${{ mode: resolve(runtimeModeConfig[ceiling].label) }}.`,
   );
-}
-
-export type ProviderGuardSnapshot = Pick<
-  ServerProvider,
-  "protectedTargetGuard" | "fullAccessAllowed"
->;
-
-/** Full access needs the protected-target guard; the provider snapshot says when it is not in force. */
-export function providerGuardDenial(
-  provider: ProviderGuardSnapshot | undefined,
-  mode: RuntimeMode,
-  resolve: MessageResolver = mSource,
-) {
-  if (mode !== "full-access" || provider?.fullAccessAllowed !== false) return undefined;
-  return provider.protectedTargetGuard === "unsupported"
-    ? resolve(msg`Full access locked: this provider does not protect protected targets yet.`)
-    : resolve(msg`Full access locked: the protection did not load on this machine.`);
 }
 
 /**

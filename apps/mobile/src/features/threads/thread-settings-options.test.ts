@@ -21,6 +21,7 @@ import {
   compatibleRuntimeModeForChoices,
   runtimeModeChoicesForSupportedModes,
   withManagedRuntimeModeLimits,
+  withProviderGuardLimit,
 } from "./thread-settings-options";
 
 const policy = (organization: string, maxRuntimeMode?: RuntimeMode): ManagedPolicySummary => ({
@@ -70,6 +71,42 @@ const effortDescriptor: Extract<ProviderOptionDescriptor, { type: "select" }> = 
   currentValue: "high",
   promptInjectedValues: ["ultrathink"],
 };
+
+describe("protected-target guard", () => {
+  const reasonFor = (provider: Parameters<typeof withProviderGuardLimit>[1]) =>
+    withProviderGuardLimit(RUNTIME_MODE_CHOICES, provider).map((choice) => ({
+      mode: choice.mode,
+      disabledReason: choice.disabledReason,
+    }));
+
+  it("#1064/AC-1 locks Full access with the web's reason when the guard is off", () => {
+    expect(reasonFor({ protectedTargetGuard: "missing", fullAccessAllowed: false })).toEqual([
+      { mode: "approval-required", disabledReason: undefined },
+      { mode: "auto-accept-edits", disabledReason: undefined },
+      { mode: "auto", disabledReason: undefined },
+      {
+        mode: "full-access",
+        disabledReason: "Full access locked: the protection did not load on this machine.",
+      },
+    ]);
+    expect(
+      reasonFor({ protectedTargetGuard: "unsupported", fullAccessAllowed: false }).at(-1),
+    ).toEqual({
+      mode: "full-access",
+      disabledReason: "Full access locked: this provider does not protect protected targets yet.",
+    });
+  });
+
+  it("#1064/AC-1 leaves Full access unlocked when the guard is enforced or not yet reported", () => {
+    for (const provider of [
+      { protectedTargetGuard: "enforced" as const, fullAccessAllowed: true },
+      {},
+      undefined,
+    ]) {
+      expect(reasonFor(provider).every((choice) => choice.disabledReason === undefined)).toBe(true);
+    }
+  });
+});
 
 describe("runtime choices when switching models", () => {
   it("keeps supported modes and falls back to supervised when auto is unavailable", () => {

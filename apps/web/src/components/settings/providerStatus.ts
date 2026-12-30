@@ -7,7 +7,6 @@ import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 import { welcomeAgentState } from "../../onboarding/welcomePage.logic";
-import { providerGuardDenial, type ProviderGuardSnapshot } from "../chat/runtimeModeConfig";
 
 export const PROVIDER_STATUS_STYLES = {
   disabled: {
@@ -56,28 +55,6 @@ export function getProviderStatusKey(provider: ServerProvider | undefined): Prov
   if (provider && !provider.enabled) return "disabled";
   if (provider && isAntigravitySignInUnchecked(provider)) return "neutral";
   return provider?.status ?? "warning";
-}
-
-/** The full-access tier the provider row shows; null until the server reports the guard. */
-export function getProviderGuardTier(
-  provider: ProviderGuardSnapshot | undefined,
-  resolve: MessageResolver = mSource,
-) {
-  if (provider?.fullAccessAllowed === true) {
-    return {
-      tone: "available" as const,
-      text: resolve(msg`Full access available · protected targets guarded`),
-    };
-  }
-  const denial = providerGuardDenial(provider, "full-access", resolve);
-  if (denial === undefined) return null;
-  return {
-    tone:
-      provider?.protectedTargetGuard === "unsupported"
-        ? ("unsupported" as const)
-        : ("missing" as const),
-    text: denial,
-  };
 }
 
 export function getProviderSummary(
