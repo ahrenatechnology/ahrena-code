@@ -31,7 +31,7 @@ import {
 import { createPortal } from "react-dom";
 import * as DateTime from "effect/DateTime";
 import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFailed, onTestFinished, vi } from "vite-plus/test";
 
 import "~/index.css";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -150,6 +150,152 @@ vi.mock(import("~/state/session"), async (original) => {
       actual.readEnvironmentScope(...args)) as typeof actual.readEnvironmentScope,
   };
 });
+
+// DIAGNOSTIC, do not merge: records scroll, measurement and pin events for the two
+// end-following tests and prints them as one `TRACE1195 {json}` line when a test fails.
+const trace1195 = vi.hoisted(() => {
+  const state = {
+    active: false,
+    t0: 0,
+    events: [] as Array<Record<string, unknown>>,
+    record(kind: string, data: Record<string, unknown> = {}) {
+      if (!state.active) return;
+      // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- trace timestamps only, nothing asserts on them
+      state.events.push({ t: Math.round((performance.now() - state.t0) * 10) / 10, kind, ...data });
+    },
+  };
+  return state;
+});
+vi.mock(import("@legendapp/list/react"), async (original) => {
+  const actual = await original();
+  const { createElement, useMemo } = await import("react");
+  type Props = Parameters<typeof actual.LegendList>[0];
+  function TracedLegendList(props: Props) {
+    const { onLoad, onItemSizeChanged } = props;
+    // Stable identities, so the traced list gets the same props the real one would.
+    // oxlint-disable-next-line t3code/no-manual-memo -- the vi.mock factory may sit outside the React Compiler
+    const tracedOnLoad = useMemo<Props["onLoad"]>(
+      () =>
+        onLoad &&
+        ((info: { elapsedTimeInMs?: number }) => {
+          trace1195.record("onLoad", { elapsedTimeInMs: info.elapsedTimeInMs });
+          (onLoad as (value: unknown) => void)(info);
+        }),
+      [onLoad],
+    );
+    // oxlint-disable-next-line t3code/no-manual-memo -- the vi.mock factory may sit outside the React Compiler
+    const tracedOnItemSizeChanged = useMemo<Props["onItemSizeChanged"]>(
+      () =>
+        onItemSizeChanged &&
+        ((info) => {
+          trace1195.record("itemSize", {
+            key: info.itemKey,
+            index: info.index,
+            size: info.size,
+            previous: info.previous,
+          });
+          onItemSizeChanged(info);
+        }),
+      [onItemSizeChanged],
+    );
+    return createElement(actual.LegendList, {
+      ...props,
+      onLoad: tracedOnLoad,
+      onItemSizeChanged: tracedOnItemSizeChanged,
+    } as Props);
+  }
+  return { ...actual, LegendList: TracedLegendList as unknown as typeof actual.LegendList };
+});
+
+type TracedViewport = { scrollTop: number; scrollHeight: number; clientHeight: number };
+
+function viewportMetrics(viewport: TracedViewport) {
+  return {
+    scrollTop: viewport.scrollTop,
+    scrollHeight: viewport.scrollHeight,
+    clientHeight: viewport.clientHeight,
+    distance: viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop,
+  };
+}
+
+// Starts the trace for one test and wraps the list as the component attaches it, so the first
+// bootstrap `scrollToEnd` and the first scroll events are recorded too.
+function startTrace1195(revealedText: string): {
+  listRef: React.RefObject<LegendListRef | null>;
+  mark: (label: string) => void;
+} {
+  trace1195.active = true;
+  // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- trace timestamps only, nothing asserts on them
+  trace1195.t0 = performance.now();
+  trace1195.events = [];
+  let current: LegendListRef | null = null;
+  let viewport: HTMLElement | null = null;
+  const legendState = (list: LegendListRef) => {
+    const state = list.getState();
+    return {
+      legendScroll: state.scroll,
+      isFollowingEnd: state.isFollowingEnd,
+      isAtEnd: state.isAtEnd,
+    };
+  };
+  const methods = ["scrollToEnd", "scrollToIndex", "scrollToOffset", "scrollToKey"] as const;
+  const instrument = (list: LegendListRef) => {
+    for (const name of methods) {
+      const method = list[name] as ((...args: unknown[]) => unknown) | undefined;
+      if (typeof method !== "function") continue;
+      Object.assign(list, {
+        [name]: (...args: unknown[]) => {
+          trace1195.record(`list.${name}`, {
+            args: JSON.stringify(args),
+            ...(viewport ? viewportMetrics(viewport) : {}),
+            ...legendState(list),
+            stack: new Error().stack?.split("\n").slice(2, 6).join(" | "),
+          });
+          return method.apply(list, args);
+        },
+      });
+    }
+    list
+      .getState()
+      .listen("totalSize", (totalSize) => trace1195.record("totalSize", { totalSize }));
+    const node = list.getScrollableNode() as HTMLElement | null;
+    if (!node) return;
+    viewport = node;
+    node.addEventListener("scroll", () => {
+      trace1195.record("scroll", {
+        ...viewportMetrics(node),
+        ...legendState(list),
+        revealed: node.textContent?.includes(revealedText) ?? false,
+      });
+    });
+  };
+  // createRef() objects are sealed, so the trace hands the timeline its own ref.
+  const listRef: React.RefObject<LegendListRef | null> = {
+    get current() {
+      return current;
+    },
+    set current(list) {
+      trace1195.record("listRef", { attached: list !== null });
+      if (list && list !== current) instrument(list);
+      current = list;
+    },
+  };
+  // onTestFinished runs before onTestFailed, so the failure prints this test's own array.
+  const events = trace1195.events;
+  onTestFailed(() => {
+    console.log(`TRACE1195 ${JSON.stringify(events)}`);
+  });
+  onTestFinished(() => {
+    trace1195.active = false;
+  });
+  return {
+    listRef,
+    mark: (label) =>
+      trace1195.record("mark", { label, ...(viewport ? viewportMetrics(viewport) : {}) }),
+  };
+}
+
+const TRACE1195_ATTEMPTS = Array.from({ length: 15 }, (_, index) => index + 1);
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-local");
 const CREATED_AT = "2026-03-17T19:12:28.000Z";
@@ -346,66 +492,76 @@ it("opens Edit on the first destination prompt and only offers a conversation re
 });
 
 describe("MessagesTimeline work rows", () => {
-  it("stays at the end when a shorter question reveals an unmeasured earlier reply", async () => {
-    setup();
-    const props = baseProps();
-    const runId = RunId.make("active");
-    const entries = [
-      message("Run the checks.", {}, "earlier-prompt"),
-      message("Previous result.\n\n".repeat(36), { role: "assistant" }, "earlier-reply"),
-      message("Start another run.", { runId }, "prompt"),
-      ...Array.from({ length: 12 }, (_, i) =>
-        message(`Checking ${i}.`, { role: "assistant", runId }, `check-${i}`),
-      ),
-      work("question", {
-        runId,
-        label: "Input requested",
-        itemType: "user_input_request",
-        tone: "tool",
-      }),
-      message("Still working.", { role: "assistant", runId }, "last"),
-    ];
-    const initialInset = 500;
-    const shrunkInset = 275;
-    const timeline = (inset: number) => (
-      <div style={{ height: 748, width: 900, display: "flex", flexDirection: "column" }}>
-        <MessagesTimeline
-          {...props}
-          timelineEntries={entries}
-          isWorking
-          runningRunId={runId}
-          awaitingUser="input"
-          contentInsetEndAdjustment={inset}
-        />
-      </div>
-    );
-    await using screen = await render(timeline(initialInset));
-    const viewport = props.listRef.current!.getScrollableNode()!;
-    const distance = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
-    await vi.waitFor(() => {
-      expect(screen.container.textContent).toContain("Still working.");
-      expect(viewport.scrollTop).toBeGreaterThan(0);
-      expect(distance()).toBeLessThanOrEqual(1);
-    });
-    const shortfalls: number[] = [];
-    // Scroll events dispatch a frame late, so one can read the content after the revealed reply
-    // grew it but before Legend pins the end. Skip the two positions that were the end when set:
-    // the initial pin, and the browser's clamp when the shrinking inset shortens the content.
-    const settledScrollTop = viewport.scrollTop;
-    const clampedScrollTop = settledScrollTop - (initialInset - shrunkInset);
-    viewport.addEventListener("scroll", () => {
-      const top = viewport.scrollTop;
-      if (top !== settledScrollTop && top !== clampedScrollTop) shortfalls.push(distance());
-    });
+  // DIAGNOSTIC, do not merge: repeats so one CI run gets many attempts.
+  it.each(TRACE1195_ATTEMPTS)(
+    "stays at the end when a shorter question reveals an unmeasured earlier reply (attempt %i)",
+    async () => {
+      setup();
+      const trace = startTrace1195("Previous result.");
+      const props = { ...baseProps(), listRef: trace.listRef };
+      const runId = RunId.make("active");
+      const entries = [
+        message("Run the checks.", {}, "earlier-prompt"),
+        message("Previous result.\n\n".repeat(36), { role: "assistant" }, "earlier-reply"),
+        message("Start another run.", { runId }, "prompt"),
+        ...Array.from({ length: 12 }, (_, i) =>
+          message(`Checking ${i}.`, { role: "assistant", runId }, `check-${i}`),
+        ),
+        work("question", {
+          runId,
+          label: "Input requested",
+          itemType: "user_input_request",
+          tone: "tool",
+        }),
+        message("Still working.", { role: "assistant", runId }, "last"),
+      ];
+      const initialInset = 500;
+      const shrunkInset = 275;
+      const timeline = (inset: number) => (
+        <div style={{ height: 748, width: 900, display: "flex", flexDirection: "column" }}>
+          <MessagesTimeline
+            {...props}
+            timelineEntries={entries}
+            isWorking
+            runningRunId={runId}
+            awaitingUser="input"
+            contentInsetEndAdjustment={inset}
+          />
+        </div>
+      );
+      await using screen = await render(timeline(initialInset));
+      const viewport = props.listRef.current!.getScrollableNode()!;
+      const distance = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+      await vi.waitFor(() => {
+        expect(screen.container.textContent).toContain("Still working.");
+        expect(viewport.scrollTop).toBeGreaterThan(0);
+        expect(distance()).toBeLessThanOrEqual(1);
+      });
+      const shortfalls: number[] = [];
+      // Scroll events dispatch a frame late, so one can read the content after the revealed reply
+      // grew it but before Legend pins the end. Skip the two positions that were the end when set:
+      // the initial pin, and the browser's clamp when the shrinking inset shortens the content.
+      const settledScrollTop = viewport.scrollTop;
+      const clampedScrollTop = settledScrollTop - (initialInset - shrunkInset);
+      viewport.addEventListener("scroll", () => {
+        const top = viewport.scrollTop;
+        if (top !== settledScrollTop && top !== clampedScrollTop) shortfalls.push(distance());
+      });
 
-    await screen.rerender(timeline(shrunkInset));
-    await vi.waitFor(() => {
-      expect(viewport.textContent).toContain("Previous result.");
-      expect(shortfalls.length).toBeGreaterThan(0);
-      expect(distance()).toBeLessThanOrEqual(1);
-    });
-    expect(Math.max(...shortfalls)).toBeLessThanOrEqual(1);
-  });
+      trace.mark(
+        `settled settledScrollTop=${settledScrollTop} clampedScrollTop=${clampedScrollTop}`,
+      );
+      await screen.rerender(timeline(shrunkInset));
+      trace.mark("rerendered shrunkInset");
+      await vi.waitFor(() => {
+        expect(viewport.textContent).toContain("Previous result.");
+        expect(shortfalls.length).toBeGreaterThan(0);
+        expect(distance()).toBeLessThanOrEqual(1);
+      });
+      trace.mark(`waited shortfalls=${JSON.stringify(shortfalls)}`);
+      expect(Math.max(...shortfalls)).toBeLessThanOrEqual(1);
+    },
+  );
 
   it.each([
     { targetEnvironment: ENVIRONMENT_ID, href: `/${ENVIRONMENT_ID}/older-thread`, refresh: true },
@@ -472,43 +628,50 @@ describe("MessagesTimeline work rows", () => {
     },
   );
 
-  it("keeps following a streaming turn after a heading is expanded at the bottom", async () => {
-    const props = { ...baseProps(), isWorking: true };
-    const runId = RunId.make("live-run");
-    const container = document.createElement("div");
-    container.style.cssText =
-      "height: min(600px, 100vh); width: 900px; display: flex; flex-direction: column;";
-    const entries = [
-      ...Array.from({ length: 12 }, (_, index) =>
-        message(`Earlier context ${index}`, {}, `context-${index}`),
-      ),
-      message("Progress details\n\n".repeat(50), { role: "assistant", runId }, "progress"),
-      // Two tools keep the long progress message folded so the heading is visible at the bottom.
-      work("work-step", { runId, label: "Ran check", tone: "tool" }),
-      work("work-test", { runId, label: "Ran tests", tone: "tool" }),
-      message("Done", { role: "assistant", runId }, "final"),
-    ];
-    await using screen = await render(<MessagesTimeline {...props} timelineEntries={entries} />, {
-      container,
-    });
-    const heading = screen.getByRole("button", { name: /^Worked for/ });
-    await expect.element(heading).toHaveStyle({ pointerEvents: "auto" });
-    const viewport = props.listRef.current!.getScrollableNode()!;
-    const distanceFromEnd = () =>
-      viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
-    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
-    await heading.click();
-    await screen.rerender(
-      <MessagesTimeline
-        {...props}
-        timelineEntries={[
-          ...entries,
-          message("Streamed reply\n\n".repeat(40), { role: "assistant", runId }, "streamed"),
-        ]}
-      />,
-    );
-    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
-  });
+  it.each(TRACE1195_ATTEMPTS)(
+    "keeps following a streaming turn after a heading is expanded at the bottom (attempt %i)",
+    async () => {
+      const trace = startTrace1195("Streamed reply");
+      const props = { ...baseProps(), isWorking: true, listRef: trace.listRef };
+      const runId = RunId.make("live-run");
+      const container = document.createElement("div");
+      container.style.cssText =
+        "height: min(600px, 100vh); width: 900px; display: flex; flex-direction: column;";
+      const entries = [
+        ...Array.from({ length: 12 }, (_, index) =>
+          message(`Earlier context ${index}`, {}, `context-${index}`),
+        ),
+        message("Progress details\n\n".repeat(50), { role: "assistant", runId }, "progress"),
+        // Two tools keep the long progress message folded so the heading is visible at the bottom.
+        work("work-step", { runId, label: "Ran check", tone: "tool" }),
+        work("work-test", { runId, label: "Ran tests", tone: "tool" }),
+        message("Done", { role: "assistant", runId }, "final"),
+      ];
+      await using screen = await render(<MessagesTimeline {...props} timelineEntries={entries} />, {
+        container,
+      });
+      const heading = screen.getByRole("button", { name: /^Worked for/ });
+      await expect.element(heading).toHaveStyle({ pointerEvents: "auto" });
+      const viewport = props.listRef.current!.getScrollableNode()!;
+      const distanceFromEnd = () =>
+        viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+      await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+      trace.mark("settled before heading click");
+      await heading.click();
+      trace.mark("heading clicked");
+      await screen.rerender(
+        <MessagesTimeline
+          {...props}
+          timelineEntries={[
+            ...entries,
+            message("Streamed reply\n\n".repeat(40), { role: "assistant", runId }, "streamed"),
+          ]}
+        />,
+      );
+      trace.mark("rerendered streamed reply");
+      await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    },
+  );
 
   it("#1157/AC-2 pins the live end immediately when the timeline narrows or shrinks during a turn", async () => {
     const props = { ...baseProps(), isWorking: true };
