@@ -8,6 +8,8 @@ import {
 } from "@t3tools/client-runtime/state/thread-status";
 
 export const PINNED_CHAT_GROUP_ID = "__ahrena_pinned__";
+export const RECENT_CHAT_GROUP_ID = "__ahrena_recent__";
+export type ChatListSort = "group" | "recent";
 export type ChatGroup = ClientSettings["sidebarChatGroups"][number];
 export type ChatStatus = "attention" | "working" | "snoozed" | "settled" | "idle" | "problem";
 export type ChatStatusFilter = "all" | ChatStatus;
@@ -93,6 +95,31 @@ export function groupChats(
         id === PINNED_CHAT_GROUP_ID ? 0 : id === "" ? 3 : pinnedGroups.has(id) ? 1 : 2;
       return priority(a.group.id) - priority(b.group.id);
     });
+}
+
+/** Every chat in one list, last updated first, with pinned chats on top. */
+export function recentChats(
+  threads: readonly EnvironmentThreadShell[],
+  filter: ChatStatusFilter,
+  now: string,
+  hidePinned = false,
+): ReturnType<typeof groupChats> {
+  const isPinned = (thread: EnvironmentThreadShell) => thread.pinnedAt != null;
+  const byUpdatedAt = threads.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  // With pinned chats in the tab strip they leave the full list, and a status filter lists them
+  // among the rest.
+  const members = hidePinned
+    ? byUpdatedAt.filter((thread) => filter !== "all" || !isPinned(thread))
+    : [...byUpdatedAt.filter(isPinned), ...byUpdatedAt.filter((thread) => !isPinned(thread))];
+  const shown = members.filter((thread) => filter === "all" || chatStatus(thread, now) === filter);
+  if (filter !== "all" && shown.length === 0) return [];
+  return [
+    {
+      group: { id: RECENT_CHAT_GROUP_ID, name: "", collapsed: false, threadKeys: [] },
+      members,
+      threads: shown,
+    },
+  ];
 }
 
 export function selectStatusTabThreads(

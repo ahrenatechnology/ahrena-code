@@ -7,6 +7,7 @@ import {
   chatStatus,
   groupChats,
   PINNED_CHAT_GROUP_ID,
+  recentChats,
   selectStatusTabThreads,
 } from "./sidebarChatGroups";
 
@@ -172,5 +173,32 @@ describe("a pinned parent whose child works", () => {
       matchesAgent: null,
     });
     expect(threads.filter((thread) => chatStatus(thread, now) === "working")).toEqual([parent]);
+  });
+});
+
+describe("recentChats", () => {
+  const now = "2026-12-10T12:00:00.000Z";
+  const threads = [
+    shell("old", { updatedAt: "2026-12-01T00:00:00.000Z" }),
+    shell("new", { updatedAt: "2026-12-09T00:00:00.000Z" }),
+    shell("pinned", { updatedAt: "2026-11-01T00:00:00.000Z", pinnedAt: now }),
+    shell("mid", { updatedAt: "2026-12-05T00:00:00.000Z" }),
+  ];
+  const listed = (...args: Parameters<typeof recentChats>) =>
+    recentChats(...args).map((entry) => ids(entry.threads));
+
+  it("#1054/AC-2 lists every chat once by last update, pinned first", () => {
+    expect(listed(threads, "all", now)).toEqual([["pinned", "new", "mid", "old"]]);
+  });
+
+  it("#1054/AC-2 leaves pinned chats to the tab strip, except under a status filter", () => {
+    expect(listed(threads, "all", now, true)).toEqual([["new", "mid", "old"]]);
+    expect(listed(threads, "idle", now, true)).toEqual([["new", "mid", "old", "pinned"]]);
+  });
+
+  it("#1054/AC-4 applies the status filter, with no entry when nothing matches", () => {
+    const settled = shell("settled", { settledOverride: "settled" });
+    expect(listed([...threads, settled], "settled", now)).toEqual([["settled"]]);
+    expect(listed(threads, "problem", now)).toEqual([]);
   });
 });
