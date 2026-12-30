@@ -409,7 +409,7 @@ export const knowledge = Effect.fn("KnowledgeImport.manage")(function* (
   } as const;
 });
 
-// Read the human decision at query time. Copying it into notes would bypass revocation.
+// Read the human decision at query time. A revoke stops reads, not what the person accepted.
 export const approved = Effect.fn("KnowledgeImport.approved")(function* (
   store: Dependencies["store"],
   environmentId: string,
@@ -422,7 +422,7 @@ export const approved = Effect.fn("KnowledgeImport.approved")(function* (
   if (!current) return [];
   const scope = { environmentId, projectId, source, origin: originOf(current) };
   const state = yield* store.progress(scope);
-  if (!state || state.status === "revoked") return [];
+  if (!state) return [];
   const terms = query
     .toLowerCase()
     .split(/\s+/u)

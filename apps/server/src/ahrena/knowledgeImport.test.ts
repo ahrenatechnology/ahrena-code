@@ -25,7 +25,7 @@ const selection = {
   categories: ["decision"],
 } as const;
 it.effect(
-  "#786/AC-1 #786/AC-2 #786/AC-4 #786/AC-5 #1176/AC-2 preview never reads, grant gates review and revocation",
+  "#786/AC-1 #786/AC-2 #786/AC-4 #786/AC-5 #1176/AC-2 #1173/AC-1 #1173/AC-2 #1173/AC-3 #1173/AC-4 revocation stops reads and keeps accepted memories",
   () =>
     Effect.gen(function* () {
       const store = yield* Store.make;
@@ -110,7 +110,15 @@ it.effect(
       const unchanged = yield* knowledge(other, selection, { kind: "status" });
       assert.deepEqual(unchanged, grantB);
       yield* knowledge(deps, selection, revoke);
-      assert.deepEqual(yield* recall(), []);
+      assert.deepEqual(
+        (yield* recall()).map((hit) => hit.text),
+        ["Prefer queues"],
+      );
+      const readsAtRevoke = reads;
+      assert.isTrue(yield* Effect.isFailure(knowledge(deps, selection, { kind: "resume" })));
+      yield* Effect.all(jobs.splice(0));
+      assert.equal(reads, readsAtRevoke);
+      assert.isTrue(yield* Effect.isFailure(knowledge(deps, selection, { kind: "status" })));
       const again = yield* knowledge(deps, selection, { kind: "preview" });
       if (again.status !== "knowledgePreview") return assert.fail();
       yield* knowledge(deps, selection, { ...start, digest: again.digest });
@@ -147,7 +155,10 @@ it.effect(
           knowledge(interrupted, selection, { kind: "review", id: 2, decision: "accept" }),
         ),
       );
-      assert.deepEqual(yield* recall(), []);
+      assert.deepEqual(
+        (yield* recall()).map((hit) => hit.text),
+        ["Prefer queues"],
+      );
     }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 const valid = Schema.is(OwnedMemoryRequest);
