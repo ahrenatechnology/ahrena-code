@@ -69,6 +69,7 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { PROTECTED_TARGET_GUARD_UNENFORCED } from "./protectedTargetGuard.ts";
 
 effectIt.effect.each<{ async: boolean; exitCode: number | null; clearFails?: boolean }>([
   { async: false, exitCode: 0 },
@@ -1546,4 +1547,39 @@ effectIt.effect("#813/AC-3 retries a turn start refused as in use once, after a 
     yield* Fiber.join(starting);
     expect(harness.startTurn).toHaveBeenCalledTimes(2);
   }),
+);
+
+effectIt.effect(
+  "#1158/AC-2 switches a full-access thread to approval-required when its provider's guard is not enforced",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Continue the task",
+        sideChat: { contextRun: "delivered" },
+      });
+      harness.startTurn.mockImplementation(
+        () =>
+          Effect.fail(
+            new ProviderAdapter.ProviderAdapterTurnStartError({
+              driver: ProviderDriverKind.make("codex"),
+              threadId: ThreadId.make("thread-native-account-command"),
+              providerThreadId: ProviderThreadId.make("new-provider-thread"),
+              runId: RunId.make("run-native-account-command"),
+              refusedBeforePrompt: true,
+              cause: PROTECTED_TARGET_GUARD_UNENFORCED,
+            }),
+          ) as never,
+      );
+      yield* harness.startWithRetry;
+      expect(harness.startTurn).toHaveBeenCalledTimes(1);
+      expect(harness.projection().thread.runtimeMode).toBe("approval-required");
+      expect(harness.events.map((event) => event.type)).toContain("thread.runtime-mode-updated");
+      expect(harness.projection().turnItems).toContainEqual(
+        expect.objectContaining({
+          type: "system_notice",
+          title: "Switched to Supervised",
+          message: expect.stringContaining("guard"),
+        }),
+      );
+    }),
 );
