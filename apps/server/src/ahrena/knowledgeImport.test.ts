@@ -3,9 +3,12 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Store from "../persistence/KnowledgeImportStore.ts";
-import { knowledge, approved } from "./knowledgeImport.ts";
+import { knowledge, approved, knowledgeSources, type Source } from "./knowledgeImport.ts";
+import { digest } from "./knowledgeEvidence.ts";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as Schema from "effect/Schema";
-import { OwnedMemoryRequest } from "@t3tools/contracts";
+import { OwnedMemoryRequest, OwnedMemoryResult } from "@t3tools/contracts";
 
 const record = {
   reference: "doc",
@@ -319,6 +322,167 @@ it.effect("#786/AC-2 reports both failures safely and resumes a stranded running
       (yield* approved(store, "env", "private-project", "git", recovered.resolve, "queues"))[0]
         ?.text,
       "Use queues",
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+const pages = (texts: readonly string[], limits?: { pageSize: number; readsPerRun: number }) => {
+  const reads: unknown[] = [];
+  const failures: { at: number; until: number }[] = [];
+  const source = {
+    identity: "paged",
+    account: null,
+    directory: null,
+    ...(limits ? { limits } : {}),
+    read: (cursor: number | string) =>
+      Effect.suspend(() => {
+        reads.push(cursor);
+        const index = typeof cursor === "string" ? Number(cursor.slice(5)) : 0;
+        const failure = failures.find((f) => f.at === index);
+        if (failure) {
+          failures.splice(failures.indexOf(failure), 1);
+          return Effect.fail({ limit: "rate_limit", until: failure.until } as const);
+        }
+        const text = texts[index];
+        return Effect.succeed({
+          documents: text ? [{ ...record, reference: "doc-" + index, text }] : [],
+          next: "page-" + (index + 1),
+          complete: index + 1 >= texts.length,
+        });
+      }),
+  };
+  // A status rereads pending batches to rebuild summaries; only the job's reads are kept.
+  const status = Effect.fn("test.status")(function* <A, E>(effect: Effect.Effect<A, E>) {
+    const before = reads.length;
+    const result = yield* effect;
+    reads.splice(before);
+    return result;
+  });
+  return { source, reads, failures, status };
+};
+const startImport = Effect.fn("test.startImport")(function* (
+  deps: Parameters<typeof knowledge>[0],
+) {
+  const preview = yield* knowledge(deps, selection, { kind: "preview" });
+  if (preview.status !== "knowledgePreview") return assert.fail();
+  return yield* knowledge(deps, selection, {
+    kind: "start",
+    confirmed: true,
+    digest: preview.digest,
+  });
+});
+const pagedDeps = (store: Effect.Success<typeof Store.make>, source: Source) => {
+  const jobs: Effect.Effect<void>[] = [];
+  const deps = {
+    store,
+    environmentId: "env",
+    projectId: "p",
+    actor: "actor",
+    allowed: Effect.succeed(true),
+    resolve: Effect.succeed(source),
+    launch: (job: Effect.Effect<void>) =>
+      Effect.sync(() => {
+        jobs.push(job);
+      }),
+  };
+  return { deps, jobs };
+};
+const validResult = Schema.is(OwnedMemoryResult);
+
+it.effect(
+  "#1141/AC-2 #1141/AC-4 a rate limit pauses until its reset and resumes from the saved cursor without duplicates",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* Store.make;
+      const paged = pages(["Decision: Use queues", "Decision: Use logs", "Decision: Use queues"]);
+      paged.failures.push({ at: 1, until: 5000 });
+      const { deps, jobs } = pagedDeps(store, paged.source);
+      yield* startImport(deps);
+      const job = yield* Effect.forkChild(Effect.all(jobs.splice(0)));
+      yield* TestClock.adjust(0);
+      const paused = yield* paged.status(knowledge(deps, selection, { kind: "status" }));
+      if (paused.status !== "knowledgeProgress") return assert.fail();
+      assert.equal(paused.phase, "paused");
+      assert.equal(paused.resumeAt, 5000);
+      assert.isTrue(validResult(paused));
+      yield* TestClock.adjust(5000);
+      yield* Fiber.join(job);
+      assert.deepEqual(paged.reads, [0, "page-1", "page-1", "page-2"]);
+      const done = yield* knowledge(deps, selection, { kind: "status" });
+      if (done.status !== "knowledgeProgress") return assert.fail();
+      assert.equal(done.phase, "complete");
+      assert.deepEqual(done.pending.map((item) => item.summary).sort(), ["Use logs", "Use queues"]);
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+it.effect(
+  "#1141/AC-3 #1141/AC-4 a run stops at its read budget, records the rest as skipped and the next run continues",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* Store.make;
+      const paged = pages(["Decision: Use a", "Decision: Use b", "Decision: Use c"], {
+        pageSize: 1,
+        readsPerRun: 2,
+      });
+      const { deps, jobs } = pagedDeps(store, paged.source);
+      yield* startImport(deps);
+      yield* Effect.all(jobs.splice(0));
+      assert.deepEqual(paged.reads, [0, "page-1"]);
+      const stopped = yield* paged.status(knowledge(deps, selection, { kind: "status" }));
+      if (stopped.status !== "knowledgeProgress") return assert.fail();
+      assert.equal(stopped.phase, "paused");
+      assert.deepEqual(
+        stopped.skipped?.map((item) => item.limit),
+        ["run_budget"],
+      );
+      assert.match(stopped.skipped?.[0]?.reference ?? "", /^[a-f0-9]{64}$/u);
+      assert.isTrue(validResult(stopped));
+      const listed = yield* knowledgeSources(
+        () => deps,
+        () => Effect.succeed(true),
+      );
+      assert.deepEqual(
+        listed.sources.map((entry) => entry.phase),
+        ["paused"],
+      );
+      yield* paged.status(knowledge(deps, selection, { kind: "resume" }));
+      yield* Effect.all(jobs.splice(0));
+      assert.deepEqual(paged.reads, [0, "page-1", "page-2"]);
+      const done = yield* knowledge(deps, selection, { kind: "status" });
+      if (done.status !== "knowledgeProgress") return assert.fail();
+      assert.equal(done.phase, "complete");
+      assert.deepEqual(done.pending.map((item) => item.summary).sort(), [
+        "Use a",
+        "Use b",
+        "Use c",
+      ]);
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+it.effect("#1141/AC-6 revoking a paused source stops its reads and keeps accepted memories", () =>
+  Effect.gen(function* () {
+    const store = yield* Store.make;
+    const paged = pages(["Decision: Use queues", "Decision: Use logs"]);
+    paged.failures.push({ at: 1, until: 5000 });
+    const { deps, jobs } = pagedDeps(store, paged.source);
+    const started = yield* startImport(deps);
+    if (started.status !== "knowledgeProgress") return assert.fail();
+    const job = yield* Effect.forkChild(Effect.all(jobs.splice(0)));
+    yield* TestClock.adjust(0);
+    const paused = yield* knowledge(deps, selection, { kind: "review", id: 1, decision: "accept" });
+    assert.equal(paused.status === "knowledgeProgress" && paused.phase, "paused");
+    yield* knowledge(deps, selection, { kind: "revoke", grantId: started.grantId });
+    const reads = paged.reads.length;
+    yield* TestClock.adjust(5000);
+    yield* Fiber.join(job);
+    assert.equal(paged.reads.length, reads);
+    const scope = {
+      environmentId: "env",
+      projectId: "p",
+      source: "git",
+      origin: digest("paged", null, null),
+    } as const;
+    assert.deepEqual(
+      (yield* store.history(scope)).map((row) => [row.action, row.edit]),
+      [["accept", "Use queues"]],
     );
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

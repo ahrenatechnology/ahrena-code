@@ -1,24 +1,38 @@
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { knowledgeSourceNames, type KnowledgeAction } from "@t3tools/contracts";
 import type { make, ImportScope } from "../persistence/KnowledgeImportStore.ts";
 import { digest, extract, safeClaim, type Document } from "./knowledgeEvidence.ts";
 
 export type Selection = KnowledgeAction["selection"];
 type Command = KnowledgeAction["command"];
+// An offset counts documents from 0; any other cursor is a token only its source reads.
+export type Cursor = number | string;
+export interface Page {
+  readonly documents: readonly Document[];
+  readonly complete: boolean;
+  readonly next?: Cursor;
+  readonly consumed?: number;
+  readonly skipped?: ReadonlyArray<{ readonly reference: string; readonly limit: "permission" }>;
+}
+export interface Limited {
+  readonly limit: "rate_limit" | "quota";
+  readonly until: number;
+}
+export interface SourceLimits {
+  readonly pageSize: number;
+  readonly readsPerRun: number | null;
+}
 export interface Source {
   readonly identity: string;
   readonly account: string | null;
   readonly directory: string | null;
-  readonly read: (cursor: number) => Effect.Effect<
-    {
-      readonly documents: readonly Document[];
-      readonly consumed?: number;
-      readonly complete: boolean;
-    },
-    "unavailable"
-  >;
+  readonly limits?: SourceLimits;
+  read(cursor: Cursor): Effect.Effect<Page, "unavailable" | Limited>;
 }
 interface Dependencies {
   readonly access?: {
@@ -35,6 +49,21 @@ interface Dependencies {
 }
 type SourceDependencies = Omit<Dependencies, "actor" | "allowed" | "access">;
 const denied = Effect.fail("denied" as const);
+const unmetered: SourceLimits = { pageSize: 100, readsPerRun: null };
+const isLimited = (error: "unavailable" | Limited) => typeof error === "object";
+const storedCursor = Schema.fromJsonString(
+  Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)), Schema.String]),
+);
+const encodeCursor = Schema.encodeSync(storedCursor);
+const decodeCursor = (stored: string) =>
+  stored === ""
+    ? Effect.succeed(0)
+    : Schema.decodeEffect(storedCursor)(stored).pipe(Effect.mapError(() => "invalid" as const));
+const position = ({ cursor, batch }: { readonly cursor: string; readonly batch: number }) => {
+  const decoded = cursor === "" ? Option.some(0) : Schema.decodeOption(storedCursor)(cursor);
+  return Option.isSome(decoded) && typeof decoded.value === "number" ? decoded.value : batch;
+};
+const resumeTime = (resumeAt: number | null) => (resumeAt === null ? {} : { resumeAt });
 // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Ephemeral process nonce invalidates previews on restart.
 const salt = crypto.randomUUID();
 const originOf = (source: Source) => digest(source.identity, source.account, source.directory);
@@ -76,7 +105,8 @@ export const knowledgeSources = Effect.fn("KnowledgeImport.sources")(function* (
       grantId: state.grantId,
       generation: state.generation,
       phase: state.status,
-      cursor: Number(state.cursor),
+      cursor: position(state),
+      ...resumeTime(state.resumeAt),
       batch: state.batch,
     });
   }
@@ -142,7 +172,9 @@ const proposals = Effect.fn("KnowledgeImport.proposals")(function* (
     if (cursor !== row.startCursor) {
       cursor = row.startCursor;
       const source = yield* currentSource(deps, scope, generation);
-      const batch = yield* source.read(Number(cursor));
+      const batch = yield* source
+        .read(yield* decodeCursor(cursor))
+        .pipe(Effect.mapError((error) => (isLimited(error) ? "unavailable" : error)));
       items = batch.documents
         .filter((d) => d.occurredAt >= selection.from && d.occurredAt <= selection.to)
         .flatMap((doc) => extract(doc, selection.categories, scope.source));
@@ -192,6 +224,7 @@ const worker = Effect.fn("KnowledgeImport.worker")(function* (
     });
   };
   let reader: Source | undefined;
+  let reads = 0;
   const run = Effect.gen(function* () {
     while (true) {
       stage = "progress";
@@ -199,12 +232,47 @@ const worker = Effect.fn("KnowledgeImport.worker")(function* (
       if (!state || state.revision !== expected || state.status !== "running") return;
       stage = "authorize";
       const source = yield* currentSource(deps, scope, state.generation);
-      stage = "read";
       if (scope.source === "ahrena") reader ??= source;
-      const batch = yield* (reader ?? source).read(Number(state.cursor));
+      const { pageSize, readsPerRun } = (reader ?? source).limits ?? unmetered;
+      stage = "checkpoint";
+      if (readsPerRun !== null && reads >= readsPerRun) {
+        yield* store.advance(scope, expected, {
+          kind: "pause",
+          until: yield* Clock.currentTimeMillis,
+          skipped: [{ reference: digest(state.cursor), limit: "run_budget" }],
+        });
+        return;
+      }
+      stage = "read";
+      const cursor = yield* decodeCursor(state.cursor);
+      reads++;
+      const outcome = yield* (reader ?? source).read(cursor).pipe(
+        Effect.map((page) => ({ page })),
+        Effect.catchIf(isLimited, (limited) => Effect.succeed({ limited })),
+      );
+      if ("limited" in outcome) {
+        stage = "pause";
+        const paused = yield* store.advance(scope, expected, {
+          kind: "pause",
+          until: outcome.limited.until,
+        });
+        const wait = outcome.limited.until - (yield* Clock.currentTimeMillis);
+        yield* Effect.sleep(Duration.millis(Math.max(0, wait)));
+        stage = "resume";
+        const latest = yield* store.progress(scope);
+        if (latest?.revision !== paused.revision || latest.status !== "paused") return;
+        expected = (yield* store.advance(scope, paused.revision, { kind: "resume" })).revision;
+        continue;
+      }
+      const batch = outcome.page;
+      const following =
+        batch.next ??
+        (typeof cursor === "number"
+          ? cursor + (batch.consumed ?? batch.documents.length)
+          : undefined);
       if (
-        batch.documents.length > 100 ||
-        (!batch.complete && !(batch.consumed ?? batch.documents.length))
+        batch.documents.length > Math.min(pageSize, 100) ||
+        (!batch.complete && (following === undefined || following === cursor))
       )
         return yield* denied;
       stage = "extract";
@@ -217,9 +285,13 @@ const worker = Effect.fn("KnowledgeImport.worker")(function* (
       stage = "checkpoint";
       const next = yield* store.advance(scope, expected, {
         kind: "batch",
-        cursor: String(Number(state.cursor) + (batch.consumed ?? batch.documents.length)),
+        cursor: encodeCursor(following ?? cursor),
         items: items.map(({ summary: _summary, ...metadata }) => metadata),
         complete: batch.complete,
+        skipped: (batch.skipped ?? []).map(({ reference, limit }) => ({
+          reference: digest(reference),
+          limit,
+        })),
       });
       if (batch.complete) return;
       expected = next.revision;
@@ -311,6 +383,7 @@ export const knowledge = Effect.fn("KnowledgeImport.manage")(function* (
       );
     }
   }
+  const skipped = state.status === "revoked" ? [] : yield* store.skipped(scope, state.generation);
   const page =
     state.status === "revoked"
       ? { pending: [] }
@@ -327,8 +400,10 @@ export const knowledge = Effect.fn("KnowledgeImport.manage")(function* (
     grantId: state.grantId,
     generation: state.generation,
     phase: state.status,
-    cursor: Number(state.cursor),
+    cursor: position(state),
+    ...resumeTime(state.resumeAt),
     batch: state.batch,
+    skipped: skipped.map(({ reference, limit, skippedAt }) => ({ reference, limit, skippedAt })),
     ...page,
     pending: page.pending.map(({ exactFingerprint: _exactFingerprint, ...item }) => item),
   } as const;

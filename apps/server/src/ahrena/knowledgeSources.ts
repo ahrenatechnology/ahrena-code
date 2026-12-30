@@ -3,16 +3,16 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import type { ProjectId } from "@t3tools/contracts";
+import type { knowledgeSourceNames, ProjectId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { importClaudeMemory } from "./claudeMemoryImport.ts";
 import { digest, type Document } from "./knowledgeEvidence.ts";
-import type { Selection, Source } from "./knowledgeImport.ts";
+import type { Cursor, Selection, Source, SourceLimits } from "./knowledgeImport.ts";
 
-interface Context {
+export interface Context {
   readonly root: string;
   readonly projectId: ProjectId;
   readonly bindings: string;
@@ -52,8 +52,10 @@ const run = NodeUtil.promisify(NodeChildProcess.execFile);
 const unavailable = () => "unavailable" as const;
 const readBatch =
   (read: (cursor: number) => Promise<{ documents: Document[]; complete: boolean }>) =>
-  (cursor: number) =>
-    Effect.tryPromise({ try: () => read(cursor), catch: unavailable });
+  (cursor: Cursor) =>
+    typeof cursor === "number"
+      ? Effect.tryPromise({ try: () => read(cursor), catch: unavailable })
+      : Effect.fail(unavailable());
 const local = (identity: string, read: Source["read"]): Source => ({
   identity,
   read,
@@ -155,12 +157,57 @@ async function adr(root: string, cursor: number) {
   return { documents, complete: cursor + documents.length >= names.length };
 }
 
-export const resolveSource = Effect.fn("KnowledgeImport.resolve")(function* (
+export interface SourceScope {
+  readonly account: string | null;
+  readonly directory: string | null;
+}
+// Credentials stay where the server already holds them: bindings, the gh login, local files.
+export interface KnowledgeSourceProvider {
+  readonly limits: SourceLimits;
+  readonly scopes: (ctx: Context) => Effect.Effect<readonly SourceScope[], "unavailable">;
+  readonly open: (
+    ctx: Context,
+    scope: SourceScope,
+  ) => Effect.Effect<Source | undefined, "unavailable">;
+}
+export const connect = Effect.fn("KnowledgeImport.connect")(function* (
+  provider: KnowledgeSourceProvider,
   ctx: Context,
-  source: Selection["source"],
 ) {
-  const { projectId, root, projections } = ctx;
-  if (source === "ahrena") {
+  const [scope, ...others] = yield* provider.scopes(ctx);
+  if (!scope || others.length) return;
+  const source = yield* provider.open(ctx, scope);
+  return source && { ...source, limits: provider.limits };
+});
+
+const attempt = <A>(open: () => Promise<A | undefined>) =>
+  Effect.tryPromise({ try: open, catch: unavailable });
+const rootIdentity = async (root: string) => {
+  if (!NodePath.isAbsolute(root) || (await NodeFSP.realpath(root)) !== root) return;
+  const info = await NodeFSP.stat(root);
+  return digest(root, info.dev, info.ino);
+};
+const workspace: KnowledgeSourceProvider["scopes"] = () =>
+  Effect.succeed([{ account: null, directory: null }]);
+const bound =
+  (source: Selection["source"]): KnowledgeSourceProvider["scopes"] =>
+  ({ bindings: raw, projectId, root }) =>
+    Effect.try({ try: () => bindings(raw), catch: unavailable }).pipe(
+      Effect.map((configured) => {
+        const candidates = configured.filter(
+          (b) => b.projectId === projectId && b.source === source,
+        );
+        return candidates.every((b) => b.root === root)
+          ? candidates.map(({ account, directory }) => ({ account, directory }))
+          : [];
+      }),
+    );
+const tenPerPage = { pageSize: batchSize, readsPerRun: null };
+
+const ahrena: KnowledgeSourceProvider = {
+  limits: { pageSize: 24, readsPerRun: null },
+  scopes: (ctx) => (ctx.projections ? workspace(ctx) : Effect.succeed([])),
+  open: Effect.fnUntraced(function* ({ projectId, root, projections }) {
     if (!projections) return;
     // Keep only thread IDs for the job. Reopening after cancellation rebuilds the same
     // ordered keys regardless of activity, archival or the removal of other threads.
@@ -178,7 +225,8 @@ export const resolveSource = Effect.fn("KnowledgeImport.resolve")(function* (
     );
     return local(
       root,
-      Effect.fnUntraced(function* (cursor: number) {
+      Effect.fnUntraced(function* (cursor: Cursor) {
+        if (typeof cursor !== "number") return yield* Effect.fail(unavailable());
         // The durable cursor is a safe integer: 32 bits for the thread and 21 for
         // the next timeline position. Reject collisions and overflow rather than skip data.
         const stride = 2 ** 21;
@@ -233,76 +281,90 @@ export const resolveSource = Effect.fn("KnowledgeImport.resolve")(function* (
         return { documents, consumed: next - cursor, complete };
       }, Effect.mapError(unavailable)),
     );
-  }
-  return yield* Effect.tryPromise({
-    try: async (): Promise<Source | undefined> => {
-      if (!NodePath.isAbsolute(root) || (await NodeFSP.realpath(root)) !== root) return;
-      const info = await NodeFSP.stat(root);
-      const identity = digest(root, info.dev, info.ino);
-      if (source === "git")
+  }),
+};
+const repository = (
+  read: (root: string, cursor: number) => Promise<{ documents: Document[]; complete: boolean }>,
+): KnowledgeSourceProvider => ({
+  limits: tenPerPage,
+  scopes: workspace,
+  open: ({ root }) =>
+    attempt(async () => {
+      const identity = await rootIdentity(root);
+      if (identity)
         return local(
           identity,
-          readBatch((cursor) => git(root, cursor)),
+          readBatch((cursor) => read(root, cursor)),
         );
-      if (source === "adr")
-        return local(
-          identity,
-          readBatch((cursor) => adr(root, cursor)),
-        );
-      const configured = bindings(ctx.bindings);
-      const candidates = configured.filter((b) => b.projectId === projectId && b.source === source);
-      const binding = candidates[0];
-      if (!binding || candidates.length !== 1 || binding.root !== root) return;
-      const { account, directory } = binding;
-      if (source === "github-issue" || source === "github-pr") {
-        if (
-          !/^[\w-]+\/[\w.-]+$/u.test(directory) ||
-          directory.endsWith("/..") ||
-          directory.endsWith("/.")
-        )
-          return;
-        const api = async (endpoint: string) =>
-          (
-            await run("gh", ["api", "--hostname", "github.com", endpoint], {
-              timeout: 10000,
-              maxBuffer: 1024 * 1024,
-            })
-          ).stdout;
-        return {
-          identity,
-          account,
-          directory,
-          read: readBatch(async (cursor) => {
-            const user = decodeAccount(await api("user"));
-            if (user.login !== account) throw new Error();
-            const rows = issues(
-              await api(
-                "repos/" +
-                  directory +
-                  "/" +
-                  (source === "github-pr" ? "pulls" : "issues") +
-                  "?state=all&sort=created&direction=asc&per_page=10&page=" +
-                  (1 + cursor / batchSize),
-              ),
-            );
-            return {
-              complete: rows.length < batchSize,
-              documents: rows.map((row) => ({
-                author: row.user?.login ?? "unknown",
-                reference: String(row.number),
-                occurredAt: Date.parse(row.created_at),
-                text:
-                  source === "github-issue" && row.pull_request
-                    ? ""
-                    : row.title + "\n" + (row.body ?? ""),
-              })),
-            };
-          }),
-        };
-      }
+    }),
+});
+const github = (source: "github-issue" | "github-pr"): KnowledgeSourceProvider => ({
+  limits: tenPerPage,
+  scopes: bound(source),
+  open: ({ root }, { account, directory }) =>
+    attempt(async () => {
+      const identity = await rootIdentity(root);
       if (
+        !identity ||
+        !account ||
+        !directory ||
+        !/^[\w-]+\/[\w.-]+$/u.test(directory) ||
+        directory.endsWith("/..") ||
+        directory.endsWith("/.")
+      )
+        return;
+      const api = async (endpoint: string) =>
+        (
+          await run("gh", ["api", "--hostname", "github.com", endpoint], {
+            timeout: 10000,
+            maxBuffer: 1024 * 1024,
+          })
+        ).stdout;
+      return {
+        identity,
+        account,
+        directory,
+        read: readBatch(async (cursor) => {
+          const user = decodeAccount(await api("user"));
+          if (user.login !== account) throw new Error();
+          const rows = issues(
+            await api(
+              "repos/" +
+                directory +
+                "/" +
+                (source === "github-pr" ? "pulls" : "issues") +
+                "?state=all&sort=created&direction=asc&per_page=10&page=" +
+                (1 + cursor / batchSize),
+            ),
+          );
+          return {
+            complete: rows.length < batchSize,
+            documents: rows.map((row) => ({
+              author: row.user?.login ?? "unknown",
+              reference: String(row.number),
+              occurredAt: Date.parse(row.created_at),
+              text:
+                source === "github-issue" && row.pull_request
+                  ? ""
+                  : row.title + "\n" + (row.body ?? ""),
+            })),
+          };
+        }),
+      };
+    }),
+});
+const memory = (source: "claude" | "codex"): KnowledgeSourceProvider => ({
+  limits: tenPerPage,
+  scopes: bound(source),
+  open: ({ root, projectId, bindings: raw }, { account, directory }) =>
+    attempt(async () => {
+      const identity = await rootIdentity(root);
+      if (
+        !identity ||
+        !account ||
+        !directory ||
         !NodePath.isAbsolute(directory) ||
-        configured.filter((b) => b.directory === directory).length !== 1 ||
+        bindings(raw).filter((b) => b.directory === directory).length !== 1 ||
         (await NodeFSP.realpath(directory)) !== directory
       )
         return;
@@ -332,7 +394,21 @@ export const resolveSource = Effect.fn("KnowledgeImport.resolve")(function* (
           return { documents, complete: cursor + documents.length >= entries.length };
         }),
       };
-    },
-    catch: unavailable,
-  }).pipe(Effect.orElseSucceed(() => undefined));
+    }),
+});
+
+export const providers: Record<(typeof knowledgeSourceNames)[number], KnowledgeSourceProvider> = {
+  ahrena,
+  git: repository(git),
+  adr: repository(adr),
+  "github-issue": github("github-issue"),
+  "github-pr": github("github-pr"),
+  claude: memory("claude"),
+  codex: memory("codex"),
+};
+export const resolveSource = Effect.fn("KnowledgeImport.resolve")(function* (
+  ctx: Context,
+  source: Selection["source"],
+) {
+  return yield* connect(providers[source], ctx).pipe(Effect.orElseSucceed(() => undefined));
 });

@@ -1,4 +1,10 @@
-import { ProjectId, MessageId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import {
+  ProjectId,
+  MessageId,
+  ThreadId,
+  TurnItemId,
+  knowledgeSourceNames,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
 import * as Projection from "../orchestration-v2/ProjectionStore.ts";
@@ -20,7 +26,13 @@ import { knowledge } from "./knowledgeImport.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { resolveSource } from "./knowledgeSources.ts";
+import {
+  connect,
+  providers,
+  resolveSource,
+  type KnowledgeSourceProvider,
+  type SourceScope,
+} from "./knowledgeSources.ts";
 
 it.effect(
   "#697/AC-9 #697/AC-10 accepts only a unique binding and leaves source bytes untouched",
@@ -170,4 +182,88 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.effect(
+  "#1141/AC-1 #1141/AC-4 every existing source is a provider that declares its limits",
+  () =>
+    Effect.gen(function* () {
+      assert.deepEqual(Object.keys(providers).sort(), [...knowledgeSourceNames].sort());
+      for (const name of knowledgeSourceNames) {
+        const { limits } = providers[name];
+        assert.isAtLeast(limits.pageSize, 1);
+        assert.isAtMost(limits.pageSize, 100);
+        assert.isTrue(limits.readsPerRun === null || limits.readsPerRun >= 1);
+      }
+      const ctx = { root: "/fixture", projectId: ProjectId.make("p"), bindings: "[]" };
+      assert.deepEqual(yield* providers["github-issue"].scopes(ctx), []);
+      const bound = JSON.stringify([
+        { projectId: "p", root: "/fixture", source: "github-pr", account: "a", directory: "o/r" },
+      ]);
+      assert.deepEqual(yield* providers["github-pr"].scopes({ ...ctx, bindings: bound }), [
+        { account: "a", directory: "o/r" },
+      ]);
+    }),
+);
+
+it.effect(
+  "#1141/AC-5 a provider added only by implementing the contract imports through the same flow",
+  () =>
+    Effect.gen(function* () {
+      const scopes: SourceScope[] = [{ account: "fixture", directory: "workspace" }];
+      const texts = ["Decision: Use tokens", "Lesson: avoid offsets", "Decision: Keep pages"];
+      const provider: KnowledgeSourceProvider = {
+        limits: { pageSize: 1, readsPerRun: null },
+        scopes: () => Effect.succeed(scopes),
+        open: (_ctx, scope) =>
+          Effect.succeed({
+            identity: "fixture-tool",
+            ...scope,
+            read: (cursor) => {
+              const index = typeof cursor === "string" ? Number(cursor.slice(4)) : 0;
+              return Effect.succeed({
+                documents: [
+                  {
+                    reference: "item-" + index,
+                    author: "a",
+                    occurredAt: 20,
+                    text: texts[index] ?? "",
+                  },
+                ],
+                next: "tok-" + (index + 1),
+                complete: index === texts.length - 1,
+              });
+            },
+          }),
+      };
+      const ctx = { root: "/fixture", projectId: ProjectId.make("p"), bindings: "[]" };
+      const store = yield* Store.make;
+      const selection = {
+        source: "github-issue",
+        provider: "local",
+        destination: "project",
+        from: 1,
+        to: 30,
+        categories: ["decision"],
+      } as const;
+      const deps = {
+        store,
+        environmentId: "env",
+        projectId: "p",
+        actor: "reviewer",
+        allowed: Effect.succeed(true),
+        launch: (job: Effect.Effect<void>) => job,
+        resolve: connect(provider, ctx),
+      };
+      const preview = yield* knowledge(deps, selection, { kind: "preview" });
+      if (preview.status !== "knowledgePreview") return assert.fail();
+      assert.deepEqual([preview.account, preview.directory], ["fixture", "workspace"]);
+      yield* knowledge(deps, selection, { kind: "start", digest: preview.digest, confirmed: true });
+      const status = yield* knowledge(deps, selection, { kind: "status" });
+      if (status.status !== "knowledgeProgress") return assert.fail();
+      assert.equal(status.phase, "complete");
+      assert.deepEqual(status.pending.map((i) => i.summary).sort(), ["Keep pages", "Use tokens"]);
+      scopes.push({ account: "other", directory: "workspace" });
+      assert.isUndefined(yield* connect(provider, ctx));
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
