@@ -2,6 +2,7 @@ import {
   defaultInstanceIdForDriver,
   isProviderWorkspaceSnapshotCurrent,
   isProviderWorkspaceSnapshotPending,
+  type ProtectedTargetGuardStatus,
   ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderRuntimeModeLimit,
@@ -60,6 +61,7 @@ import {
   latestProviderVersionCacheKeys,
 } from "@t3tools/provider-core/server/maintenanceResolver";
 import type { ProviderSnapshotSource } from "./builtInProviderCatalog.ts";
+import { withProtectedTargetGuard } from "../orchestration-v2/protectedTargetGuard.ts";
 
 export type ProviderMaintenanceActionKind = "update";
 
@@ -165,6 +167,12 @@ export class ProviderRegistry extends Context.Service<
       readonly state: ServerProviderUpdateState | null;
       readonly targetVersion?: string | undefined;
     }) => Effect.Effect<ReadonlyArray<ServerProvider>>;
+
+    /** Records the guard a live session reported; it outlives probes and is not persisted. */
+    readonly reportProtectedTargetGuard: (input: {
+      readonly instanceId: ProviderInstanceId;
+      readonly status: ProtectedTargetGuardStatus;
+    }) => Effect.Effect<void>;
 
     readonly streamChanges: Stream.Stream<ReadonlyArray<ServerProvider>>;
   }
@@ -670,6 +678,10 @@ export const layer = Layer.effect(
       >
     >(new Map());
 
+    const reportedGuardsRef = yield* Ref.make<
+      ReadonlyMap<ProviderInstanceId, ProtectedTargetGuardStatus>
+    >(new Map());
+
     const liveSubsRef = yield* Ref.make<ReadonlyMap<ProviderInstanceId, ProviderInstance>>(
       new Map(),
     );
@@ -720,8 +732,14 @@ export const layer = Layer.effect(
       },
     ) {
       const manifest = yield* manifestService.current;
+      const reportedGuards = yield* Ref.get(reportedGuardsRef);
       const nextProvidersWithUpdateState = yield* Effect.forEach(
-        nextProviders,
+        nextProviders.map((provider) =>
+          withProtectedTargetGuard(
+            provider,
+            reportedGuards.get(provider.instanceId) ?? provider.protectedTargetGuard,
+          ),
+        ),
         applyProviderUpdateState,
         {
           concurrency: "unbounded",
@@ -848,6 +866,21 @@ export const layer = Layer.effect(
         return yield* upsertProviders(nextProviders, {
           persist: false,
         });
+      },
+    );
+
+    const reportProtectedTargetGuard = Effect.fn("ProviderRegistry.reportProtectedTargetGuard")(
+      function* (input: {
+        readonly instanceId: ProviderInstanceId;
+        readonly status: ProtectedTargetGuardStatus;
+      }) {
+        yield* Ref.update(reportedGuardsRef, (previous) =>
+          new Map(previous).set(input.instanceId, input.status),
+        );
+        const reported = (yield* Ref.get(providersRef)).filter(
+          (provider) => provider.instanceId === input.instanceId,
+        );
+        if (reported.length > 0) yield* upsertProviders(reported, { persist: false });
       },
     );
 
@@ -1769,6 +1802,7 @@ export const layer = Layer.effect(
         ),
       getProviderMaintenanceCapabilitiesForInstance,
       setProviderMaintenanceActionState,
+      reportProtectedTargetGuard,
       get streamChanges() {
         return Stream.fromPubSub(changesPubSub);
       },
@@ -1806,6 +1840,9 @@ export const layerEmpty: Layer.Layer<ProviderRegistry> = Layer.succeed(
     setProviderMaintenanceActionState: Effect.fn(
       "ProviderRegistry.setProviderMaintenanceActionState",
     )(() => Effect.succeed([])),
+    reportProtectedTargetGuard: Effect.fn("ProviderRegistry.reportProtectedTargetGuard")(
+      () => Effect.void,
+    ),
     streamChanges: Stream.empty,
   }),
 );

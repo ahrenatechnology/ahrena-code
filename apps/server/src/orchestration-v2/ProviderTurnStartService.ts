@@ -128,6 +128,10 @@ import {
   stoppedDelegatedTasksNote,
   stoppedPullRequestWatchesNote,
 } from "./RestartBackgroundNote.ts";
+import {
+  PROTECTED_TARGET_GUARD_UNENFORCED,
+  protectedTargetGuardStatus,
+} from "./protectedTargetGuard.ts";
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
   "ProviderTurnStartError",
@@ -335,6 +339,10 @@ const retryThreadInUse = <A, E, R>(start: Effect.Effect<A, E, R>) =>
     ),
   );
 
+const guardUnenforcedRefusal = (error: unknown): boolean =>
+  (isProviderAdapterTurnStartError(error) && error.cause === PROTECTED_TARGET_GUARD_UNENFORCED) ||
+  (Predicate.hasProperty(error, "cause") && guardUnenforcedRefusal(error.cause));
+
 const refusedBeforePrompt = (error: unknown): boolean =>
   // Loading the thread was refused, so nothing reached it.
   Predicate.isTagged(error, "ProviderAdapterThreadInUseError") ||
@@ -518,6 +526,14 @@ export const layer: Layer.Layer<
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     // Optional so the orchestration core keeps running without the provider registry in tests.
     const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+    // A guarded session that has not loaded its guard yet reports nothing rather than `missing`.
+    const reportProtectedTargetGuard = (session: ProviderAdapter.ProviderAdapterSessionRuntime) =>
+      Option.isNone(providerRegistry) || session.protectedTargetGuard === undefined
+        ? Effect.void
+        : providerRegistry.value.reportProtectedTargetGuard({
+            instanceId: session.instanceId,
+            status: protectedTargetGuardStatus(session),
+          });
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -1821,6 +1837,7 @@ export const layer: Layer.Layer<
         return;
       }
       const session = sessionResult.success;
+      yield* reportProtectedTargetGuard(session);
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       // A compaction carries no inline history, so with a full summary still pending the native
       // session holds none of the conversation: compacting it would summarize nothing.
@@ -3396,7 +3413,11 @@ export const layer: Layer.Layer<
       // A turn start reloads a thread let go since the resume, and can be refused the same way.
       const turnSession: typeof session = {
         ...session,
-        startTurn: (input) => Effect.suspend(() => session.startTurn(input)).pipe(retryThreadInUse),
+        startTurn: (input) =>
+          Effect.suspend(() => session.startTurn(input)).pipe(
+            retryThreadInUse,
+            Effect.ensuring(reportProtectedTargetGuard(session)),
+          ),
         ...(session.resumeTurn === undefined
           ? {}
           : {
@@ -3410,6 +3431,74 @@ export const layer: Layer.Layer<
                 Effect.suspend(() => session.compactThread!(input)).pipe(retryThreadInUse),
             }),
       };
+      // The provider's guard stopped being enforced, so the thread leaves full access and says why.
+      const switchToSupervised = Effect.gen(function* () {
+        const switchedAt = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+              type: "thread.runtime-mode-updated",
+              threadId: projection.thread.id,
+              providerInstanceId: run.providerInstanceId,
+              occurredAt: switchedAt,
+              payload: {
+                ...projection.thread,
+                runtimeMode: "approval-required",
+                updatedAt: switchedAt,
+              },
+            },
+            {
+              id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+              type: "turn-item.updated",
+              threadId: projection.thread.id,
+              runId: run.id,
+              providerInstanceId: run.providerInstanceId,
+              occurredAt: switchedAt,
+              payload: {
+                id: idAllocator.derive.runSignalTurnItem({
+                  runId: run.id,
+                  signal: "protected-target-guard-unenforced",
+                }),
+                threadId: projection.thread.id,
+                runId: run.id,
+                nodeId: rootNode.id,
+                providerThreadId: providerThread.id,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal:
+                  Math.max(
+                    0,
+                    ...projection.turnItems
+                      .filter((item) => item.runId === run.id)
+                      .map((item) => item.ordinal),
+                  ) + 1,
+                status: "completed",
+                title: "Switched to Supervised",
+                startedAt: switchedAt,
+                completedAt: switchedAt,
+                updatedAt: switchedAt,
+                type: "system_notice",
+                message:
+                  "This provider's guard for protected targets is not enforced, so the thread switched from full access to Supervised. Approve each action, or use a provider whose guard is enforced.",
+              },
+            },
+          ],
+        });
+      });
+      const supervisedOnGuardRefusal = <A, E, R>(delivery: Effect.Effect<A, E, R>) =>
+        Effect.tapError(delivery, (error) =>
+          projection.thread.runtimeMode === "full-access" && guardUnenforcedRefusal(error)
+            ? switchToSupervised.pipe(
+                Effect.catchCause(() =>
+                  Effect.logWarning("Failed to switch an unguarded thread to Supervised", {
+                    runId: run.id,
+                  }),
+                ),
+              )
+            : Effect.void,
+        );
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
       const inlineDeliveryLock = yield* Semaphore.make(1);
@@ -3738,6 +3827,7 @@ export const layer: Layer.Layer<
                     }),
               }),
             ),
+            supervisedOnGuardRefusal,
           ),
         ...(pendingContextSession.resumeTurn === undefined
           ? {}
@@ -3745,6 +3835,7 @@ export const layer: Layer.Layer<
               resumeTurn: (input: ProviderAdapter.ProviderAdapterResumeTurnInput) =>
                 assertProjectProviderAccess.pipe(
                   Effect.andThen(Effect.suspend(() => pendingContextSession.resumeTurn!(input))),
+                  supervisedOnGuardRefusal,
                 ),
             }),
         ...(pendingContextSession.compactThread === undefined

@@ -54,3 +54,29 @@ export const FullAccessRefusal = Context.Reference<typeof refusesFullAccess>(
   "ahrena-code/orchestration-v2/ProviderSessionManager/FullAccessRefusal",
   { defaultValue: () => refusesFullAccess },
 );
+
+/**
+ * The guard fields of a provider snapshot. A guarded driver no session has reported on yet carries
+ * no status and allows full access, as its turn gate does.
+ */
+export function withProtectedTargetGuard<P extends { readonly driver: ProviderDriverKind }>(
+  provider: P,
+  live?: ProtectedTargetGuardStatus,
+): P & {
+  readonly protectedTargetGuard?: ProtectedTargetGuardStatus;
+  readonly fullAccessAllowed: boolean;
+} {
+  const guarded = PROTECTED_TARGET_GUARD_BY_DRIVER[provider.driver] === "runtime";
+  const status = guarded ? (live === "unsupported" ? undefined : live) : "unsupported";
+  return {
+    ...provider,
+    ...(status === undefined ? {} : { protectedTargetGuard: status }),
+    fullAccessAllowed: !refusesFullAccess(
+      {
+        driver: provider.driver,
+        protectedTargetGuard: status === "unsupported" ? undefined : status,
+      },
+      "full-access",
+    ),
+  };
+}
