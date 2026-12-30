@@ -2336,7 +2336,11 @@ export async function migrateServiceHome(input: {
   readonly userHome: string;
   readonly serviceUnits: ReadonlyArray<ServiceUnit>;
 }): Promise<LegacyHomeMigration> {
-  const migration = await migrateLegacyHome({ userHome: input.userHome, legacyHeld: homeHeld });
+  const migration = await migrateLegacyHome({
+    userHome: input.userHome,
+    legacyHeld: homeHeld,
+    environment: process.env,
+  });
   if (migration.status !== "legacy-held") {
     for (const unit of input.serviceUnits) {
       await moveServiceUnitHome(unit, migration.legacy, migration.home);

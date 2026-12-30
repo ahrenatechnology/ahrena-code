@@ -5,6 +5,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
+import { instanceClaudeConfigDirs } from "./ahrena/readRoots.ts";
+
 const AHRENA_HOME_DIRECTORY = ".ahrena-code";
 const LEGACY_HOME_DIRECTORY = ".t3";
 export const LEGACY_HOME_JOURNAL_FILE = ".legacy-home-migration.json";
@@ -83,6 +85,8 @@ export interface LegacyHomeMigrationOptions {
   /** Whether a server or boot service holds the legacy home. */
   readonly legacyHeld: (legacy: string) => Promise<boolean>;
   readonly lockWaitMs?: number;
+  /** The launcher's environment, whose `CLAUDE_CONFIG_DIR` names the default Claude home. */
+  readonly environment?: Readonly<Record<string, string | undefined>>;
 }
 
 async function lstatOrUndefined(target: string): Promise<NodeFS.Stats | undefined> {
@@ -180,28 +184,26 @@ async function writeJournal(journalPath: string, legacy: string, home: string): 
   await NodeFSP.rename(staging, journalPath);
 }
 
+interface ClaudeProjectClash {
+  readonly from: string;
+  readonly to: string;
+}
+
 async function recordMigrated(
   home: string,
   skippedWorktrees: ReadonlyArray<string>,
+  claudeProjectClashes: ReadonlyArray<ClaudeProjectClash> = [],
 ): Promise<void> {
   await NodeFSP.mkdir(home, { recursive: true });
+  const record = {
+    ...(skippedWorktrees.length === 0 ? {} : { skippedWorktrees }),
+    ...(claudeProjectClashes.length === 0 ? {} : { claudeProjectClashes }),
+  };
   await NodeFSP.writeFile(
     NodePath.join(home, LEGACY_HOME_MIGRATED_FILE),
-    skippedWorktrees.length === 0 ? "" : `${JSON.stringify({ skippedWorktrees })}\n`,
+    Object.keys(record).length === 0 ? "" : `${JSON.stringify(record)}\n`,
   );
 }
-
-// The stored values the server reads a worktree or folder path from.
-const STORED_PATH_COLUMNS = [
-  { table: "orchestration_v2_events", column: "payload_json" },
-  { table: "orchestration_v2_projection_threads", column: "payload_json" },
-  { table: "orchestration_v2_thread_launch_workflows", column: "worktree_path" },
-  { table: "task_folders", column: "root" },
-  { table: "task_folders", column: "real_root" },
-  { table: "task_folders", column: "project_root" },
-  { table: "task_folders", column: "project_path" },
-  { table: "task_folders", column: "repositories_json" },
-] as const;
 
 const SQLITE_HEADER = "SQLite format 3\0";
 
@@ -247,30 +249,69 @@ function rehomeStoredValue(stored: string, legacy: string, home: string): string
   return rehomed === JSON.stringify(parsed) ? stored : rehomed;
 }
 
+type StateDatabase = InstanceType<typeof import("node:sqlite").DatabaseSync>;
+
 /**
- * Rewrites the stored paths into the legacy home, in one transaction. A value already rewritten
- * no longer names `legacy`, so a rerun after a crash changes nothing twice.
+ * The plain tables whose text the migration may rewrite. Virtual tables reject a direct write and
+ * their shadow tables belong to them: the server's triggers re-index what changes beneath them. A
+ * table whose trigger refuses updates is an append-only record and keeps its history as written.
+ */
+function rehomeableTables(db: StateDatabase) {
+  const tables = db
+    .prepare(`SELECT name, type, wr FROM pragma_table_list WHERE schema = 'main'`)
+    .all()
+    .map((row) => ({ name: String(row.name), type: String(row.type), withoutRowid: row.wr === 1 }));
+  const virtual = tables.filter((table) => table.type === "virtual").map((table) => table.name);
+  const refusing = new Set(
+    db
+      .prepare(
+        `SELECT tbl_name FROM sqlite_schema WHERE type = 'trigger' AND sql LIKE '%BEFORE UPDATE%' AND sql LIKE '%RAISE(%'`,
+      )
+      .all()
+      .map((row) => String(row.tbl_name)),
+  );
+  return tables.filter(
+    (table) =>
+      table.type === "table" &&
+      !table.name.startsWith("sqlite_") &&
+      !virtual.some((name) => table.name.startsWith(`${name}_`)) &&
+      !refusing.has(table.name),
+  );
+}
+
+const quoteIdentifier = (name: string) => `"${name.replaceAll('"', '""')}"`;
+
+/**
+ * Rewrites the stored paths into the legacy home in every text column, in one transaction. A
+ * value already rewritten no longer names `legacy`, so a rerun after a crash changes nothing twice.
  */
 async function rehomeStoredPaths(home: string, legacy: string): Promise<void> {
   const file = NodePath.join(home, "userdata", "statev2.sqlite");
   if (!(await isSqliteDatabase(file))) return;
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(file);
+  const needle = JSON.stringify(legacy).slice(1, -1);
   try {
     db.exec("BEGIN IMMEDIATE");
-    for (const { table, column } of STORED_PATH_COLUMNS) {
-      const columns = db.prepare(`SELECT name FROM pragma_table_info(?)`).all(table);
-      if (!columns.some((row) => row.name === column)) continue;
-      const update = db.prepare(`UPDATE "${table}" SET "${column}" = ? WHERE rowid = ?`);
-      const rows = db
-        .prepare(
-          `SELECT rowid AS id, "${column}" AS stored FROM "${table}" WHERE instr("${column}", ?) > 0`,
-        )
-        .all(JSON.stringify(legacy).slice(1, -1));
-      for (const row of rows) {
-        const stored = String(row.stored);
-        const rehomed = rehomeStoredValue(stored, legacy, home);
-        if (rehomed !== stored) update.run(rehomed, row.id as number);
+    for (const table of rehomeableTables(db)) {
+      const name = quoteIdentifier(table.name);
+      const columns = db.prepare(`SELECT name FROM pragma_table_info(?)`).all(table.name);
+      for (const { name: columnName } of columns) {
+        const column = quoteIdentifier(String(columnName));
+        const matching = `typeof(${column}) = 'text' AND instr(${column}, ?) > 0`;
+        // A table without rowids is addressed by the value itself; equal values rewrite alike.
+        const key = table.withoutRowid ? column : "rowid";
+        const update = db.prepare(`UPDATE ${name} SET ${column} = ? WHERE ${key} = ?`);
+        const rows = db
+          .prepare(
+            `SELECT DISTINCT ${key} AS id, ${column} AS stored FROM ${name} WHERE ${matching}`,
+          )
+          .all(needle);
+        for (const row of rows) {
+          const stored = String(row.stored);
+          const rehomed = rehomeStoredValue(stored, legacy, home);
+          if (rehomed !== stored) update.run(rehomed, row.id as string | number);
+        }
       }
     }
     db.exec("COMMIT");
@@ -331,6 +372,81 @@ async function repairMovedWorktrees(home: string, legacy: string): Promise<Reado
   return skipped;
 }
 
+/** The folder name Claude Code keeps a cwd's transcripts under, in `<config dir>/projects`. */
+const claudeProjectFolderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
+
+/** `~/.claude`, the launcher's `CLAUDE_CONFIG_DIR`, and each Claude instance's home in settings. */
+async function claudeConfigDirs(
+  userHome: string,
+  home: string,
+  environment: Readonly<Record<string, string | undefined>>,
+): Promise<ReadonlyArray<string>> {
+  const dirs = [NodePath.join(userHome, ".claude")];
+  const inherited = environment.CLAUDE_CONFIG_DIR?.trim();
+  if (inherited) dirs.push(inherited);
+  const settings = await NodeFSP.readFile(NodePath.join(home, "userdata", "settings.json"), "utf8")
+    .then((text) => JSON.parse(text) as unknown)
+    .catch(() => undefined);
+  const instances =
+    settings !== null && typeof settings === "object" && "providerInstances" in settings
+      ? settings.providerInstances
+      : undefined;
+  if (instances !== null && typeof instances === "object") {
+    // A malformed entry or a secret it cannot read leaves that home out rather than the migration.
+    try {
+      dirs.push(...(instanceClaudeConfigDirs(Object.values(instances), userHome) ?? []));
+    } catch {}
+  }
+  const unique = new Map<string, string>();
+  for (const dir of dirs) {
+    const resolved = NodePath.resolve(userHome, dir);
+    unique.set(await NodeFSP.realpath(resolved).catch(() => resolved), resolved);
+  }
+  return [...unique.values()];
+}
+
+/**
+ * Renames each Claude home's transcript folder of a moved worktree to the folder of its new path,
+ * so resuming its session finds it. A folder already under the new name is never overwritten; the
+ * pair is returned so the record names it.
+ */
+async function carryClaudeProjects(
+  userHome: string,
+  home: string,
+  legacy: string,
+  environment: Readonly<Record<string, string | undefined>>,
+): Promise<ReadonlyArray<ClaudeProjectClash>> {
+  const worktrees = await linkedWorktreesUnder(NodePath.join(home, "worktrees"));
+  if (worktrees.length === 0) return [];
+  // Claude names the folder from the real cwd, which differs when the user home is a link.
+  const realUserHome = await NodeFSP.realpath(userHome).catch(() => userHome);
+  const moves = worktrees.flatMap((worktree) => {
+    const relative = NodePath.relative(home, worktree);
+    const homes = new Set([userHome, realUserHome]);
+    return [...homes].map((base) => ({
+      from: claudeProjectFolderOf(
+        NodePath.join(base, NodePath.relative(userHome, legacy), relative),
+      ),
+      to: claudeProjectFolderOf(NodePath.join(base, NodePath.relative(userHome, home), relative)),
+    }));
+  });
+  const clashes: Array<ClaudeProjectClash> = [];
+  for (const configDir of await claudeConfigDirs(userHome, home, environment)) {
+    const projects = NodePath.join(configDir, "projects");
+    for (const move of moves) {
+      const from = NodePath.join(projects, move.from);
+      if ((await lstatOrUndefined(from)) === undefined) continue;
+      const to = NodePath.join(projects, move.to);
+      if ((await lstatOrUndefined(to)) !== undefined) {
+        clashes.push({ from, to });
+        continue;
+      }
+      await NodeFSP.rename(from, to);
+    }
+  }
+  return clashes;
+}
+
 /**
  * Moves every entry of `~/.t3` into `~/.ahrena-code` once, removes the emptied `~/.t3`, and
  * records it so no later start looks at `~/.t3` again. A held `~/.t3` is left unrecorded for a
@@ -345,8 +461,9 @@ export async function migrateLegacyHome(
   const finish = async (
     status: LegacyHomeMigrationStatus,
     skippedWorktrees: ReadonlyArray<string> = [],
+    claudeProjectClashes: ReadonlyArray<ClaudeProjectClash> = [],
   ) => {
-    await recordMigrated(home, skippedWorktrees);
+    await recordMigrated(home, skippedWorktrees, claudeProjectClashes);
     await NodeFSP.rm(journalPath, { force: true });
     return outcome(status);
   };
@@ -374,7 +491,14 @@ export async function migrateLegacyHome(
   // Runs after the move and before any server opens state; a resumed run repeats it harmlessly.
   const rehomeMoved = async () => {
     await rehomeStoredPaths(home, legacy);
-    return finish("migrated", await repairMovedWorktrees(home, legacy));
+    const skippedWorktrees = await repairMovedWorktrees(home, legacy);
+    const clashes = await carryClaudeProjects(
+      options.userHome,
+      home,
+      legacy,
+      options.environment ?? {},
+    );
+    return finish("migrated", skippedWorktrees, clashes);
   };
   try {
     // Another start may have finished the migration while this one waited for the lock.
