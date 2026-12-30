@@ -6,12 +6,19 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderSessionId,
+  ProviderThreadId,
   ThreadId,
   WS_METHODS,
+  type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ThreadLaunchInput,
+  type ProtectedTargetGuardStatus,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -38,6 +45,7 @@ import {
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { act, render, stubGlobal } from "../../test/render";
 
@@ -1271,3 +1279,193 @@ it("F2 right after clicking the open thread's sidebar row still starts its renam
   // The focused surface (a terminal, when one has focus) must not also receive the F2.
   expect(focusedKeys).toEqual([]);
 });
+
+const CAPABILITIES: OrchestrationV2ProviderCapabilities = {
+  sessions: {
+    supportsMultipleProviderThreadsPerSession: false,
+    supportsModelSwitchInSession: false,
+    supportsProviderSwitchingViaHandoff: true,
+    supportsRuntimeModeSwitchInSession: false,
+    pendingRequestsSurviveRestart: false,
+  },
+  threads: {
+    canCreateEmptyThread: true,
+    canReadThreadSnapshot: false,
+    canRollbackThread: true,
+    canForkThread: false,
+    canForkFromTurn: false,
+    canForkFromSubagentThread: false,
+    exposesNativeThreadId: true,
+  },
+  turns: {
+    exposesNativeTurnId: false,
+    emitsTurnStarted: true,
+    emitsTurnCompleted: true,
+    supportsInterrupt: true,
+    supportsActiveSteering: false,
+    supportsSteeringByInterruptRestart: true,
+    supportsQueuedMessages: true,
+    terminalStatusQuality: "strong",
+  },
+  streaming: {
+    streamsAssistantText: true,
+    streamsReasoning: true,
+    streamsToolOutput: true,
+    streamsPlanText: false,
+    emitsMessageCompleted: true,
+  },
+  tools: {
+    exposesToolItemIds: true,
+    emitsToolStarted: true,
+    emitsToolCompleted: true,
+    emitsToolOutput: true,
+    supportsMcpTools: false,
+    supportsDynamicToolCallbacks: false,
+  },
+  approvals: {
+    supportsCommandApproval: true,
+    supportsFileReadApproval: true,
+    supportsFileChangeApproval: true,
+    supportsApplyPatchApproval: false,
+    approvalsHaveNativeRequestIds: false,
+    approvalCallbacksAreLiveOnly: true,
+    approvalsCanOriginateFromSubagents: false,
+  },
+  planning: {
+    emitsPlanUpdated: true,
+    emitsTodoList: true,
+    emitsProposedPlan: false,
+    supportsStructuredQuestions: true,
+    planDeltasHaveItemIds: false,
+  },
+  subagents: {
+    supportsSubagents: false,
+    exposesSubagentThreadIds: false,
+    emitsSubagentLifecycle: false,
+    canWaitForSubagents: false,
+    canCloseSubagents: false,
+    canForkSubagentThread: false,
+  },
+  context: {
+    acceptsSystemContext: false,
+    acceptsDeveloperContext: false,
+    acceptsSyntheticUserContext: true,
+    canGenerateSummaries: true,
+    canConsumeHandoffSummaries: true,
+    supportsDeltaHandoff: true,
+    supportsFullThreadHandoff: true,
+    maxRecommendedHandoffChars: null,
+  },
+  checkpointing: {
+    appCanCheckpointFilesystem: true,
+    supportsNestedCheckpointScopes: true,
+    providerCanRollbackConversation: true,
+    providerRollbackReturnsSnapshot: true,
+    providerCanReadConversationSnapshot: false,
+  },
+  identity: {
+    nativeThreadIds: "strong",
+    nativeTurnIds: "weak",
+    nativeItemIds: "weak",
+    nativeRequestIds: "weak",
+  },
+  runtimePolicy: { enforcement: "native" },
+};
+
+/** A full-access Codex thread whose provider session reports `guard`. */
+function guardedThread(name: string, guard: ProtectedTargetGuardStatus): FakeThread {
+  const thread = threadWithHistory(name, 1);
+  const at = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
+  const driver = ProviderDriverKind.make("codex");
+  const providerInstanceId = ProviderInstanceId.make("codex");
+  const providerSessionId = ProviderSessionId.make(`${name}-session`);
+  return {
+    ...thread,
+    providerThreads: [
+      {
+        id: ProviderThreadId.make(`${name}-provider-thread`),
+        driver,
+        providerInstanceId,
+        providerSessionId,
+        appThreadId: thread.id,
+        ownerNodeId: null,
+        nativeThreadRef: null,
+        nativeConversationHeadRef: null,
+        status: "idle",
+        firstRunOrdinal: 1,
+        lastRunOrdinal: 1,
+        handoffIds: [],
+        forkedFrom: null,
+        pendingBackgroundTasks: [],
+        contextUsage: null,
+        nativeMetadata: null,
+        goal: null,
+        createdAt: at,
+        updatedAt: at,
+      },
+    ],
+    providerSessions: [
+      {
+        id: providerSessionId,
+        driver,
+        providerInstanceId,
+        status: "ready",
+        cwd: "/repo",
+        model: "gpt-5.4",
+        capabilities: CAPABILITIES,
+        extensionStatuses: [],
+        protectedTargetGuard: guard,
+        createdAt: at,
+        updatedAt: at,
+        lastError: null,
+      },
+    ],
+  };
+}
+
+// quarantine: #1063 red until plan 6 of #1024 builds the provider guard tier in the web client.
+it.skip.each([
+  ["missing", "Full access locked: the protection did not load on this machine."],
+  ["unsupported", "Full access locked: this provider does not protect protected targets yet."],
+] as const)(
+  "#1063/AC-1 keeps full access when the guard is enforced and drops back when it is %s",
+  async (guard, reason) => {
+    const unlocked = guardedThread(`unlocked-${guard}`, "enforced");
+    const locked = guardedThread(`locked-${guard}`, guard);
+    using _environment = installFakeEnvironment([unlocked, locked], { acceptCommands: true });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    await page.viewport(1400, 900);
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${unlocked.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, {
+      // AppRoot brings its own router.
+      router: false,
+    });
+    const fullAccess = page.getByRole("menuitemradio", { name: "Full access" });
+
+    await expect.element(page.getByText(`Answer 0 for ${unlocked.id}.`)).toBeVisible();
+    // A server thread holds Permissions one level inside the model picker.
+    const model = page.getByRole("button", { name: "GPT-5.4" });
+    await userEvent.click(model);
+    await userEvent.click(page.getByRole("button", { name: "Permissions: Full access" }));
+    await expect.element(fullAccess).toBeEnabled();
+    await expect.element(fullAccess).toHaveAttribute("aria-checked", "true");
+    await userEvent.keyboard("{Escape}{Escape}");
+
+    await router.navigate({ to: `/${ENVIRONMENT_ID}/${locked.id}` });
+
+    await expect.element(page.getByText("The next turn will ask for approval")).toBeVisible();
+    await userEvent.click(model);
+    await userEvent.click(page.getByRole("button", { name: "Permissions: Supervised" }));
+    await expect
+      .element(page.getByRole("menuitemradio", { name: "Supervised" }))
+      .toHaveAttribute("aria-checked", "true");
+    await expect.element(fullAccess).toBeDisabled();
+    await expect.element(fullAccess).toHaveAccessibleDescription(reason);
+  },
+);

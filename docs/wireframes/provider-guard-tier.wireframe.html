@@ -1,0 +1,1152 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wireframe: provider protected-target tier (#1063)</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fcfcfc;
+        --card: #fff;
+        --fg: #18181b;
+        --muted: #71717a;
+        --border: #e4e4e7;
+        --accent: #f4f4f5;
+        --primary: oklch(0.488 0.217 264);
+        --warn: #b45309;
+        --ok: #047857;
+        --err: #b91c1c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #000;
+          --card: #0d0d0d;
+          --fg: #f5f5f5;
+          --muted: #a1a1aa;
+          --border: #27272a;
+          --accent: #1c1c1f;
+          --primary: oklch(0.571 0.21 264);
+          --warn: #fbbf24;
+          --ok: #34d399;
+          --err: #f87171;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          14px/1.45 system-ui,
+          sans-serif;
+      }
+      h1 {
+        font-size: 20px;
+      }
+      h2 {
+        font-size: 16px;
+        margin: 40px 0 4px;
+        border-top: 1px solid var(--border);
+        padding-top: 20px;
+      }
+      p,
+      .flow {
+        color: var(--muted);
+        max-width: 80ch;
+      }
+      nav a {
+        margin-right: 14px;
+        color: var(--primary);
+      }
+      .grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+        align-items: flex-start;
+      }
+      figure {
+        margin: 0;
+        width: 390px;
+        max-width: 100%;
+      }
+      figure.wide {
+        width: 560px;
+      }
+      figure.narrow {
+        width: 320px;
+      }
+      figcaption {
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+      .panel-title,
+      .ptitle {
+        font-weight: 600;
+        margin-bottom: 8px;
+      }
+      .list {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .pad {
+        padding: 12px;
+      }
+      .center {
+        text-align: center;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        padding: 12px;
+        align-items: flex-start;
+        border-top: 1px solid var(--border);
+      }
+      .row:first-child {
+        border-top: 0;
+      }
+      .sel {
+        background: var(--accent);
+      }
+      .grow {
+        flex: 1;
+        min-width: 0;
+      }
+      .logo {
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
+        background: var(--accent);
+        border: 1px solid var(--border);
+        text-align: center;
+        font-size: 11px;
+      }
+      code,
+      .sub {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .dot {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        border-radius: 9px;
+        background: var(--ok);
+        margin-right: 6px;
+      }
+      .switch {
+        width: 30px;
+        height: 18px;
+        border-radius: 9px;
+        background: var(--primary);
+      }
+      .guard {
+        font-size: 12px;
+        margin: 3px 0;
+      }
+      .guard.ok {
+        color: var(--ok);
+      }
+      .guard.lock {
+        color: var(--fg);
+      }
+      .guard.warn {
+        color: var(--warn);
+      }
+      .guard.muted {
+        color: var(--muted);
+      }
+      .boxed {
+        border-top: 1px solid var(--border);
+        padding-top: 6px;
+      }
+      button {
+        font: inherit;
+        font-size: 12px;
+        padding: 4px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--card);
+        color: var(--fg);
+        margin: 6px 4px 0 0;
+      }
+      button.primary {
+        background: var(--primary);
+        color: #fff;
+        border-color: transparent;
+      }
+      .chat {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .menu {
+        align-self: flex-end;
+        width: 288px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 8px 10px;
+        display: grid;
+        gap: 6px;
+        box-shadow: 0 6px 20px #0002;
+      }
+      .mlabel {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .seg {
+        display: flex;
+        background: var(--accent);
+        border-radius: 8px;
+        padding: 2px;
+      }
+      .seg span {
+        flex: 1;
+        text-align: center;
+        border-radius: 6px;
+        color: var(--muted);
+      }
+      .seg .on {
+        background: var(--card);
+        color: var(--fg);
+        border: 1px solid var(--border);
+      }
+      .seg .off {
+        opacity: 0.4;
+      }
+      sup {
+        font-size: 8px;
+      }
+      .composer {
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: var(--card);
+        padding: 10px;
+      }
+      .ph {
+        color: var(--muted);
+        min-height: 34px;
+      }
+      .bar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .chip {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .end {
+        margin-left: auto;
+      }
+      .send {
+        width: 24px;
+        height: 24px;
+        border-radius: 99px;
+        background: var(--primary);
+        color: #fff;
+        text-align: center;
+      }
+      .banner {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--warn);
+        border-radius: 12px;
+        background: var(--card);
+        padding: 10px;
+      }
+      .banner.ok {
+        border-left-color: var(--ok);
+      }
+      .banner.err {
+        border-left-color: var(--err);
+      }
+      .banner .grow {
+        flex-basis: 100%;
+      }
+      .phone {
+        width: 320px;
+        max-width: 100%;
+        border: 2px solid var(--border);
+        border-radius: 32px;
+        padding: 20px 12px;
+        min-height: 430px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      figure:has(.phone) {
+        width: 320px;
+      }
+      .opt.off {
+        opacity: 0.55;
+      }
+      .sheet {
+        margin-top: auto;
+        display: grid;
+        gap: 6px;
+      }
+      .pill {
+        display: flex;
+        justify-content: space-between;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 99px;
+        padding: 10px 14px;
+      }
+      .float {
+        box-shadow: 0 6px 20px #0003;
+      }
+      .msg {
+        align-self: flex-end;
+        background: var(--accent);
+        border-radius: 14px;
+        padding: 8px 12px;
+      }
+      .spacer {
+        flex: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Approval: approved by Fernando Seguim on 2026-12-30, on b9a2af1d7f: drop-back = the thread switches itself to Supervised and says so (proposal A); mobile = tier only in rows that already exist, plus the picker. -->
+    <p><b>Aprovado</b> por Fernando Seguim em 2026-12-30.</p>
+    <h1>Liberdade acompanha o controle: proteção por provedor (#1063)</h1>
+    <p>
+      Cenário: dado um provedor sem a proteção de alvos protegidos ativa, quando a pessoa escolhe o
+      modo de uma thread, então Acesso total aparece bloqueado com o motivo; quando a proteção ativa
+      ou deixa de carregar, a mudança fica visível. Estrutura, estados e fluxo; o visual não é
+      final.
+    </p>
+    <p>
+      Estados do servidor: <code>enforced</code> (liberado), <code>unsupported</code> (o provedor
+      não tem a proteção), <code>missing</code> (tem, mas não carregou). Hoje só Claude e Codex
+      podem ficar liberados.
+    </p>
+    <nav>
+      <a href="#settings">Contas de IA</a><a href="#composer">Composer</a
+      ><a href="#transitions">Transições</a><a href="#mobile">Mobile</a><a href="#nitro">Nitro</a>
+    </nav>
+    <h2 id="settings">1. Configurações &rarr; Contas de IA (web e desktop)</h2>
+    <p>
+      Cada linha de provedor ganha uma linha de proteção abaixo do status. A linha é informativa:
+      não há botão que libere o acesso total.
+    </p>
+    <div class="grid">
+      <figure class="wide">
+        <figcaption>Populado: liberado, sem suporte e não carregada</figcaption>
+        <div class="panel">
+          <div class="panel-title">Contas de IA</div>
+          <div class="list">
+            <div class="row sel">
+              <span class="logo">C</span>
+              <div class="grow">
+                <div><b>Claude</b> <code>v2.1</code></div>
+                <div class="sub"><i class="dot"></i>Conectado</div>
+                <div class="guard ok">&#10003; Acesso total liberado &middot; alvos protegidos</div>
+              </div>
+              <span class="switch"></span>
+            </div>
+            <div class="row">
+              <span class="logo">C</span>
+              <div class="grow">
+                <div><b>Codex</b> <code>v0.9</code></div>
+                <div class="sub"><i class="dot"></i>Conectado</div>
+                <div class="guard warn">
+                  &#9888; Acesso total bloqueado: a proteção não carregou nesta máquina.
+                </div>
+                <div class="sub">
+                  Os outros modos continuam disponíveis. Também não recebe tarefas delegadas com
+                  autonomia.
+                </div>
+              </div>
+              <span class="switch"></span>
+            </div>
+            <div class="row">
+              <span class="logo">C</span>
+              <div class="grow">
+                <div><b>Cursor</b> <code>v1.7</code></div>
+                <div class="sub"><i class="dot"></i>Conectado</div>
+                <div class="guard lock">
+                  &#128274; Acesso total bloqueado: este provedor ainda não tem a proteção de alvos
+                  protegidos.
+                </div>
+                <div class="sub">Também não recebe tarefas delegadas com autonomia.</div>
+              </div>
+              <span class="switch"></span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Editor do provedor (detalhe da linha, bloqueado)</figcaption>
+        <div class="panel">
+          <div class="panel-title">Cursor</div>
+          <div class="list pad">
+            <div class="mlabel">Proteção de alvos protegidos</div>
+            <div class="guard lock">
+              &#128274; Acesso total bloqueado: este provedor ainda não tem a proteção de alvos
+              protegidos.
+            </div>
+            <div class="sub">
+              Alvos protegidos são o app instalado, suas chaves SSH, o diretório .git, a
+              configuração do shell e o seu banco de dados. Sem a proteção, este provedor não roda
+              em acesso total nem recebe tarefas com autonomia.
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Carregando: status ainda desconhecido</figcaption>
+        <div class="panel">
+          <div class="panel-title">Contas de IA</div>
+          <div class="list">
+            <div class="row">
+              <span class="logo">C</span>
+              <div class="grow">
+                <div><b>Claude</b> <code>v2.1</code></div>
+                <div class="sub"><i class="dot"></i>Conectado</div>
+                <div class="guard muted">&#8943; Verificando a proteção…</div>
+              </div>
+              <span class="switch"></span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Erro: não deu para ler o status (tratado como bloqueado)</figcaption>
+        <div class="panel">
+          <div class="panel-title">Contas de IA</div>
+          <div class="list">
+            <div class="row">
+              <span class="logo">C</span>
+              <div class="grow">
+                <div><b>Codex</b> <code>v0.9</code></div>
+                <div class="sub"><i class="dot"></i>Conectado</div>
+                <div class="guard warn">
+                  &#9888; Não foi possível verificar a proteção. Acesso total fica bloqueado.
+                </div>
+                <button>Tentar de novo</button>
+              </div>
+              <span class="switch"></span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Vazio: nenhum provedor configurado (tela atual, sem linha nova)</figcaption>
+        <div class="panel">
+          <div class="panel-title">Contas de IA</div>
+          <div class="list pad center">
+            <div class="sub">Nenhum provedor configurado.</div>
+            <button>Adicionar provedor</button>
+          </div>
+        </div>
+      </figure>
+    </div>
+    <h2 id="composer">2. Seletor de permissões no composer (web e desktop)</h2>
+    <p>
+      Acesso total continua visível, desabilitado e com cadeado. Quando está bloqueado, o motivo
+      fica fixo no menu, sem depender de passar o mouse.
+    </p>
+    <div class="grid">
+      <figure class="">
+        <figcaption>Liberado (proteção ativa)</figcaption>
+        <div class="chat">
+          <div class="menu">
+            <div class="mlabel">Permissões</div>
+            <div class="seg">
+              <span class="" title="Supervisionado">&#128274;</span
+              ><span class="" title="Aceitar edições">&#9998;</span
+              ><span class="" title="Automático">&#10003;</span
+              ><span class="on" title="Acesso total">&#8856;</span>
+            </div>
+            <div>
+              <b>Acesso total</b>
+              <div class="sub">Permite comandos e edições sem perguntar.</div>
+            </div>
+          </div>
+          <div class="composer">
+            <div class="ph">Pergunte qualquer coisa…</div>
+            <div class="bar">
+              <span class="chip">Claude Opus 5.5 &#9662;</span
+              ><span class="chip end">&#8856; Acesso total</span><span class="send">&#8593;</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Bloqueado: provedor sem a proteção</figcaption>
+        <div class="chat">
+          <div class="menu">
+            <div class="mlabel">Permissões</div>
+            <div class="seg">
+              <span class="on" title="Supervisionado">&#128274;</span
+              ><span class="" title="Aceitar edições">&#9998;</span
+              ><span class="" title="Automático">&#10003;</span
+              ><span class="off" title="Acesso total">&#8856;<sup>&#128274;</sup></span>
+            </div>
+            <div>
+              <b>Supervisionado</b>
+              <div class="sub">Pergunta antes de comandos e alterações de arquivos.</div>
+            </div>
+            <div class="guard lock boxed">
+              &#128274; Acesso total bloqueado: este provedor ainda não tem a proteção de alvos
+              protegidos.
+            </div>
+          </div>
+          <div class="composer">
+            <div class="ph">Pergunte qualquer coisa…</div>
+            <div class="bar">
+              <span class="chip">Claude Opus 5.5 &#9662;</span
+              ><span class="chip end">&#128274; Supervisionado</span
+              ><span class="send">&#8593;</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Bloqueado: a proteção não carregou</figcaption>
+        <div class="chat">
+          <div class="menu">
+            <div class="mlabel">Permissões</div>
+            <div class="seg">
+              <span class="on" title="Supervisionado">&#128274;</span
+              ><span class="" title="Aceitar edições">&#9998;</span
+              ><span class="" title="Automático">&#10003;</span
+              ><span class="off" title="Acesso total">&#8856;<sup>&#128274;</sup></span>
+            </div>
+            <div>
+              <b>Supervisionado</b>
+              <div class="sub">Pergunta antes de comandos e alterações de arquivos.</div>
+            </div>
+            <div class="guard warn boxed">
+              &#9888; Acesso total bloqueado: a proteção não carregou nesta máquina.
+            </div>
+          </div>
+          <div class="composer">
+            <div class="ph">Pergunte qualquer coisa…</div>
+            <div class="bar">
+              <span class="chip">Claude Opus 5.5 &#9662;</span
+              ><span class="chip end">&#128274; Supervisionado</span
+              ><span class="send">&#8593;</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Carregando: acesso total espera a verificação</figcaption>
+        <div class="chat">
+          <div class="menu">
+            <div class="mlabel">Permissões</div>
+            <div class="seg">
+              <span class="" title="Supervisionado">&#128274;</span
+              ><span class="" title="Aceitar edições">&#9998;</span
+              ><span class="" title="Automático">&#10003;</span
+              ><span class="off" title="Acesso total">&#8856;<sup>&#128274;</sup></span>
+            </div>
+            <div>
+              <b>Acesso total</b>
+              <div class="sub">Permite comandos e edições sem perguntar.</div>
+            </div>
+            <div class="guard muted boxed">
+              &#8943; Verificando a proteção. O turno só começa com acesso total se ela carregar.
+            </div>
+          </div>
+          <div class="composer">
+            <div class="ph">Pergunte qualquer coisa…</div>
+            <div class="bar">
+              <span class="chip">Claude Opus 5.5 &#9662;</span
+              ><span class="chip end">&#8856; Acesso total</span><span class="send">&#8593;</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="narrow">
+        <figcaption>Janela estreita: mesmo conteúdo no menu &#8943;</figcaption>
+        <div class="chat">
+          <div class="menu">
+            <div class="mlabel">Permissões</div>
+            <div class="seg">
+              <span class="on" title="Supervisionado">&#128274;</span
+              ><span class="" title="Aceitar edições">&#9998;</span
+              ><span class="" title="Automático">&#10003;</span
+              ><span class="off" title="Acesso total">&#8856;<sup>&#128274;</sup></span>
+            </div>
+            <div>
+              <b>Supervisionado</b>
+              <div class="sub">Pergunta antes de comandos e alterações de arquivos.</div>
+            </div>
+            <div class="guard lock boxed">
+              &#128274; Acesso total bloqueado: este provedor ainda não tem a proteção de alvos
+              protegidos.
+            </div>
+          </div>
+          <div class="composer">
+            <div class="ph">Pergunte qualquer coisa…</div>
+            <div class="bar">
+              <span class="chip">Claude Opus 5.5 &#9662;</span><span class="chip end">&#8943;</span
+              ><span class="send">&#8593;</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+    </div>
+    <h2 id="transitions">3. Transições na thread</h2>
+    <div class="flow">
+      Liberado (acesso total) &rarr; a proteção deixa de carregar &rarr; aviso, próximo turno em
+      Supervisionado &rarr; a proteção volta &rarr; aviso "liberado"; a pessoa escolhe voltar.
+    </div>
+    <div class="grid">
+      <figure class="">
+        <figcaption>
+          Caiu: a thread estava em acesso total muda sozinha para Supervisionado
+        </figcaption>
+        <div class="chat">
+          <div class="banner warn">
+            <div class="grow">
+              <b>O próximo turno vai pedir aprovação</b>
+              <div class="sub">
+                Acesso total bloqueado: a proteção não carregou nesta máquina. A thread passou de
+                Acesso total para Supervisionado.
+              </div>
+            </div>
+            <button>Entendi</button>
+          </div>
+          <div class="composer">
+            <div class="ph">Pergunte qualquer coisa…</div>
+            <div class="bar">
+              <span class="chip">Claude Opus 5.5 &#9662;</span
+              ><span class="chip end">&#128274; Supervisionado</span
+              ><span class="send">&#8593;</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Caiu ao trocar de provedor no meio da thread</figcaption>
+        <div class="chat">
+          <div class="banner warn">
+            <div class="grow">
+              <b>O próximo turno vai pedir aprovação</b>
+              <div class="sub">
+                Acesso total bloqueado: este provedor ainda não tem a proteção de alvos protegidos.
+              </div>
+            </div>
+            <button>Entendi</button>
+          </div>
+          <div class="composer">
+            <div class="ph">Pergunte qualquer coisa…</div>
+            <div class="bar">
+              <span class="chip">Claude Opus 5.5 &#9662;</span
+              ><span class="chip end">&#128274; Supervisionado</span
+              ><span class="send">&#8593;</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Erro: o servidor recusou o turno (mudou entre o envio e o início)</figcaption>
+        <div class="chat">
+          <div class="banner err">
+            <div class="grow">
+              <b>O turno não começou</b>
+              <div class="sub">
+                Acesso total bloqueado: a proteção não carregou nesta máquina. Sua mensagem continua
+                aqui.
+              </div>
+            </div>
+            <button class="primary">Enviar em Supervisionado</button>
+          </div>
+          <div class="composer">
+            <div class="ph">rode os testes e corrija o que falhar</div>
+            <div class="bar">
+              <span class="chip">Claude Opus 5.5 &#9662;</span
+              ><span class="chip end">&#8856; Acesso total</span><span class="send">&#8593;</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Liberou: a proteção voltou (não troca o modo sozinho)</figcaption>
+        <div class="chat">
+          <div class="banner ok">
+            <div class="grow">
+              <b>Acesso total liberado</b>
+              <div class="sub">A proteção de alvos protegidos está ativa nesta máquina.</div>
+            </div>
+            <button class="primary">Usar acesso total</button><button>Agora não</button>
+          </div>
+          <div class="composer">
+            <div class="ph">Pergunte qualquer coisa…</div>
+            <div class="bar">
+              <span class="chip">Claude Opus 5.5 &#9662;</span
+              ><span class="chip end">&#128274; Supervisionado</span
+              ><span class="send">&#8593;</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+    </div>
+    <h2 id="mobile">4. Mobile: apps/mobile (React Native)</h2>
+    <p>
+      O motivo entra como descrição da opção desabilitada no menu Runtime. A linha de proteção
+      aparece só nas linhas que a tela de contas já lista; nenhum agente ganha linha nova. Quem não
+      tem linha mostra o motivo só no seletor Runtime.
+    </p>
+    <div class="grid">
+      <figure class="">
+        <figcaption>Contas de IA: três estados</figcaption>
+        <div class="phone">
+          <div class="ptitle">Contas de IA</div>
+          <div class="list">
+            <div class="row">
+              <div class="grow">
+                <b>Claude</b>
+                <div class="sub">Conectado</div>
+                <div class="guard ok">&#10003; Acesso total liberado &middot; alvos protegidos</div>
+              </div>
+              <span class="sub">&#8250;</span>
+            </div>
+            <div class="row">
+              <div class="grow">
+                <b>Codex</b>
+                <div class="sub">Conectado</div>
+                <div class="guard warn">
+                  &#9888; Acesso total bloqueado: a proteção não carregou nesta máquina.
+                </div>
+              </div>
+              <span class="sub">&#8250;</span>
+            </div>
+            <div class="row">
+              <div class="grow">
+                <b>Cursor</b>
+                <div class="sub">Conectado</div>
+                <div class="guard lock">
+                  &#128274; Acesso total bloqueado: este provedor ainda não tem a proteção de alvos
+                  protegidos.
+                </div>
+              </div>
+              <span class="sub">&#8250;</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Contas de IA: verificando e erro</figcaption>
+        <div class="phone">
+          <div class="ptitle">Contas de IA</div>
+          <div class="list">
+            <div class="row">
+              <div class="grow">
+                <b>Claude</b>
+                <div class="sub">Conectado</div>
+                <div class="guard muted">&#8943; Verificando a proteção…</div>
+              </div>
+              <span class="sub">&#8250;</span>
+            </div>
+            <div class="row">
+              <div class="grow">
+                <b>Codex</b>
+                <div class="sub">Conectado</div>
+                <div class="guard warn">
+                  &#9888; Não foi possível verificar a proteção. Acesso total fica bloqueado.
+                </div>
+              </div>
+              <span class="sub">&#8250;</span>
+            </div>
+          </div>
+          <button>Tentar de novo</button>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Runtime: liberado</figcaption>
+        <div class="phone">
+          <div class="ptitle">Ajustes da thread</div>
+          <div class="sheet">
+            <div class="mlabel">Runtime</div>
+            <div class="list">
+              <div class="row opt">
+                <div class="grow">
+                  <b>Supervisionado</b>
+                  <div class="sub">Pergunta antes de comandos e alterações de arquivos.</div>
+                </div>
+                <span></span>
+              </div>
+              <div class="row opt">
+                <div class="grow">
+                  <b>Aceitar edições automaticamente</b>
+                  <div class="sub">
+                    Aprova edições automaticamente e pergunta antes de outras ações.
+                  </div>
+                </div>
+                <span></span>
+              </div>
+              <div class="row opt">
+                <div class="grow">
+                  <b>Automático</b>
+                  <div class="sub">
+                    Os provedores compatíveis aprovam ações rotineiras; os outros continuam
+                    perguntando.
+                  </div>
+                </div>
+                <span></span>
+              </div>
+              <div class="row opt on">
+                <div class="grow">
+                  <b>Acesso total</b>
+                  <div class="sub">Permite comandos e edições sem perguntar.</div>
+                </div>
+                <span>&#10003;</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Runtime: sem proteção no provedor</figcaption>
+        <div class="phone">
+          <div class="ptitle">Ajustes da thread</div>
+          <div class="sheet">
+            <div class="mlabel">Runtime</div>
+            <div class="list">
+              <div class="row opt on">
+                <div class="grow">
+                  <b>Supervisionado</b>
+                  <div class="sub">Pergunta antes de comandos e alterações de arquivos.</div>
+                </div>
+                <span>&#10003;</span>
+              </div>
+              <div class="row opt">
+                <div class="grow">
+                  <b>Aceitar edições automaticamente</b>
+                  <div class="sub">
+                    Aprova edições automaticamente e pergunta antes de outras ações.
+                  </div>
+                </div>
+                <span></span>
+              </div>
+              <div class="row opt">
+                <div class="grow">
+                  <b>Automático</b>
+                  <div class="sub">
+                    Os provedores compatíveis aprovam ações rotineiras; os outros continuam
+                    perguntando.
+                  </div>
+                </div>
+                <span></span>
+              </div>
+              <div class="row opt off">
+                <div class="grow">
+                  <b>Acesso total</b>
+                  <div class="sub">
+                    Acesso total bloqueado: este provedor ainda não tem a proteção de alvos
+                    protegidos.
+                  </div>
+                </div>
+                <span>&#128274;</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Runtime: proteção não carregou</figcaption>
+        <div class="phone">
+          <div class="ptitle">Ajustes da thread</div>
+          <div class="sheet">
+            <div class="mlabel">Runtime</div>
+            <div class="list">
+              <div class="row opt on">
+                <div class="grow">
+                  <b>Supervisionado</b>
+                  <div class="sub">Pergunta antes de comandos e alterações de arquivos.</div>
+                </div>
+                <span>&#10003;</span>
+              </div>
+              <div class="row opt">
+                <div class="grow">
+                  <b>Aceitar edições automaticamente</b>
+                  <div class="sub">
+                    Aprova edições automaticamente e pergunta antes de outras ações.
+                  </div>
+                </div>
+                <span></span>
+              </div>
+              <div class="row opt">
+                <div class="grow">
+                  <b>Automático</b>
+                  <div class="sub">
+                    Os provedores compatíveis aprovam ações rotineiras; os outros continuam
+                    perguntando.
+                  </div>
+                </div>
+                <span></span>
+              </div>
+              <div class="row opt off">
+                <div class="grow">
+                  <b>Acesso total</b>
+                  <div class="sub">
+                    Acesso total bloqueado: a proteção não carregou nesta máquina.
+                  </div>
+                </div>
+                <span>&#128274;</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Thread: caiu</figcaption>
+        <div class="phone">
+          <div class="ptitle">Corrigir testes</div>
+          <div class="msg">rode os testes</div>
+          <div class="spacer"></div>
+          <div class="banner warn">
+            <div class="grow">
+              <b>O próximo turno vai pedir aprovação</b>
+              <div class="sub">Acesso total bloqueado: a proteção não carregou nesta máquina.</div>
+            </div>
+            <button>Entendi</button>
+          </div>
+          <div class="composer"><div class="ph">Mensagem…</div></div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Thread: liberou</figcaption>
+        <div class="phone">
+          <div class="ptitle">Corrigir testes</div>
+          <div class="msg">rode os testes</div>
+          <div class="spacer"></div>
+          <div class="banner ok">
+            <div class="grow">
+              <b>Acesso total liberado</b>
+              <div class="sub">A proteção está ativa nesta máquina.</div>
+            </div>
+            <button class="primary">Usar acesso total</button><button>Agora não</button>
+          </div>
+          <div class="composer"><div class="ph">Mensagem…</div></div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Thread: turno recusado</figcaption>
+        <div class="phone">
+          <div class="ptitle">Corrigir testes</div>
+          <div class="msg">rode os testes</div>
+          <div class="spacer"></div>
+          <div class="banner err">
+            <div class="grow">
+              <b>O turno não começou</b>
+              <div class="sub">Acesso total bloqueado: a proteção não carregou nesta máquina.</div>
+            </div>
+            <button class="primary">Enviar em Supervisionado</button>
+          </div>
+          <div class="composer"><div class="ph">Mensagem…</div></div>
+        </div>
+      </figure>
+    </div>
+    <h2 id="nitro">5. Mobile: apps/mobile-nitro</h2>
+    <p>
+      O menu do Nitro não mostra descrição por opção. O motivo vai em uma linha fixa abaixo de
+      "Runtime". A linha de proteção aparece só nas linhas que a tela de contas já lista; nenhum
+      agente ganha linha nova. Quem não tem linha mostra o motivo só no seletor Runtime.
+    </p>
+    <div class="grid">
+      <figure class="">
+        <figcaption>Contas de IA: três estados</figcaption>
+        <div class="phone">
+          <div class="ptitle">Contas de IA</div>
+          <div class="list">
+            <div class="row">
+              <div class="grow">
+                <b>Claude</b>
+                <div class="sub">Conectado</div>
+                <div class="guard ok">&#10003; Acesso total liberado &middot; alvos protegidos</div>
+              </div>
+              <span class="sub">&#8250;</span>
+            </div>
+            <div class="row">
+              <div class="grow">
+                <b>Codex</b>
+                <div class="sub">Conectado</div>
+                <div class="guard warn">
+                  &#9888; Acesso total bloqueado: a proteção não carregou nesta máquina.
+                </div>
+              </div>
+              <span class="sub">&#8250;</span>
+            </div>
+            <div class="row">
+              <div class="grow">
+                <b>Cursor</b>
+                <div class="sub">Conectado</div>
+                <div class="guard lock">
+                  &#128274; Acesso total bloqueado: este provedor ainda não tem a proteção de alvos
+                  protegidos.
+                </div>
+              </div>
+              <span class="sub">&#8250;</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Contas de IA: verificando e erro</figcaption>
+        <div class="phone">
+          <div class="ptitle">Contas de IA</div>
+          <div class="list">
+            <div class="row">
+              <div class="grow">
+                <b>Claude</b>
+                <div class="sub">Conectado</div>
+                <div class="guard muted">&#8943; Verificando a proteção…</div>
+              </div>
+              <span class="sub">&#8250;</span>
+            </div>
+            <div class="row">
+              <div class="grow">
+                <b>Codex</b>
+                <div class="sub">Conectado</div>
+                <div class="guard warn">
+                  &#9888; Não foi possível verificar a proteção. Acesso total fica bloqueado.
+                </div>
+              </div>
+              <span class="sub">&#8250;</span>
+            </div>
+          </div>
+          <button>Tentar de novo</button>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Runtime: liberado</figcaption>
+        <div class="phone">
+          <div class="ptitle">Modelo</div>
+          <div class="sheet">
+            <div class="pill"><span>Raciocínio</span><span class="sub">Alto &#8964;</span></div>
+            <div class="pill">
+              <span>Runtime</span><span class="sub">Acesso total &#8964;</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Runtime: sem proteção, menu aberto</figcaption>
+        <div class="phone">
+          <div class="ptitle">Modelo</div>
+          <div class="sheet">
+            <div class="list float">
+              <div class="row opt on">
+                <div class="grow">
+                  <b>Supervisionado</b>
+                  <div class="sub"></div>
+                </div>
+                <span>&#10003;</span>
+              </div>
+              <div class="row opt">
+                <div class="grow">
+                  <b>Aceitar edições automaticamente</b>
+                  <div class="sub"></div>
+                </div>
+                <span></span>
+              </div>
+              <div class="row opt">
+                <div class="grow">
+                  <b>Automático</b>
+                  <div class="sub"></div>
+                </div>
+                <span></span>
+              </div>
+              <div class="row opt off">
+                <div class="grow">
+                  <b>Acesso total</b>
+                  <div class="sub">Bloqueado</div>
+                </div>
+                <span>&#128274;</span>
+              </div>
+            </div>
+            <div class="pill"><span>Raciocínio</span><span class="sub">Alto &#8964;</span></div>
+            <div class="pill">
+              <span>Runtime</span><span class="sub">Supervisionado &#8964;</span>
+            </div>
+            <div class="guard lock boxed">
+              &#128274; Acesso total bloqueado: este provedor ainda não tem a proteção de alvos
+              protegidos.
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Runtime: proteção não carregou</figcaption>
+        <div class="phone">
+          <div class="ptitle">Modelo</div>
+          <div class="sheet">
+            <div class="pill"><span>Raciocínio</span><span class="sub">Alto &#8964;</span></div>
+            <div class="pill">
+              <span>Runtime</span><span class="sub">Supervisionado &#8964;</span>
+            </div>
+            <div class="guard warn boxed">
+              &#9888; Acesso total bloqueado: a proteção não carregou nesta máquina.
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Thread: caiu</figcaption>
+        <div class="phone">
+          <div class="ptitle">Corrigir testes</div>
+          <div class="msg">rode os testes</div>
+          <div class="spacer"></div>
+          <div class="banner warn">
+            <div class="grow">
+              <b>O próximo turno vai pedir aprovação</b>
+              <div class="sub">Acesso total bloqueado: a proteção não carregou nesta máquina.</div>
+            </div>
+            <button>Entendi</button>
+          </div>
+          <div class="composer"><div class="ph">Mensagem…</div></div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Thread: liberou</figcaption>
+        <div class="phone">
+          <div class="ptitle">Corrigir testes</div>
+          <div class="msg">rode os testes</div>
+          <div class="spacer"></div>
+          <div class="banner ok">
+            <div class="grow">
+              <b>Acesso total liberado</b>
+              <div class="sub">A proteção está ativa nesta máquina.</div>
+            </div>
+            <button class="primary">Usar acesso total</button><button>Agora não</button>
+          </div>
+          <div class="composer"><div class="ph">Mensagem…</div></div>
+        </div>
+      </figure>
+      <figure class="">
+        <figcaption>Thread: turno recusado</figcaption>
+        <div class="phone">
+          <div class="ptitle">Corrigir testes</div>
+          <div class="msg">rode os testes</div>
+          <div class="spacer"></div>
+          <div class="banner err">
+            <div class="grow">
+              <b>O turno não começou</b>
+              <div class="sub">Acesso total bloqueado: a proteção não carregou nesta máquina.</div>
+            </div>
+            <button class="primary">Enviar em Supervisionado</button>
+          </div>
+          <div class="composer"><div class="ph">Mensagem…</div></div>
+        </div>
+      </figure>
+    </div>
+  </body>
+</html>
