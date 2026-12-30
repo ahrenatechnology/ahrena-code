@@ -48,6 +48,12 @@ const category = Schema.Literals([
   "lesson",
 ]);
 const binding = TrimmedNonEmptyString.check(Schema.isMaxLength(4096));
+// How far an import got: documents for a source that pages by offset, pages for one that pages by token.
+const importPosition = {
+  cursor: NonNegativeInt,
+  resumeAt: Schema.optionalKey(NonNegativeInt),
+  batch: NonNegativeInt,
+};
 export const knowledgeSourceNames = [
   "ahrena",
   "git",
@@ -154,9 +160,8 @@ export const OwnedMemoryResult = Schema.Union([
         selection: knowledgeSelection,
         grantId: revision,
         generation: NonNegativeInt,
-        phase: Schema.Literals(["running", "failed", "cancelled", "complete"]),
-        cursor: NonNegativeInt,
-        batch: NonNegativeInt,
+        phase: Schema.Literals(["running", "paused", "failed", "cancelled", "complete"]),
+        ...importPosition,
       }),
     ).check(Schema.isMaxLength(knowledgeSourceNames.length)),
   }),
@@ -170,9 +175,17 @@ export const OwnedMemoryResult = Schema.Union([
     status: Schema.Literal("knowledgeProgress"),
     grantId: revision,
     generation: NonNegativeInt,
-    phase: Schema.Literals(["running", "failed", "cancelled", "complete", "revoked"]),
-    cursor: NonNegativeInt,
-    batch: NonNegativeInt,
+    phase: Schema.Literals(["running", "paused", "failed", "cancelled", "complete", "revoked"]),
+    ...importPosition,
+    skipped: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          reference: digest,
+          limit: Schema.Literals(["rate_limit", "quota", "run_budget", "permission"]),
+          skippedAt: NonNegativeInt,
+        }),
+      ).check(Schema.isMaxLength(100)),
+    ),
     nextAfterId: Schema.optionalKey(NonNegativeInt),
     pending: Schema.Array(
       Schema.Struct({

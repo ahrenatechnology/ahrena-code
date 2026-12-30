@@ -288,6 +288,7 @@ function Analysis({
   const { phase, batch, cursor, pending, grantId } = progress;
   const labels = {
     running: gt`Running`,
+    paused: gt`Paused`,
     failed: gt`Failed`,
     cancelled: gt`Cancelled`,
     complete: gt`Complete`,
