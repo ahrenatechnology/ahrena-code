@@ -4,6 +4,10 @@ Issue: #699, part of #430. Round 1. **Approved by Fernando on 2026-12-23 (São P
 subject to the Ahrena Code design system. Use the shared SettingsSection and
 SettingsRow layout, native UI controls, Settings navigation and search.
 
+**Addition for #1231, approved by Fernando on 2026-12-30 at 2326ccae:** the last
+section, “Restart history and live status”, as drawn. The controls now render in
+the Memory settings screen.
+
 ## Future access to memory screens
 
 Reserve the section header as the entry point for the future memory side panel
@@ -102,3 +106,46 @@ accessible names and feedback. English source labels include “Integrations”,
 “Ahrena memory”, “Status”, “Restarts”, “Restart”, “Turn off” and “Turn back on”.
 Translate each complete error sentence per action. Format counts for the locale
 and allow long translated labels and safe reasons to wrap.
+
+## Restart history and live status (#1231)
+
+The section now renders under Memory settings, so the history goes there with it.
+It sits directly below “Reinícios”, inside the same section, in every state that
+shows the count: running, failed, off and in progress.
+
+```text
+Memória do Ahrena
+  Estado                 Em execução
+  Reinícios              {contagem}
+  Histórico de reinícios
+    há 2 minutos         O processo encerrou e um reinício automático começou.
+    há 3 horas           O reinício automático não iniciou a memória e parou.
+    ontem                O processo encerrou no limite e os reinícios pararam.
+  [Reiniciar] [Desligar]
+```
+
+Show up to the 10 entries received, newest first. Each has a relative time and a
+cause. Hover or keyboard focus on the time shows the exact localized date and time.
+
+| Cause            | Proposed pt-BR                                        | English source                                                |
+| ---------------- | ----------------------------------------------------- | ------------------------------------------------------------- |
+| `process_exited` | O processo encerrou e um reinício automático começou. | The process exited and an automatic restart began.            |
+| `restart_limit`  | O processo encerrou no limite e os reinícios pararam. | The process exited at the restart limit and restarts stopped. |
+| `start_failed`   | O reinício automático não iniciou a memória e parou.  | The automatic restart failed to start memory and stopped.     |
+
+The list label is “Histórico de reinícios” (“Restart history”). Manual restart,
+disable and enable keep the entries, even when the count returns to zero. The
+history lasts only while the server process runs. With no entries, or with an older
+server that sends no history, show nothing extra: no label or empty message.
+
+While the section is open and the page is visible, status, count and history update
+on their own, with no new control. A new restart appears without a manual refresh.
+Updates keep focus and do not flash “Consultando a memória…”. Closing the section or
+hiding the page stops reads. A failed read follows the existing failure rule. New
+entries and ticking times are not announced; only existing state announcements apply.
+
+Use a named list with one item per entry. Screen readers get relative time, exact
+time and cause without needing hover. History belongs to the selected environment,
+clears immediately on switch, like the count, and is visible with read access,
+including read only. On narrow windows, stack each time above its cause and wrap
+text. Never show raw errors, paths, process IDs or tokens.

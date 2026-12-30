@@ -227,3 +227,140 @@ it("#699 turns off and reactivates in protected mode without sending a mode to l
     stop();
   }
 });
+
+function stubPage() {
+  const page = new EventTarget();
+  let visibilityState: "visible" | "hidden" = "visible";
+  const document = {
+    addEventListener: page.addEventListener.bind(page),
+    removeEventListener: page.removeEventListener.bind(page),
+    get visibilityState() {
+      return visibilityState;
+    },
+    hasFocus: () => true,
+  };
+  vi.stubGlobal("document", document);
+  vi.stubGlobal("window", { document, addEventListener() {}, removeEventListener() {} });
+  return (next: "visible" | "hidden") => {
+    visibilityState = next;
+    page.dispatchEvent(new Event("visibilitychange"));
+  };
+}
+
+const history = [
+  { at: "2026-12-30T10:00:00.000Z", cause: "start_failed" },
+  { at: "2026-12-30T11:00:00.000Z", cause: "process_exited" },
+] as const;
+
+it("#1231/AC-1 follows a restart on an open panel without a manual refresh or a reading flash", async () => {
+  vi.useFakeTimers();
+  stubPage();
+  try {
+    const restarted = { ...ready, restartCount: 5, restartHistory: history };
+    const background = Promise.withResolvers<OwnedMemoryStatus>();
+    const read = vi
+      .fn<() => Promise<OwnedMemoryStatus>>()
+      .mockResolvedValueOnce(ready)
+      .mockReturnValueOnce(background.promise)
+      .mockResolvedValue(restarted);
+    const restart = vi.fn(async () => ready);
+    const show = vi.fn<(view: OwnedMemoryView) => void>();
+    const stop = observeMemory({ read, actions: { restart } }, show);
+    await Promise.resolve();
+    expect(show.mock.lastCall?.[0]).toMatchObject({ state: "ready", restartCount: 4 });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(read).toHaveBeenCalledTimes(2);
+    background.resolve(restarted);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(show.mock.lastCall?.[0]).toMatchObject({
+      state: "ready",
+      restartCount: 5,
+      restartHistory: history,
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(show.mock.calls.map(([view]) => view.state)).not.toContain("loading");
+    const live = show.mock.lastCall?.[0];
+    if (!live || !("actions" in live)) throw new Error("Missing controls");
+    const pending = Promise.withResolvers<OwnedMemoryStatus>();
+    read.mockReturnValueOnce(pending.promise);
+    await vi.advanceTimersByTimeAsync(5000);
+    live.actions.restart?.();
+    expect(restart).toHaveBeenCalledOnce();
+    pending.resolve({ ...ready, restartCount: 9 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(show.mock.lastCall?.[0]).not.toMatchObject({ restartCount: 9 });
+    stop();
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("#1231/AC-2 keeps the restart history through a manual restart", async () => {
+  vi.useFakeTimers();
+  try {
+    const restarting = { ...ready, state: "restarting", restartCount: 0 } as const;
+    const read = vi.fn(async (): Promise<OwnedMemoryStatus> => ({
+      ...ready,
+      restartHistory: history,
+    }));
+    const restart = vi.fn(async () => ({ ...restarting, restartHistory: history }));
+    const show = vi.fn<(view: OwnedMemoryView) => void>();
+    const stop = observeMemory({ read, actions: { restart } }, show);
+    await Promise.resolve();
+    const view = show.mock.lastCall?.[0];
+    if (!view || !("actions" in view)) throw new Error("Missing controls");
+    view.actions.restart?.();
+    expect(show.mock.lastCall?.[0]).toMatchObject({ state: "restarting", restartHistory: history });
+    await Promise.resolve();
+    expect(show.mock.lastCall?.[0]).toMatchObject({
+      state: "restarting",
+      restartCount: 0,
+      restartHistory: history,
+    });
+    stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("#1231/AC-3 reads nothing while the page is hidden or after the panel closes", async () => {
+  vi.useFakeTimers();
+  const page = stubPage();
+  try {
+    const read = vi
+      .fn<() => Promise<OwnedMemoryStatus>>()
+      .mockResolvedValueOnce(ready)
+      .mockResolvedValue({ ...ready, state: "starting" });
+    const show = vi.fn<(view: OwnedMemoryView) => void>();
+    const stop = observeMemory({ read, actions: {} }, show);
+    await Promise.resolve();
+    page("hidden");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(read).toHaveBeenCalledOnce();
+    page("visible");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(show.mock.lastCall?.[0]).toMatchObject({ state: "starting" });
+    page("hidden");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(read).toHaveBeenCalledTimes(2);
+    page("visible");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(read).toHaveBeenCalledTimes(4);
+    stop();
+    page("hidden");
+    page("visible");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
