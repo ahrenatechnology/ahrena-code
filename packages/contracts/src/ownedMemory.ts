@@ -28,6 +28,7 @@ export const OwnedMemoryToolInput = {
   create: Schema.Struct({ path: note, body, layer }),
   edit: Schema.Struct({ path: note, body, revision, layer }),
   delete: Schema.Struct({ path: note, revision, layer }),
+  claudeRevoke: Schema.Struct({ grantId: revision }),
 };
 const scope = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("personal") }),
@@ -107,6 +108,7 @@ export const OwnedMemoryRequest = Schema.Struct({
   action: Schema.Union([
     KnowledgeAction,
     Schema.Struct({ kind: Schema.Literal("knowledgeSources") }),
+    Schema.Struct({ kind: Schema.Literal("claudeMemoryCandidates") }),
     Schema.Struct({ kind: Schema.Literal("maintenance"), dryRun: Schema.Boolean, layer }),
     Schema.Struct({ kind: Schema.Literal("pages"), layer }),
     Schema.Struct({
@@ -171,6 +173,18 @@ export const OwnedMemoryResult = Schema.Union([
         ...importPosition,
       }),
     ).check(Schema.isMaxLength(knowledgeSourceNames.length)),
+  }),
+  // Discovered Claude Code memory directories; never their contents.
+  Schema.Struct({
+    status: Schema.Literal("claudeMemoryCandidates"),
+    candidates: Schema.Array(
+      Schema.Struct({
+        account: binding,
+        directory: binding,
+        bound: Schema.Boolean,
+        grantId: Schema.optionalKey(revision),
+      }),
+    ).check(Schema.isMaxLength(32)),
   }),
   Schema.Struct({
     status: Schema.Literal("knowledgePreview"),

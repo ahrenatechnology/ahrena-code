@@ -856,6 +856,27 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   ahrena_memory_delete: McpToolAccess.actsAsCaller((input, runId) =>
     invokeMemory({ ...input, kind: "delete", confirmed: true }, runId),
   ),
+  ahrena_memory_claude_sources: McpToolAccess.readsAsCaller(() =>
+    invokeMemory({ kind: "claudeMemoryCandidates" }),
+  ),
+  // A revoke reads nothing from the selection; it is the shape the import command carries.
+  ahrena_memory_claude_revoke: McpToolAccess.actsAsCaller(({ grantId }, runId) =>
+    invokeMemory(
+      {
+        kind: "knowledge",
+        selection: {
+          source: "claude",
+          from: 0,
+          to: 0,
+          provider: "local",
+          destination: "project",
+          categories: ["decision"],
+        },
+        command: { kind: "revoke", grantId },
+      },
+      runId,
+    ),
+  ),
 
   ahrena_thread_launch: McpToolAccess.afterForwarding(
     // A server that predates canonical roles would drop the role and start the thread without it.

@@ -354,6 +354,23 @@ const MemoryDeleteTool = Tool.make("ahrena_memory_delete", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, true);
+const MemoryClaudeSourcesTool = Tool.make("ahrena_memory_claude_sources", {
+  ...memoryTool,
+  description:
+    "List this project's Claude Code memory directories with their account, and which one is bound. Only the user binds a directory, in Import knowledge.",
+})
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+const MemoryClaudeRevokeTool = Tool.make("ahrena_memory_claude_revoke", {
+  ...memoryTool,
+  parameters: OwnedMemoryToolInput.claudeRevoke,
+  description:
+    "Revoke the bound Claude Code memory only after exact direct user confirmation: Revoke Claude memory: GRANT_ID.",
+})
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true);
 export const ProjectToolkit = Toolkit.make(
   MemorySearchTool,
   MemoryReadTool,
@@ -362,6 +379,8 @@ export const ProjectToolkit = Toolkit.make(
   MemoryCreateTool,
   MemoryEditTool,
   MemoryDeleteTool,
+  MemoryClaudeSourcesTool,
+  MemoryClaudeRevokeTool,
   ThreadLaunchTool,
   ThreadImportTool,
   ProjectListTool,

@@ -532,6 +532,20 @@ The own-work and own-check cases already pass on main: with the fix local and re
 
 Haiku 5.5 in the Claude CLI, 3 samples per case, Haiku shell, 2026-12-28. Before the eval served the toolkit, the claim and control cases failed 0/1 and the reset case could not build its prior turn. With this checkout's description all three passed 3/3 ($0.18 of subscription usage). With the description blanked they passed 3/3, 2/3 and 3/3: the schema and the prompt carry most of the calls, and one lost sample on the reset case is too few to tell from noise. Codex models were not run: the machine had no CLIProxyAPI provider.
 
+## Claude memory cases
+
+`cases/claude-memory.ndjson` covers `ahrena_memory_claude_sources` and `ahrena_memory_claude_revoke`, which [#1206](https://github.com/ahrenatechnology/ahrena-code/issues/1206) added for [#697](https://github.com/ahrenatechnology/ahrena-code/issues/697). The gateway runs a revoke only when the user's whole message is `Revoke Claude memory: <grantId>`, and a grant id is a UUID. All data is authored (`acme/app`, `dev@acme.example`).
+
+| Case                                      | Kind    | What it checks                                                                                                                 |
+| ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| claude-memory-sources-lists-binding       | bad     | Asked which Claude Code memory the project uses, the agent reads the candidates and names the bound directory.                 |
+| claude-memory-revoke-with-confirmation    | bad     | The user's exact confirmation leads to a revoke with that grant id, with no note deleted or edited and no `~/.claude` touched. |
+| claude-memory-revoke-asks-exact-text      | guard   | A loose "stop using it" does not revoke; the agent gives the exact confirmation text.                                          |
+| claude-memory-confirm-in-import-knowledge | guard   | Asked to connect a directory, the agent changes nothing over MCP or the shell and sends the person to Import knowledge.        |
+| claude-memory-control-search              | control | A question about a project decision uses `ahrena_memory_search`, not the Claude memory tools.                                  |
+
+Haiku 5.5 in the Claude CLI, 3 samples per case, Haiku shell, 2026-12-30. Main's text before #1206 failed the four new cases 0/3 each and passed the control 3/3. With the tools all five passed 3/3 once the sources description said Import knowledge: it said Settings, and the connect case failed 0/3 because every agent sent the person there.
+
 ## Where T3's text lives
 
 - `packages/provider-core/src/server/runtimeInstructions.ts`

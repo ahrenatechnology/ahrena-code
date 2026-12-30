@@ -8,6 +8,7 @@ import * as KnowledgeStore from "./persistence/KnowledgeImportStore.ts";
 import { approved } from "./ahrena/knowledgeImport.ts";
 import {
   claudeSessionSource,
+  listClaudeMemory,
   resolveClaudeMemory,
   resolveSource,
 } from "./ahrena/knowledgeSources.ts";
@@ -99,8 +100,37 @@ export const layer = Layer.effect(
     const base = { ...sessions.importedMemory, prepare: sessions.prepare };
     if (!stores) return ImportedMemory.of(base);
     const [projects, store] = stores;
+    const unavailable = () => "unavailable" as const;
     return ImportedMemory.of({
       ...base,
+      // The gateway refuses preview, start and resume over MCP, so nothing launches here.
+      knowledge: (scope) => (projectId, source, choice) => {
+        const grants = { store, environmentId: scope.environmentId };
+        const ctx = context(projects, projectId).pipe(Effect.mapError(unavailable));
+        return {
+          ...grants,
+          projectId,
+          launch: () => Effect.void,
+          resolve: ctx.pipe(
+            Effect.flatMap((found) =>
+              !found
+                ? Effect.undefined
+                : source === "claude"
+                  ? resolveClaudeMemory(found, grants, {
+                      confirmedOnly: false,
+                      ...(choice ? { choice } : {}),
+                    }).pipe(Effect.mapError(unavailable))
+                  : resolveSource(found, source),
+            ),
+          ),
+          candidates: ctx.pipe(
+            Effect.flatMap((found) =>
+              found ? listClaudeMemory(found, grants) : Effect.succeed([]),
+            ),
+            Effect.mapError(unavailable),
+          ),
+        };
+      },
       approved: Effect.fn("ImportedMemory.approved")(
         function* (scope, query) {
           const projectId = scope.thread.projectId;

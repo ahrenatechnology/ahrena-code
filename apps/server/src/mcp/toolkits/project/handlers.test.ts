@@ -1498,6 +1498,8 @@ it("#777/AC-1 exposes only typed project memory operations without authority fie
       .filter((name) => name.startsWith("ahrena_memory_"))
       .sort(),
   ).toEqual([
+    "ahrena_memory_claude_revoke",
+    "ahrena_memory_claude_sources",
     "ahrena_memory_create",
     "ahrena_memory_delete",
     "ahrena_memory_edit",
@@ -1516,6 +1518,22 @@ it("#777/AC-1 exposes only typed project memory operations without authority fie
     "body",
     "layer",
   ]);
+});
+
+it("#1206/AC-4 offers Claude Code memory listing and revoke, and no tool that confirms", () => {
+  const tools = ProjectToolkit.tools;
+  const sources = tools.ahrena_memory_claude_sources.parametersSchema as { fields?: object };
+  expect(Object.keys(sources.fields ?? {})).toEqual([]);
+  expect(Object.keys(tools.ahrena_memory_claude_revoke.parametersSchema.fields)).toEqual([
+    "grantId",
+  ]);
+  const confirming = Object.values(tools).filter((tool) => {
+    const fields = Object.keys(
+      (tool.parametersSchema as { fields?: Record<string, unknown> }).fields ?? {},
+    );
+    return fields.includes("digest") || fields.includes("activate");
+  });
+  expect(confirming).toEqual([]);
 });
 
 it.effect("#777/AC-1 a full-access client without a thread cannot read or propose memory", () =>

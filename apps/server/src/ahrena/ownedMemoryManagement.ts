@@ -14,16 +14,20 @@ import { autoActivity } from "./autoMemory.ts";
 import { interleave, memoryLayerScope } from "./ownedMemoryScope.ts";
 
 import { knowledge, knowledgeSources, type Selection } from "./knowledgeImport.ts";
+type ClaudeMemoryCandidates = Extract<OwnedMemoryResult, { status: "claudeMemoryCandidates" }>;
+export type KnowledgeFactory = (
+  projectId: ProjectId,
+  source: Selection["source"],
+  choice?: { readonly account: string; readonly directory: string },
+) => Omit<Parameters<typeof knowledge>[0], "actor" | "allowed"> & {
+  readonly candidates?: Effect.Effect<ClaudeMemoryCandidates["candidates"], "unavailable">;
+};
 interface Service extends Pick<OwnedMemory["Service"], "getInstance"> {
   readonly authorize: (
     projectId: ProjectId,
     source?: Selection["source"],
   ) => Effect.Effect<boolean>;
-  readonly knowledge?: (
-    projectId: ProjectId,
-    source: Selection["source"],
-    choice?: { readonly account: string; readonly directory: string },
-  ) => Omit<Parameters<typeof knowledge>[0], "actor" | "allowed">;
+  readonly knowledge?: KnowledgeFactory;
   readonly actor: string;
 }
 // A Claude Code directory the person picked among the discovered candidates.
@@ -563,7 +567,12 @@ export const manageMemory = Effect.fn("OwnedMemory.manage")(function* (
     return { status: "denied" } as const;
   if ("path" in action && !visible(action.path)) return { status: "denied" } as const;
   const { projectId } = scope;
-  const source = action.kind === "knowledge" ? action.selection.source : undefined;
+  const source =
+    action.kind === "knowledge"
+      ? action.selection.source
+      : action.kind === "claudeMemoryCandidates"
+        ? "claude"
+        : undefined;
   if (!(yield* service.authorize(projectId, source))) return { status: "denied" } as const;
   const instance = Option.getOrUndefined(yield* service.getInstance);
   if (!instance) return yield* memoryUnavailable(action.kind, "runtime");
@@ -582,22 +591,27 @@ export const manageMemory = Effect.fn("OwnedMemory.manage")(function* (
     | Effect.Error<ReturnType<typeof knowledge>>
     | Schema.SchemaError
   > =
-    action.kind === "knowledgeSources" && factory
-      ? knowledgeSources((target) => factory(projectId, target), allowedFor).pipe(
+    action.kind === "claudeMemoryCandidates" && factory
+      ? (factory(projectId, "claude").candidates ?? Effect.succeed([])).pipe(
+          Effect.map((candidates) => ({ status: "claudeMemoryCandidates", candidates }) as const),
           Effect.flatMap(validate),
         )
-      : action.kind === "knowledge" && factory
-        ? knowledge(
-            {
-              ...factory(projectId, action.selection.source, choiceOf(action.command)),
-              access: { forSource: (target) => factory(projectId, target), allowedFor },
-              actor: service.actor,
-              allowed,
-            },
-            action.selection,
-            action.command,
-          ).pipe(Effect.flatMap(validate))
-        : execute(tools, action, hash(service.actor));
+      : action.kind === "knowledgeSources" && factory
+        ? knowledgeSources((target) => factory(projectId, target), allowedFor).pipe(
+            Effect.flatMap(validate),
+          )
+        : action.kind === "knowledge" && factory
+          ? knowledge(
+              {
+                ...factory(projectId, action.selection.source, choiceOf(action.command)),
+                access: { forSource: (target) => factory(projectId, target), allowedFor },
+                actor: service.actor,
+                allowed,
+              },
+              action.selection,
+              action.command,
+            ).pipe(Effect.flatMap(validate))
+          : execute(tools, action, hash(service.actor));
   const result = yield* operation.pipe(Effect.catch((error) => failure(action, error)));
   return (yield* allowed) ? result : ({ status: "denied" } as const);
 });
