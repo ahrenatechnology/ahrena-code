@@ -40,23 +40,27 @@ interface Child {
   readonly id: string;
   readonly title: string;
   readonly agent?: string;
+  /** Runs in a linked environment, so it has no child thread here. */
+  readonly remote?: boolean;
 }
 
 /** Renders the panel of a thread with one running app-owned child per entry. */
 function renderPanel(children: ReadonlyArray<Child>) {
   const projection = makeThreadProjectionFixture();
   const at = projection.thread.updatedAt;
-  state.shells = children.map((child) => ({
-    ...projection.thread,
-    id: ThreadId.make(child.id),
-    title: child.title,
-    agentSelection: child.agent === undefined ? undefined : { id: child.agent },
-    lineage: {
-      rootThreadId: projection.thread.id,
-      parentThreadId: projection.thread.id,
-      relationshipToParent: "subagent",
-    },
-  }));
+  state.shells = children
+    .filter((child) => child.remote !== true)
+    .map((child) => ({
+      ...projection.thread,
+      id: ThreadId.make(child.id),
+      title: child.title,
+      agentSelection: child.agent === undefined ? undefined : { id: child.agent },
+      lineage: {
+        rootThreadId: projection.thread.id,
+        parentThreadId: projection.thread.id,
+        relationshipToParent: "subagent",
+      },
+    }));
   state.projection = {
     ...projection,
     subagents: children.map((child) => ({
@@ -69,7 +73,16 @@ function renderPanel(children: ReadonlyArray<Child>) {
       driver: "codex",
       providerInstanceId: projection.thread.providerInstanceId,
       providerThreadId: null,
-      childThreadId: ThreadId.make(child.id),
+      childThreadId: child.remote === true ? null : ThreadId.make(child.id),
+      ...(child.remote === true
+        ? {
+            remoteChild: {
+              environmentId: EnvironmentId.make("linked"),
+              threadId: ThreadId.make(child.id),
+              label: "mac-studio",
+            },
+          }
+        : {}),
       nativeTaskRef: null,
       prompt: child.title,
       title: child.title,
@@ -135,5 +148,19 @@ it("leaves an unresolved row unchanged and names a resolved agent over another p
   await expect
     .element(athena.getByText("Apollo: Link the AWS account", { exact: true }))
     .toBeVisible();
+  expect(portrait(athena.element())).toMatch(/agents\/cartoon\/athena\.jpg$/);
+});
+
+it("names the agent on a remote child row and keeps its machine badge (#1079/AC-1)", async () => {
+  await using screen = await renderPanel([
+    { id: "remote-athena", title: "Athena: Link the AWS account", remote: true },
+  ]);
+  await expect.element(screen.getByRole("list", { name: "Subagents" })).toBeVisible();
+  const athena = row(screen, "remote:linked:remote-athena");
+
+  await expect.element(athena.getByText("Athena", { exact: true })).toBeVisible();
+  await expect.element(athena.getByText("Link the AWS account", { exact: true })).toBeVisible();
+  await expect.element(athena.getByText("on mac-studio", { exact: true })).toBeVisible();
+  expect(athena.getByText("Athena: Link the AWS account", { exact: true }).all()).toHaveLength(0);
   expect(portrait(athena.element())).toMatch(/agents\/cartoon\/athena\.jpg$/);
 });

@@ -22,6 +22,7 @@ import {
   workflowMemberModelSelection,
   type RuntimeSubagent,
 } from "@t3tools/client-runtime/state/subagentRuntime";
+import { frameworkAgentOf, splitAgentTitle } from "@t3tools/client-runtime/state/subagentTree";
 import {
   deriveThreadSubagentsOverview,
   type ThreadSubagentOverviewRow,
@@ -133,6 +134,15 @@ function nonEmptyTitle(value: string | null | undefined): string | null {
   return trimmed && trimmed.length > 0 ? trimmed : null;
 }
 
+/** A row names its framework agent once, as the sidebar and Lineage do; any other row keeps its title. */
+function resolveRowAgent(raw: string, agentId: string | null) {
+  const split = splitAgentTitle(raw, agentId);
+  const agent = frameworkAgentOf(split.agentId);
+  return agent
+    ? { title: split.title, agent }
+    : { title: formatSubagentDisplayTitle(raw), agent: null };
+}
+
 function formatCompactPreview(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const cleaned = raw
@@ -239,6 +249,8 @@ function SubagentRowLayout(props: {
   readonly rail?: boolean;
   readonly avatar: ReactNode;
   readonly title: string;
+  /** Takes line one, and the title moves under it. */
+  readonly agentName?: string | undefined;
   readonly titleBadge?: ReactNode;
   readonly trailing?: ReactNode;
   readonly meta?: ReactNode;
@@ -250,29 +262,50 @@ function SubagentRowLayout(props: {
 }) {
   const clampedDepth = Math.min(props.depth, 3);
   const hasActions = Boolean(props.actions);
+  const trailing = props.trailing ? (
+    <span
+      className={cn(
+        "ml-auto flex shrink-0 items-center gap-1 text-2xs tabular-nums",
+        hasActions && HOVER_HIDE_CLASS,
+      )}
+    >
+      {props.trailing}
+    </span>
+  ) : null;
   const body = (
     <>
       {props.avatar}
       <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span
-            className="min-w-0 truncate text-sm font-medium text-foreground"
-            dir={textDirection(props.title)}
-          >
-            {props.title}
-          </span>
-          {props.titleBadge}
-          {props.trailing ? (
-            <span
-              className={cn(
-                "ml-auto flex shrink-0 items-center gap-1 text-2xs tabular-nums",
-                hasActions && HOVER_HIDE_CLASS,
-              )}
-            >
-              {props.trailing}
+        {props.agentName ? (
+          <>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0 truncate text-sm font-medium text-foreground">
+                {props.agentName}
+              </span>
+              {trailing}
             </span>
-          ) : null}
-        </span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span
+                className="min-w-0 truncate text-xs text-foreground"
+                dir={textDirection(props.title)}
+              >
+                {props.title}
+              </span>
+              {props.titleBadge}
+            </span>
+          </>
+        ) : (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span
+              className="min-w-0 truncate text-sm font-medium text-foreground"
+              dir={textDirection(props.title)}
+            >
+              {props.title}
+            </span>
+            {props.titleBadge}
+            {trailing}
+          </span>
+        )}
         {props.meta || props.updatedAt ? (
           <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-2xs text-muted-foreground">
             {props.meta}
@@ -372,12 +405,13 @@ function RemoteSubagentRow(props: {
         })
       : null,
   );
-  const title = formatSubagentDisplayTitle(
+  const rawTitle =
     nonEmptyTitle(childShell?.title) ??
-      nonEmptyTitle(titles.data?.[childRef.threadId]) ??
-      nonEmptyTitle(subagent.title) ??
-      gt`Subagent`,
-  );
+    nonEmptyTitle(titles.data?.[childRef.threadId]) ??
+    nonEmptyTitle(subagent.title) ??
+    gt`Subagent`;
+  const title = formatSubagentDisplayTitle(rawTitle);
+  const shown = resolveRowAgent(rawTitle, childShell?.agentSelection?.id ?? null);
   const opener = useLinkedThreadOpener(ctx.threadRef, remoteChild, title);
   const provider = ctx.providersByEnvironment
     .get(remoteChild.environmentId)
@@ -392,15 +426,20 @@ function RemoteSubagentRow(props: {
         rowId={row.key}
         depth={row.depth}
         avatar={
-          <EnvironmentSubagentAvatar
-            environmentId={ctx.threadRef.environmentId}
-            providerInstanceId={subagent.providerInstanceId}
-            driver={provider?.driver}
-            remote={remoteChild}
-            status={row.status}
-          />
+          shown.agent ? (
+            <ThreadRelationshipIcon status={row.status} agentName={shown.agent.name} />
+          ) : (
+            <EnvironmentSubagentAvatar
+              environmentId={ctx.threadRef.environmentId}
+              providerInstanceId={subagent.providerInstanceId}
+              driver={provider?.driver}
+              remote={remoteChild}
+              status={row.status}
+            />
+          )
         }
-        title={title}
+        title={shown.title}
+        agentName={shown.agent?.label}
         titleBadge={
           <span className="shrink-0 text-2xs text-muted-foreground">
             <T>
@@ -470,13 +509,18 @@ function SubagentRowItem(props: {
     );
   }
 
-  const title = formatSubagentDisplayTitle(
+  const rawTitle =
     nonEmptyTitle(workflowGroup?.workflow.workflowName) ??
-      nonEmptyTitle(childShell?.title) ??
-      nonEmptyTitle(subagent?.title) ??
-      (subagent && subagent.prompt.trim().length > 0 ? promptTitle(subagent.prompt) : null) ??
-      gt`Subagent`,
-  );
+    nonEmptyTitle(childShell?.title) ??
+    nonEmptyTitle(subagent?.title) ??
+    (subagent && subagent.prompt.trim().length > 0 ? promptTitle(subagent.prompt) : null) ??
+    gt`Subagent`;
+  const title = formatSubagentDisplayTitle(rawTitle);
+  // A workflow group is named after its workflow, so it names no agent.
+  const shown =
+    workflowGroup !== null
+      ? { title, agent: null }
+      : resolveRowAgent(rawTitle, childShell?.agentSelection?.id ?? null);
   const childSelection =
     subagent?.origin === "app_owned" ? childShell?.modelSelection : subagent?.modelSelection;
   const providerInstanceId =
@@ -560,6 +604,7 @@ function SubagentRowItem(props: {
         );
         const descendants =
           memberThreadId !== null ? (ctx.workflowMemberDescendants.get(memberThreadId) ?? []) : [];
+        const memberShown = resolveRowAgent(member.title, null);
         return (
           <Fragment key={member.id}>
             <li className="list-none">
@@ -567,7 +612,12 @@ function SubagentRowItem(props: {
                 depth={depth + 1}
                 rail
                 avatar={
-                  providerInstanceId ? (
+                  memberShown.agent ? (
+                    <ThreadRelationshipIcon
+                      status={member.status}
+                      agentName={memberShown.agent.name}
+                    />
+                  ) : providerInstanceId ? (
                     <EnvironmentSubagentAvatar
                       environmentId={ctx.threadRef.environmentId}
                       providerInstanceId={providerInstanceId}
@@ -576,7 +626,8 @@ function SubagentRowItem(props: {
                     />
                   ) : null
                 }
-                title={member.title}
+                title={memberShown.agent ? memberShown.title : member.title}
+                agentName={memberShown.agent?.label}
                 titleBadge={openDot(memberThreadId)}
                 trailing={
                   <span className={memberFailed ? "text-destructive" : "text-muted-foreground"}>
@@ -648,7 +699,9 @@ function SubagentRowItem(props: {
         rowId={childThreadId ?? row.key}
         depth={depth}
         avatar={
-          providerInstanceId ? (
+          shown.agent ? (
+            <ThreadRelationshipIcon status={status} agentName={shown.agent.name} />
+          ) : providerInstanceId ? (
             <EnvironmentSubagentAvatar
               environmentId={ctx.threadRef.environmentId}
               providerInstanceId={providerInstanceId}
@@ -666,7 +719,8 @@ function SubagentRowItem(props: {
             </span>
           )
         }
-        title={title}
+        title={shown.title}
+        agentName={shown.agent?.label}
         titleBadge={
           <>
             {openDot(childThreadId)}

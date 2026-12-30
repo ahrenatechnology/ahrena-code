@@ -11,7 +11,7 @@ import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
 } from "@t3tools/client-runtime/state/subagentRuntime";
-import { splitAgentTitle } from "@t3tools/client-runtime/state/subagentTree";
+import { frameworkAgentOf, splitAgentTitle } from "@t3tools/client-runtime/state/subagentTree";
 import {
   formatSubagentDisplayTitle,
   heavyRunQueue,
@@ -38,7 +38,6 @@ import {
   resolveLatestMergeBackRun,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import {
-  FRAMEWORK_AGENTS,
   isProviderNativeSubagentThread,
   NodeId,
   type EnvironmentId,
@@ -995,12 +994,8 @@ export function ThreadRelationshipsPanel(props: {
       isSubagent && !isParent && !workflowGroup
         ? splitAgentTitle(rawTitle, childThread?.agentSelection?.id ?? null)
         : null;
-    const frameworkAgent = FRAMEWORK_AGENTS.find(
-      (candidate) => candidate.id === agentTitle?.agentId,
-    );
-    const frameworkAgentName = frameworkAgent
-      ? frameworkAgent.name[0]!.toUpperCase() + frameworkAgent.name.slice(1)
-      : null;
+    const frameworkAgent = frameworkAgentOf(agentTitle?.agentId ?? null);
+    const frameworkAgentName = frameworkAgent?.label ?? null;
     const childSelection = agent?.origin === "app_owned" ? childThread?.modelSelection : undefined;
     const providerInstanceId =
       childSelection?.instanceId ?? agent?.providerInstanceId ?? childThread?.providerInstanceId;
