@@ -223,6 +223,8 @@
         color: var(--muted);
         overflow: hidden;
         white-space: nowrap;
+        padding-bottom: 5px;
+        margin-bottom: -5px;
       }
       .who {
         font-weight: 500;
@@ -242,11 +244,45 @@
         gap: 4px;
         color: color-mix(in srgb, var(--fg) 75%, transparent);
       }
-      .model svg {
-        width: 12px;
-        height: 12px;
+      /* ProviderInstanceIcon, size compact, badge placement inline */
+      .inst {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+      }
+      .inst svg {
+        width: 14px;
+        height: 14px;
         flex: none;
         opacity: 0.6;
+      }
+      /* providerInstanceTabMetrics(14) */
+      .itab {
+        position: relative;
+        display: flex;
+        flex: none;
+        align-self: flex-end;
+        align-items: center;
+        justify-content: center;
+        height: 12px;
+        margin: 0 0 -3px -4px;
+        padding: 0 2.5px;
+        border-radius: 4px;
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: 0.025em;
+        color: var(--fg);
+        background: light-dark(
+          color-mix(in srgb, var(--fg) 10%, var(--bg)),
+          color-mix(in srgb, var(--fg) 24%, var(--bg))
+        );
+        box-shadow: 0 0 0 1.5px var(--card);
+      }
+      /* the instance's accent colour; black text per providerAccentForegroundColor */
+      .itab.accent {
+        background: #70e8a7;
+        color: #000;
       }
       .model .claude {
         fill: #d97757;
@@ -456,13 +492,47 @@
         case of section 6, which follows the sidebar. It does not cover this revision.
       </p>
       <p class="note">
-        <strong>What changed.</strong> The agent portrait had removed the row's provider mark. Line
-        three now carries a model card instead of the plain model text: the provider's mark (the
-        <code>ProviderInstanceIcon</code> the sidebar hover card uses, 12px) and the model name. It
-        is on every row with a model: agent rows, unresolved rows, remote rows, workflow members and
-        queued rows. Remote rows, members and queued rows show no model today, so there the whole
-        card is new. Lines one and two are unchanged. An instance with an accent colour keeps its
-        dot on the mark, as in the hover card (not drawn).
+        <strong>What changed (pending approval).</strong> On line three, the model card's icon is
+        now the sidebar row's <code>ProviderInstanceIcon</code> (compact, initials badge, inline
+        placement) in place of the plain 12px provider mark: a 14px logo with the instance's
+        initials on a 12px tab at its lower right. The tab takes the instance's accent colour, or a
+        neutral fill when it has none. As in the sidebar, it shows only when the instance has an
+        accent colour or shares its provider with another instance; otherwise the logo stands alone.
+        Model names, lines one and two and the rest of design A are unchanged. The agent rows drawn
+        here assume Claude instance “Ahrena Ultra” (AU, green accent) and Codex instance “Codex
+        Work” (CW, no accent).
+      </p>
+      <div class="views">
+        <figure>
+          <figcaption>Instance with an accent colour</figcaption>
+          <span class="model"
+            ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+              ><svg class="claude" aria-hidden="true"><use href="#claude" /></svg
+              ><b class="itab accent" aria-hidden="true">AU</b></span
+            >Opus 4.6</span
+          >
+        </figure>
+        <figure>
+          <figcaption>No accent, provider with two instances</figcaption>
+          <span class="model"
+            ><span class="inst" role="img" aria-label="Codex, Codex Work"
+              ><svg class="openai" aria-hidden="true"><use href="#openai" /></svg
+              ><b class="itab" aria-hidden="true">CW</b></span
+            >GPT-5.5</span
+          >
+        </figure>
+        <figure>
+          <figcaption>No accent, only instance of its provider</figcaption>
+          <span class="model"
+            ><span class="inst" role="img" aria-label="Claude"
+              ><svg class="claude" aria-hidden="true"><use href="#claude" /></svg></span
+            >Opus 4.6</span
+          >
+        </figure>
+      </div>
+      <p class="note">
+        For the code: line three clips its overflow, so it needs room below and to the side for the
+        tab, as the sidebar gives it (<code>LINE_BADGE_ROOM_CLASS_NAME</code>).
       </p>
       <p>
         Given a subagent whose title starts with its agent’s name, when the Subagents panel lists
@@ -620,8 +690,10 @@
                     ><span class="l2"><span class="task">Link the AWS account</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Opus 4.6</span
                       ><span class="grow faint">· Reading the SSM profile</span></span
                     ></span
@@ -689,8 +761,10 @@
                     ><span class="l2"><span class="task">Link the AWS account</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Opus 4.6</span
                       ><span class="grow faint">· Reading the SSM profile</span></span
                     ></span
@@ -738,8 +812,10 @@
                     ><span class="l2"><span class="task">Link the AWS account</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Opus 4.6</span
                       ><span class="grow faint">· Reading the SSM profile</span></span
                     ></span
@@ -788,8 +864,10 @@
                     ><span class="l2"><span class="task">Review the pull request</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="openai" role="img" aria-label="Codex">
-                          <use href="#openai" /></svg
+                        ><span class="inst" role="img" aria-label="Codex, Codex Work"
+                          ><svg class="openai" aria-hidden="true">
+                            <use href="#openai" /></svg
+                          ><b class="itab" aria-hidden="true">CW</b></span
                         >GPT-5.5</span
                       ><span class="grow faint">· Approved, no findings</span
                       ><span class="ago hides">2m ago</span></span
@@ -823,8 +901,10 @@
                     ><span class="l2"><span class="task">Draw the panel wireframe</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Opus 4.6</span
                       ><span class="grow bad-t">· Push rejected by the remote</span
                       ><span class="ago hides">5m ago</span></span
@@ -879,8 +959,10 @@
                       ><span class="badge">on mac-studio</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Opus 4.6</span
                       ><span class="grow faint">· Reading the SSM profile</span></span
                     ></span
@@ -906,8 +988,10 @@
                       ><span class="badge">on mac-studio</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Opus 4.6</span
                       ><span class="grow bad-t">· Connection lost</span
                       ><span class="ago hides">1m ago</span></span
@@ -1035,8 +1119,10 @@
                     ><span class="l2"><span class="task">Review the contracts</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Sonnet 4.6</span
                       ><span class="grow faint">· No findings</span></span
                     ></span
@@ -1067,8 +1153,10 @@
                       ></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Sonnet 4.6</span
                       ><span class="grow faint">· Collecting</span></span
                     ></span
@@ -1124,8 +1212,10 @@
                       ></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Opus 4.6</span
                       ><span class="grow faint">· Waiting on two agents</span></span
                     ></span
@@ -1175,8 +1265,10 @@
                     ><span class="l2"><span class="task">Draw the panel wireframe</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Sonnet 4.6</span
                       ><span class="grow faint">· git push</span></span
                     ></span
@@ -1225,8 +1317,10 @@
                     ><span class="l2"><span class="task">Review the wireframe</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Sonnet 4.6</span
                       ><span class="fix mono"
                         ><svg
@@ -1294,8 +1388,10 @@
                     ><span class="l2"><span class="task">Check the links</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Sonnet 4.6</span
                       ><span class="ago hides">now</span></span
                     ></span
@@ -1330,7 +1426,7 @@
         </h2>
         <p class="note">
           No resolvable agent: today's row with provider avatar, full title and no name; the only
-          change is the mark before the model. First: no thread agent and
+          change is the instance mark before the model. First: no thread agent and
           <code>Fix:</code> is not an agent. Second: no thread agent and no prefix. A resolved agent
           whose title names another word (thread Athena, title <code>Apollo: …</code>) shows
           Athena’s portrait and name and keeps the full title, as the sidebar does.
@@ -1364,8 +1460,10 @@
                       ></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Opus 4.6</span
                       ><span class="grow faint">· Editing the callback</span></span
                     ></span
@@ -1426,8 +1524,10 @@
                       ></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Opus 4.6</span
                       ><span class="grow faint">· Mapped 14 files</span
                       ><span class="ago hides">4m ago</span></span
@@ -1468,8 +1568,10 @@
                     ><span class="l2"><span class="task">Apollo: Link the AWS account</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Opus 4.6</span
                       ><span class="grow bad-t">· No credentials</span
                       ><span class="ago hides">1m ago</span></span
@@ -1519,8 +1621,10 @@
                     ><span class="l2"><span class="task">Link the AWS account</span></span
                     ><span class="meta"
                       ><span class="model"
-                        ><svg class="claude" role="img" aria-label="Claude">
-                          <use href="#claude" /></svg
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
                         >Opus 4.6</span
                       ><span class="info-t grow">· Queued for a test slot · 2nd</span></span
                     ></span
