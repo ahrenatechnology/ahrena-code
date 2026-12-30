@@ -13,6 +13,13 @@ strategies:
 # The cursor is opaque text compared only for equality; 172 rebuilt the events
 # table to turn numeric cursors into decimal text and admit `paused` with its
 # resume_at. Skips are written in the checkpoint's transaction.
+# Revoking stops reads only (#1173): KnowledgeImportStore.approved reads the
+# decisions joined to their evidence, not knowledge_import_current, so accepted
+# decisions of every generation survive a revoke and the newest decision per
+# fingerprint wins. The view stays as is because it also pins the latest
+# generation, and the review queue still narrows it by active grants; changing
+# the query needs no migration and reuses knowledge_import_audit and
+# knowledge_import_reviewed.
 tables:
   knowledge_import_events:
     mode: append-only
@@ -49,5 +56,5 @@ tables:
     indexes:
       primary: decision sequence
       unique_evidence: one decision per evidence id
-      knowledge_import_reviewed: find decisions for a fingerprint under current grants
-      knowledge_import_audit: page through project decisions in reverse order
+      knowledge_import_reviewed: find decisions for a fingerprint under current grants, and the newest decision per fingerprint in approved
+      knowledge_import_audit: page through project decisions in reverse order, in history and approved

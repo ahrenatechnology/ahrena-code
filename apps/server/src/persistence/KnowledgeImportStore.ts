@@ -325,9 +325,9 @@ export const make = Effect.gen(function* () {
  SELECT d.sequence,e.id,d.actor,d.action,d.edit,d.recorded_at AS recordedAt,d.fingerprint FROM knowledge_import_decisions d
  JOIN knowledge_import_evidence e ON e.id=d.evidence_id WHERE d.project=${project} AND e.project=${project} AND e.origin=${origin} AND d.sequence<${before} ORDER BY d.sequence DESC LIMIT 100`;
   }, Effect.mapError(failure));
+  // Revoking stops reads, not the person's acceptances: every generation counts, newest decision per fingerprint.
   const approved = Effect.fn("KnowledgeImportStore.approved")(function* (
     scope: ImportScope,
-    generation: number,
     before = Number.MAX_SAFE_INTEGER,
   ) {
     const { project, origin } = yield* keys(scope);
@@ -335,9 +335,13 @@ export const make = Effect.gen(function* () {
       readonly sequence: number;
       readonly fingerprint: string;
       readonly edit: string;
-    }>`SELECT sequence,fingerprint,edit FROM knowledge_import_current
-       WHERE project=${project} AND origin=${origin} AND generation=${generation}
-       AND action='accept' AND sequence<${before} ORDER BY sequence DESC LIMIT 100`;
+    }>`SELECT d.sequence,d.fingerprint,d.edit FROM knowledge_import_decisions d
+       JOIN knowledge_import_evidence e ON e.id=d.evidence_id
+       WHERE d.project=${project} AND e.project=${project} AND e.origin=${origin}
+       AND d.action='accept' AND d.sequence<${before} AND NOT EXISTS (
+         SELECT 1 FROM knowledge_import_decisions n JOIN knowledge_import_evidence m ON m.id=n.evidence_id
+         WHERE n.project=d.project AND n.fingerprint=d.fingerprint AND m.origin=e.origin AND n.sequence>d.sequence
+       ) ORDER BY d.sequence DESC LIMIT 100`;
   }, Effect.mapError(failure));
   const skipped = Effect.fn("KnowledgeImportStore.skipped")(function* (
     scope: ImportScope,

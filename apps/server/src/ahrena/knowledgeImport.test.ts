@@ -25,7 +25,7 @@ const selection = {
   categories: ["decision"],
 } as const;
 it.effect(
-  "#786/AC-1 #786/AC-2 #786/AC-4 #786/AC-5 preview never reads, grant gates review and revocation",
+  "#786/AC-1 #786/AC-2 #786/AC-4 #786/AC-5 #1176/AC-2 preview never reads, grant gates review and revocation",
   () =>
     Effect.gen(function* () {
       const store = yield* Store.make;
@@ -115,7 +115,10 @@ it.effect(
       if (again.status !== "knowledgePreview") return assert.fail();
       yield* knowledge(deps, selection, { ...start, digest: again.digest });
       yield* Effect.all(jobs.splice(0));
-      assert.deepEqual(yield* recall(), []);
+      assert.deepEqual(
+        (yield* recall()).map((hit) => hit.text),
+        ["Prefer queues"],
+      );
       assert.isTrue(
         yield* Effect.isFailure(
           knowledge(deps, selection, { kind: "review", id: 1, decision: "accept" }),
@@ -237,8 +240,7 @@ it.effect("#786/AC-4 searches current approvals beyond the first hundred", () =>
             resumeAt: null,
           }),
         history: () => Effect.die("audit accessed"),
-        approved: (_scope, generation, before = Number.MAX_SAFE_INTEGER) => {
-          assert.equal(generation, 4);
+        approved: (_scope, before = Number.MAX_SAFE_INTEGER) => {
           pages.push(before);
           return Effect.succeed(
             Array.from({ length: before === 2 ? 1 : 100 }, (_, index) => ({
