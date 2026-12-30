@@ -10,6 +10,9 @@ strategies:
 # sql.withTransaction covers the revision check, next event and all evidence.
 # Decisions read the authorized queue and append in one transaction. A failed
 # batch rolls back its checkpoint. Source access always stays outside the lock.
+# The cursor is opaque text compared only for equality; 172 rebuilt the events
+# table to turn numeric cursors into decimal text and admit `paused` with its
+# resume_at. Skips are written in the checkpoint's transaction.
 tables:
   knowledge_import_events:
     mode: append-only
@@ -19,6 +22,14 @@ tables:
     rebuild_test: ../KnowledgeImportStore.test.ts
     indexes:
       primary: latest revision for the project and origin
+  knowledge_import_skips:
+    mode: append-only
+    history: none
+    refusal: trigger
+    projection: KnowledgeImportStore.skipped
+    rebuild_test: ../KnowledgeImportStore.test.ts
+    indexes:
+      knowledge_import_skipped: page through one job's skipped items in order
   knowledge_import_evidence:
     mode: append-only
     history: none

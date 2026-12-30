@@ -7,6 +7,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 const sources = ["ahrena", "git", "adr", "github-issue", "github-pr", "claude", "codex"] as const;
 const categories = ["decision", "architecture", "correction", "preference", "lesson"] as const;
 const relations = ["current", "conflict", "superseded"] as const;
+const limits = ["rate_limit", "quota", "run_budget", "permission"] as const;
+export type ImportLimit = (typeof limits)[number];
 
 export interface ImportScope {
   readonly environmentId: string;
@@ -36,6 +38,10 @@ const filtersSchema = Schema.Struct({
   ),
 });
 type Filters = typeof filtersSchema.Type;
+export interface SkippedItem {
+  readonly reference: string;
+  readonly limit: ImportLimit;
+}
 const encodeFilters = Schema.encodeEffect(Schema.fromJsonString(filtersSchema));
 const decodeFilters = Schema.decodeUnknownEffect(Schema.fromJsonString(filtersSchema));
 
@@ -48,9 +54,15 @@ export type ImportChange =
     }
   | {
       readonly kind: "batch";
-      readonly cursor: number;
+      readonly cursor: string;
       readonly items: ReadonlyArray<Omit<Evidence, "summary">>;
       readonly complete: boolean;
+      readonly skipped?: ReadonlyArray<SkippedItem>;
+    }
+  | {
+      readonly kind: "pause";
+      readonly until: number;
+      readonly skipped?: ReadonlyArray<SkippedItem>;
     }
   | { readonly kind: "cancel" | "resume" | "fail" }
   | { readonly kind: "revoke"; readonly grantId: string };
@@ -61,9 +73,10 @@ interface Progress {
   readonly revision: number;
   readonly generation: number;
   readonly selection: string;
-  readonly status: "running" | "failed" | "cancelled" | "complete" | "revoked";
-  readonly cursor: number;
+  readonly status: "running" | "paused" | "failed" | "cancelled" | "complete" | "revoked";
+  readonly cursor: string;
   readonly batch: number;
+  readonly resumeAt: number | null;
 }
 
 type Review = { readonly actor: string } & (
@@ -81,6 +94,10 @@ const summary = (value: string) =>
   !/[\r\n]|\b(?:user|assistant|system|developer)\s*:|\b(?:bearer\s+|(?:password|token|api[_ -]?key|secret)\s*[:=])|-----BEGIN|:\/\/|(?:sk-|gh[pousr]_|github_pat_)[\w-]{8,}/iu.test(
     value,
   );
+const cursor = (value: string) =>
+  typeof value === "string" && value.length > 0 && value.length <= 1024;
+const sourceReference = (value: string) =>
+  typeof value === "string" && /^[\x21-\x7e]{1,512}$/u.test(value);
 const invalid = Effect.fail("invalid" as const);
 const stale = Effect.fail("stale" as const);
 const keys = (scope: ImportScope) =>
@@ -119,22 +136,28 @@ function next(current: Progress | undefined, change: ImportChange): Progress | u
         categories: [...change.filters.categories],
       },
       status: "running",
-      cursor: 0,
+      cursor: "",
       batch: 0,
+      resumeAt: null,
     };
   }
   if (!current || current.status === "revoked") return;
-  if (change.kind === "revoke") return { ...current, revision, status: "revoked" };
-  if (change.kind === "resume" && (current.status === "failed" || current.status === "cancelled"))
-    return { ...current, revision, status: "running" };
+  const settled = { ...current, revision, resumeAt: null };
+  if (change.kind === "revoke") return { ...settled, status: "revoked" };
+  if (change.kind === "resume" && ["failed", "cancelled", "paused"].includes(current.status))
+    return { ...settled, status: "running" };
+  if (change.kind === "cancel" && ["running", "paused"].includes(current.status))
+    return { ...settled, status: "cancelled" };
   if (current.status !== "running") return;
-  if (change.kind === "cancel" || change.kind === "fail")
-    return { ...current, revision, status: change.kind === "cancel" ? "cancelled" : "failed" };
+  if (change.kind === "fail") return { ...settled, status: "failed" };
+  if (change.kind === "pause")
+    return Number.isSafeInteger(change.until) && change.until >= 0
+      ? { ...current, revision, status: "paused", resumeAt: change.until }
+      : undefined;
   if (
     change.kind !== "batch" ||
     typeof change.complete !== "boolean" ||
-    !Number.isSafeInteger(change.cursor) ||
-    change.cursor < current.cursor ||
+    !cursor(change.cursor) ||
     (change.cursor === current.cursor && !change.complete) ||
     change.items.length > 100
   )
@@ -153,7 +176,7 @@ export const make = Effect.gen(function* () {
   const read = (project: string, origin: string) =>
     sql<
       Omit<Progress, "filters"> & { readonly filters: string }
-    >`SELECT revision,generation,grant_id AS grantId,selection,filters,status,cursor,batch
+    >`SELECT revision,generation,grant_id AS grantId,selection,filters,status,cursor,batch,resume_at AS resumeAt
  FROM knowledge_import_events WHERE project=${project} AND origin=${origin} ORDER BY revision DESC LIMIT 1`.pipe(
       Effect.flatMap(([row]) =>
         row
@@ -173,8 +196,16 @@ export const make = Effect.gen(function* () {
       if (change.kind === "revoke" && current?.grantId !== change.grantId) return yield* stale;
       const state = next(current, change);
       if (!state) return yield* invalid;
-      yield* sql`INSERT INTO knowledge_import_events(project,origin,revision,generation,grant_id,selection,filters,status,cursor,batch,recorded_at)
- VALUES(${project},${origin},${state.revision},${state.generation},${state.grantId},${state.selection},${yield* encodeFilters(state.filters)},${state.status},${state.cursor},${state.batch},${yield* Clock.currentTimeMillis})`;
+      const recordedAt = yield* Clock.currentTimeMillis;
+      yield* sql`INSERT INTO knowledge_import_events(project,origin,revision,generation,grant_id,selection,filters,status,cursor,batch,recorded_at,resume_at)
+ VALUES(${project},${origin},${state.revision},${state.generation},${state.grantId},${state.selection},${yield* encodeFilters(state.filters)},${state.status},${state.cursor},${state.batch},${recordedAt},${state.resumeAt})`;
+      const skips = "skipped" in change ? (change.skipped ?? []) : [];
+      if (skips.length > 100) return yield* invalid;
+      for (const item of skips) {
+        if (!sourceReference(item.reference) || !limits.includes(item.limit)) return yield* invalid;
+        yield* sql`INSERT INTO knowledge_import_skips(project,origin,generation,revision,reference,limit_kind,skipped_at)
+ VALUES(${project},${origin},${state.generation},${state.revision},${item.reference},${item.limit},${recordedAt})`;
+      }
       if (change.kind === "batch") {
         for (const item of change.items) {
           if (
@@ -237,7 +268,7 @@ export const make = Effect.gen(function* () {
       Omit<Evidence, "summary"> & {
         readonly id: number;
         readonly generation: number;
-        readonly startCursor: number;
+        readonly startCursor: string;
       }
     >`${reviewQueue(project, origin, grantIds)} SELECT p.id,p.generation,p.reference,p.fingerprint,p.exact_fingerprint AS exactFingerprint,p.category,p.relation,p.author,p.occurred_at AS occurredAt,b.cursor AS startCursor
  FROM review_queue p JOIN knowledge_import_events b
@@ -299,5 +330,17 @@ export const make = Effect.gen(function* () {
        WHERE project=${project} AND origin=${origin} AND generation=${generation}
        AND action='accept' AND sequence<${before} ORDER BY sequence DESC LIMIT 100`;
   }, Effect.mapError(failure));
-  return { progress, advance, revoke, pending, decide, history, approved };
+  const skipped = Effect.fn("KnowledgeImportStore.skipped")(function* (
+    scope: ImportScope,
+    generation: number,
+    after = 0,
+  ) {
+    const { project, origin } = yield* keys(scope);
+    return yield* sql<
+      SkippedItem & { readonly id: number; readonly skippedAt: number }
+    >`SELECT id,reference,limit_kind AS "limit",skipped_at AS skippedAt FROM knowledge_import_skips
+       WHERE project=${project} AND origin=${origin} AND generation=${generation} AND id>${after}
+       ORDER BY id LIMIT 100`;
+  }, Effect.mapError(failure));
+  return { progress, advance, revoke, pending, decide, history, approved, skipped };
 });

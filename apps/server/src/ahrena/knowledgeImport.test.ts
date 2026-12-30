@@ -229,8 +229,9 @@ it.effect("#786/AC-4 searches current approvals beyond the first hundred", () =>
             status: "complete",
             selection: "key",
             filters: selection,
-            cursor: 1,
+            cursor: "1",
             batch: 1,
+            resumeAt: null,
           }),
         history: () => Effect.die("audit accessed"),
         approved: (_scope, generation, before = Number.MAX_SAFE_INTEGER) => {
