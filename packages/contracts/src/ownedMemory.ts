@@ -60,6 +60,7 @@ export const knowledgeSourceNames = [
   "adr",
   "github-issue",
   "github-pr",
+  "github-discussion",
   "claude",
   "codex",
 ] as const;

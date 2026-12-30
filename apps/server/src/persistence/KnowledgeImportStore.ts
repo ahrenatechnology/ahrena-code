@@ -4,7 +4,16 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-const sources = ["ahrena", "git", "adr", "github-issue", "github-pr", "claude", "codex"] as const;
+const sources = [
+  "ahrena",
+  "git",
+  "adr",
+  "github-issue",
+  "github-pr",
+  "github-discussion",
+  "claude",
+  "codex",
+] as const;
 const categories = ["decision", "architecture", "correction", "preference", "lesson"] as const;
 const relations = ["current", "conflict", "superseded"] as const;
 const limits = ["rate_limit", "quota", "run_budget", "permission"] as const;

@@ -70,6 +70,7 @@ export const layer = Layer.effect(
             "git",
             "github-issue",
             "github-pr",
+            "github-discussion",
             "claude",
             "codex",
           ] as const;
