@@ -6,11 +6,16 @@ import {
   type OrchestratorMcpRuntimeMode,
   type ProviderInteractionMode,
   type ProviderOptionDescriptor,
+  type ProtectedTargetGuardStatus,
+  type ProviderDriverKind,
   type ProviderOptionSelection,
+  type ProviderInstanceId,
   type RuntimeMode,
 } from "@t3tools/contracts";
 import { ACP_SESSION_MODE_OPTION_ID } from "@t3tools/provider-acp/server/sessionConfig";
 import * as Effect from "effect/Effect";
+
+import { PROTECTED_TARGET_GUARD_BY_DRIVER } from "../orchestration-v2/protectedTargetGuard.ts";
 
 /** How much a runtime mode allows, narrowest first. */
 export function runtimeModeRank(mode: RuntimeMode): number {
@@ -72,6 +77,48 @@ export function resolveRuntimeMode(
       .toSorted((left, right) => runtimeModeRank(right) - runtimeModeRank(left))[0] ??
       "approval-required",
   );
+}
+
+/** What the caller's own live provider sessions last reported of their guard, by instance. */
+export const liveProtectedTargetGuards = (
+  sessions: ReadonlyArray<{
+    readonly providerInstanceId: ProviderInstanceId;
+    readonly status: string;
+    readonly protectedTargetGuard?: ProtectedTargetGuardStatus | undefined;
+  }>,
+): ReadonlyMap<ProviderInstanceId, ProtectedTargetGuardStatus> =>
+  new Map(
+    sessions.flatMap((session) =>
+      session.status === "stopped" || session.protectedTargetGuard === undefined
+        ? []
+        : [[session.providerInstanceId, session.protectedTargetGuard] as const],
+    ),
+  );
+
+/**
+ * The guard a child on this provider would run under, when it is not `enforced`. A guarded driver
+ * with no live session reads `undefined`: its child's own turn gate refuses full access if the
+ * guard then goes missing.
+ */
+export function unenforcedProtectedTargetGuard(
+  driver: ProviderDriverKind,
+  live: ProtectedTargetGuardStatus | undefined,
+): Exclude<ProtectedTargetGuardStatus, "enforced"> | undefined {
+  if (PROTECTED_TARGET_GUARD_BY_DRIVER[driver] !== "runtime") return "unsupported";
+  return live === undefined || live === "enforced" ? undefined : "missing";
+}
+
+/** A full-access child on a provider whose guard is not enforced runs approval-required, and says why. */
+export function guardedRuntimeMode(
+  runtimeMode: RuntimeMode,
+  unenforced: ProtectedTargetGuardStatus | undefined,
+): {
+  readonly runtimeMode: RuntimeMode;
+  readonly runtimeModeReason?: "PROTECTED_TARGET_GUARD_UNENFORCED";
+} {
+  return runtimeMode === "full-access" && unenforced !== undefined
+    ? { runtimeMode: "approval-required", runtimeModeReason: "PROTECTED_TARGET_GUARD_UNENFORCED" }
+    : { runtimeMode };
 }
 
 /** The same, for interaction modes. */

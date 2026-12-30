@@ -5138,6 +5138,156 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     }),
   );
 
+  describe("the protected-target guard on delegation", () => {
+    const codexDriver = ProviderDriverKind.make("codex");
+    const otherCodexId = ProviderInstanceId.make("codex-subscription-2");
+    const antigravityDriver = ProviderDriverKind.make("antigravity");
+    const providers = [
+      providerSnapshot({ instanceId: codexInstanceId, driver: codexDriver, model: "gpt-5.4" }),
+      providerSnapshot({ instanceId: otherCodexId, driver: codexDriver, model: "gpt-5.4" }),
+      providerSnapshot({
+        instanceId: antigravityInstanceId,
+        driver: antigravityDriver,
+        model: "gemini-3",
+      }),
+    ];
+    const session = (
+      instanceId: ProviderInstanceId,
+      protectedTargetGuard: "enforced" | "missing",
+    ): OrchestrationV2ThreadProjection["providerSessions"][number] => ({
+      id: ProviderSessionId.make(`provider-session:${instanceId}`),
+      driver: codexDriver,
+      providerInstanceId: instanceId,
+      status: "ready",
+      cwd: "/fixture",
+      model: "gpt-5.4",
+      capabilities: CodexProviderCapabilities,
+      extensionStatuses: [],
+      protectedTargetGuard,
+      createdAt: EPOCH,
+      updatedAt: EPOCH,
+      lastError: null,
+    });
+    const delegate = (input: {
+      readonly target?: Record<string, unknown>;
+      readonly sessions: OrchestrationV2ThreadProjection["providerSessions"];
+      readonly clientRequestId: string;
+    }) => {
+      const commands: Array<OrchestrationV2ServerCommand> = [];
+      const task = makeSubagent({ id: taskId, threadId: parentThreadId, childThreadId });
+      const parent = () => ({
+        ...parentProjection(commands.length > 0 ? [task] : []),
+        providerSessions: input.sessions,
+      });
+      return Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const result = yield* service.delegateTask(scope, {
+          title: "Summarize the change",
+          task: "Review the change.",
+          ...(input.target === undefined ? {} : { target: yield* decodeTarget(input.target) }),
+          mode: "async",
+          clientRequestId: input.clientRequestId,
+        });
+        const command = commands[0] as {
+          readonly runtimeMode: string;
+          readonly modelSelection: ModelSelection;
+        };
+        return { result, command };
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            providers,
+            adapterInstanceIds: [codexInstanceId, otherCodexId, antigravityInstanceId],
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                hasReceipt: () => Effect.succeed(false),
+                assertProviderInstanceEnabled: () => Effect.void,
+                isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+                getThreadRecords: (threadId) =>
+                  Effect.succeed(threadId === parentThreadId ? parent() : childProjection),
+                dispatch: (command) =>
+                  Effect.sync(() => {
+                    commands.push(command);
+                    return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+                  }),
+              }),
+          }),
+        ),
+      );
+    };
+
+    it.effect(
+      "#1062/AC-2 an autonomous child skips an unguarded provider, and an explicit one runs approval-required",
+      () =>
+        Effect.gen(function* () {
+          const explicit = yield* delegate({
+            target: { providerInstanceId: antigravityInstanceId },
+            sessions: [],
+            clientRequestId: "guard-explicit",
+          });
+          assert.equal(explicit.command.runtimeMode, "approval-required");
+          assert.equal(explicit.result.runtimeModeReason, "PROTECTED_TARGET_GUARD_UNENFORCED");
+
+          const picked = yield* delegate({
+            target: { driverKind: "codex" },
+            sessions: [session(codexInstanceId, "missing")],
+            clientRequestId: "guard-picked",
+          });
+          assert.equal(picked.command.modelSelection.instanceId, otherCodexId);
+          assert.equal(picked.command.runtimeMode, "full-access");
+          assert.isUndefined(picked.result.runtimeModeReason);
+
+          const listed = yield* Effect.gen(function* () {
+            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+            return yield* service.capabilities(scope);
+          }).pipe(
+            Effect.provide(
+              layerOrchestratorMcp({
+                providers,
+                adapterInstanceIds: [codexInstanceId, otherCodexId, antigravityInstanceId],
+                wrapThreads: (real) =>
+                  ThreadManagementService.ThreadManagementService.of({
+                    ...real,
+                    getThreadRecords: () =>
+                      Effect.succeed({
+                        ...parentProjection([]),
+                        providerSessions: [session(codexInstanceId, "missing")],
+                      }),
+                  }),
+              }),
+            ),
+          );
+          const guardOf = (instanceId: ProviderInstanceId) =>
+            listed.providers.find((provider) => provider.providerInstanceId === instanceId)
+              ?.protectedTargetGuard;
+          assert.equal(guardOf(antigravityInstanceId), "unsupported");
+          assert.equal(guardOf(codexInstanceId), "missing");
+          assert.isUndefined(guardOf(otherCodexId));
+        }),
+    );
+
+    it.effect(
+      "#1062/AC-3 a delegated autonomous child follows its provider's guard as it flips",
+      () =>
+        Effect.gen(function* () {
+          const enforced = yield* delegate({
+            sessions: [session(codexInstanceId, "enforced")],
+            clientRequestId: "guard-enforced",
+          });
+          assert.equal(enforced.command.runtimeMode, "full-access");
+          assert.isUndefined(enforced.result.runtimeModeReason);
+
+          const missing = yield* delegate({
+            sessions: [session(codexInstanceId, "missing")],
+            clientRequestId: "guard-missing",
+          });
+          assert.equal(missing.command.runtimeMode, "approval-required");
+          assert.equal(missing.result.runtimeModeReason, "PROTECTED_TARGET_GUARD_UNENFORCED");
+        }),
+    );
+  });
+
   describe("resolveRuntimeMode", () => {
     const muse = {
       modelSelection: { instanceId: ProviderInstanceId.make("muse"), model: "muse-model" },

@@ -59,6 +59,8 @@ import {
   type OrchestratorMcpThreadTimelineItem,
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
+  type ProtectedTargetGuardStatus,
+  type ProviderInstanceId,
   type ProviderInteractionMode,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
@@ -158,12 +160,15 @@ import * as SpawnGroup from "./spawnGroup.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
 import {
+  guardedRuntimeMode,
   interactionModeRank,
+  liveProtectedTargetGuards,
   refuseAgentModePick,
   resolveInteractionMode,
   resolveRuntimeMode,
   runtimeModeRank,
   taskPrompt,
+  unenforcedProtectedTargetGuard,
 } from "./delegatedTaskModes.ts";
 import {
   assertSendableThread,
@@ -227,6 +232,7 @@ function promptTitle(prompt: string): string {
 
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
+  readonly driver: ProviderDriverKind;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
 }
 
@@ -2033,6 +2039,8 @@ const make = Effect.gen(function* () {
     readonly skipProjectEnablementFilter?: boolean;
     /** A retry replays its accepted command; refusing it here would lose that replay. */
     readonly skipAgentModeRefusal?: boolean;
+    /** Set for a full-access child: a picked instance whose guard is in force comes first. */
+    readonly autonomousGuards?: ReadonlyMap<ProviderInstanceId, ProtectedTargetGuardStatus>;
   }): Effect.fn.Return<ResolvedTarget, OrchestratorMcpFailure> {
     const requestedInstanceId = input.target?.providerInstanceId;
     const requestedDriver = input.target?.driverKind;
@@ -2051,9 +2059,21 @@ const make = Effect.gen(function* () {
           `No V2 provider adapter is registered for driver ${requestedDriver}.`,
         );
       }
-      const healthyCandidates = candidates.filter(
+      const healthy = candidates.filter(
         (candidate) => providerConstraints(candidate, true).length === 0,
       );
+      const { autonomousGuards } = input;
+      const guarded =
+        autonomousGuards === undefined
+          ? healthy
+          : healthy.filter(
+              (candidate) =>
+                unenforcedProtectedTargetGuard(
+                  candidate.driver,
+                  autonomousGuards.get(candidate.instanceId),
+                ) === undefined,
+            );
+      const healthyCandidates = guarded.length > 0 ? guarded : healthy;
       const inheritedCandidate = healthyCandidates.find(
         (candidate) => candidate.instanceId === input.parent.thread.modelSelection.instanceId,
       );
@@ -2185,6 +2205,7 @@ const make = Effect.gen(function* () {
     }
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+      driver: provider.driver,
       supportedRuntimeModes: provider.supportedRuntimeModes,
     };
   });
@@ -3406,6 +3427,12 @@ const make = Effect.gen(function* () {
         cwd,
       );
       const inherited = parent?.thread.modelSelection;
+      const liveGuards =
+        parent === undefined
+          ? new Map<ProviderInstanceId, ProtectedTargetGuardStatus>()
+          : yield* loadThreadRecords(parent.thread.id, ["providerSessions"]).pipe(
+              Effect.map(({ providerSessions }) => liveProtectedTargetGuards(providerSessions)),
+            );
       const adHocCompetences = yield* repeatedAdHocCompetences(parent?.thread);
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
@@ -3444,6 +3471,10 @@ const make = Effect.gen(function* () {
               (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
               isFavorite(model),
           });
+          const protectedTargetGuard = unenforcedProtectedTargetGuard(
+            provider.driver,
+            liveGuards.get(provider.instanceId),
+          );
           return {
             providerInstanceId: provider.instanceId,
             driverKind: provider.driver,
@@ -3464,6 +3495,7 @@ const make = Effect.gen(function* () {
             provider.supportedRuntimeModes.length === 0
               ? {}
               : { runtimeModes: [...provider.supportedRuntimeModes] }),
+            ...(protectedTargetGuard === undefined ? {} : { protectedTargetGuard }),
             canRunChildTask: constraints.length === 0,
             canRunCrossProviderChildTask: constraints.length === 0,
             constraints: [...constraints],
@@ -3621,6 +3653,14 @@ const make = Effect.gen(function* () {
         });
         if (!decision.allowed) return yield* failure("invalid_request", decision.reason);
       }
+      const liveGuards = yield* loadThreadRecords(parent.thread.id, ["providerSessions"]).pipe(
+        Effect.map(({ providerSessions }) => liveProtectedTargetGuards(providerSessions)),
+      );
+      const autonomous =
+        parent.thread.runtimeMode === "full-access" &&
+        (input.runtimeMode === undefined ||
+          input.runtimeMode === "inherit" ||
+          input.runtimeMode === "full-access");
       const target = yield* resolveTargetRechecking({
         parent,
         target: auto ? undefined : input.target,
@@ -3628,11 +3668,14 @@ const make = Effect.gen(function* () {
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
+        ...(autonomous ? { autonomousGuards: liveGuards } : {}),
       });
-      const runtimeMode = yield* resolveRuntimeMode(
-        parent.thread.runtimeMode,
-        input.runtimeMode,
-        target,
+      const { runtimeMode, runtimeModeReason } = guardedRuntimeMode(
+        yield* resolveRuntimeMode(parent.thread.runtimeMode, input.runtimeMode, target),
+        unenforcedProtectedTargetGuard(
+          target.driver,
+          liveGuards.get(target.modelSelection.instanceId),
+        ),
       );
       const interactionMode = yield* resolveInteractionMode(
         parent.thread.interactionMode,
@@ -3812,9 +3855,12 @@ const make = Effect.gen(function* () {
               runId: childRunEvent.event.payload.id,
             });
           }
-          return yield* input.mode === "wait"
+          const delegated = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
+          return runtimeModeReason === undefined
+            ? delegated
+            : { ...delegated, runtimeModeReason };
         }),
       );
     }),
