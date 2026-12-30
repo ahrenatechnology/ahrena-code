@@ -540,6 +540,10 @@ describe("MessagesTimeline work rows", () => {
     const distanceFromEnd = () =>
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
     await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    // Reaching the end is not settling: the end follows instantly until the first layout lands.
+    await expect
+      .element(container.querySelector<HTMLElement>("[data-thread-find-key]"))
+      .toHaveAttribute("data-timeline-end-follow", "smooth");
     using scrollTo = vi.spyOn(viewport, "scrollTo");
     const pinnedEnd = (behavior: ScrollBehavior) =>
       vi.waitFor(() => {

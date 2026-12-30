@@ -1948,6 +1948,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
             data-assistant-citation-viewport="true"
             data-thread-find-key={listIdentityKey}
             data-timeline-loading={loading ? "true" : undefined}
+            data-timeline-end-follow={
+              maintainScrollAtEnd === false
+                ? undefined
+                : maintainScrollAtEnd === TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
+                  ? "smooth"
+                  : "instant"
+            }
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.
             data-thread-find-highlights={findActive ? "" : undefined}
           >
