@@ -510,7 +510,10 @@ describe("MessagesTimeline work rows", () => {
         ]}
       />,
     );
-    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    expect(props.listRef.current!.getState().isFollowingEnd).toBe(true);
+    // The list glides to the new end in about 900 ms, which leaves vi.waitFor's 1 s
+    // default no margin on a loaded runner.
+    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2), { timeout: 5_000 });
   });
 
   it("#1157/AC-2 pins the live end immediately when the timeline narrows or shrinks during a turn", async () => {
