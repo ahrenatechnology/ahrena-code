@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { importClaudeMemory } from "./claudeMemoryImport.ts";
+import { gh, githubReader, type Gh, type GitHubSource } from "./githubKnowledge.ts";
 import { digest, type Document } from "./knowledgeEvidence.ts";
 import type { Cursor, Selection, Source, SourceLimits } from "./knowledgeImport.ts";
 
@@ -27,23 +28,6 @@ const bindings = Schema.decodeUnknownSync(
         source: Schema.String,
         account: Schema.NonEmptyString,
         directory: Schema.NonEmptyString,
-      }),
-    ),
-  ),
-);
-const decodeAccount = Schema.decodeSync(
-  Schema.fromJsonString(Schema.Struct({ login: Schema.String })),
-);
-const issues = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Array(
-      Schema.Struct({
-        number: Schema.Int,
-        title: Schema.String,
-        body: Schema.NullOr(Schema.String),
-        created_at: Schema.String,
-        user: Schema.NullOr(Schema.Struct({ login: Schema.String })),
-        pull_request: Schema.optionalKey(Schema.Unknown),
       }),
     ),
   ),
@@ -298,7 +282,7 @@ const repository = (
         );
     }),
 });
-const github = (source: "github-issue" | "github-pr"): KnowledgeSourceProvider => ({
+export const github = (source: GitHubSource, api: Gh = gh): KnowledgeSourceProvider => ({
   limits: tenPerPage,
   scopes: bound(source),
   open: ({ root }, { account, directory }) =>
@@ -313,43 +297,11 @@ const github = (source: "github-issue" | "github-pr"): KnowledgeSourceProvider =
         directory.endsWith("/.")
       )
         return;
-      const api = async (endpoint: string) =>
-        (
-          await run("gh", ["api", "--hostname", "github.com", endpoint], {
-            timeout: 10000,
-            maxBuffer: 1024 * 1024,
-          })
-        ).stdout;
       return {
         identity,
         account,
         directory,
-        read: readBatch(async (cursor) => {
-          const user = decodeAccount(await api("user"));
-          if (user.login !== account) throw new Error();
-          const rows = issues(
-            await api(
-              "repos/" +
-                directory +
-                "/" +
-                (source === "github-pr" ? "pulls" : "issues") +
-                "?state=all&sort=created&direction=asc&per_page=10&page=" +
-                (1 + cursor / batchSize),
-            ),
-          );
-          return {
-            complete: rows.length < batchSize,
-            documents: rows.map((row) => ({
-              author: row.user?.login ?? "unknown",
-              reference: String(row.number),
-              occurredAt: Date.parse(row.created_at),
-              text:
-                source === "github-issue" && row.pull_request
-                  ? ""
-                  : row.title + "\n" + (row.body ?? ""),
-            })),
-          };
-        }),
+        read: githubReader(source, account, directory, batchSize, api),
       };
     }),
 });
@@ -403,6 +355,7 @@ export const providers: Record<(typeof knowledgeSourceNames)[number], KnowledgeS
   adr: repository(adr),
   "github-issue": github("github-issue"),
   "github-pr": github("github-pr"),
+  "github-discussion": github("github-discussion"),
   claude: memory("claude"),
   codex: memory("codex"),
 };

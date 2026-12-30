@@ -37,6 +37,7 @@ export function useKnowledgeLabels() {
     adr: "ADRs",
     "github-issue": gt`GitHub issues`,
     "github-pr": gt`GitHub pull requests`,
+    "github-discussion": gt`GitHub discussions`,
   };
   const categories: Record<Category, string> = {
     decision: gt`Decisions`,
@@ -371,7 +372,8 @@ function validBinding(source: Source, preview: Preview) {
     source === "claude" ||
     source === "codex" ||
     source === "github-issue" ||
-    source === "github-pr";
+    source === "github-pr" ||
+    source === "github-discussion";
   return external
     ? Boolean(preview.account && preview.directory)
     : preview.account === null && preview.directory === null;
