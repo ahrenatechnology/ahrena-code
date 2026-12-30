@@ -17782,6 +17782,32 @@
     ["max"],
     " characters. Applies to every client of this server."
   ],
+  "d72b15765342774e": "Couldn't save the icon. Try again.",
+  "2bf319b7fa6500f2": [
+    ["name"],
+    " is larger than 2 MB. Choose a PNG, JPEG or WebP up to 2 MB. Your icon is unchanged."
+  ],
+  "417ffc1f29e395d1": [["name"], " isn't a PNG, JPEG or WebP image. Your icon is unchanged."],
+  "7d58ed99d1e663f3": [
+    ["model"],
+    " didn't respond. Try again, choose another model or upload an image. Your icon is unchanged."
+  ],
+  "0f2b2c4787465533": [
+    ["model"],
+    " refused this request. Change the description and try again, or upload an image. Your icon is unchanged."
+  ],
+  "344c4ced4527be43": [
+    "The ",
+    ["model"],
+    " account is over its quota or has no credit. You can upload an image instead. Your icon is unchanged."
+  ],
+  "40ca65f3fe1056b7": "This file isn't a PNG, JPEG or WebP image. Your icon is unchanged.",
+  "bf26e42b6ec6b119": "The image is larger than 2 MB. Your icon is unchanged.",
+  "a674275f59692f2a": "This preview expired. Generate or upload the icon again.",
+  "f8d16725b2ccb411": "Choose an image model first. Your icon is unchanged.",
+  "e4f1e9975c41d12a": "Something went wrong. Your icon is unchanged.",
+  "50e4ff02865bc95b": "Choose a single environment to change its icon.",
+  "e7de3d16bd9e7b26": "Current icon",
   "d64b34892912ad5c": "Нейтральная",
   "f492ce04ea9b4965": "Product Manager",
   "057a9523528dfadf": "Tech Lead",
@@ -19257,6 +19283,11 @@
   "6a328224de0502b9": "по умолчанию",
   "3a6db4ed8fb7bb53": "Поиск шрифтов…",
   "ea08337bcadd35b4": "Шрифты не найдены.",
+  "2befdb5c470ae41e": "The model that draws a custom icon for Ahrena Auto, from the cloud keys and providers this installation has configured. The account behind the chosen model is billed for each image. Applies to every client of this server.",
+  "8105ecd765b420ac": "Image model",
+  "5ec2998fb2e355f4": "Loading models…",
+  "4a7f1ccc1afa477a": "Could not load the models.",
+  "66331c42aa85b043": ["Couldn't load models from ", ["source"], "."],
   "552e844450a93349": "Данные профиля браузера недоступны для очистки.",
   "80015361e96c9fa9": "Как в системе",
   "a5e20701f9d2dcdd": "Светлое",
@@ -20008,6 +20039,26 @@
   "716d13d69c4c8b09": "Доступ к памяти",
   "ace0be72b222ecd8": "Изменения касаются будущего доступа в этой среде. Во время перезапуска память может быть ненадолго недоступна.",
   "8da2cb2319c96a81": "Отменить",
+  "745617d56cac92f0": "Use this icon",
+  "cb72546b49f0421d": "Auto icon",
+  "41ac507a571af05d": "Description (optional)",
+  "247268b9a94fcd32": "Upload image",
+  "47c9b0e8048ab70d": "Generating…",
+  "31d2c07c6bd441ec": "Generate",
+  "903807679b3f99a7": "Remove custom icon",
+  "b2b30def1e172d55": "This can take up to a minute.",
+  "b5c3e1e941246d99": "Preview. Nothing changes until you use it.",
+  "7a1354e16f374042": ["Preview of ", ["fileName"], ". Nothing changes until you use it."],
+  "0d12676dabf047cb": [
+    "The icon shown for ",
+    ["name"],
+    ". Upload a PNG, JPEG or WebP up to 2 MB. Applies to every client of this server."
+  ],
+  "d5f5ad3350d50935": [
+    "The icon shown for ",
+    ["name"],
+    ". Upload a PNG, JPEG or WebP up to 2 MB, or generate one: the name and your description are then sent to the image model. Applies to every client of this server."
+  ],
   "3b27a6a490c52fa4": "Применить",
   "468963f08a71c577": "Поделиться памятью проекта?",
   "5a66eafc7605989f": "Поделиться памятью",
@@ -24023,6 +24074,8 @@
   "535729964a8eaf25": "Ahrena экспериментальные агенты продолжение",
   "c4a42d5471320ac7": "auto голос стиль тон product manager tech lead нейтральный themis athena",
   "b39f2a5432e9beb3": "Auto name rename call assistant coordinator display label",
+  "e3a8a615a52b53b9": "Image model generation picture draw openai xai openrouter",
+  "fa0c32aa89f2707d": "Auto icon avatar portrait picture upload generate image",
   "e0b6324af415f95f": "машина выполнения по умолчанию workstation делегирование удалённая связанное окружение",
   "743dda5e37bdd614": "бета папки дерево проектов классическая боковая панель",
   "43eeee8c6cc810b8": "бета простая боковая панель строки папок многострочные ветка пул-реквест подробности",

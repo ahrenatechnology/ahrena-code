@@ -33,7 +33,7 @@ export const ImageModelCatalog = Schema.Struct({ sources: Schema.Array(ImageMode
 export type ImageModelCatalog = typeof ImageModelCatalog.Type;
 
 export const AUTO_ICON_MAX_BYTES = 2 * 1024 * 1024;
-const AUTO_ICON_DESCRIPTION_MAX_LENGTH = 500;
+export const AUTO_ICON_DESCRIPTION_MAX_LENGTH = 500;
 
 export const AutoIconMimeType = Schema.Literals(["image/png", "image/jpeg", "image/webp"]);
 export type AutoIconMimeType = typeof AutoIconMimeType.Type;

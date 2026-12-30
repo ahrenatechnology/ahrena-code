@@ -1,8 +1,5 @@
-// End-to-end skeleton, drawn in docs/wireframes/auto-custom-icon.wireframe.html.
-// Red until the feature exists, so it is skipped unless VITE_E2E_SKELETON=1:
-//   VITE_E2E_SKELETON=1 vp test run --project browser AutoIconSettings
-// The layer that makes these pass removes the gate.
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+// The Auto icon flow drawn in docs/wireframes/auto-custom-icon.wireframe.html.
+import { AutoIconError, DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -15,10 +12,59 @@ import { AhrenaLabsSettings } from "./AhrenaLabsSettings";
 vi.mock(import("./useScopedSettings"), async (original) => ({
   ...(await original()),
   useScopedSettings: ((select?: (settings: unknown) => unknown) =>
-    select ? select(DEFAULT_SERVER_SETTINGS) : DEFAULT_SERVER_SETTINGS) as never,
-  useScopedSettingsMixed: () => false,
-  useUpdateScopedSettings: () => vi.fn(),
+    select ? select(current.settings) : current.settings) as never,
+  useScopedSettingsMixed: () => current.mixed,
+  useUpdateScopedSettings: (() => current.update) as never,
 }));
+
+const current = vi.hoisted(() => ({
+  settings: {} as Partial<ServerSettings>,
+  mixed: false,
+  update: (() => undefined) as (patch: Partial<ServerSettings>) => void,
+}));
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the connection comes from the live environment store.
+vi.mock(import("./useAutoIconConnection"), () => ({
+  useAutoIconConnection: (() => connection) as never,
+}));
+// One object, as the store hands back: a new one per render would refetch the icon forever.
+const connection = vi.hoisted(() => ({ environmentId: "env" }));
+
+const requests = vi.hoisted(() => ({
+  models: vi.fn(),
+  generate: vi.fn(),
+  upload: vi.fn(),
+  accept: vi.fn(),
+  remove: vi.fn(),
+  image: vi.fn(),
+}));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the environment HTTP API stands behind these calls.
+vi.mock(import("./autoIconRequests"), async (original) => ({
+  ...(await original()),
+  autoIconRequests: requests as never,
+}));
+
+const PREVIEW = { previewId: "p1", mimeType: "image/png" as const, dataBase64: "iVBORw0KGgo=" };
+const MODEL = { source: "openai" as const, model: "gpt-image-1" };
+
+/** Resets the stand-ins; `settings` and `mixed` set the scope the rows read. */
+function setup(settings: Partial<ServerSettings> = {}, mixed = false) {
+  current.settings = { ...DEFAULT_SERVER_SETTINGS, ...settings };
+  current.mixed = mixed;
+  current.update = vi.fn();
+  for (const request of Object.values(requests)) request.mockClear();
+  requests.models.mockResolvedValue({
+    sources: [
+      { source: "openai", models: [{ id: "gpt-image-1", name: "GPT Image 1" }] },
+      { source: "xai", models: [], failure: "unavailable" },
+    ],
+  });
+  requests.generate.mockResolvedValue(PREVIEW);
+  requests.upload.mockResolvedValue(PREVIEW);
+  requests.accept.mockResolvedValue(undefined);
+  requests.remove.mockResolvedValue(undefined);
+  requests.image.mockResolvedValue(null);
+}
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- SettingsRow needs the settings scope the hooks above stand in for.
 vi.mock(import("./settingsLayout"), () => ({
@@ -65,23 +111,25 @@ async function upload(screen: Screen, file: File) {
   );
 }
 
-// quarantine: #1154 red end-to-end skeleton until the feature exists
-describe.skipIf(import.meta.env.VITE_E2E_SKELETON !== "1")("Ahrena Auto icon (#1154)", () => {
-  it("#1154/AC-1 offers only Upload image while no image model is selected", async () => {
+describe("Ahrena Auto icon (#1194)", () => {
+  it("#1194/AC-1 offers only Upload image while no image model is selected", async () => {
+    setup();
     await using screen = await render(<AhrenaLabsSettings />);
     await expect.element(screen.getByRole("heading", { name: "Auto icon" })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Upload image" })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Generate" })).not.toBeInTheDocument();
   });
 
-  it("#1154/AC-2 shows the Image model setting, set to None by default", async () => {
+  it("#1194/AC-2 shows the Image model setting, set to None by default", async () => {
+    setup();
     await using screen = await render(<AhrenaLabsSettings />);
     await expect
       .element(screen.getByRole("combobox", { name: "Image model" }))
       .toHaveTextContent("None");
   });
 
-  it("#1154/AC-6 previews an uploaded image and discards it", async () => {
+  it("#1194/AC-6 previews an uploaded image and discards it", async () => {
+    setup();
     await using screen = await render(<AhrenaLabsSettings />);
     await upload(screen, await pngFile());
     await expect.element(screen.getByRole("button", { name: "Use this icon" })).toBeVisible();
@@ -105,7 +153,8 @@ describe.skipIf(import.meta.env.VITE_E2E_SKELETON !== "1")("Ahrena Auto icon (#1
       new File([new Uint8Array(2 * MB + 1)], "photo.jpg", { type: "image/jpeg" }),
       /larger than 2 MB/,
     ],
-  ])("#1154/AC-6 rejects a file of %s and changes nothing", async (_case, file, message) => {
+  ])("#1194/AC-6 rejects a file of %s and changes nothing", async (_case, file, message) => {
+    setup();
     await using screen = await render(<AhrenaLabsSettings />);
     await upload(screen, file);
     await expect.element(screen.getByText(message)).toBeVisible();
@@ -114,18 +163,123 @@ describe.skipIf(import.meta.env.VITE_E2E_SKELETON !== "1")("Ahrena Auto icon (#1
       .not.toBeInTheDocument();
   });
 
-  // quarantine: #1154 the server contract it needs does not exist yet
-  it.todo("#1154/AC-2 lists only image-capable models, by source, and keeps the choice");
-  // quarantine: #1154 the server contract it needs does not exist yet
-  it.todo("#1154/AC-3 generates with the selected model, then Use this icon or Discard");
-  // quarantine: #1154 the server contract it needs does not exist yet
-  it.todo(
-    "#1154/AC-4 shows an accepted icon on the sidebar coordinator and agent shelf, not on Lineage or Subagents, and removing restores the default",
+  it("#1194/AC-2 lists only the catalog's models, by source, and keeps the choice", async () => {
+    setup();
+    await using screen = await render(<AhrenaLabsSettings />);
+    await userEvent.click(screen.getByRole("combobox", { name: "Image model" }));
+    await userEvent.click(screen.getByRole("option", { name: "GPT Image 1" }));
+    expect(current.update).toHaveBeenCalledWith({ imageGenerationModel: MODEL });
+    expect(requests.models).toHaveBeenCalledOnce();
+  });
+
+  it("#1194/AC-3 generates with the selected model, then Use this icon or Discard", async () => {
+    setup({ imageGenerationModel: MODEL });
+    await using screen = await render(<AhrenaLabsSettings />);
+    await userEvent.fill(
+      screen.getByRole("textbox", { name: "Description (optional)" }),
+      "purple cap",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Generate" }));
+    expect(requests.generate).toHaveBeenCalledWith(expect.anything(), "purple cap");
+    await expect.element(screen.getByRole("img", { name: "Preview" })).toBeVisible();
+    expect(requests.accept).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Use this icon" }));
+    expect(requests.accept).toHaveBeenCalledWith(expect.anything(), "p1");
+    await expect
+      .element(screen.getByRole("button", { name: "Use this icon" }))
+      .not.toBeInTheDocument();
+  });
+
+  // quarantine: #1194 the portrait on the sidebar and agent shelf is the next run of this plan.
+  it.todo("#1194/AC-4 shows an accepted icon in the sidebar coordinator and on the agent shelf");
+
+  it("offers Remove custom icon while one exists", async () => {
+    setup({ imageGenerationModel: MODEL, autoIconRevision: "r1" });
+    requests.image.mockResolvedValue(new Blob(["x"], { type: "image/png" }));
+    await using screen = await render(<AhrenaLabsSettings />);
+    await userEvent.click(screen.getByRole("button", { name: "Remove custom icon" }));
+    expect(requests.remove).toHaveBeenCalledOnce();
+  });
+
+  it("#1194/AC-3 turns Upload image off while generating, and Cancel changes nothing", async () => {
+    setup({ imageGenerationModel: MODEL });
+    let finish: (preview: typeof PREVIEW) => void = () => undefined;
+    requests.generate.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await using screen = await render(<AhrenaLabsSettings />);
+    await userEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await expect.element(screen.getByRole("button", { name: "Generating…" })).toBeDisabled();
+    await expect.element(screen.getByRole("button", { name: "Upload image" })).toBeDisabled();
+    await expect.element(screen.getByText("This can take up to a minute.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await expect.element(screen.getByRole("button", { name: "Upload image" })).toBeEnabled();
+    finish(PREVIEW);
+    await expect.element(screen.getByRole("button", { name: "Generate" })).toBeEnabled();
+    await expect
+      .element(screen.getByRole("button", { name: "Use this icon" }))
+      .not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["still loading", () => new Promise<never>(() => undefined), "Loading models…"],
+    ["failing", () => Promise.reject(new Error("offline")), "Could not load the models."],
+  ])("#1194/AC-6 uploads an image while the model list is %s", async (_case, models, shown) => {
+    setup();
+    requests.models.mockImplementation(models);
+    await using screen = await render(<AhrenaLabsSettings />);
+    await userEvent.click(screen.getByRole("combobox", { name: "Image model" }));
+    await expect.element(screen.getByText(shown)).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await upload(screen, await pngFile());
+    await expect.element(screen.getByRole("button", { name: "Use this icon" })).toBeVisible();
+  });
+
+  it("#1194/AC-2 asks to choose one environment when the selected ones differ", async () => {
+    setup({}, true);
+    await using screen = await render(<AhrenaLabsSettings />);
+    await expect
+      .element(screen.getByRole("combobox", { name: "Image model" }))
+      .toHaveTextContent("Mixed");
+    await expect
+      .element(screen.getByText("Choose a single environment to change its icon."))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Upload image" }))
+      .not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["unavailable", /didn.t respond/],
+    ["refused", /refused this request/],
+    ["quota", /over its quota/],
+  ] as const)(
+    "#1194/AC-5 shows a %s failure, keeps the icon and offers Upload image",
+    async (reason, message) => {
+      setup({ imageGenerationModel: MODEL });
+      requests.generate.mockRejectedValue(new AutoIconError({ reason }));
+      await using screen = await render(<AhrenaLabsSettings />);
+      await userEvent.click(screen.getByRole("button", { name: "Generate" }));
+      await expect.element(screen.getByText(message)).toBeVisible();
+      await expect.element(screen.getByText(/Your icon is unchanged/)).toBeVisible();
+      await expect.element(screen.getByRole("button", { name: "Upload image" })).toBeEnabled();
+      expect(requests.accept).not.toHaveBeenCalled();
+    },
   );
-  // quarantine: #1154 the server contract it needs does not exist yet
-  it.todo(
-    "#1154/AC-5 shows unavailable, refused and quota failures, keeps the icon and offers Upload image",
-  );
-  // quarantine: #1154 the server contract it needs does not exist yet
-  it.todo("#1154/AC-6 applies an uploaded image with Use this icon");
+
+  it("#1194/AC-5 never shows the call's own error text", async () => {
+    setup({ imageGenerationModel: MODEL });
+    requests.generate.mockRejectedValue(new Error("upstream body: secret-ish detail"));
+    await using screen = await render(<AhrenaLabsSettings />);
+    await userEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await expect.element(screen.getByText(/Your icon is unchanged/)).toBeVisible();
+    expect(screen.container.textContent).not.toContain("secret-ish detail");
+  });
+
+  it("#1194/AC-6 applies an uploaded image with Use this icon", async () => {
+    setup();
+    await using screen = await render(<AhrenaLabsSettings />);
+    await upload(screen, await pngFile());
+    await userEvent.click(screen.getByRole("button", { name: "Use this icon" }));
+    expect(requests.upload).toHaveBeenCalledOnce();
+    expect(requests.accept).toHaveBeenCalledWith(expect.anything(), "p1");
+  });
 });
