@@ -10464,6 +10464,20 @@
   "ee1b8b0d0a07148c": "No pending suggestions",
   "0887770e729dc210": "Accept and save",
   "f574e91662aef3a8": "Reject",
+  "f01d8bb740bcbb5f": "Rate limit reached",
+  "0ba76756bca13f23": "Quota used up",
+  "f75282949996e042": "Read budget for this run reached",
+  "248b1b476e5e0574": "No permission to read",
+  "ac5d7517db557bd6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item skipped by a limit"],
+        "other": [["count"], " items skipped by a limit"]
+      }
+    ]
+  ],
   "3aabb57555ce9350": "Link list",
   "17a26127d9e6c769": "Create group",
   "b1d47cb8da547ee1": "Threads stay in their current lists.",
@@ -10928,7 +10942,8 @@
   "8e87a705b94895b2": "Running",
   "958b3266afb45674": "Complete",
   "cc226f56964080b0": "Access revoked",
-  "46e237f04a5e1fb8": "Revoke access to this source and stop using its accepted suggestions?",
+  "e0ba7569129c8853": "The import stopped. Its accepted memories stay in history, and recall no longer uses them.",
+  "5d36227bf3842486": "Revoke access to this source? The import stops. Accepted memories stay stored and in history, but recall no longer uses them.",
   "e9a5b8cd21d26ffc": "Confirm revocation",
   "0f5b427987aa98b9": "Draft",
   "da9ea5b042584463": "New chat",
@@ -11337,13 +11352,14 @@
   "e5bc62326bbcbdd7": "No suggestions to review.",
   "b29e16cc132ee9d4": "Batch",
   "32225698b860a9e7": "Position",
+  "ccc8444e671b2590": ["Resumes at ", ["time"]],
   "167a622a42ba7df1": "Cancel analysis",
   "201d23b39a70d0df": "Resume",
   "64c854615175c2b5": "Open review",
   "4a13faf9059c88a7": "Revoke access",
   "fed3717c4f086593": "This source is unavailable for this project.",
   "9600e82c6f246c73": "Could not verify the analysis. Check its status before trying again.",
-  "231a7441b0f218e0": "This source is not connected for this project. Connect it in Settings.",
+  "0ccdb7bdfa487362": [["source"], " is not connected for this project. Connect it in Settings."],
   "bfc291aa6436013c": "Import knowledge",
   "6efd4a06ff70a849": "Change scope",
   "5b2cf51e7db16b2b": "Page not found",

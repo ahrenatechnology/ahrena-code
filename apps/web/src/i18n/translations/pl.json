@@ -11653,6 +11653,22 @@
   "ee1b8b0d0a07148c": "Brak oczekujących sugestii",
   "0887770e729dc210": "Zaakceptuj i zapisz",
   "f574e91662aef3a8": "Odrzuć",
+  "f01d8bb740bcbb5f": "Osiągnięto limit zapytań",
+  "0ba76756bca13f23": "Wyczerpano limit",
+  "f75282949996e042": "Osiągnięto limit odczytów tego przebiegu",
+  "248b1b476e5e0574": "Brak uprawnień do odczytu",
+  "ac5d7517db557bd6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " element pominięty z powodu limitu"],
+        "few": [["count"], " elementy pominięte z powodu limitu"],
+        "many": [["count"], " elementów pominiętych z powodu limitu"],
+        "other": [["count"], " elementu pominiętego z powodu limitu"]
+      }
+    ]
+  ],
   "3aabb57555ce9350": "Lista odnośników",
   "17a26127d9e6c769": "Utwórz grupę",
   "b1d47cb8da547ee1": "Wątki pozostaną na obecnych listach.",
@@ -12133,7 +12149,8 @@
   "8e87a705b94895b2": "W toku",
   "958b3266afb45674": "Zakończono",
   "cc226f56964080b0": "Cofnięto dostęp",
-  "46e237f04a5e1fb8": "Cofnąć dostęp do tego źródła i przestać korzystać z zaakceptowanych sugestii z niego?",
+  "e0ba7569129c8853": "Import został zatrzymany. Zaakceptowane wspomnienia zostają w historii, a przywoływanie przestaje z nich korzystać.",
+  "5d36227bf3842486": "Odebrać dostęp do tego źródła? Import się zatrzyma. Zaakceptowane wspomnienia pozostaną zapisane i w historii, ale przywoływanie przestanie z nich korzystać.",
   "e9a5b8cd21d26ffc": "Potwierdź cofnięcie",
   "0f5b427987aa98b9": "Draft",
   "da9ea5b042584463": "New chat",
@@ -12550,13 +12567,17 @@
   "e5bc62326bbcbdd7": "Brak sugestii do sprawdzenia.",
   "b29e16cc132ee9d4": "Partia",
   "32225698b860a9e7": "Pozycja",
+  "ccc8444e671b2590": ["Wznowienie: ", ["time"]],
   "167a622a42ba7df1": "Anuluj analizę",
   "201d23b39a70d0df": "Wznów",
   "64c854615175c2b5": "Otwórz przegląd",
   "4a13faf9059c88a7": "Cofnij dostęp",
   "fed3717c4f086593": "To źródło jest niedostępne dla tego projektu.",
   "9600e82c6f246c73": "Nie udało się zweryfikować analizy. Sprawdź jej stan przed ponowną próbą.",
-  "231a7441b0f218e0": "To źródło nie jest połączone dla tego projektu. Połącz je w Ustawieniach.",
+  "0ccdb7bdfa487362": [
+    ["source"],
+    " nie jest połączony z tym projektem. Połącz go w Ustawieniach."
+  ],
   "bfc291aa6436013c": "Importuj wiedzę",
   "6efd4a06ff70a849": "Zmień zakres",
   "5b2cf51e7db16b2b": "Nie znaleziono strony",

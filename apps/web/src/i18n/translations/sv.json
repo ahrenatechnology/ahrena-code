@@ -10562,6 +10562,20 @@
   "ee1b8b0d0a07148c": "Inga väntande förslag",
   "0887770e729dc210": "Godkänn och spara",
   "f574e91662aef3a8": "Avvisa",
+  "f01d8bb740bcbb5f": "Hastighetsgränsen nådd",
+  "0ba76756bca13f23": "Kvoten är förbrukad",
+  "f75282949996e042": "Läsbudgeten för den här körningen är nådd",
+  "248b1b476e5e0574": "Saknar läsbehörighet",
+  "ac5d7517db557bd6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " objekt hoppades över på grund av en gräns"],
+        "other": [["count"], " objekt hoppades över på grund av en gräns"]
+      }
+    ]
+  ],
   "3aabb57555ce9350": "Länklista",
   "17a26127d9e6c769": "Skapa grupp",
   "b1d47cb8da547ee1": "Trådarna stannar i sina nuvarande listor.",
@@ -11034,7 +11048,8 @@
   "8e87a705b94895b2": "Körs",
   "958b3266afb45674": "Klar",
   "cc226f56964080b0": "Åtkomst återkallad",
-  "46e237f04a5e1fb8": "Återkalla åtkomst till den här källan och sluta använda dess godkända förslag?",
+  "e0ba7569129c8853": "Importen stoppades. Dess godkända minnen finns kvar i historiken, och hämtningen använder dem inte längre.",
+  "5d36227bf3842486": "Återkalla åtkomsten till den här källan? Importen stoppas. Godkända minnen förblir sparade och i historiken, men hämtningen använder dem inte längre.",
   "e9a5b8cd21d26ffc": "Bekräfta återkallelse",
   "0f5b427987aa98b9": "Draft",
   "da9ea5b042584463": "New chat",
@@ -11447,13 +11462,17 @@
   "e5bc62326bbcbdd7": "Inga förslag att granska.",
   "b29e16cc132ee9d4": "Omgång",
   "32225698b860a9e7": "Position",
+  "ccc8444e671b2590": ["Återupptas ", ["time"]],
   "167a622a42ba7df1": "Avbryt analys",
   "201d23b39a70d0df": "Återuppta",
   "64c854615175c2b5": "Öppna granskning",
   "4a13faf9059c88a7": "Återkalla åtkomst",
   "fed3717c4f086593": "Källan är inte tillgänglig för projektet.",
   "9600e82c6f246c73": "Det gick inte att verifiera analysen. Kontrollera statusen innan du försöker igen.",
-  "231a7441b0f218e0": "Källan är inte ansluten för projektet. Anslut den i Inställningar.",
+  "0ccdb7bdfa487362": [
+    ["source"],
+    " är inte anslutet till det här projektet. Anslut det i Inställningar."
+  ],
   "bfc291aa6436013c": "Importera kunskap",
   "6efd4a06ff70a849": "Ändra omfattning",
   "5b2cf51e7db16b2b": "Sidan hittades inte",

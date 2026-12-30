@@ -10682,6 +10682,20 @@
   "ee1b8b0d0a07148c": "Aucune suggestion en attente",
   "0887770e729dc210": "Accepter et enregistrer",
   "f574e91662aef3a8": "Refuser",
+  "f01d8bb740bcbb5f": "Limite de requêtes atteinte",
+  "0ba76756bca13f23": "Quota épuisé",
+  "f75282949996e042": "Budget de lecture de cette exécution atteint",
+  "248b1b476e5e0574": "Pas d’autorisation de lecture",
+  "ac5d7517db557bd6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " élément ignoré à cause d’une limite"],
+        "other": [["count"], " éléments ignorés à cause d’une limite"]
+      }
+    ]
+  ],
   "3aabb57555ce9350": "Liste des liens",
   "17a26127d9e6c769": "Créer un groupe",
   "b1d47cb8da547ee1": "Les fils restent dans leurs listes actuelles.",
@@ -11156,7 +11170,8 @@
   "8e87a705b94895b2": "En cours",
   "958b3266afb45674": "Terminée",
   "cc226f56964080b0": "Accès révoqué",
-  "46e237f04a5e1fb8": "Révoquer l’accès à cette source et cesser d’utiliser ses suggestions acceptées ?",
+  "e0ba7569129c8853": "L’importation s’est arrêtée. Ses mémoires acceptées restent dans l’historique, et le rappel ne les utilise plus.",
+  "5d36227bf3842486": "Révoquer l’accès à cette source ? L’importation s’arrête. Les mémoires acceptées restent enregistrées et dans l’historique, mais le rappel ne les utilise plus.",
   "e9a5b8cd21d26ffc": "Confirmer la révocation",
   "0f5b427987aa98b9": "Draft",
   "da9ea5b042584463": "New chat",
@@ -11569,13 +11584,17 @@
   "e5bc62326bbcbdd7": "Aucune suggestion à examiner.",
   "b29e16cc132ee9d4": "Lot",
   "32225698b860a9e7": "Position",
+  "ccc8444e671b2590": ["Reprise le ", ["time"]],
   "167a622a42ba7df1": "Annuler l’analyse",
   "201d23b39a70d0df": "Reprendre",
   "64c854615175c2b5": "Examiner les suggestions",
   "4a13faf9059c88a7": "Révoquer l’accès",
   "fed3717c4f086593": "Cette source est indisponible pour ce projet.",
   "9600e82c6f246c73": "Impossible de vérifier l’analyse. Vérifiez son état avant de réessayer.",
-  "231a7441b0f218e0": "Cette source n’est pas connectée pour ce projet. Connectez-la dans les réglages.",
+  "0ccdb7bdfa487362": [
+    ["source"],
+    " n’est pas connecté à ce projet. Connectez-le dans les Paramètres."
+  ],
   "bfc291aa6436013c": "Importer des connaissances",
   "6efd4a06ff70a849": "Modifier le périmètre",
   "5b2cf51e7db16b2b": "Page introuvable",
