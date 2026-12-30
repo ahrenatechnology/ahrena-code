@@ -511,13 +511,25 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         enabled: false,
         config: makeClaudeConfig({ homePath }),
       });
-      const { registry } = yield* makeProviderInstanceRegistry<ClaudeDriverEnv>({
+      const makeRegistry = makeProviderInstanceRegistry<ClaudeDriverEnv>({
         drivers: [ClaudeDriver],
         configMap: {
           [mine]: claudeAt(path.join(root, "mine")),
           [ProviderInstanceId.make("claude_other")]: claudeAt(path.join(root, "other")),
         },
       });
+      // A dev database can be a copy of the live one, whose threads still need their sessions.
+      const { registry: devRegistry } = yield* makeRegistry.pipe(
+        Effect.updateService(ServerConfig.ServerConfig, (config) => ({
+          ...config,
+          devUrl: new URL("http://127.0.0.1:5733"),
+        })),
+      );
+      expect(
+        (yield* devRegistry.getInstance(mine))!.orchestrationAdapter.deleteNativeThread,
+      ).toBeUndefined();
+
+      const { registry } = yield* makeRegistry;
       const { deleteNativeThread } = (yield* registry.getInstance(mine))!.orchestrationAdapter;
       expect(deleteNativeThread).toBeDefined();
       // The second pass finds nothing left; a native id that is no session id names no file.

@@ -635,10 +635,15 @@ it.effect("a purge deletes only the provider sessions no other thread needs", ()
     const live = makeThread(ThreadId.make("thread:purge-sessions-live"), now);
     // The user's own CLI session, which a later import can bring back.
     const imported: OrchestrationV2AppThread = {
-      ...makeThread(ThreadId.make("thread:purge-sessions-imported"), now),
+      ...makeThread(ThreadId.make("import:codex:purge-sessions"), now),
       historyOrigin: "v1_import",
     };
-    for (const thread of [deleted, live, imported]) yield* writeThread(thread, now);
+    // Shares the marker, but Ahrena started its sessions.
+    const upgraded: OrchestrationV2AppThread = {
+      ...makeThread(ThreadId.make("thread:purge-sessions-upgraded"), now),
+      historyOrigin: "v1_import",
+    };
+    for (const thread of [deleted, live, imported, upgraded]) yield* writeThread(thread, now);
     // A compaction moves the provider thread on, so only the attempt still names this session.
     yield* recordAttempt(deleted.id, now, "session:before-compaction");
     yield* recordAttempt(deleted.id, now, "session:shared");
@@ -652,12 +657,33 @@ it.effect("a purge deletes only the provider sessions no other thread needs", ()
       ProviderInstanceId.make("removed"),
     );
 
-    for (const thread of [imported, deleted]) {
+    for (const thread of [imported, deleted, upgraded]) {
       yield* deleteThread(thread, now);
       yield* maintenance.purgeDeletedThread(thread.id);
       assert.equal(yield* contentRowCount(thread.id), 0);
     }
-    assert.sameMembers(sessions.deleted, [`session:${deleted.id}`, "session:before-compaction"]);
+    const expected = [
+      `session:${deleted.id}`,
+      "session:before-compaction",
+      `session:${upgraded.id}`,
+    ];
+    assert.sameMembers(sessions.deleted, expected);
+
+    // An unreadable row hides who else needs a session, so none is deleted and the purge goes on.
+    const last = makeThread(ThreadId.make("thread:purge-sessions-last"), now);
+    yield* writeThread(last, now);
+    yield* deleteThread(last, now);
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      UPDATE orchestration_v2_projection_provider_threads SET payload_json = 'not json'
+      WHERE thread_id = ${live.id}
+    `;
+    yield* maintenance.purgeDeletedThread(last.id);
+    const titles = yield* sql<{ readonly title: string }>`
+      SELECT title FROM orchestration_v2_projection_threads WHERE thread_id = ${last.id}
+    `;
+    assert.deepEqual(titles, [{ title: "Deleted thread" }]);
+    assert.sameMembers(sessions.deleted, expected);
   }).pipe(Effect.provide(sessions.layer));
 });
 

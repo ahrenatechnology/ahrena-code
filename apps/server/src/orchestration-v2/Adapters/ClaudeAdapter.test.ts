@@ -12409,3 +12409,37 @@ it.effect("#704/AC-9 Claude Code is given the selected agent's canonical instruc
     assert.include(append, APOLLO_BODY);
   }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
 );
+
+it.effect("deletes a closed session's transcript only after its process exits", () =>
+  Effect.gen(function* () {
+    const order: Array<string> = [];
+    // Its own id: other tests leave processes of the shared one running.
+    const sessionId = "33333333-3333-4333-8333-333333333333";
+    // Answers at once, so a deletion that does not wait has run before the exit below.
+    const fileSystem: FileSystem.FileSystem = {
+      ...(yield* FileSystem.FileSystem),
+      readDirectoryEntries: () =>
+        Effect.succeed([{ name: "-workspace", type: "Directory" as const }]),
+      remove: () => Effect.sync(() => void order.push("remove")),
+    };
+    const options = { fileSystem, environment: { CLAUDE_CONFIG_DIR: "/claude" } };
+    const session = yield* Scope.make();
+    const h = yield* makeClaudeHarness({
+      ...options,
+      query: { sessionId, closeEndsStream: false },
+    }).pipe(Scope.provide(session));
+    // A settings change replaces the adapter while its open sessions finish on the old one.
+    const { adapter } = yield* makeClaudeHarness(options);
+    yield* h.startTurn("Go");
+    yield* Scope.close(session, Exit.void);
+    order.length = 0;
+
+    const deletion = yield* adapter.deleteNativeThread!(sessionId).pipe(
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    order.push("exit");
+    yield* h.claude.endProcess(0);
+    yield* Fiber.join(deletion);
+    assert.deepEqual(order, ["exit", "remove", "remove"]);
+  }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+);

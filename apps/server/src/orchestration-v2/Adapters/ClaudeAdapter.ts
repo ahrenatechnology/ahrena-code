@@ -7264,6 +7264,9 @@ export interface ClaudeAdapterOptions {
   readonly resolveSettings?: typeof resolveClaudeSettings;
 }
 
+// Every CLI process still alive, including one whose session closed or whose adapter was replaced.
+const runningQueries = new Set<ClaudeLiveQueryContext>();
+
 export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   adapterOptions: ClaudeAdapterOptions,
 ) {
@@ -7581,6 +7584,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           detail: "A relative CLAUDE_CONFIG_DIR names no folder without a session's cwd.",
         });
       }
+      // A closed CLI keeps writing, which recreates a deleted transcript, until its process exits.
+      yield* Effect.forEach(
+        [...runningQueries].filter((context) => context.nativeThreadId === nativeThreadId),
+        (context) => context.query.exited ?? Effect.void,
+        { concurrency: "unbounded", discard: true },
+      ).pipe(Effect.timeoutOption("10 seconds"));
       const projectsDir = path.join(configuredDir || path.join(hostHome, ".claude"), "projects");
       const projects = yield* fileSystem.readDirectoryEntries(projectsDir).pipe(
         Effect.catchIf(
@@ -16713,6 +16722,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             emittedMessageUuids: new Set(),
             transcriptPath: undefined,
           };
+          if (querySession.exited !== undefined) {
+            runningQueries.add(context);
+            yield* querySession.exited.pipe(
+              Effect.ensuring(Effect.sync(() => runningQueries.delete(context))),
+              Effect.forkDetach,
+            );
+          }
           // One step, so the replaced process cannot exit between the install and the handoff.
           yield* Ref.update(queryContext, (replaced) => {
             if (replaced !== null) {

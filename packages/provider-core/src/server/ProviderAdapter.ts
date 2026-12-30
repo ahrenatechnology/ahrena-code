@@ -1298,7 +1298,8 @@ export class ProviderAdapter extends Context.Service<
     }) => Effect.Effect<boolean>;
     /**
      * Deletes a conversation the provider stored, with no session open. One that is already gone
-     * succeeds. Absent means the provider cannot.
+     * succeeds. Absent means the provider cannot. A session bound through `importedNativeThread`
+     * belongs to the user, and the purge does not recognize it.
      */
     readonly deleteNativeThread?: (
       nativeThreadId: string,

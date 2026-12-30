@@ -619,8 +619,9 @@ export const layer: Layer.Layer<
                 ON thread.thread_id = session.thread_id
               WHERE session.native_id IS NOT NULL
                 AND (
-                  -- An imported session belongs to the user, who can import it again.
-                  json_extract(thread.payload_json, '$.historyOrigin') = 'v1_import'
+                  -- AgentSessionImporter's ids: the session belongs to the user, who can import
+                  -- it again. historyOrigin also marks threads whose sessions Ahrena started.
+                  thread.thread_id LIKE 'import:%'
                   OR (
                     thread.thread_id <> ${threadId}
                     -- A deleted thread that is not purged yet can still be shown by a live fork.
@@ -636,13 +637,17 @@ export const layer: Layer.Layer<
               Effect.logWarning("orchestration-v2.provider-session-delete-failed", {
                 threadId,
                 providerInstanceId,
-                nativeId,
                 cause,
               }),
             ),
           );
         }
       },
+      // Without the full list of who needs a session, none is deleted.
+      (effect, threadId) =>
+        Effect.catchCause(effect, (cause) =>
+          Effect.logWarning("orchestration-v2.provider-session-lookup-failed", { threadId, cause }),
+        ),
     );
 
     const purgeThreads = Effect.fnUntraced(function* (

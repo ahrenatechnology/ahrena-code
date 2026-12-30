@@ -169,6 +169,13 @@ it("#626/AC-3 stamps authoritative provenance on commands that create threads or
       workflow: "fix",
       step: "write",
     },
+    importedNativeThread: {
+      ref: {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        nativeId: "forged",
+        strength: "strong",
+      },
+    },
   };
 
   const stamped = ThreadManagementService.withCreationProvenance(command, {
@@ -182,6 +189,7 @@ it("#626/AC-3 stamps authoritative provenance on commands that create threads or
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
   expect(stamped).not.toHaveProperty("taskRole");
+  expect(stamped).not.toHaveProperty("importedNativeThread");
 });
 
 it.effect(
