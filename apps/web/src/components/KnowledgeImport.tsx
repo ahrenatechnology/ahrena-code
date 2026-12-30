@@ -38,6 +38,7 @@ export function useKnowledgeLabels() {
     "github-issue": gt`GitHub issues`,
     "github-pr": gt`GitHub pull requests`,
     "github-discussion": gt`GitHub discussions`,
+    linear: "Linear",
   };
   const categories: Record<Category, string> = {
     decision: gt`Decisions`,
@@ -373,7 +374,8 @@ function validBinding(source: Source, preview: Preview) {
     source === "codex" ||
     source === "github-issue" ||
     source === "github-pr" ||
-    source === "github-discussion";
+    source === "github-discussion" ||
+    source === "linear";
   return external
     ? Boolean(preview.account && preview.directory)
     : preview.account === null && preview.directory === null;
@@ -461,9 +463,11 @@ function ImportSession({ project, run, denied, close }: Props): React.JSX.Elemen
     }
     setState(null);
     fail(
-      response?.status === "unsupported"
-        ? gt`This source is unavailable for this project.`
-        : gt`Could not verify the analysis. Check its status before trying again.`,
+      response?.status === "notConnected"
+        ? gt`This source is not connected for this project. Connect it in Settings.`
+        : response?.status === "unsupported"
+          ? gt`This source is unavailable for this project.`
+          : gt`Could not verify the analysis. Check its status before trying again.`,
     );
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh only the current server job while it is running

@@ -263,6 +263,7 @@ import * as ManagedProviders from "./policy/managedProviders.ts";
 import * as KnowledgeImportStore from "./persistence/KnowledgeImportStore.ts";
 import type { Selection as KnowledgeSelection } from "./ahrena/knowledgeImport.ts";
 import { resolveSource } from "./ahrena/knowledgeSources.ts";
+import * as LinearKnowledge from "./ahrena/linearKnowledge.ts";
 import { ProjectionStoreV2 } from "./orchestration-v2/ProjectionStore.ts";
 import { manageMemory } from "./ahrena/ownedMemoryManagement.ts";
 import { canManageMemory } from "./ahrena/ownedMemoryPolicy.ts";
@@ -2302,6 +2303,7 @@ export const layerServerConfigWsRpc = (options: {
       const ownedMemory = yield* OwnedMemory.OwnedMemory;
       const embeddingModel = yield* OwnedMemoryEmbeddingModel.OwnedMemoryEmbeddingModel;
       const importStore = yield* KnowledgeImportStore.make;
+      const linearKnowledge = yield* Effect.serviceOption(LinearKnowledge.LinearKnowledge);
       const projections = yield* ProjectionStoreV2;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const hostEnvironment = yield* HostProcess.Environment;
@@ -2513,10 +2515,18 @@ export const layerServerConfigWsRpc = (options: {
                       root: project.value.workspaceRoot,
                       projections,
                       bindings: hostEnvironment.AHRENA_KNOWLEDGE_SOURCES ?? "[]",
+                      ...Option.match(linearKnowledge, {
+                        onNone: () => ({}),
+                        onSome: (linear) => ({ linear }),
+                      }),
                     },
                     source,
                   );
-                }).pipe(Effect.mapError(() => "unavailable" as const)),
+                }).pipe(
+                  Effect.mapError((error) =>
+                    error === "not_connected" ? error : ("unavailable" as const),
+                  ),
+                ),
               }),
               getInstance: ownedMemory.getInstance,
               authorize: Effect.fn("OwnedMemory.authorize")(

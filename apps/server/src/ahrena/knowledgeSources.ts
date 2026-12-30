@@ -11,6 +11,7 @@ import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { importClaudeMemory } from "./claudeMemoryImport.ts";
 import { gh, githubReader, type Gh, type GitHubSource } from "./githubKnowledge.ts";
 import { digest, type Document } from "./knowledgeEvidence.ts";
+import { linearReader, type LinearKnowledge } from "./linearKnowledge.ts";
 import type { Cursor, Selection, Source, SourceLimits } from "./knowledgeImport.ts";
 
 export interface Context {
@@ -18,6 +19,7 @@ export interface Context {
   readonly projectId: ProjectId;
   readonly bindings: string;
   readonly projections?: ProjectionStoreV2["Service"];
+  readonly linear?: LinearKnowledge["Service"];
 }
 const bindings = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -148,7 +150,9 @@ export interface SourceScope {
 // Credentials stay where the server already holds them: bindings, the gh login, local files.
 export interface KnowledgeSourceProvider {
   readonly limits: SourceLimits;
-  readonly scopes: (ctx: Context) => Effect.Effect<readonly SourceScope[], "unavailable">;
+  readonly scopes: (
+    ctx: Context,
+  ) => Effect.Effect<readonly SourceScope[], "unavailable" | "not_connected">;
   readonly open: (
     ctx: Context,
     scope: SourceScope,
@@ -349,6 +353,33 @@ const memory = (source: "claude" | "codex"): KnowledgeSourceProvider => ({
     }),
 });
 
+const linearConnection = ({ linear, projectId }: Context) =>
+  linear ? linear.connection(projectId) : Effect.undefined;
+// A project reads the Linear teams it is bound to in Settings, with that binding's key.
+export const linear: KnowledgeSourceProvider = {
+  limits: tenPerPage,
+  scopes: (ctx) =>
+    linearConnection(ctx).pipe(
+      Effect.flatMap((connection) =>
+        connection
+          ? Effect.succeed([{ account: connection.account, directory: connection.teams.join(",") }])
+          : Effect.fail("not_connected" as const),
+      ),
+    ),
+  open: Effect.fnUntraced(function* (ctx, { account, directory }) {
+    const connection = yield* linearConnection(ctx);
+    const identity = yield* attempt(() => rootIdentity(ctx.root));
+    if (
+      !connection ||
+      !identity ||
+      connection.account !== account ||
+      connection.teams.join(",") !== directory
+    )
+      return;
+    return { identity, account, directory, read: linearReader(connection, batchSize) };
+  }),
+};
+
 export const providers: Record<(typeof knowledgeSourceNames)[number], KnowledgeSourceProvider> = {
   ahrena,
   git: repository(git),
@@ -356,6 +387,7 @@ export const providers: Record<(typeof knowledgeSourceNames)[number], KnowledgeS
   "github-issue": github("github-issue"),
   "github-pr": github("github-pr"),
   "github-discussion": github("github-discussion"),
+  linear,
   claude: memory("claude"),
   codex: memory("codex"),
 };
@@ -363,5 +395,10 @@ export const resolveSource = Effect.fn("KnowledgeImport.resolve")(function* (
   ctx: Context,
   source: Selection["source"],
 ) {
-  return yield* connect(providers[source], ctx).pipe(Effect.orElseSucceed(() => undefined));
+  return yield* connect(providers[source], ctx).pipe(
+    Effect.catchIf(
+      (error) => error === "unavailable",
+      () => Effect.undefined,
+    ),
+  );
 });

@@ -44,11 +44,19 @@ interface Dependencies {
   readonly projectId: string;
   readonly actor: string;
   readonly allowed: Effect.Effect<boolean>;
-  readonly resolve: Effect.Effect<Source | undefined, "unavailable">;
+  readonly resolve: Effect.Effect<Source | undefined, "unavailable" | "not_connected">;
   readonly launch: (job: Effect.Effect<void>) => Effect.Effect<void>;
 }
 type SourceDependencies = Omit<Dependencies, "actor" | "allowed" | "access">;
 const denied = Effect.fail("denied" as const);
+// A source that lost its connection mid-job stops like one whose access was withdrawn.
+const connected = (deps: Pick<Dependencies, "resolve">) =>
+  deps.resolve.pipe(
+    Effect.catchIf(
+      (error) => error === "not_connected",
+      () => denied,
+    ),
+  );
 const unmetered: SourceLimits = { pageSize: 100, readsPerRun: null };
 const isLimited = (error: "unavailable" | Limited) => typeof error === "object";
 const storedCursor = Schema.fromJsonString(
@@ -119,7 +127,7 @@ const currentSource = Effect.fn("KnowledgeImport.currentSource")(function* (
   generation: number,
 ) {
   if (!(yield* deps.allowed)) return yield* denied;
-  const source = yield* deps.resolve;
+  const source = yield* connected(deps);
   const state = yield* deps.store.progress(scope);
   if (
     !source ||
@@ -280,7 +288,7 @@ const worker = Effect.fn("KnowledgeImport.worker")(function* (
         .filter((d) => d.occurredAt >= selection.from && d.occurredAt <= selection.to)
         .flatMap((doc) => extract(doc, selection.categories, selection.source));
       if (items.length > 100 || !(yield* deps.allowed)) return yield* denied;
-      const current = yield* deps.resolve;
+      const current = yield* connected(deps);
       if (!current || originOf(current) !== scope.origin) return yield* denied;
       stage = "checkpoint";
       const next = yield* store.advance(scope, expected, {
@@ -318,7 +326,13 @@ export const knowledge = Effect.fn("KnowledgeImport.manage")(function* (
   const { store, environmentId, projectId, actor } = deps;
   if (!(yield* deps.allowed) || selection.from > selection.to || !selection.categories.length)
     return yield* denied;
-  const source = yield* deps.resolve;
+  const source = yield* deps.resolve.pipe(
+    Effect.catchIf(
+      (error) => error === "not_connected",
+      () => Effect.succeed("not_connected" as const),
+    ),
+  );
+  if (source === "not_connected") return { status: "notConnected" } as const;
   if (!source) return { status: "unsupported" } as const;
   const scope = { environmentId, projectId, source: selection.source, origin: originOf(source) };
   const external = selection.source === "claude" || selection.source === "codex";

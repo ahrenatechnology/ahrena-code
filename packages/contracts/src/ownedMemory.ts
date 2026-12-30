@@ -61,6 +61,7 @@ export const knowledgeSourceNames = [
   "github-issue",
   "github-pr",
   "github-discussion",
+  "linear",
   "claude",
   "codex",
 ] as const;
@@ -246,7 +247,15 @@ export const OwnedMemoryResult = Schema.Union([
   }),
   Schema.Struct({ status: Schema.Literal("full") }),
   Schema.Struct({
-    status: Schema.Literals(["denied", "unsupported", "missing", "conflict", "duplicate", "ready"]),
+    status: Schema.Literals([
+      "denied",
+      "unsupported",
+      "notConnected",
+      "missing",
+      "conflict",
+      "duplicate",
+      "ready",
+    ]),
   }),
   Schema.Struct({ status: Schema.Literal("unavailable"), correlationId: revision }),
   Schema.Struct({

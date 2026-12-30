@@ -11,6 +11,7 @@ const sources = [
   "github-issue",
   "github-pr",
   "github-discussion",
+  "linear",
   "claude",
   "codex",
 ] as const;
