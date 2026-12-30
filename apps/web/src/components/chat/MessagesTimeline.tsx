@@ -1450,6 +1450,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
           !insetSettling
         ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
         : TIMELINE_MAINTAIN_SCROLL_AT_END;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the browser clamps the scroll of content a shrinking inset shortened, but reports it a frame later; a row LegendList measures first anchors from the stale offset and lands past the end
+  useLayoutEffect(() => {
+    if (!insetSettling) return;
+    const viewport = listRef.current?.getScrollableNode();
+    if (viewport && listRef.current?.getState().scroll !== viewport.scrollTop) {
+      viewport.dispatchEvent(new Event("scroll"));
+    }
+  }, [insetSettling, listRef]);
   // Legend animates every end pin of an animated list and queues resize pins behind a running
   // smooth scroll, so narrowing the timeline or shrinking its height pushes the live end away.
   // The scroll observer fires before Legend's item ResizeObserver, so also pin after rewrapped

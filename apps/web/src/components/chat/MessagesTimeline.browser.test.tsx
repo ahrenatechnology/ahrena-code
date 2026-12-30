@@ -399,6 +399,9 @@ describe("MessagesTimeline work rows", () => {
     });
 
     await screen.rerender(timeline(shrunkInset));
+    // The browser clamps the shortened content's scroll at once and reports it a frame later;
+    // a row measured before then is anchored from Legend's offset, so it must match already.
+    expect(props.listRef.current!.getState().scroll).toBe(viewport.scrollTop);
     await vi.waitFor(() => {
       expect(viewport.textContent).toContain("Previous result.");
       expect(shortfalls.length).toBeGreaterThan(0);
