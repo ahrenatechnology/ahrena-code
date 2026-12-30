@@ -1890,6 +1890,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     changeThreadSearch(`#${tag}`);
     threadSearchInputRef.current?.focus();
   });
+  const countMenuTags = useStableCallback(() => countThreadTags(unfilteredSearchCandidates));
+  const selectMenuTag = useStableCallback((tag: string | null) => {
+    if (tag === null) changeThreadSearch("");
+    else selectTag(tag);
+  });
   const clearThreadSearch = () => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     changeThreadSearch("");
@@ -3992,6 +3997,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onToggleProjectScopeKey={toggleProjectScopeKey}
                   onOpenProjectSettings={openProjectSettings}
                   onOpenAddProject={openAddProjectCommandPalette}
+                  activeTag={tagSearch?.tag || null}
+                  countTags={countMenuTags}
+                  onSelectTag={selectMenuTag}
                 />
               }
               onNewThread={handleNewThreadClick}
