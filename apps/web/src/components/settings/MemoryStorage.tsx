@@ -4,10 +4,15 @@ import type { EnvironmentRpcSuccess } from "@t3tools/client-runtime/rpc";
 import { Equal } from "effect";
 import { useGT } from "gt-react";
 import { useState, useEffect } from "react";
-import { readMemoryPreferences, writeMemoryPreferences } from "../../state/memory";
+import {
+  readMemoryPreferences,
+  useMemoryEmbeddingModel,
+  writeMemoryPreferences,
+} from "../../state/memory";
 import { useEnvironmentSessionId } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { MemoryEmbeddingModelRow } from "./MemoryEmbeddingModel";
 import { SettingsSection, SettingsRow } from "./settingsLayout";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
@@ -104,6 +109,8 @@ function StorageForm({
 }) {
   const gt = useGT();
   const write = useAtomCommand(writeMemoryPreferences, silent);
+  const model = useMemoryEmbeddingModel(environmentId);
+  const installed = model.status ? model.status.state === "installed" : data.localModelInstalled;
   const [saved, save] = useState({ ...data.preferences, observationRetentionDays: null });
   const [draft, edit] = useState<OwnedMemoryPreferences>(saved);
   const [status, show] = useState<"idle" | "saving" | "applied" | "failed">("idle");
@@ -134,10 +141,11 @@ function StorageForm({
   const labels = { daily: gt`Daily`, weekly: gt`Weekly`, manual: gt`Manual` };
   return (
     <>
+      <MemoryEmbeddingModelRow model={model} embeddingsOn={saved.localEmbeddings} />
       <SettingsRow
         title={embeddings}
         description={
-          data.localModelInstalled
+          installed
             ? gt`Meaning-based search uses CPU and memory on this environment.`
             : gt`Install the local model before enabling embeddings.`
         }
@@ -145,7 +153,7 @@ function StorageForm({
           <Switch
             aria-label={embeddings}
             checked={draft.localEmbeddings}
-            disabled={disabled || (!draft.localEmbeddings && !data.localModelInstalled)}
+            disabled={disabled || (!draft.localEmbeddings && !installed)}
             onCheckedChange={(checked) =>
               change({ localEmbeddings: checked, semanticDedup: checked && draft.semanticDedup })
             }
@@ -159,7 +167,7 @@ function StorageForm({
           <Switch
             aria-label={dedup}
             checked={draft.semanticDedup}
-            disabled={disabled || !draft.localEmbeddings || !data.localModelInstalled}
+            disabled={disabled || !draft.localEmbeddings || !installed}
             onCheckedChange={(checked) => change({ semanticDedup: checked })}
           />
         }
@@ -227,7 +235,7 @@ function StorageForm({
                 }}
               >{gt`Discard`}</Button>
               <Button
-                disabled={busy || !dirty || (draft.localEmbeddings && !data.localModelInstalled)}
+                disabled={busy || !dirty || (draft.localEmbeddings && !installed)}
                 onClick={() => void apply()}
               >{gt`Apply`}</Button>
             </div>

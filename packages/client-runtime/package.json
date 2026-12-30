@@ -340,6 +340,10 @@
       "types": "./src/delayedStatus.ts",
       "default": "./src/delayedStatus.ts"
     },
+    "./memory-embedding-model": {
+      "types": "./src/memoryEmbeddingModel.ts",
+      "default": "./src/memoryEmbeddingModel.ts"
+    },
     "./state/connections": {
       "types": "./src/state/connections.ts",
       "default": "./src/state/connections.ts"
