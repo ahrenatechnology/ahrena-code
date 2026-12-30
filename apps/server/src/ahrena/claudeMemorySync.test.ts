@@ -39,8 +39,7 @@ const fixture = Effect.fnUntraced(function* () {
       "hex",
     );
     return (
-      JSON.stringify({ source: "claude", sourceId, path: "MEMORY.md", rank: "standing-decision" }) +
-      "\n\n"
+      JSON.stringify({ source: "claude", sourceId, path: "MEMORY.md", rank: "context" }) + "\n\n"
     );
   }
   return { root, write, header: expectedHeader(scope.projectId), expectedHeader };
@@ -95,6 +94,46 @@ it.effect("#697/AC-9 reopens and conditionally edits existing pages in isolated 
     yield* run({ ...scope, projectId: "separate" });
     assert.equal(pages.size, 2);
     assert.notEqual(writes[2]?.project, writes[0]?.project);
+  }),
+);
+
+it.effect("#1202/AC-3 updates the rank of the same page when the entry's type changes", () =>
+  Effect.gen(function* () {
+    const { root, write, expectedHeader } = yield* fixture();
+    const writes: Args[] = [];
+    let page: string | undefined;
+    function callTool(name: string, args: Args) {
+      if (name === "memory_read_page") {
+        if (page === undefined) return Effect.fail("page_not_found" as const);
+        return ok({ path: args.path, page_id: id, body: page, truncated: false });
+      }
+      writes.push(args);
+      page = String(args.body);
+      return ok({ path: args.path, page_id: id, checkpoint: null });
+    }
+    const run = () =>
+      syncClaudeMemory(
+        { getInstance: Effect.succeedSome({ instanceId: scope.instanceId, callTool }) },
+        scope,
+        root,
+      );
+    const decision = "---\ntype: feedback\n---\nUse English.";
+    const context = "---\ntype: user\n---\nUse English.";
+    const standing = expectedHeader(scope.projectId).replace('"context"', '"standing-decision"');
+    yield* write(decision);
+    const first = yield* run();
+    assert.ok(Option.isSome(first) && first.value.ready);
+    assert.equal(writes[0]?.body, standing + decision);
+    assert.equal(writes[0]?.create_only, true);
+    yield* write(context);
+    const second = yield* run();
+    assert.ok(Option.isSome(second) && second.value.ready);
+    assert.equal(writes.length, 2);
+    assert.equal(writes[1]?.path, writes[0]?.path);
+    assert.equal(writes[1]?.expected_page_id, id);
+    assert.ok(!("create_only" in writes[1]!));
+    assert.equal(writes[1]?.body, expectedHeader(scope.projectId) + context);
+    assert.deepEqual([...second.value.paths], [writes[0]?.path]);
   }),
 );
 
