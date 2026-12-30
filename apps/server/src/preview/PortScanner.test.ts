@@ -634,55 +634,65 @@ effectIt.effect(
     }).pipe(Effect.scoped),
 );
 
-effectIt.effect("rechecks the socket owner before stopping a Linux server without lsof", () => {
-  let holder = "4242";
-  const missing = FileSystem.makeNoop({});
-  const layer = layerProbeFailure(
-    (input) =>
-      isLsofProbe(input)
-        ? lsofNotInstalled
-        : Effect.succeed(processOutput("4242 1 4300\n5000 1 5300\n")),
-    () => Promise.resolve(new Response("app", { headers: { "content-type": "text/html" } })),
-    FileSystem.layerNoop({
-      readFileString: (path) => {
-        if (path === "/proc/net/tcp") {
-          return Effect.succeed(PROC_NET_TCP.split("\n").slice(0, 2).join("\n"));
-        }
-        if (/^\/proc\/(4242|5000)\/comm$/.test(path)) return Effect.succeed("node\n");
-        if (/^\/proc\/(4242|5000)\/environ$/.test(path)) {
-          return Effect.succeed(`${PortScanner.AGENT_THREAD_ENV}=thread-agent\0`);
-        }
-        return missing.readFileString(path);
-      },
-      readDirectory: (path) => {
-        if (path === "/proc") return Effect.succeed(["4242", "5000"]);
-        if (/^\/proc\/(4242|5000)\/fd$/.test(path)) {
-          return Effect.succeed(path === `/proc/${holder}/fd` ? ["3"] : []);
-        }
-        return missing.readDirectory(path);
-      },
-      readLink: (path) =>
-        path === `/proc/${holder}/fd/3` ? Effect.succeed("socket:[5001]") : missing.readLink(path),
-    }),
-  );
+effectIt.effect(
+  "rechecks the socket owner before stopping a Linux server without lsof (#1201/AC-1)",
+  () => {
+    // Above Linux's PID_MAX_LIMIT, so neither can be the test worker's own pid, which the stop guards.
+    const original = 4_194_305;
+    const reused = 4_194_306;
+    let holder = original;
+    const missing = FileSystem.makeNoop({});
+    const layer = layerProbeFailure(
+      (input) =>
+        isLsofProbe(input)
+          ? lsofNotInstalled
+          : Effect.succeed(processOutput(`${original} 1 4300\n${reused} 1 5300\n`)),
+      () => Promise.resolve(new Response("app", { headers: { "content-type": "text/html" } })),
+      FileSystem.layerNoop({
+        readFileString: (path) => {
+          if (path === "/proc/net/tcp") {
+            return Effect.succeed(PROC_NET_TCP.split("\n").slice(0, 2).join("\n"));
+          }
+          const pid = /^\/proc\/(\d+)\//.exec(path)?.[1];
+          const known = pid === String(original) || pid === String(reused);
+          if (known && path.endsWith("/comm")) return Effect.succeed("node\n");
+          if (known && path.endsWith("/environ")) {
+            return Effect.succeed(`${PortScanner.AGENT_THREAD_ENV}=thread-agent\0`);
+          }
+          return missing.readFileString(path);
+        },
+        readDirectory: (path) => {
+          if (path === "/proc") return Effect.succeed([String(original), String(reused)]);
+          if (path === `/proc/${original}/fd` || path === `/proc/${reused}/fd`) {
+            return Effect.succeed(path === `/proc/${holder}/fd` ? ["3"] : []);
+          }
+          return missing.readDirectory(path);
+        },
+        readLink: (path) =>
+          path === `/proc/${holder}/fd/3`
+            ? Effect.succeed("socket:[5001]")
+            : missing.readLink(path),
+      }),
+    );
 
-  const signal = makeMissingSignal();
-  return Effect.gen(function* () {
-    const scanner = yield* PortScanner.PortDiscovery;
-    expect(yield* scanner.scan()).toMatchObject([{ pid: 4242, port: 8765 }]);
+    const signal = makeMissingSignal();
+    return Effect.gen(function* () {
+      const scanner = yield* PortScanner.PortDiscovery;
+      expect(yield* scanner.scan()).toMatchObject([{ pid: original, port: 8765 }]);
 
-    // The socket outlives its original holder. Its old pid now belongs to another agent job.
-    holder = "5000";
-    const result = yield* scanner
-      .stopServer({ pid: 4242, port: 8765 })
-      .pipe(Effect.match({ onFailure: (error) => error.reason, onSuccess: () => null }));
-    expect(signal).not.toHaveBeenCalled();
-    expect(result).toBe("not-found");
-    expect(yield* scanner.scan()).toMatchObject([{ pid: 5000, port: 8765 }]);
-    yield* scanner.stopServer({ pid: 5000, port: 8765 });
-    expect(signal).toHaveBeenCalledExactlyOnceWith(5300, "SIGTERM");
-  }).pipe(Effect.provide(layer), Effect.provideService(PortScanner.ProcessGroupSignaler, signal));
-});
+      // The socket outlives its original holder. Its old pid now belongs to another agent job.
+      holder = reused;
+      const result = yield* scanner
+        .stopServer({ pid: original, port: 8765 })
+        .pipe(Effect.match({ onFailure: (error) => error.reason, onSuccess: () => null }));
+      expect(signal).not.toHaveBeenCalled();
+      expect(result).toBe("not-found");
+      expect(yield* scanner.scan()).toMatchObject([{ pid: reused, port: 8765 }]);
+      yield* scanner.stopServer({ pid: reused, port: 8765 });
+      expect(signal).toHaveBeenCalledExactlyOnceWith(5300, "SIGTERM");
+    }).pipe(Effect.provide(layer), Effect.provideService(PortScanner.ProcessGroupSignaler, signal));
+  },
+);
 
 effectIt.effect.each(["linux", "darwin"] as const)(
   "attributes listeners to the agent thread in their environment on %s, after the agent exits",
