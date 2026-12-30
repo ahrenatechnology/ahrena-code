@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import * as EmbeddingModel from "../../../ahrena/OwnedMemoryEmbeddingModel.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
@@ -37,6 +38,18 @@ const environmentId = EnvironmentId.make("environment:preferences");
 const threadId = ThreadId.make("thread:preferences");
 const projectId = ProjectId.make("project:preferences");
 const runId = RunId.make("run:preferences");
+const modelCalls: string[] = [];
+const modelStatus = (state: "missing" | "installed") =>
+  ({ model: "all-MiniLM-L6-v2", state, size: 100, downloaded: 0, failure: null }) as const;
+const layerEmbeddingModel = Layer.succeed(
+  EmbeddingModel.OwnedMemoryEmbeddingModel,
+  EmbeddingModel.OwnedMemoryEmbeddingModel.of({
+    status: Effect.sync(() => (modelCalls.push("status"), modelStatus("missing"))),
+    install: Effect.sync(() => (modelCalls.push("install"), modelStatus("installed"))),
+    cancel: Effect.sync(() => (modelCalls.push("cancel"), modelStatus("missing"))),
+    remove: Effect.sync(() => (modelCalls.push("remove"), modelStatus("missing"))),
+  }),
+);
 
 const seedState = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -145,6 +158,7 @@ const layerEnvironment = (
     Layer.provideMerge(
       Layer.mergeAll(
         layerSignIn,
+        layerEmbeddingModel,
         Layer.succeed(McpInvocationContext.McpInvocationContext, {
           environmentId,
           requestNamespace: "provider:preferences",
@@ -345,3 +359,26 @@ it.effect("#1058/AC-1 the autonomous work environment is a preference read and s
     expect(EnvironmentHandlers.preferences(saved).autonomousWorkEnvironmentId).toBe(workstation);
   }).pipe(Effect.provide(layerEnvironment({})));
 });
+
+it.effect(
+  "#1097/AC-5 ahrena_memory_model reaches the embedding model service for each action",
+  () =>
+    Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      modelCalls.length = 0;
+      const results = [];
+      for (const action of ["status", "install", "cancel", "remove"] as const) {
+        const result = yield* toolkit
+          .handle("ahrena_memory_model", { action })
+          .pipe(Stream.unwrap, Stream.runCollect);
+        results.push(result.at(-1)?.result);
+      }
+      expect(modelCalls).toEqual(["status", "install", "cancel", "remove"]);
+      expect(results).toEqual([
+        modelStatus("missing"),
+        modelStatus("installed"),
+        modelStatus("missing"),
+        modelStatus("missing"),
+      ]);
+    }).pipe(Effect.provide(layerEnvironment())),
+);

@@ -295,3 +295,37 @@ it("#795/AC-1 advertises blocked retention changes and issues no client challeng
     preferences,
   });
 });
+
+it("#1097/AC-5 declares status, install, cancel and remove of the local embedding model", () => {
+  const status = {
+    model: "all-MiniLM-L6-v2",
+    state: "missing",
+    size: 91_335_235,
+    downloaded: 0,
+    failure: { reason: "cancelled", correlationId: "12345678-1234-4234-8234-123456789012" },
+  };
+  for (const method of [
+    "server.getOwnedMemoryEmbeddingModel",
+    "server.installOwnedMemoryEmbeddingModel",
+    "server.cancelOwnedMemoryEmbeddingModelInstall",
+    "server.removeOwnedMemoryEmbeddingModel",
+  ]) {
+    const rpc = WsRpcGroup.requests.get(method);
+    if (!rpc) throw new Error(`Missing ${method}`);
+    const decodePayload = Schema.decodeUnknownExit(rpc.payloadSchema);
+    const decode = Schema.decodeUnknownExit(rpc.successSchema);
+    expect(decodePayload({})).toEqual(Exit.succeed({}));
+    expect(decode(status)).toEqual(Exit.succeed(status));
+    expect(decode({ ...status, failure: { ...status.failure, detail: "private" } })).toEqual(
+      Exit.succeed(status),
+    );
+    expect(
+      Exit.isFailure(decode({ ...status, failure: { reason: "timeout", correlationId: "x" } })),
+    ).toBe(true);
+  }
+  expect(CLIENT_GUARDED_RPC_SCOPES).toMatchObject({
+    "server.installOwnedMemoryEmbeddingModel": AuthSettingsWriteScope,
+    "server.cancelOwnedMemoryEmbeddingModelInstall": AuthSettingsWriteScope,
+    "server.removeOwnedMemoryEmbeddingModel": AuthSettingsWriteScope,
+  });
+});

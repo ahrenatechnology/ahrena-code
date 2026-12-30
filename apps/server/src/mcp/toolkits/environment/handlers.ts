@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as EmbeddingModel from "../../../ahrena/OwnedMemoryEmbeddingModel.ts";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
@@ -305,6 +306,17 @@ const access = Effect.gen(function* () {
   return { ...context, descriptor, settings: yield* Settings.ServerSettingsService };
 });
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
+  ahrena_memory_model: McpToolAccess.either(
+    ({ action }) => action === "status",
+    McpToolAccess.reads(() =>
+      EmbeddingModel.OwnedMemoryEmbeddingModel.use((model) => model.status),
+    ),
+    McpToolAccess.writesEnvironment(({ action }) =>
+      EmbeddingModel.OwnedMemoryEmbeddingModel.use((model) =>
+        action === "install" ? model.install : action === "cancel" ? model.cancel : model.remove,
+      ),
+    ),
+  ),
   ahrena_environment_read: McpToolAccess.reads(() =>
     Effect.gen(function* () {
       const { descriptor, settings } = yield* access;

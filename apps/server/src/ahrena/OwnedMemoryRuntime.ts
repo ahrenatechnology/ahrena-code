@@ -18,6 +18,7 @@ import * as Redacted from "effect/Redacted";
 import { memoryEnvironment } from "./ownedMemoryPolicy.ts";
 import * as Memory from "./OwnedMemory.ts";
 import * as Fake from "./OwnedMemoryRuntimeFake.ts";
+import { EMBEDDING_MODEL, EMBEDDING_MODEL_FILES } from "./OwnedMemoryEmbeddingModel.ts";
 
 type Input = Parameters<Memory.Runtime["Service"]["start"]>[0];
 interface Child {
@@ -224,29 +225,33 @@ export function make(deps: Dependencies): Memory.Runtime["Service"] {
   });
 }
 
+// 3.7.3 fetches missing files before loading. Its loader verifies their pinned checksums.
+export const modelInstalled = Effect.fn("OwnedMemoryRuntime.installed")(
+  function* (directory: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* EffectPath.Path;
+    const models = path.join(directory, "models");
+    const model = path.join(models, EMBEDDING_MODEL);
+    for (const folder of [directory, models, model]) {
+      if ((yield* fs.lstat(folder)).type !== "Directory") return false;
+    }
+    for (const { name } of EMBEDDING_MODEL_FILES) {
+      const info = yield* fs.lstat(path.join(model, name));
+      if (info.type !== "File" || info.size === 0n || !Option.contains(info.nlink, 1n))
+        return false;
+    }
+    return true;
+  },
+  Effect.orElseSucceed(() => false),
+);
+
 const layerBinary = Layer.effect(
   Memory.Runtime,
   Effect.gen(function* () {
     const context = yield* Effect.context<FileSystem.FileSystem | EffectPath.Path>();
     const path = yield* EffectPath.Path;
-    const fs = yield* FileSystem.FileSystem;
-    // 3.7.3 fetches missing files before loading. Its loader verifies their pinned checksums.
-    const installed = Effect.fn("OwnedMemoryRuntime.installed")(
-      function* (directory: string) {
-        const models = path.join(directory, "models");
-        const model = path.join(models, "all-MiniLM-L6-v2");
-        for (const folder of [directory, models, model]) {
-          if ((yield* fs.lstat(folder)).type !== "Directory") return false;
-        }
-        for (const file of ["model.safetensors", "tokenizer.json", "config.json"]) {
-          const info = yield* fs.lstat(path.join(model, file));
-          if (info.type !== "File" || info.size === 0n || !Option.contains(info.nlink, 1n))
-            return false;
-        }
-        return true;
-      },
-      Effect.orElseSucceed(() => false),
-    );
+    const installed = (directory: string) =>
+      modelInstalled(directory).pipe(Effect.provideContext(context));
     const platform = yield* HostProcess.Platform;
     const binding = platform === "win32" ? yield* WindowsTcp.NativeBinding : null;
     const key = `${platform}-${yield* HostProcess.Architecture}`;

@@ -35,6 +35,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverGetOwnedMemoryPreferences]: AuthSettingsWriteScope,
   [WS_METHODS.serverSetOwnedMemoryPreferences]: AuthSettingsWriteScope,
   [WS_METHODS.serverRestartOwnedMemory]: AuthSettingsWriteScope,
+  [WS_METHODS.serverInstallOwnedMemoryEmbeddingModel]: AuthSettingsWriteScope,
+  [WS_METHODS.serverCancelOwnedMemoryEmbeddingModelInstall]: AuthSettingsWriteScope,
+  [WS_METHODS.serverRemoveOwnedMemoryEmbeddingModel]: AuthSettingsWriteScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,

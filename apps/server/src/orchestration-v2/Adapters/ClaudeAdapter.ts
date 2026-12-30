@@ -3501,6 +3501,7 @@ export const CLAUDE_AHRENA_MCP_TOOL_NAMES: ReadonlyArray<string> = [
   "mcp__ahrena-code__ahrena_memory_delete",
   "mcp__ahrena-code__ahrena_memory_edit",
   "mcp__ahrena-code__ahrena_memory_history",
+  "mcp__ahrena-code__ahrena_memory_model",
   "mcp__ahrena-code__ahrena_memory_propose",
   "mcp__ahrena-code__ahrena_memory_read",
   "mcp__ahrena-code__ahrena_memory_search",

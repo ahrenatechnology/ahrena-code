@@ -235,6 +235,7 @@ import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import * as OwnedMemory from "./ahrena/OwnedMemory.ts";
+import * as OwnedMemoryEmbeddingModel from "./ahrena/OwnedMemoryEmbeddingModel.ts";
 import * as ServerSettings from "./serverSettings.ts";
 
 import { CodexProviderCapabilities } from "./orchestration-v2/Adapters/CodexAdapterSupport.ts";
@@ -543,6 +544,7 @@ const makeLayerConfigSources = () => {
   );
   const platform = Layer.mergeAll(
     Layer.mock(OwnedMemory.OwnedMemory)({}),
+    Layer.mock(OwnedMemoryEmbeddingModel.OwnedMemoryEmbeddingModel)({}),
     FeatureFlags.layer,
     McpProviderSessions.layer,
     EventLoopMonitor.layer,
@@ -6325,6 +6327,7 @@ const makeOwnedMemoryClient = Effect.fn("test.makeOwnedMemoryClient")(function* 
           },
         ]),
     }),
+    Layer.mock(OwnedMemoryEmbeddingModel.OwnedMemoryEmbeddingModel)({}),
     Layer.mock(OwnedMemory.OwnedMemory)({
       configure: () => Effect.succeed({ status: "applied" as const }),
       getStatus: Effect.sync(() => status),

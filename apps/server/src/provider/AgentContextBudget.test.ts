@@ -14,6 +14,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { FetchHttpClient } from "effect/http";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
@@ -33,6 +34,9 @@ import * as HomeWidgets from "../homeWidgets.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ArgosRounds from "../argosRounds/ArgosRounds.ts";
+import * as OwnedMemoryEmbeddingModel from "../ahrena/OwnedMemoryEmbeddingModel.ts";
+import * as OwnedMemoryRuntime from "../ahrena/OwnedMemoryRuntime.ts";
+import * as OwnedMemoryStorage from "../ahrena/OwnedMemoryStorage.ts";
 import * as AgentActionLog from "../agentActions/AgentActionLog.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
@@ -315,6 +319,13 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
   Layer.provide(Layer.succeed(PullRequestReview.PullRequestReview, {} as never)),
+  Layer.provide(
+    OwnedMemoryEmbeddingModel.layer.pipe(
+      Layer.provide(OwnedMemoryStorage.layer),
+      Layer.provide(OwnedMemoryRuntime.layer),
+      Layer.provide(FetchHttpClient.layer),
+    ),
+  ),
   Layer.provide(layerPeersAndHandoff),
   Layer.provide(Layer.succeed(ArgosRounds.ArgosRounds, ArgosRounds.unavailable)),
 );

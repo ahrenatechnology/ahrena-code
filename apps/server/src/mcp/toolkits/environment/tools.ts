@@ -6,6 +6,7 @@ import {
   McpServerName,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
+  OwnedMemoryEmbeddingModelStatus,
   ProjectId,
   ServerSettings,
   SecretRef,
@@ -14,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
+import * as EmbeddingModel from "../../../ahrena/OwnedMemoryEmbeddingModel.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -154,9 +156,21 @@ const McpServerUpdateTool = Tool.make("ahrena_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
+const MemoryModelTool = Tool.make("ahrena_memory_model", {
+  ...shared,
+  dependencies: [...shared.dependencies, EmbeddingModel.OwnedMemoryEmbeddingModel],
+  description:
+    "Status, install, cancel or remove the local embedding model (~91 MB) that Memory's local embeddings and semantic deduplication need. `install` waits until the download ends; `status` shows its progress. Removal is refused while local embeddings are on. Change it only when the user asks.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    action: Schema.Literals(["status", "install", "cancel", "remove"]),
+  }),
+  success: OwnedMemoryEmbeddingModelStatus,
+}).annotate(Tool.Destructive, true);
 export const EnvironmentToolkit = Toolkit.make(
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,
   McpServerUpdateTool,
+  MemoryModelTool,
 );

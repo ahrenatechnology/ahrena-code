@@ -267,6 +267,7 @@ import { ProjectionStoreV2 } from "./orchestration-v2/ProjectionStore.ts";
 import { manageMemory } from "./ahrena/ownedMemoryManagement.ts";
 import { canManageMemory } from "./ahrena/ownedMemoryPolicy.ts";
 import * as OwnedMemory from "./ahrena/OwnedMemory.ts";
+import * as OwnedMemoryEmbeddingModel from "./ahrena/OwnedMemoryEmbeddingModel.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import { makeServerSettingsWire } from "./serverSettingsWire.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
@@ -1261,6 +1262,10 @@ const SERVER_CONFIG_WS_RPC_TAGS = [
   WS_METHODS.serverGetOwnedMemoryPreferences,
   WS_METHODS.serverSetOwnedMemoryPreferences,
   WS_METHODS.serverRestartOwnedMemory,
+  WS_METHODS.serverGetOwnedMemoryEmbeddingModel,
+  WS_METHODS.serverInstallOwnedMemoryEmbeddingModel,
+  WS_METHODS.serverCancelOwnedMemoryEmbeddingModelInstall,
+  WS_METHODS.serverRemoveOwnedMemoryEmbeddingModel,
   WS_METHODS.chatGroupsSync,
   WS_METHODS.serverUpdateSettings,
   WS_METHODS.serverUpsertKeybinding,
@@ -2295,6 +2300,7 @@ export const layerServerConfigWsRpc = (options: {
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       const config = yield* ServerConfig.ServerConfig;
       const ownedMemory = yield* OwnedMemory.OwnedMemory;
+      const embeddingModel = yield* OwnedMemoryEmbeddingModel.OwnedMemoryEmbeddingModel;
       const importStore = yield* KnowledgeImportStore.make;
       const projections = yield* ProjectionStoreV2;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -2581,6 +2587,10 @@ export const layerServerConfigWsRpc = (options: {
           },
         ),
         [WS_METHODS.serverRestartOwnedMemory]: () => ownedMemory.restart,
+        [WS_METHODS.serverGetOwnedMemoryEmbeddingModel]: () => embeddingModel.status,
+        [WS_METHODS.serverInstallOwnedMemoryEmbeddingModel]: () => embeddingModel.install,
+        [WS_METHODS.serverCancelOwnedMemoryEmbeddingModelInstall]: () => embeddingModel.cancel,
+        [WS_METHODS.serverRemoveOwnedMemoryEmbeddingModel]: () => embeddingModel.remove,
         [WS_METHODS.serverGetSettings]: (_input) =>
           Effect.map(serverSettings.getSettings, (settings) =>
             ServerSettings.redactServerSettingsForClient(settings, settingsClient),

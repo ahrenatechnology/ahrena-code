@@ -295,6 +295,7 @@ import * as ServerMemory from "./serverMemory.ts";
 import * as OwnedMemory from "./ahrena/OwnedMemory.ts";
 import * as OwnedMemoryRuntime from "./ahrena/OwnedMemoryRuntime.ts";
 import * as OwnedMemoryStorage from "./ahrena/OwnedMemoryStorage.ts";
+import * as OwnedMemoryEmbeddingModel from "./ahrena/OwnedMemoryEmbeddingModel.ts";
 import * as ServerActivation from "./serverActivation.ts";
 import * as WorkflowDrafts from "./workflows/WorkflowDrafts.ts";
 
@@ -1529,7 +1530,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(McpServerIcons.layer),
       Layer.provideMerge(McpSessionRegistry.layer.pipe(Layer.provide(layerServerEnvironment))),
       Layer.provideMerge(
-        OwnedMemory.layer.pipe(
+        Layer.mergeAll(OwnedMemory.layer, OwnedMemoryEmbeddingModel.layer).pipe(
           Layer.provide(OwnedMemoryStorage.layer),
           Layer.provide(OwnedMemoryRuntime.layer),
         ),
