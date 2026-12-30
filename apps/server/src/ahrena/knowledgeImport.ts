@@ -74,7 +74,8 @@ const position = ({ cursor, batch }: { readonly cursor: string; readonly batch: 
 const resumeTime = (resumeAt: number | null) => (resumeAt === null ? {} : { resumeAt });
 // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Ephemeral process nonce invalidates previews on restart.
 const salt = crypto.randomUUID();
-const originOf = (source: Source) => digest(source.identity, source.account, source.directory);
+export const originOf = (source: Source) =>
+  digest(source.identity, source.account, source.directory);
 const selectionKey = (scope: ImportScope, selection: Selection) =>
   digest(
     scope,
@@ -421,6 +422,23 @@ export const knowledge = Effect.fn("KnowledgeImport.manage")(function* (
     ...page,
     pending: page.pending.map(({ exactFingerprint: _exactFingerprint, ...item }) => item),
   } as const;
+});
+
+// A grant that was authorized and not revoked is the person's confirmation of this exact source.
+export const grantStatus = Effect.fn("KnowledgeImport.grantStatus")(function* (
+  store: Pick<Dependencies["store"], "progress">,
+  environmentId: string,
+  projectId: string,
+  source: Selection["source"],
+  current: Source,
+) {
+  const state = yield* store.progress({
+    environmentId,
+    projectId,
+    source,
+    origin: originOf(current),
+  });
+  if (state) return state.status === "revoked" ? ("revoked" as const) : ("active" as const);
 });
 
 // Read the human decision at query time. A revoke stops reads, not what the person accepted.

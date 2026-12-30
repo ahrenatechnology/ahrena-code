@@ -22,9 +22,15 @@ interface Service extends Pick<OwnedMemory["Service"], "getInstance"> {
   readonly knowledge?: (
     projectId: ProjectId,
     source: Selection["source"],
+    choice?: { readonly account: string; readonly directory: string },
   ) => Omit<Parameters<typeof knowledge>[0], "actor" | "allowed">;
   readonly actor: string;
 }
+// A Claude Code directory the person picked among the discovered candidates.
+const choiceOf = (command: Parameters<typeof knowledge>[2]) =>
+  "account" in command && command.account && "directory" in command && command.directory
+    ? { account: command.account, directory: command.directory }
+    : undefined;
 const hash = (text: string) => NodeCrypto.hash("sha256", text, "hex");
 const envelope = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -583,7 +589,7 @@ export const manageMemory = Effect.fn("OwnedMemory.manage")(function* (
       : action.kind === "knowledge" && factory
         ? knowledge(
             {
-              ...factory(projectId, action.selection.source),
+              ...factory(projectId, action.selection.source, choiceOf(action.command)),
               access: { forSource: (target) => factory(projectId, target), allowedFor },
               actor: service.actor,
               allowed,

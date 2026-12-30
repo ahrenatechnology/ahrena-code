@@ -36,7 +36,8 @@ const decodeRead = Schema.decodeUnknownOption(
 type SyncOwner = ClaudeMemoryImport["owner"] & { readonly providerInstanceId: ProviderInstanceId };
 type Service = Pick<OwnedMemory["Service"], "getInstance">;
 type Target = ReturnType<typeof ownedMemoryScope> & { readonly path: string };
-type Mode = "create-only" | "refresh";
+// `keep` writes nothing and lists only the entries already imported.
+type Mode = "create-only" | "refresh" | "keep";
 type Operation = "source" | "read" | "write";
 type Failure = { readonly operation: Operation; readonly correlationId: string };
 
@@ -85,6 +86,7 @@ const syncPage = Effect.fnUntraced(function* (
   const page = mode === "create-only" ? null : yield* readPage(call, target);
   if (page === undefined || (page !== null && !owners.some((owner) => page.body.startsWith(owner))))
     return "read" as const;
+  if (mode === "keep") return page === null ? ("absent" as const) : undefined;
   if (page?.body === body) return;
   const condition = page === null ? { create_only: true } : { expected_page_id: page.page_id };
   const response = yield* call("memory_write_page", { ...target, body, ...condition });
@@ -145,6 +147,7 @@ const sync = Effect.fn("ClaudeMemory.sync")(function* (
         { owners: CLAUDE_MEMORY_RANKS.map(header), body: header(entry.rank) + entry.content },
         mode,
       );
+      if (operation === "absent") continue;
       if (operation) failures.push({ operation, correlationId: NodeCrypto.randomUUID() });
       else paths.add(path);
     }
