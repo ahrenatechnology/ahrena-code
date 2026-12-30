@@ -202,12 +202,10 @@ const TIMELINE_LIST_FADE_HEADER = (
   <div className="h-[var(--workspace-titlebar-scroll-fade-height)]" />
 );
 function TimelineListFooter({
-  composerInset,
   onGrow,
   status,
   children,
 }: {
-  readonly composerInset: number;
   readonly onGrow: (() => void) | undefined;
   readonly status: ReactNode;
   readonly children?: ReactNode;
@@ -227,12 +225,11 @@ function TimelineListFooter({
   return (
     <div>
       <div ref={contentRef}>{children}</div>
-      <div className="relative min-h-4 overflow-clip">
+      {/* The status takes no height: it draws over the end padding and the list's composer inset below it. */}
+      <div className="relative h-4">
         {status === null ? null : (
           <div className="pointer-events-none absolute inset-x-0 top-0">{status}</div>
         )}
-        <div aria-hidden style={{ height: composerInset }} />
-        <div aria-hidden className="h-3 sm:h-4" />
       </div>
     </div>
   );
@@ -253,14 +250,6 @@ const EMPTY_TIMELINE_ENTRIES: ReadonlyArray<TimelineEntry> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
   ...TIMELINE_MAINTAIN_SCROLL_AT_END,
   animated: true,
-} as const satisfies MaintainScrollAtEndOptions;
-
-// The composer inset sits in the footer. When it shrinks, the browser clamps the scroll at
-// once but reports it a frame later; pinning on the footer's layout tells Legend now, before a
-// row it measures first is anchored from the stale offset and lands past the end.
-const TIMELINE_MAINTAIN_SCROLL_AT_END_INSET_SHRINK = {
-  ...TIMELINE_MAINTAIN_SCROLL_AT_END,
-  on: { ...TIMELINE_MAINTAIN_SCROLL_AT_END.on, footerLayout: true },
 } as const satisfies MaintainScrollAtEndOptions;
 
 const CITED_HISTORY_LOADING: CitedHistory = { _tag: "loading" };
@@ -1457,9 +1446,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           settlingListIdentity === null &&
           !insetSettling
         ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
-        : insetSettling
-          ? TIMELINE_MAINTAIN_SCROLL_AT_END_INSET_SHRINK
-          : TIMELINE_MAINTAIN_SCROLL_AT_END;
+        : TIMELINE_MAINTAIN_SCROLL_AT_END;
   // Legend animates every end pin of an animated list and queues resize pins behind a running
   // smooth scroll, so narrowing the timeline or shrinking its height pushes the live end away.
   // The scroll observer fires before Legend's item ResizeObserver, so also pin after rewrapped
@@ -1896,11 +1883,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };
   const timelineListFooter = (
-    <TimelineListFooter
-      composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
-      onGrow={onFooterGrow}
-      status={footerStatus}
-    >
+    <TimelineListFooter onGrow={onFooterGrow} status={footerStatus}>
       {gapControls(null)}
       {footer}
       {unmatchedPendingApprovals.length > 0 ? (
@@ -2008,7 +1991,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               {...(alwaysRender ? { alwaysRender } : {})}
               onLoad={handleListLoad}
               {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
-              contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
+              contentInsetEndAdjustment={contentInsetEndAdjustment}
               maintainScrollAtEnd={maintainScrollAtEnd}
               onLayout={pinEndOnViewportResize}
               // A restore owns the scroll position until it lands. Anchoring would
