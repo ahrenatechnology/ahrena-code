@@ -3858,9 +3858,7 @@ const make = Effect.gen(function* () {
           const delegated = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
-          return runtimeModeReason === undefined
-            ? delegated
-            : { ...delegated, runtimeModeReason };
+          return runtimeModeReason === undefined ? delegated : { ...delegated, runtimeModeReason };
         }),
       );
     }),
