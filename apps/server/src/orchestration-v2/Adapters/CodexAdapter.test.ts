@@ -79,7 +79,8 @@ import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as CodexAdapterTestkit from "./CodexAdapter.testkit.ts";
-import { codexProtectedTargetGuard } from "./codexPushGateConfig.ts";
+import { codexProtectedTargetGuard, codexPushGateConfig } from "./codexPushGateConfig.ts";
+import { PROTECTED_TARGET_GUARD_UNENFORCED } from "../protectedTargetGuard.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapter.testkit.ts";
 import packageJson from "../../../package.json" with { type: "json" };
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
@@ -95,6 +96,7 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
+import * as AgentPushGate from "../AgentPushGate.ts";
 import {
   CODEX_DEFAULT_INSTANCE_ID,
   CODEX_DRIVER_KIND,
@@ -678,10 +680,13 @@ const CODEX_TEST_MODEL_SELECTION = {
   instanceId: CODEX_DEFAULT_INSTANCE_ID,
   model: "gpt-5.4",
 } satisfies ModelSelection;
+// Full access starts only under an enforced protected guard, which the server's gate supplies.
+const CODEX_TEST_GUARD = "/state/guard";
 const CODEX_TEST_RUNTIME_POLICY = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: "/workspace",
+  environment: { AHRENA_PROTECTED_GUARD: Redacted.make(CODEX_TEST_GUARD) },
 });
 const T3_THREAD_ENV_KEY = "shell_environment_policy.set.AHRENA_CODE_THREAD_ID";
 const threadEnvOf = (params: unknown) =>
@@ -1099,6 +1104,8 @@ function makeCodexReplayTurn(input: {
   };
 }
 
+const PROTECTED_GUARD_PATH = "/ahrena/agent-push-gate/agent-protected-guard";
+
 function codexReplayPreamble(input: {
   readonly nativeThreadId: string;
   readonly nativeTurnId: string;
@@ -1110,6 +1117,8 @@ function codexReplayPreamble(input: {
     typeof CodexClient.V2TurnStartParams.Type,
     "approvalPolicy" | "sandboxPolicy"
   >;
+  /** The protected guard the session's gate supplies, which its thread config then carries. */
+  readonly protectedGuard?: string;
 }): Array<CodexReplay.CodexAppServerReplayEntry> {
   return [
     {
@@ -1150,7 +1159,16 @@ function codexReplayPreamble(input: {
       frame: {
         id: 2,
         method: "thread/start",
-        params: { config: CodexAdapter.CODEX_THREAD_CONFIG },
+        params: {
+          config:
+            input.protectedGuard === undefined
+              ? CodexAdapter.CODEX_THREAD_CONFIG
+              : {
+                  ...CodexAdapter.CODEX_THREAD_CONFIG,
+                  "shell_environment_policy.set.AHRENA_PROTECTED_GUARD": input.protectedGuard,
+                  ...codexPushGateConfig({ AHRENA_PROTECTED_GUARD: input.protectedGuard }),
+                },
+        },
       },
     },
     {
@@ -1589,6 +1607,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         nativeThreadId: "shutdown-thread",
         nativeTurnId: "shutdown-turn",
         prompt,
+        protectedGuard: CODEX_TEST_GUARD,
       });
       // Keep initialization and turn/start request, replacing acceptance and turn/started.
       const harness = yield* makeCodexReplayHarness(
@@ -1638,6 +1657,17 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
     }).pipe(Effect.scoped, Effect.provide(layerReplayTest)),
   );
 
+  // Full access starts only under an enforced protected guard, which the server's gate supplies.
+  const layerProtectedGuardGate = Layer.succeed(
+    AgentPushGate.AgentPushGate,
+    AgentPushGate.AgentPushGate.of({
+      forCheckout: () =>
+        Effect.succeed({
+          AHRENA_PROTECTED_GUARD: Redacted.make(PROTECTED_GUARD_PATH),
+        }),
+    }),
+  );
+
   it.effect(
     "blocks Codex shutdown recovery durably when subscription-only eligibility is unverified",
     () =>
@@ -1652,6 +1682,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           nativeThreadId: "shutdown-native",
           nativeTurnId: "never-accepted",
           prompt,
+          protectedGuard: PROTECTED_GUARD_PATH,
         });
         const transcript = yield* decodeReplayTranscriptJson(
           (yield* encodeReplayTranscriptJson(
@@ -1737,6 +1768,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
               CodexAdapterTestkit.layer({ transcript, driver: replay }),
               {
                 runEffectWorker: false,
+                pushGate: layerProtectedGuardGate,
                 projectProviderRecovery: { environmentId, workspaceRoot: cwd },
                 providerInstances: {
                   getInstance: (id) => Effect.succeed(id === targetId ? target : undefined),
@@ -1941,6 +1973,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           nativeThreadId: "cross-provider-shutdown",
           nativeTurnId: "never-accepted",
           prompt,
+          protectedGuard: PROTECTED_GUARD_PATH,
         });
         const transcript = yield* decodeReplayTranscriptJson(
           (yield* encodeReplayTranscriptJson(
@@ -1953,6 +1986,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
                         nativeThreadId: "cross-provider-shutdown",
                         nativeTurnId: "prior-completed",
                         prompt: priorPrompt,
+                        protectedGuard: PROTECTED_GUARD_PATH,
                       }),
                       {
                         type: "emit_inbound" as const,
@@ -2143,6 +2177,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
               registry,
               {
                 runEffectWorker: false,
+                pushGate: layerProtectedGuardGate,
                 projectProviderRecovery: { environmentId, workspaceRoot: cwd },
                 providerInstances: {
                   getInstance: (id) => Effect.succeed(id === targetId ? target : undefined),
@@ -3964,6 +3999,28 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect(
+    "#1062/AC-1 refuses a full-access first turn before turn/start when the thread loaded no guard",
+    () =>
+      Effect.gen(function* () {
+        const { harness, thread, controller } = yield* openCodexHarness({
+          scenario: "codex-unguarded-full-access",
+          runtimePolicy: { environment: {} },
+        });
+        const error = yield* Effect.flip(thread.turn("write the file"));
+        assert(error._tag === "ProviderAdapterTurnStartError");
+        assert.isTrue(error.refusedBeforePrompt);
+        assert.equal(error.cause, PROTECTED_TARGET_GUARD_UNENFORCED);
+        assert.strictEqual(harness.session.protectedTargetGuard, "missing");
+        assert.isFalse(controller.requests().some((r) => r.method === "turn/start"));
+        // An approval-required turn asks before each write, so it starts without the guard.
+        const { terminal } = yield* thread.turn("write the file", {
+          runtimePolicy: { runtimeMode: "approval-required" },
+        });
+        assert.equal(terminal.status, "completed");
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("#1061/AC-1 a thread resumed before a turn keeps its protected guard enforced", () =>
     Effect.gen(function* () {
       let backgroundCompaction = false;
@@ -4134,6 +4191,7 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
             nativeThreadId: "answer-guard-thread",
             nativeTurnId: "answer-guard-turn",
             prompt: "unused",
+            protectedGuard: CODEX_TEST_GUARD,
           }).slice(0, 5),
         }),
       );

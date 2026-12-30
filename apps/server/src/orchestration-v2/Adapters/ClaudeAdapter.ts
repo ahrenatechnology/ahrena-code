@@ -35,6 +35,7 @@ import {
 } from "@t3tools/shared/toolActivity";
 import { field, text } from "../unknownField.ts";
 import { shouldPrepareBackgroundCompaction } from "../BackgroundCompaction.ts";
+import { FullAccessRefusal, PROTECTED_TARGET_GUARD_UNENFORCED } from "../protectedTargetGuard.ts";
 import { mergeWorkflowAgentMetadata, type WorkflowAgentMetadata } from "../workflowAgentAnswers.ts";
 import {
   initialWorkflowAgentTranscriptCursor,
@@ -7255,6 +7256,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   adapterOptions: ClaudeAdapterOptions,
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const refusesFullAccess = yield* FullAccessRefusal;
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)
@@ -7558,7 +7560,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     openSession: Effect.fn("ClaudeAdapter.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterOpenSessionInput) {
         // What the last query this session launched carries of the protected guard.
-        let protectedTargetGuard: "enforced" | "missing" = "missing";
+        let protectedTargetGuard: "enforced" | "missing" | undefined;
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const readGitHubToolGuard = input.githubToolGuard ?? (() => Effect.undefined);
@@ -17091,6 +17093,22 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               heldResult: undefined,
               executedModel: undefined,
             };
+            // The session manager cannot see a guard this turn's own setup loaded, so it refuses here.
+            if (
+              refusesFullAccess(
+                { driver: CLAUDE_PROVIDER, protectedTargetGuard },
+                turnInput.runtimePolicy.runtimeMode,
+              )
+            ) {
+              return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                driver: CLAUDE_PROVIDER,
+                threadId: turnInput.threadId,
+                providerThreadId: turnInput.providerThread.id,
+                runId: turnInput.runId,
+                refusedBeforePrompt: true,
+                cause: PROTECTED_TARGET_GUARD_UNENFORCED,
+              });
+            }
             if (turnInput.recoveryEligibility !== undefined) {
               const expected = turnInput.recoveryEligibility;
               const evidence =

@@ -136,7 +136,11 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import { holdsAhrenaRole } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import { protectedTargetGuardStatus } from "./protectedTargetGuard.ts";
+import {
+  FullAccessRefusal,
+  PROTECTED_TARGET_GUARD_UNENFORCED,
+  protectedTargetGuardStatus,
+} from "./protectedTargetGuard.ts";
 import { makeNativeSpawnGuard } from "./nativeSpawnGuard.ts";
 import { rolesOfThread } from "./selfDelegation.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -825,6 +829,27 @@ export const layerWithOptions = (
           return roles.size > 0 ? { inheritsAhrenaRole: true as const } : {};
         },
       );
+      const refusesUnguardedFullAccess = yield* FullAccessRefusal;
+      // Read per turn from the live runtime, so a guard that turns enforced or missing takes effect at once.
+      const refuseUnguardedFullAccess = (
+        runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        input: Pick<
+          ProviderAdapter.ProviderAdapterTurnInput,
+          "threadId" | "runId" | "providerThread" | "runtimePolicy"
+        >,
+      ) =>
+        refusesUnguardedFullAccess(runtime, input.runtimePolicy.runtimeMode)
+          ? Effect.fail(
+              new ProviderAdapter.ProviderAdapterTurnStartError({
+                driver: runtime.driver,
+                threadId: input.threadId,
+                providerThreadId: input.providerThread.id,
+                runId: input.runId,
+                refusedBeforePrompt: true,
+                cause: PROTECTED_TARGET_GUARD_UNENFORCED,
+              }),
+            )
+          : Effect.void;
       // The guard fields of one Auto turn, refused here when its decision needs an enforced guard.
       const autoTurnChecks = Effect.fn("ProviderSessionManager.autoTurnChecks")(function* (
         runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
@@ -3509,6 +3534,7 @@ export const layerWithOptions = (
                 Effect.andThen(agentFeedbackMode),
                 Effect.flatMap((agentFeedback) =>
                   Effect.gen(function* () {
+                    yield* refuseUnguardedFullAccess(runtime, input);
                     const selection = input.appThread.agentSelection;
                     const role = yield* roleInstructions(runtime, input);
                     const memoryRequest =
@@ -3652,6 +3678,7 @@ export const layerWithOptions = (
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterResumeTurnInput) =>
                   busyTurn(input, () =>
                     Effect.gen(function* () {
+                      yield* refuseUnguardedFullAccess(runtime, input);
                       const key = `${input.providerThread.id}:${input.runOrdinal}`;
                       let autoWeb: ReturnType<typeof autoTurnGuard> = {};
                       if (input.appThread.agentSelection?.id === AHRENA_AUTO_ID) {

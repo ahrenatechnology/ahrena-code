@@ -5,6 +5,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as CodexReplay from "effect-codex-app-server/replay";
@@ -27,6 +29,8 @@ import {
 } from "../src/orchestration-v2/Adapters/CursorAdapter.testkit.ts";
 import * as CursorAdapterTestkit from "../src/orchestration-v2/Adapters/CursorAdapter.testkit.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as AgentPushGate from "../src/orchestration-v2/AgentPushGate.ts";
+import { codexPushGateConfig } from "../src/orchestration-v2/Adapters/codexPushGateConfig.ts";
 import * as EffectWorker from "../src/orchestration-v2/EffectWorker.ts";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
 import { provideDeterministicTestRuntime } from "../testkit/DeterministicRuntime.ts";
@@ -64,6 +68,30 @@ import {
   readProviderReplayTranscript,
 } from "@t3tools/provider-testing/replayTranscript";
 
+const PROTECTED_GUARD_PATH = "/ahrena/agent-push-gate/agent-protected-guard";
+// Full access starts only under an enforced protected guard, which the server's gate supplies.
+const layerProtectedGuardGate = Layer.succeed(
+  AgentPushGate.AgentPushGate,
+  AgentPushGate.AgentPushGate.of({
+    forCheckout: () =>
+      Effect.succeed({ AHRENA_PROTECTED_GUARD: Redacted.make(PROTECTED_GUARD_PATH) }),
+  }),
+);
+
+type ReplayTranscript = Effect.Success<ReturnType<typeof readRawTranscript>>;
+/** Rewrite each recorded outbound frame `edit` returns a replacement for. */
+const editOutboundFrames = (
+  transcript: ReplayTranscript,
+  edit: (frame: Record<string, unknown>) => Record<string, unknown> | undefined,
+): ReplayTranscript => ({
+  ...transcript,
+  entries: transcript.entries.map((entry) => {
+    if (entry.type !== "expect_outbound" || !Predicate.isObject(entry.frame)) return entry;
+    const frame = edit(entry.frame as Record<string, unknown>);
+    return frame === undefined ? entry : { ...entry, frame };
+  }),
+});
+
 const FIRST_FINAL = "provider thread resume fixture first turn complete";
 const SECOND_FINAL = "provider thread resume fixture second turn complete";
 
@@ -77,7 +105,17 @@ const readCodexTranscript = Effect.fn("readCodexRecoveryTranscript")(function* (
   const transcript = yield* readRawTranscript(
     new URL("../testkit/fixtures/provider_thread_resume/codex_transcript.ndjson", import.meta.url),
   );
-  return yield* decodeCodexTranscript(materializeReplayTranscriptWorkspace(transcript, workspace));
+  // Recorded ungated: a gated thread's config also carries the protected guard's hook.
+  const guardConfig = {
+    "shell_environment_policy.set.AHRENA_PROTECTED_GUARD": PROTECTED_GUARD_PATH,
+    ...codexPushGateConfig({ AHRENA_PROTECTED_GUARD: PROTECTED_GUARD_PATH }),
+  };
+  const gated = editOutboundFrames(transcript, (frame) => {
+    if (frame.method !== "thread/start" && frame.method !== "thread/resume") return undefined;
+    const params = frame.params as { readonly config: Record<string, unknown> };
+    return { ...frame, params: { ...params, config: { ...params.config, ...guardConfig } } };
+  });
+  return yield* decodeCodexTranscript(materializeReplayTranscriptWorkspace(gated, workspace));
 });
 const decodePromptPair = Schema.decodeUnknownEffect(Schema.Tuple([Schema.String, Schema.String]));
 const readClaudeSubagentResumeTranscript = Effect.fn("readClaudeSubagentResumeTranscript")(
@@ -155,8 +193,23 @@ const readCursorTranscript = Effect.fn("readCursorRecoveryTranscript")(function*
   const transcript = yield* readRawTranscript(
     new URL("../testkit/fixtures/provider_thread_resume/cursor_transcript.ndjson", import.meta.url),
   );
+  // Recorded in full access: approval-required opens the agent reviewed and sandboxed,
+  // without the checkout's own project settings.
+  const approvalRequired = editOutboundFrames(transcript, (frame) => {
+    if (frame.type !== "agent.open") return undefined;
+    const options = frame.options as {
+      readonly local: { readonly settingSources: ReadonlyArray<string> };
+    };
+    const local = {
+      ...options.local,
+      autoReview: true,
+      sandboxEnabled: true,
+      settingSources: options.local.settingSources.filter((source) => source !== "project"),
+    };
+    return { ...frame, options: { ...options, local } };
+  });
   return yield* CursorOrchestratorReplayHarness.decodeTranscript(
-    materializeReplayTranscriptRuntimeInstructions(transcript, {
+    materializeReplayTranscriptRuntimeInstructions(approvalRequired, {
       driver: ProviderDriverKind.make("cursor"),
       model: CURSOR_MODEL_SELECTION.model,
     }),
@@ -196,6 +249,8 @@ const runCursorRecovery = Effect.fn("runCursorRecovery")(function* (input: {
   const materialized = yield* materializeFixtureInput({
     scenario: "provider_thread_resume",
     fixtureInput: {
+      // Cursor cannot refuse a write to a protected target, so it does not start full access.
+      runtimeMode: "approval-required",
       steps: [
         { type: "message", text: PROVIDER_THREAD_RESUME_FIRST_PROMPT },
         { type: "message", text: PROVIDER_THREAD_RESUME_SECOND_PROMPT },
@@ -312,6 +367,8 @@ describe("orchestrator replay recovery", () => {
           databaseLayer: SqlitePersistence.layerFromPath(dbPath).pipe(
             Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           ),
+          pushGate: layerProtectedGuardGate,
+          fullAccessGate: true,
         };
 
         yield* runOrchestratorV2ProviderReplayScenario(

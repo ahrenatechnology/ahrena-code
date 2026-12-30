@@ -49,6 +49,7 @@ import {
   OrchestrationV2FileOperation,
   OrchestrationV2RunStatus,
   OrchestrationV2TurnItemStatus,
+  ProtectedTargetGuardStatus,
   isProviderNativeSubagentThread,
 } from "./orchestrationV2.ts";
 import {
@@ -297,6 +298,8 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   link: Schema.optional(Schema.String),
   /** Set when the task runs here because the default execution machine did not answer. */
   fallback: Schema.optional(Schema.String),
+  /** Set when the child runs approval-required, not full-access: its provider cannot refuse writes to protected targets. */
+  runtimeModeReason: Schema.optional(Schema.Literal("PROTECTED_TARGET_GUARD_UNENFORCED")),
   childRunId: Schema.NullOr(RunId),
   childNodeId: NodeId,
   status: OrchestratorMcpDelegatedTaskStatus.annotate({
@@ -796,6 +799,8 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */
   omittedModels: Schema.optional(NonNegativeInt),
   runtimeModes: Schema.optional(Schema.Array(RuntimeMode)),
+  /** Set when a full-access child here would run approval-required. */
+  protectedTargetGuard: Schema.optional(ProtectedTargetGuardStatus),
   canRunChildTask: Schema.Boolean,
   canRunCrossProviderChildTask: Schema.Boolean,
   constraints: Schema.Array(Schema.String),

@@ -55,10 +55,12 @@ import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
 import type * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "../src/orchestration-v2/ProviderRuntimeRecoveryService.ts";
-import type * as ProviderSessionManager from "../src/orchestration-v2/ProviderSessionManager.ts";
+import * as ProviderSessionManager from "../src/orchestration-v2/ProviderSessionManager.ts";
+import { FullAccessRefusal } from "../src/orchestration-v2/protectedTargetGuard.ts";
 import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "../src/orchestration-v2/runtimeLayer.ts";
 import * as RuntimePolicy from "../src/orchestration-v2/RuntimePolicy.ts";
+import * as AgentPushGate from "../src/orchestration-v2/AgentPushGate.ts";
 import * as ThreadCommandExecutor from "../src/orchestration-v2/ThreadCommandExecutor.ts";
 import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
 import {
@@ -242,6 +244,10 @@ export interface ProviderReplayLayerOptions {
    * orchestrator offers. It is a reference, so the layer's type cannot name it.
    */
   readonly continuationRequests?: Layer.Layer<never>;
+  /** Gates each turn's agent processes, as the server does; ungated by default. */
+  readonly pushGate?: Layer.Layer<AgentPushGate.AgentPushGate>;
+  /** Refuses an unguarded full-access turn, as the server does; off by default. */
+  readonly fullAccessGate?: boolean;
 }
 
 export function runOrchestratorV2ProviderReplayScenario<
@@ -346,16 +352,22 @@ export function layerWithRegistry<Error>(
       const workspace = yield* checkpointWorkspace(
         scenario.name.replace(/[^a-z0-9_-]+/gi, "-"),
       ).pipe(Effect.orDie);
+      const pushGate = yield* AgentPushGate.AgentPushGate;
       return {
         resolve: (input) =>
-          Effect.succeed({
-            runtimeMode: input.thread.runtimeMode,
-            interactionMode: input.thread.interactionMode,
-            cwd: input.thread.worktreePath ?? workspace,
+          Effect.gen(function* () {
+            const cwd = input.thread.worktreePath ?? workspace;
+            const environment = yield* pushGate.forCheckout(cwd, {});
+            return {
+              runtimeMode: input.thread.runtimeMode,
+              interactionMode: input.thread.interactionMode,
+              cwd,
+              ...(Object.keys(environment).length === 0 ? {} : { environment }),
+            };
           }),
       };
     }),
-  );
+  ).pipe(Layer.provide(options.pushGate ?? AgentPushGate.layerNone));
   const layerSettings = layerServerSettings(options);
   const wrapProjectionStore = options.wrapProjectionStore;
   // Projection writes go through the event sink's own store; the graph reads through this one.
@@ -464,6 +476,10 @@ export function layerWithRegistry<Error>(
     WorktreeSetupTracker.layer,
   ).pipe(
     Layer.provideMerge(layerLeaves),
+    // Replays were recorded before the full-access gate; its own tests cover the gate itself.
+    Layer.provideMerge(
+      options.fullAccessGate === true ? Layer.empty : Layer.succeed(FullAccessRefusal, () => false),
+    ),
     Layer.provide(
       CheckpointStore.layer.pipe(
         Layer.provide(VcsDriverRegistry.layer),
