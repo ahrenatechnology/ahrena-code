@@ -368,6 +368,7 @@ describe("orchestrator replay recovery", () => {
             Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           ),
           pushGate: layerProtectedGuardGate,
+          fullAccessGate: true,
         };
 
         yield* runOrchestratorV2ProviderReplayScenario(

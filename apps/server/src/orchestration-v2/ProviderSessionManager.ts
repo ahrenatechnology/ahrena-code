@@ -569,6 +569,12 @@ function providerThreadLoadKey(input: {
   });
 }
 
+/** Decides whether a full-access turn is refused; a test seam, the real gate by default. */
+export const FullAccessRefusal = Context.Reference<typeof refusesFullAccess>(
+  "ahrena-code/orchestration-v2/ProviderSessionManager/FullAccessRefusal",
+  { defaultValue: () => refusesFullAccess },
+);
+
 export const layerWithOptions = (
   options: ProviderSessionManagerV2LayerOptions = {},
 ): Layer.Layer<
@@ -829,6 +835,7 @@ export const layerWithOptions = (
           return roles.size > 0 ? { inheritsAhrenaRole: true as const } : {};
         },
       );
+      const refusesUnguardedFullAccess = yield* FullAccessRefusal;
       // Read per turn from the live runtime, so a guard that turns enforced or missing takes effect at once.
       const refuseUnguardedFullAccess = (
         runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
@@ -837,7 +844,7 @@ export const layerWithOptions = (
           "threadId" | "runId" | "providerThread" | "runtimePolicy"
         >,
       ) =>
-        refusesFullAccess(runtime, input.runtimePolicy.runtimeMode)
+        refusesUnguardedFullAccess(runtime, input.runtimePolicy.runtimeMode)
           ? Effect.fail(
               new ProviderAdapter.ProviderAdapterTurnStartError({
                 driver: runtime.driver,

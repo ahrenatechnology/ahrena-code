@@ -55,7 +55,7 @@ import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
 import type * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "../src/orchestration-v2/ProviderRuntimeRecoveryService.ts";
-import type * as ProviderSessionManager from "../src/orchestration-v2/ProviderSessionManager.ts";
+import * as ProviderSessionManager from "../src/orchestration-v2/ProviderSessionManager.ts";
 import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "../src/orchestration-v2/runtimeLayer.ts";
 import * as RuntimePolicy from "../src/orchestration-v2/RuntimePolicy.ts";
@@ -245,6 +245,8 @@ export interface ProviderReplayLayerOptions {
   readonly continuationRequests?: Layer.Layer<never>;
   /** Gates each turn's agent processes, as the server does; ungated by default. */
   readonly pushGate?: Layer.Layer<AgentPushGate.AgentPushGate>;
+  /** Refuses an unguarded full-access turn, as the server does; off by default. */
+  readonly fullAccessGate?: boolean;
 }
 
 export function runOrchestratorV2ProviderReplayScenario<
@@ -473,6 +475,12 @@ export function layerWithRegistry<Error>(
     WorktreeSetupTracker.layer,
   ).pipe(
     Layer.provideMerge(layerLeaves),
+    // Replays were recorded before the full-access gate; its own tests cover the gate itself.
+    Layer.provide(
+      options.fullAccessGate === true
+        ? Layer.empty
+        : Layer.succeed(ProviderSessionManager.FullAccessRefusal, () => false),
+    ),
     Layer.provide(
       CheckpointStore.layer.pipe(
         Layer.provide(VcsDriverRegistry.layer),
