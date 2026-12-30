@@ -9,6 +9,8 @@ import { BotIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import type { ReactElement } from "react";
 
+import { AutoPortrait } from "../AutoPortrait";
+
 export function ThreadCoordinator({
   thread,
   autoName = DEFAULT_AUTO_DISPLAY_NAME,
@@ -35,6 +37,12 @@ export function ThreadCoordinator({
           src={`${import.meta.env.BASE_URL}agents/cartoon/${agent.name}.jpg`}
           alt=""
           className="size-4 shrink-0 rounded-full object-cover"
+        />
+      ) : automatic ? (
+        <AutoPortrait
+          environmentId={thread.environmentId}
+          className="size-4 shrink-0 rounded-full object-cover"
+          fallback={<BotIcon aria-hidden className="size-4 shrink-0" />}
         />
       ) : (
         <BotIcon aria-hidden className="size-4 shrink-0" />

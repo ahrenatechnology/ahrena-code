@@ -611,6 +611,20 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Auto name rename call assistant coordinator display label")],
   },
   {
+    id: "image-generation-model",
+    title: msg("Image model"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("Image model generation picture draw openai xai openrouter")],
+  },
+  {
+    id: "auto-icon",
+    title: msg("Auto icon"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("Auto icon avatar portrait picture upload generate image")],
+  },
+  {
     id: "default-execution-machine",
     title: msg("Default execution machine"),
     to: "/settings/labs",

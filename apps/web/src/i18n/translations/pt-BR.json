@@ -16615,6 +16615,32 @@
     ["max"],
     " caracteres. Vale para todos os clientes deste servidor."
   ],
+  "d72b15765342774e": "Não foi possível salvar o ícone. Tente de novo.",
+  "2bf319b7fa6500f2": [
+    ["name"],
+    " tem mais de 2 MB. Escolha um PNG, JPEG ou WebP de até 2 MB. Seu ícone não mudou."
+  ],
+  "417ffc1f29e395d1": [["name"], " não é uma imagem PNG, JPEG ou WebP. Seu ícone não mudou."],
+  "7d58ed99d1e663f3": [
+    ["model"],
+    " não respondeu. Tente de novo, escolha outro modelo ou envie uma imagem. Seu ícone não mudou."
+  ],
+  "0f2b2c4787465533": [
+    ["model"],
+    " recusou este pedido. Mude a descrição e tente de novo, ou envie uma imagem. Seu ícone não mudou."
+  ],
+  "344c4ced4527be43": [
+    "A conta de ",
+    ["model"],
+    " passou da cota ou está sem crédito. Você pode enviar uma imagem. Seu ícone não mudou."
+  ],
+  "40ca65f3fe1056b7": "Este arquivo não é uma imagem PNG, JPEG ou WebP. Seu ícone não mudou.",
+  "bf26e42b6ec6b119": "A imagem tem mais de 2 MB. Seu ícone não mudou.",
+  "a674275f59692f2a": "Esta prévia expirou. Gere ou envie o ícone de novo.",
+  "f8d16725b2ccb411": "Escolha um modelo de imagem primeiro. Seu ícone não mudou.",
+  "e4f1e9975c41d12a": "Algo deu errado. Seu ícone não mudou.",
+  "50e4ff02865bc95b": "Escolha um único ambiente para mudar o ícone dele.",
+  "e7de3d16bd9e7b26": "Ícone atual",
   "d64b34892912ad5c": "Neutro",
   "f492ce04ea9b4965": "Product Manager",
   "057a9523528dfadf": "Tech Lead",
@@ -18013,6 +18039,52 @@
   "6a328224de0502b9": "padrão",
   "3a6db4ed8fb7bb53": "Pesquisar fontes…",
   "ea08337bcadd35b4": "Nenhuma fonte encontrada.",
+  "6251fcfcad3c8245": [["model"], " (indisponível)"],
+  "2befdb5c470ae41e": "O modelo que desenha um ícone personalizado para o Ahrena Auto, a partir das chaves de nuvem e dos provedores configurados nesta instalação. A conta por trás do modelo escolhido é cobrada por imagem. Vale para todos os clientes deste servidor.",
+  "8105ecd765b420ac": "Modelo de imagem",
+  "5ec2998fb2e355f4": "Carregando modelos…",
+  "dd74c42ef314708d": [
+    "Nenhuma fonte configurada gera imagens ainda. Adicione uma chave de nuvem em",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Configurações de voz"
+    },
+    ", ou configure um provedor que ofereça modelos de imagem em",
+    " ",
+    {
+      "t": "Link",
+      "i": 2,
+      "c": "Provedores"
+    },
+    "."
+  ],
+  "3d9814d0e5dae685": [
+    "Configure ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de novo em",
+    " ",
+    {
+      "t": "Link",
+      "i": 2,
+      "c": "Configurações de voz"
+    },
+    " ",
+    "ou",
+    " ",
+    {
+      "t": "Link",
+      "i": 3,
+      "c": "Provedores"
+    },
+    ", ou escolha outro modelo."
+  ],
+  "4a7f1ccc1afa477a": "Não foi possível carregar os modelos.",
+  "66331c42aa85b043": ["Não foi possível carregar os modelos de ", ["source"], "."],
   "552e844450a93349": "Os dados do perfil do navegador não estão disponíveis para limpeza.",
   "80015361e96c9fa9": "Sistema",
   "a5e20701f9d2dcdd": "Claro",
@@ -18756,6 +18828,26 @@
   "716d13d69c4c8b09": "Acesso à memória",
   "ace0be72b222ecd8": "A mudança afeta os próximos acessos neste ambiente. A memória pode ficar indisponível por alguns instantes durante o reinício.",
   "8da2cb2319c96a81": "Descartar",
+  "745617d56cac92f0": "Usar este ícone",
+  "cb72546b49f0421d": "Ícone do Auto",
+  "41ac507a571af05d": "Descrição (opcional)",
+  "247268b9a94fcd32": "Enviar imagem",
+  "47c9b0e8048ab70d": "Gerando…",
+  "31d2c07c6bd441ec": "Gerar",
+  "903807679b3f99a7": "Remover ícone personalizado",
+  "b2b30def1e172d55": "Isso pode levar até um minuto.",
+  "b5c3e1e941246d99": "Prévia. Nada muda até você usá-la.",
+  "7a1354e16f374042": ["Prévia de ", ["fileName"], ". Nada muda até você usá-la."],
+  "0d12676dabf047cb": [
+    "O ícone mostrado para ",
+    ["name"],
+    ". Envie um PNG, JPEG ou WebP de até 2 MB. Vale para todos os clientes deste servidor."
+  ],
+  "d5f5ad3350d50935": [
+    "O ícone mostrado para ",
+    ["name"],
+    ". Envie um PNG, JPEG ou WebP de até 2 MB, ou gere um: o nome e a sua descrição são enviados ao modelo de imagem. Vale para todos os clientes deste servidor."
+  ],
   "3b27a6a490c52fa4": "Aplicar",
   "468963f08a71c577": "Compartilhar a memória do projeto?",
   "5a66eafc7605989f": "Compartilhar memória",
@@ -22665,6 +22757,8 @@
   "535729964a8eaf25": "Ahrena agentes experimentais continuação",
   "c4a42d5471320ac7": "Auto voz estilo tom product manager tech lead neutro themis athena",
   "b39f2a5432e9beb3": "Auto nome renomear chamar assistente coordenador rótulo",
+  "e3a8a615a52b53b9": "Modelo de imagem geração figura desenhar openai xai openrouter",
+  "fa0c32aa89f2707d": "Ícone do Auto avatar retrato figura enviar gerar imagem",
   "e0b6324af415f95f": "máquina padrão de execução workstation delegação remota ambiente vinculado",
   "743dda5e37bdd614": "beta pastas projeto árvore barra lateral clássica",
   "43eeee8c6cc810b8": "beta barra lateral sem graça pasta linhas várias linhas branch pull request detalhes",

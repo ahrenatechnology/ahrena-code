@@ -1,11 +1,14 @@
 import { useGT } from "gt-react";
 import { Fragment } from "react";
+import { AutoIconRow } from "./AutoIconRow";
 import { DefaultExecutionMachineRow } from "./DefaultExecutionMachineRow";
+import { ImageModelRow } from "./ImageModelRow";
 import { ScopedAutoDisplayNameRow } from "./ScopedAutoDisplayNameRow";
 import { ScopedAutoPersonaRow } from "./ScopedAutoPersonaRow";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { useImageModelCatalog } from "./useImageModelCatalog";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 export function AhrenaLabsSettings() {
@@ -13,6 +16,8 @@ export function AhrenaLabsSettings() {
   const searchable = useSearchableSetting();
   const settings = useScopedSettings();
   const update = useUpdateScopedSettings();
+  // One read of the image models, shared by the Image model and Auto icon rows.
+  const imageModels = useImageModelCatalog();
   const rows = [
     {
       key: "frameworkAgentCatalogEnabled" as const,
@@ -53,6 +58,8 @@ export function AhrenaLabsSettings() {
         <>
           <ScopedAutoPersonaRow />
           <ScopedAutoDisplayNameRow />
+          <ImageModelRow catalog={imageModels} />
+          <AutoIconRow catalog={imageModels} />
           <DefaultExecutionMachineRow />
         </>
       ) : null}
