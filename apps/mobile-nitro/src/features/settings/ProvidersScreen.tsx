@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { providerGuardTier } from "@t3tools/client-runtime/contract-labels";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   readProviderChangeAccountLabel,
@@ -269,6 +270,7 @@ function ProviderAccount(props: {
             : [providerName, status].filter(Boolean).join(" · ")
         }
         email={email}
+        guardTier={providerGuardTier(provider, m)}
       />
       {needsExternalSetup && provider.setup?.documentationUrl ? (
         <View layout={{ marginLeft: 18, marginRight: 18, marginBottom: 10 }}>
@@ -445,12 +447,15 @@ function ProviderAccount(props: {
   );
 }
 
+const GUARD_TIER_MARKS = { available: "✓", missing: "⚠", unsupported: "🔒" } as const;
+
 /** apps/mobile's ProviderAccountSummary: the account email stays masked until tapped. */
 function ProviderAccountSummary(props: {
   readonly provider: ServerProvider;
   readonly name: string;
   readonly status: string | null | undefined;
   readonly email: string | undefined;
+  readonly guardTier: ReturnType<typeof providerGuardTier>;
 }) {
   const theme = useTheme();
   const [revealed, setRevealed] = useState(false);
@@ -476,6 +481,16 @@ function ProviderAccountSummary(props: {
             ? `${props.status} · ${revealed ? props.email : "••••••@••••••"}`
             : (props.status ?? "")}
         </Text>
+        {props.guardTier ? (
+          <Text
+            fontSize={13}
+            color={props.guardTier.tone === "missing" ? theme.warningForeground : theme.secondary}
+            numberOfLines={0}
+            lineHeight={18}
+          >
+            {`${GUARD_TIER_MARKS[props.guardTier.tone]} ${props.guardTier.text}`}
+          </Text>
+        ) : null}
       </View>
     </View>
   );

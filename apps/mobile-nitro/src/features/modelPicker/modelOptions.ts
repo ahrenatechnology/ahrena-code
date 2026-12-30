@@ -1,3 +1,7 @@
+import {
+  providerGuardDenial,
+  type ProviderGuardSnapshot,
+} from "@t3tools/client-runtime/contract-labels";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
@@ -12,6 +16,7 @@ import {
   type ServerConfig,
 } from "@t3tools/contracts";
 import { getProviderOptionDescriptors } from "@t3tools/shared/model";
+import type { M } from "gt-i18n";
 
 export type ModelOption = {
   readonly key: string;
@@ -238,4 +243,16 @@ export function isModelSelectionUnavailable(
       provider.availability === "unavailable" ||
       !findSelectedModel(provider, selection.model))
   );
+}
+
+/** Full access stays listed but locked when the provider reports its protected-target guard is not in force. */
+export function withProviderGuardLock<C extends { readonly mode: RuntimeMode }>(
+  choices: ReadonlyArray<C>,
+  provider: ProviderGuardSnapshot | undefined,
+  resolve?: M,
+): ReadonlyArray<C & { readonly disabledReason?: string }> {
+  return choices.map((choice) => {
+    const reason = providerGuardDenial(provider, choice.mode, resolve);
+    return reason === undefined ? choice : { ...choice, disabledReason: reason };
+  });
 }

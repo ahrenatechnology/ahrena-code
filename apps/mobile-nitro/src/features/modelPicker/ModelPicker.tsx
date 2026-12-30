@@ -77,6 +77,7 @@ import {
   type ModelOption,
   optionDescriptors,
   withOption,
+  withProviderGuardLock,
 } from "./modelOptions.ts";
 import { ProviderIcon } from "./ProviderIcon.tsx";
 
@@ -213,7 +214,11 @@ type OptionsState = {
   readonly descriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly selection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode;
-  readonly runtimeModes: ReadonlyArray<{ readonly mode: RuntimeMode; readonly label: string }>;
+  readonly runtimeModes: ReadonlyArray<{
+    readonly mode: RuntimeMode;
+    readonly label: string;
+    readonly disabledReason?: string;
+  }>;
   readonly currentModelLabel: string | null;
   readonly showModelSubtitle: boolean;
 };
@@ -405,6 +410,8 @@ function OptionMenuRow(props: {
     readonly id: string;
     readonly title: string;
     readonly on: boolean;
+    readonly disabled?: boolean;
+    readonly subtitle?: string;
   }>;
   readonly onSelect: (id: string) => void;
 }) {
@@ -540,6 +547,8 @@ function OptionsCardView(props: { readonly state: OptionsState; readonly bottomI
           id: choice.mode,
           title: m(choice.label),
           on: choice.mode === state.runtimeMode,
+          disabled: choice.disabledReason !== undefined,
+          subtitle: choice.disabledReason,
         }))}
         onSelect={(id) => {
           const choice = state.runtimeModes.find((candidate) => candidate.mode === id);
@@ -693,12 +702,16 @@ function ModelPickerContent() {
     : filtered;
 
   const descriptors = optionDescriptors(current, selection);
-  const runtimeModes = RUNTIME_MODE_CHOICES.filter(
-    (choice) =>
-      (current?.supportedRuntimeModes === undefined ||
-        current.supportedRuntimeModes.includes(choice.mode)) &&
-      (managedRuntimeModeDenial(config?.managedPolicy, choice.mode) === undefined ||
-        choice.mode === runtimeMode),
+  const runtimeModes = withProviderGuardLock(
+    RUNTIME_MODE_CHOICES.filter(
+      (choice) =>
+        (current?.supportedRuntimeModes === undefined ||
+          current.supportedRuntimeModes.includes(choice.mode)) &&
+        (managedRuntimeModeDenial(config?.managedPolicy, choice.mode) === undefined ||
+          choice.mode === runtimeMode),
+    ),
+    config?.providers.find((provider) => provider.instanceId === current?.providerKey),
+    m,
   );
 
   const actionsRef = useRef<PickerActions>({
@@ -812,7 +825,7 @@ function ModelPickerContent() {
     current?.key ?? "",
     currentInVisibleRail ? "1" : "0",
     runtimeMode,
-    runtimeModes.map((choice) => choice.mode).join(","),
+    runtimeModes.map((choice) => `${choice.mode}:${choice.disabledReason ?? ""}`).join(","),
     descriptors
       .map((item) => `${item.id}=${String(getProviderOptionCurrentValue(item, selection) ?? "")}`)
       .join("|"),
