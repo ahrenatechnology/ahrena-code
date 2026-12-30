@@ -137,9 +137,9 @@ import {
 import { holdsAhrenaRole } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import {
+  FullAccessRefusal,
   PROTECTED_TARGET_GUARD_UNENFORCED,
   protectedTargetGuardStatus,
-  refusesFullAccess,
 } from "./protectedTargetGuard.ts";
 import { makeNativeSpawnGuard } from "./nativeSpawnGuard.ts";
 import { rolesOfThread } from "./selfDelegation.ts";
@@ -568,12 +568,6 @@ function providerThreadLoadKey(input: {
     environment: ProviderAdapter.runtimePolicyEnvironmentKey(input.runtimePolicy),
   });
 }
-
-/** Decides whether a full-access turn is refused; a test seam, the real gate by default. */
-export const FullAccessRefusal = Context.Reference<typeof refusesFullAccess>(
-  "ahrena-code/orchestration-v2/ProviderSessionManager/FullAccessRefusal",
-  { defaultValue: () => refusesFullAccess },
-);
 
 export const layerWithOptions = (
   options: ProviderSessionManagerV2LayerOptions = {},

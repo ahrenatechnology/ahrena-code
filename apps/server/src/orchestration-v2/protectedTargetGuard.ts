@@ -4,6 +4,7 @@ import type {
   RuntimeMode,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as Context from "effect/Context";
 
 /** `runtime`: the session reports its own guard. The other drivers refuse no protected target yet. */
 export const PROTECTED_TARGET_GUARD_BY_DRIVER: Readonly<Record<string, "runtime" | "unsupported">> =
@@ -47,3 +48,9 @@ export function refusesFullAccess(
   if (PROTECTED_TARGET_GUARD_BY_DRIVER[runtime.driver] !== "runtime") return true;
   return runtime.protectedTargetGuard === "missing";
 }
+
+/** Decides whether a full-access turn or child is refused; a test seam, the real gate by default. */
+export const FullAccessRefusal = Context.Reference<typeof refusesFullAccess>(
+  "ahrena-code/orchestration-v2/ProviderSessionManager/FullAccessRefusal",
+  { defaultValue: () => refusesFullAccess },
+);

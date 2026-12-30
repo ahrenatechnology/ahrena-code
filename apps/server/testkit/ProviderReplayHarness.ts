@@ -56,6 +56,7 @@ import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
 import type * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "../src/orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "../src/orchestration-v2/ProviderSessionManager.ts";
+import { FullAccessRefusal } from "../src/orchestration-v2/protectedTargetGuard.ts";
 import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "../src/orchestration-v2/runtimeLayer.ts";
 import * as RuntimePolicy from "../src/orchestration-v2/RuntimePolicy.ts";
@@ -476,10 +477,8 @@ export function layerWithRegistry<Error>(
   ).pipe(
     Layer.provideMerge(layerLeaves),
     // Replays were recorded before the full-access gate; its own tests cover the gate itself.
-    Layer.provide(
-      options.fullAccessGate === true
-        ? Layer.empty
-        : Layer.succeed(ProviderSessionManager.FullAccessRefusal, () => false),
+    Layer.provideMerge(
+      options.fullAccessGate === true ? Layer.empty : Layer.succeed(FullAccessRefusal, () => false),
     ),
     Layer.provide(
       CheckpointStore.layer.pipe(

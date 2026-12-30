@@ -221,7 +221,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import { codexProtectedTargetGuard, codexPushGateConfig } from "./codexPushGateConfig.ts";
-import { PROTECTED_TARGET_GUARD_UNENFORCED, refusesFullAccess } from "../protectedTargetGuard.ts";
+import { FullAccessRefusal, PROTECTED_TARGET_GUARD_UNENFORCED } from "../protectedTargetGuard.ts";
 import {
   CODEX_DRIVER_KIND,
   CodexAppServerClientFactory,
@@ -2459,6 +2459,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const refusesFullAccess = yield* FullAccessRefusal;
   // The elicitation handler shows Ahrena Code's own requests and passes on the person's answer to each.
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>

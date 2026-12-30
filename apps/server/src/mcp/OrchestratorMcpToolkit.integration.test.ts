@@ -738,9 +738,10 @@ describe("orchestrator MCP toolkit", () => {
         );
         expect(capabilities.isError).not.toBe(true);
         expect(messageReads).toHaveLength(messageReadsBeforeCapabilities);
-        // Capabilities must never read thread history: `subagents` serves the ad hoc competences.
+        // Capabilities must never read thread history: `subagents` serves the ad hoc competences,
+        // `provider_sessions` each provider's protected-target guard.
         expect(new Set(projectionTableReads.slice(tableReadsBeforeCapabilities))).toEqual(
-          new Set(["threads", "subagents"]),
+          new Set(["threads", "subagents", "provider_sessions"]),
         );
         const runReadsBeforeStatus = runReads.length;
         const transferReadsBeforeStatus = transferReads.length;

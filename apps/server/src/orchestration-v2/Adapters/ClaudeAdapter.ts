@@ -35,7 +35,7 @@ import {
 } from "@t3tools/shared/toolActivity";
 import { field, text } from "../unknownField.ts";
 import { shouldPrepareBackgroundCompaction } from "../BackgroundCompaction.ts";
-import { PROTECTED_TARGET_GUARD_UNENFORCED, refusesFullAccess } from "../protectedTargetGuard.ts";
+import { FullAccessRefusal, PROTECTED_TARGET_GUARD_UNENFORCED } from "../protectedTargetGuard.ts";
 import { mergeWorkflowAgentMetadata, type WorkflowAgentMetadata } from "../workflowAgentAnswers.ts";
 import {
   initialWorkflowAgentTranscriptCursor,
@@ -7255,6 +7255,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   adapterOptions: ClaudeAdapterOptions,
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const refusesFullAccess = yield* FullAccessRefusal;
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)

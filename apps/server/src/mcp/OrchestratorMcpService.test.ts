@@ -65,6 +65,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { FullAccessRefusal, refusesFullAccess } from "../orchestration-v2/protectedTargetGuard.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -414,6 +415,8 @@ interface McpServiceOverrides {
   readonly wrapProjections?: (
     real: ProjectionStore.ProjectionStoreV2["Service"],
   ) => ProjectionStore.ProjectionStoreV2["Service"];
+  /** Clamps a child as the server does; the replay base underneath runs without the gate. */
+  readonly fullAccessGate?: boolean;
 }
 
 const layerOrchestratorMcp = (
@@ -421,6 +424,9 @@ const layerOrchestratorMcp = (
 ): Layer.Layer<OrchestratorMcpService.OrchestratorMcpService, never, McpSupportBase> => {
   let layer: Layer.Layer<OrchestratorMcpService.OrchestratorMcpService, never, McpSupportBase> =
     OrchestratorMcpService.layer;
+  if (overrides.fullAccessGate === true) {
+    layer = layer.pipe(Layer.provide(Layer.succeed(FullAccessRefusal, refusesFullAccess)));
+  }
   if (overrides.settings !== undefined) {
     layer = layer.pipe(
       Layer.provide(ServerSettings.layerTest(overrides.settings).pipe(Layer.orDie)),
@@ -5198,6 +5204,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           layerOrchestratorMcp({
             providers,
             adapterInstanceIds: [codexInstanceId, otherCodexId, antigravityInstanceId],
+            fullAccessGate: true,
             wrapThreads: (real) =>
               ThreadManagementService.ThreadManagementService.of({
                 ...real,
@@ -5246,6 +5253,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               layerOrchestratorMcp({
                 providers,
                 adapterInstanceIds: [codexInstanceId, otherCodexId, antigravityInstanceId],
+                fullAccessGate: true,
                 wrapThreads: (real) =>
                   ThreadManagementService.ThreadManagementService.of({
                     ...real,

@@ -134,6 +134,7 @@ import {
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { isHeavyTaskRole } from "../orchestration-v2/HeavyRunGate.ts";
+import { FullAccessRefusal } from "../orchestration-v2/protectedTargetGuard.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import { requireChildTitle } from "./requireChildTitle.ts";
@@ -1626,6 +1627,18 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const refusesUnguardedFullAccess = yield* FullAccessRefusal;
+  // A child is clamped only where the same gate would refuse its full-access turn.
+  const unenforcedGuard = (
+    driver: ProviderDriverKind,
+    live: ProtectedTargetGuardStatus | undefined,
+  ) =>
+    refusesUnguardedFullAccess(
+      { driver, protectedTargetGuard: live === "unsupported" ? "missing" : live },
+      "full-access",
+    )
+      ? unenforcedProtectedTargetGuard(driver, live)
+      : undefined;
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
@@ -2068,10 +2081,8 @@ const make = Effect.gen(function* () {
           ? healthy
           : healthy.filter(
               (candidate) =>
-                unenforcedProtectedTargetGuard(
-                  candidate.driver,
-                  autonomousGuards.get(candidate.instanceId),
-                ) === undefined,
+                unenforcedGuard(candidate.driver, autonomousGuards.get(candidate.instanceId)) ===
+                undefined,
             );
       const healthyCandidates = guarded.length > 0 ? guarded : healthy;
       const inheritedCandidate = healthyCandidates.find(
@@ -3471,7 +3482,7 @@ const make = Effect.gen(function* () {
               (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
               isFavorite(model),
           });
-          const protectedTargetGuard = unenforcedProtectedTargetGuard(
+          const protectedTargetGuard = unenforcedGuard(
             provider.driver,
             liveGuards.get(provider.instanceId),
           );
@@ -3672,10 +3683,7 @@ const make = Effect.gen(function* () {
       });
       const { runtimeMode, runtimeModeReason } = guardedRuntimeMode(
         yield* resolveRuntimeMode(parent.thread.runtimeMode, input.runtimeMode, target),
-        unenforcedProtectedTargetGuard(
-          target.driver,
-          liveGuards.get(target.modelSelection.instanceId),
-        ),
+        unenforcedGuard(target.driver, liveGuards.get(target.modelSelection.instanceId)),
       );
       const interactionMode = yield* resolveInteractionMode(
         parent.thread.interactionMode,
