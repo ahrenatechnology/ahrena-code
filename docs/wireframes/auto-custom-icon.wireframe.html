@@ -165,6 +165,7 @@
         align-items: center;
         flex-wrap: wrap;
         justify-content: flex-end;
+        margin-left: auto;
       }
       .select,
       .input,
@@ -206,7 +207,7 @@
         opacity: 0.45;
       }
       .popup {
-        margin: 4px 0 0 auto;
+        margin: 4px 16px 4px auto;
         width: 260px;
         border: 1px solid var(--border);
         border-radius: 10px;
@@ -214,6 +215,9 @@
         box-shadow: 0 8px 24px rgb(0 0 0/18%);
         padding: 4px;
         font-size: 13px;
+      }
+      .popup + .row {
+        border-top: 1px solid var(--border);
       }
       .popup div {
         padding: 5px 8px;
@@ -325,7 +329,14 @@
         gap: 12px;
         align-items: center;
       }
+      .card .small {
+        display: flex;
+      }
+      .card + .note {
+        margin-top: 10px;
+      }
       .flow {
+        margin: 0;
         font-size: 13px;
         border: 1px solid var(--border);
         border-radius: 12px;
@@ -398,16 +409,22 @@
       </nav>
 
       <h2 id="flow">Flow</h2>
-      <div class="flow">
-        Settings > Labs: the "Auto icon" row is always there, showing the default or the custom icon
-        Upload image (with or without a model) |-- wrong type, or over 2 MB --> message, nothing
-        changes |-- valid PNG, JPEG or WebP ---------------------------------+ | Generate (only with
-        a model selected) v |--> Generating -- ok -------------------------------------> Preview |--
-        Cancel --> icon unchanged |-- Discard --> icon held before |-- unavailable / refused / quota
-        |-- Use this icon --> Saving --> icon unchanged; Generate or Upload image |-- ok ---->
-        custom icon |-- fails -> Preview, retry Custom icon -- Remove custom icon --> default icon
-        Model set back to None, custom icon held --> Upload image + Remove custom icon
-      </div>
+      <pre class="flow">
+Settings > Labs: the "Auto icon" row is always there, showing the default or the custom icon
+
+ Upload image (with or without a model)
+   |-- wrong type, or over 2 MB --> message, nothing changes
+   |-- valid PNG, JPEG or WebP ---------------------------------+
+                                                                |
+ Generate (only with a model selected)                          v
+   |--> Generating -- ok -------------------------------------> Preview
+          |-- Cancel --> icon unchanged                          |-- Discard --> icon held before
+          |-- unavailable / refused / quota                      |-- Use this icon --> Saving
+              --> icon unchanged; Generate or Upload image              |-- ok ----> custom icon
+                                                                        |-- fails -> Preview, retry
+
+ Custom icon -- Remove custom icon --> default icon
+ Model set back to None, custom icon held --> Upload image + Remove custom icon</pre>
 
       <h2 id="model">1. Image model row</h2>
       <p class="note">
@@ -810,7 +827,7 @@
           '<div class="card">' +
           (c ? ico(1, "s48") : "") +
           '<div><b>Kleber</b><div class="small">Choose and delegate to the right agent for each step.</div></div></div><p class="note">Composer button</p>' +
-          btn((c ? ico(1, "s24") : "&#9638;") + "Agents · Kleber")
+          btn((c ? ico(1, "s24") : "<span>&#9638;</span>") + "<span>Agents · Kleber</span>")
         );
       }
       places(
