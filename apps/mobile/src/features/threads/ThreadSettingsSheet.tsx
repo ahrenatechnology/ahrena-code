@@ -113,6 +113,7 @@ import {
   compatibleRuntimeModeForChoices,
   runtimeModeChoicesForSupportedModes,
   withManagedRuntimeModeLimits,
+  withProviderGuardLimit,
   withProviderRuntimeModeLimits,
   type RuntimeModeChoice,
   selectableChoices,
@@ -504,10 +505,17 @@ function ThreadSettingsSessionProvider(
       : null;
   const appliedRuntimeModeLimits = useEnvironmentQuery(runtimeModeLimitsFor(appliedModel)).data
     ?.limits;
+  const appliedProvider = catalogProviders.find(
+    (provider) => provider.instanceId === appliedModel?.selection.instanceId,
+  );
   const runtimeModeChoices = withProviderRuntimeModeLimits(
-    withManagedRuntimeModeLimits(
-      runtimeModeChoicesForSupportedModes(appliedModel?.supportedRuntimeModes),
-      [config?.managedPolicy],
+    withProviderGuardLimit(
+      withManagedRuntimeModeLimits(
+        runtimeModeChoicesForSupportedModes(appliedModel?.supportedRuntimeModes),
+        [config?.managedPolicy],
+        messages,
+      ),
+      appliedProvider,
       messages,
     ),
     appliedRuntimeModeLimits,

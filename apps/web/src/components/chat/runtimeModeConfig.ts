@@ -1,5 +1,7 @@
 import {
   managedRuntimeModeDenial,
+  providerGuardDenial,
+  type ProviderGuardSnapshot,
   providerRuntimeModeLimitMessage,
 } from "@t3tools/client-runtime/contract-labels";
 import type {
@@ -141,11 +143,13 @@ export function resolveRuntimeModeOptions(
   managedPolicy: ManagedPolicySummary | undefined,
   resolve: MessageResolver = mSource,
   limits?: ReadonlyArray<ProviderRuntimeModeLimit>,
+  provider?: ProviderGuardSnapshot,
 ) {
   return modes.map((mode) => {
     const option = resolveRuntimeModeOption(mode, resolve);
     const disabledReason =
       runtimeModeDenial(managedPolicy, mode, resolve) ??
+      providerGuardDenial(provider, mode, resolve) ??
       providerRuntimeModeLimitMessage(limits, mode, resolve);
     return disabledReason === undefined ? option : { ...option, disabledReason };
   });

@@ -437,6 +437,20 @@ function providerErrorPresentation(
   };
 }
 
+const GUARD_DROP_BACK_SIGNAL = ":signal:protected-target-guard-unenforced";
+
+/** The server writes notice text in English; the drop-back to Supervised is shown in the user's language. */
+export function systemNoticeLabel(
+  item: { readonly id: string; readonly message: string },
+  resolve: MessageResolver = mSource,
+) {
+  return item.id.endsWith(GUARD_DROP_BACK_SIGNAL)
+    ? resolve(
+        msg`Switched to Supervised: this provider's protection for protected targets is not in force, so each action now needs your approval.`,
+      )
+    : item.message;
+}
+
 function projectedWorkEntry(
   row: OrchestrationV2ProjectedTurnItem,
   resolve: MessageResolver,
@@ -533,7 +547,7 @@ function projectedWorkEntry(
     case "system_notice":
       return {
         ...common,
-        label: item.message,
+        label: systemNoticeLabel(item, resolve),
         ...(item.level === "info" ? {} : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {

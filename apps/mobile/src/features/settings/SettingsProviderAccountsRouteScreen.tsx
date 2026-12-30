@@ -1,3 +1,4 @@
+import { providerGuardTier } from "@t3tools/client-runtime/contract-labels";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { readProviderAuthMethodLabel } from "@t3tools/client-runtime/provider-auth-method-label";
 import { readProviderSignInRecovery } from "@t3tools/client-runtime/provider-sign-in-recovery";
@@ -456,6 +457,7 @@ function ProviderAccount({
                 : [providerName, status].filter(Boolean).join(" · ")
             }
             email={email}
+            guardTier={providerGuardTier(provider, m)}
           />
         </View>
         {trailing}
@@ -587,14 +589,18 @@ function ProviderAccount({
   );
 }
 
+const GUARD_TIER_MARKS = { available: "✓", missing: "⚠", unsupported: "🔒" } as const;
+
 function ProviderAccountSummary({
   name,
   status,
   email,
+  guardTier,
 }: {
   readonly name: string;
   readonly status: string | null | undefined;
   readonly email: string | undefined;
+  readonly guardTier: ReturnType<typeof providerGuardTier>;
 }) {
   const gt = useGT();
   const [revealed, setRevealed] = useState(false);
@@ -606,13 +612,23 @@ function ProviderAccountSummary({
       <Text accessibilityLiveRegion="polite" textRole="footnote" className="text-foreground-muted">
         {email ? `${status} · ${revealed ? email : "••••••@••••••"}` : status}
       </Text>
+      {guardTier ? (
+        <Text
+          textRole="footnote"
+          className={
+            guardTier.tone === "missing" ? "text-warning-foreground" : "text-foreground-muted"
+          }
+        >
+          {`${GUARD_TIER_MARKS[guardTier.tone]} ${guardTier.text}`}
+        </Text>
+      ) : null}
     </>
   );
   if (!email) {
     return (
       <View
         accessible
-        accessibilityLabel={[name, status].filter(Boolean).join(", ")}
+        accessibilityLabel={[name, status, guardTier?.text].filter(Boolean).join(", ")}
         className="min-w-0 shrink grow gap-0.5"
       >
         {content}
@@ -622,7 +638,9 @@ function ProviderAccountSummary({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[name, status, revealed ? email : null].filter(Boolean).join(", ")}
+      accessibilityLabel={[name, status, revealed ? email : null, guardTier?.text]
+        .filter(Boolean)
+        .join(", ")}
       accessibilityHint={revealed ? gt`Hides the account email` : gt`Reveals the account email`}
       onPress={() => setRevealed((value) => !value)}
       className="min-w-0 shrink grow gap-0.5"

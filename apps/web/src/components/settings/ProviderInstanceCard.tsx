@@ -1,3 +1,4 @@
+import { providerGuardTier } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { Spinner } from "~/components/ui/spinner";
 
@@ -884,6 +885,7 @@ export function ProviderInstanceCard({
   const summary = enabled
     ? getProviderSummary(effectiveProvider, m)
     : { headline: gt({ context: "provider status" })`Disabled`, detail: null };
+  const guardTier = enabled ? providerGuardTier(liveProvider, m) : null;
   const authEmail = liveProvider?.auth.email?.trim();
   const isAuthenticated = enabled && liveProvider?.auth.status === "authenticated";
   const authLabel =
@@ -1290,6 +1292,28 @@ export function ProviderInstanceCard({
                 </span>
               </ProviderStatusDiagnostic>
             </span>
+            {guardTier ? (
+              <span
+                data-guard-tier={guardTier.tone}
+                className={cn(
+                  "mt-0.5 flex items-start gap-1.5 text-xs leading-normal [overflow-wrap:anywhere]",
+                  guardTier.tone === "available"
+                    ? "text-muted-foreground/80"
+                    : guardTier.tone === "missing"
+                      ? "text-warning-foreground"
+                      : "text-muted-foreground",
+                )}
+              >
+                {guardTier.tone === "available" ? (
+                  <CheckIcon className="mt-[0.2em] size-3 shrink-0" aria-hidden />
+                ) : guardTier.tone === "missing" ? (
+                  <AlertTriangleIcon className="mt-[0.2em] size-3 shrink-0" aria-hidden />
+                ) : (
+                  <LockIcon className="mt-[0.2em] size-3 shrink-0" aria-hidden />
+                )}
+                <span>{guardTier.text}</span>
+              </span>
+            ) : null}
             {onViewSettings ? (
               <span className="mt-1 flex">
                 <Button

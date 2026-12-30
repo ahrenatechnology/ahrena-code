@@ -14,6 +14,7 @@ import {
   RUN_STOPPED_BY_PROVIDER_REASON,
   RUN_STOPPED_BY_USER_REASON,
   type RuntimeMode,
+  type ServerProvider,
   type WorktreeSetupStageId,
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
 } from "@t3tools/contracts";
@@ -124,6 +125,42 @@ export function managedRuntimeModeDenial(
   return summary !== undefined && ceiling !== undefined && isRuntimeModeAbove(mode, ceiling)
     ? managedRuntimeModeCeilingMessage(summary.organization, ceiling, resolve)
     : undefined;
+}
+
+export type ProviderGuardSnapshot = Pick<
+  ServerProvider,
+  "protectedTargetGuard" | "fullAccessAllowed"
+>;
+
+/** Full access needs the protected-target guard; the provider snapshot says when it is not in force. */
+export function providerGuardDenial(
+  provider: ProviderGuardSnapshot | undefined,
+  mode: RuntimeMode,
+  resolve: M = mSource,
+): string | undefined {
+  if (mode !== "full-access" || provider?.fullAccessAllowed !== false) return undefined;
+  return provider.protectedTargetGuard === "unsupported"
+    ? resolve(msg("Full access locked: this provider does not protect protected targets yet."))
+    : resolve(msg("Full access locked: the protection did not load on this machine."));
+}
+
+/** The full-access tier a provider row shows; null until the server reports the guard. */
+export function providerGuardTier(
+  provider: ProviderGuardSnapshot | undefined,
+  resolve: M = mSource,
+): { readonly tone: "available" | "missing" | "unsupported"; readonly text: string } | null {
+  if (provider?.fullAccessAllowed === true) {
+    return {
+      tone: "available",
+      text: resolve(msg("Full access available · protected targets guarded")),
+    };
+  }
+  const denial = providerGuardDenial(provider, "full-access", resolve);
+  if (denial === undefined) return null;
+  return {
+    tone: provider?.protectedTargetGuard === "unsupported" ? "unsupported" : "missing",
+    text: denial,
+  };
 }
 
 /** Why a provider cannot run `mode` in the current folder, or undefined when it can. */
