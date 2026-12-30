@@ -107,8 +107,16 @@ const CODEX = provider("codex", "codex", "Codex", { slug: "gpt-5.4", name: "GPT-
 function renderPanel(children: ReadonlyArray<Child>) {
   const projection = makeThreadProjectionFixture();
   const at = projection.thread.updatedAt;
+  const providersOf = (remote: boolean) => [
+    ...new Set(
+      children.flatMap((child) =>
+        (child.remote === true) === remote ? (child.provider ?? []) : [],
+      ),
+    ),
+  ];
   state.providers = new Map([
-    [environmentId, [...new Set(children.flatMap((child) => child.provider ?? []))]],
+    [environmentId, providersOf(false)],
+    [EnvironmentId.make("linked"), providersOf(true)],
   ]);
   const selectionOf = (child: Child) =>
     child.provider === undefined
@@ -159,7 +167,8 @@ function renderPanel(children: ReadonlyArray<Child>) {
       nativeTaskRef: null,
       prompt: child.title,
       title: child.title,
-      model: null,
+      // A remote child has no thread here, so its model is only what the parent recorded.
+      model: child.remote === true ? (child.provider?.models[0]!.slug ?? null) : null,
       status: child.status ?? "running",
       ...(child.queuePosition === undefined ? {} : { slotQueuePosition: child.queuePosition }),
       result: null,
@@ -321,6 +330,26 @@ it("shows the model card on a row whose agent does not resolve (#1079/AC-5)", as
   await expect.element(plain.getByText("Opus", { exact: true })).toBeVisible();
 
   const card = beforeModel(plain.element(), "Fix: the login redirect", "Opus");
+  expect(card.mark, "provider mark before the model name").toBeDefined();
+  expect(card.accent).toBe("#22c55e");
+  expect(card.tab?.textContent).toBe("AU");
+  expect(unclipped(card.tab!), "acronym tab is not clipped").toBe(true);
+});
+
+it("shows the model card on a remote child row with a model (#1079/AC-5)", async () => {
+  await using screen = await renderPanel([
+    {
+      id: "remote-athena",
+      title: "Athena: Link the AWS account",
+      remote: true,
+      provider: AHRENA_ULTRA,
+    },
+  ]);
+  await expect.element(screen.getByRole("list", { name: "Subagents" })).toBeVisible();
+  const athena = row(screen, "remote:linked:remote-athena");
+  await expect.element(athena.getByText("Opus", { exact: true })).toBeVisible();
+
+  const card = beforeModel(athena.element(), "Link the AWS account", "Opus");
   expect(card.mark, "provider mark before the model name").toBeDefined();
   expect(card.accent).toBe("#22c55e");
   expect(card.tab?.textContent).toBe("AU");

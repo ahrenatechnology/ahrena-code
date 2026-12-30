@@ -54,6 +54,12 @@ import { RelativeTime } from "~/components/RelativeTime";
 import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
 import { openSideThread } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
+import {
+  deriveProviderInstanceEntries,
+  resolveProviderInstanceInitials,
+  shouldShowInstanceBadge,
+  type ProviderInstanceEntry,
+} from "~/providerInstances";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
@@ -87,6 +93,7 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { AgentElapsed, WorkflowMemberElapsed } from "./AgentElapsed";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
+import { LINE_BADGE_ROOM_CLASS_NAME, ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { phaseElapsed } from "./ThreadLineageWorkflowRow";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { EnvironmentSubagentAvatar } from "./V2LifecycleRow";
@@ -113,6 +120,7 @@ interface PanelCtxValue {
   readonly projectsById: ReadonlyMap<string, ReturnType<typeof useProjects>[number]>;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
   readonly providersByInstanceId: ReadonlyMap<string, ServerProvider>;
+  readonly providerEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly providersByEnvironment: ReadonlyMap<string, ReadonlyArray<ServerProvider>>;
   readonly openSurfaceIds: ReadonlySet<string>;
   readonly workflowMemberDescendants: ReadonlyMap<
@@ -239,6 +247,34 @@ function SubagentRowTrailing(props: {
   );
 }
 
+/** Line three's model card: the provider's mark with its acronym tab, then the model name. */
+function SubagentModelCard(props: {
+  readonly label: string;
+  readonly instanceId: string | undefined;
+  readonly entries: ReadonlyArray<ProviderInstanceEntry>;
+}) {
+  const entry = props.entries.find((candidate) => candidate.instanceId === props.instanceId);
+  const showBadge = entry !== undefined && shouldShowInstanceBadge(entry, props.entries);
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 text-foreground/75">
+      {entry ? (
+        <ProviderInstanceIcon
+          driverKind={entry.driverKind}
+          displayName={entry.displayName}
+          accentColor={entry.accentColor}
+          acpRegistryAgentId={entry.acpRegistryAgentId}
+          acpRegistryIconUrl={entry.acpRegistryIconUrl}
+          showBadge={showBadge}
+          badgeText={showBadge ? resolveProviderInstanceInitials(entry, props.entries) : undefined}
+          size="compact"
+          iconClassName="opacity-60"
+        />
+      ) : null}
+      <span>{props.label}</span>
+    </span>
+  );
+}
+
 function SubagentQueueLine(props: { readonly label: string }) {
   return <span className="min-w-0 flex-1 truncate text-info">{props.label}</span>;
 }
@@ -307,7 +343,14 @@ function SubagentRowLayout(props: {
           </span>
         )}
         {props.meta || props.updatedAt ? (
-          <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-2xs text-muted-foreground">
+          <span
+            className={cn(
+              "flex min-w-0 items-center gap-1.5 overflow-x-clip text-2xs text-muted-foreground",
+              // Line three is shorter than the model tab's reach below its logo: room below too.
+              LINE_BADGE_ROOM_CLASS_NAME,
+              "-mb-0.75 pb-0.75",
+            )}
+          >
             {props.meta}
             {props.updatedAt ? (
               <span
@@ -413,9 +456,15 @@ function RemoteSubagentRow(props: {
   const title = formatSubagentDisplayTitle(rawTitle);
   const shown = resolveRowAgent(rawTitle, childShell?.agentSelection?.id ?? null);
   const opener = useLinkedThreadOpener(ctx.threadRef, remoteChild, title);
-  const provider = ctx.providersByEnvironment
-    .get(remoteChild.environmentId)
-    ?.find((entry) => entry.instanceId === subagent.providerInstanceId);
+  const remoteProviders = ctx.providersByEnvironment.get(remoteChild.environmentId) ?? [];
+  const provider = remoteProviders.find(
+    (entry) => entry.instanceId === subagent.providerInstanceId,
+  );
+  const metadata = resolveSubagentMetadata(
+    { model: subagent.model ?? null, modelSelection: childShell?.modelSelection, provider },
+    m,
+  );
+  const modelLabel = metadata.modelSlug !== null ? metadata.modelLabel : null;
   const preview = formatCompactPreview(subagentDetailPreview(subagent));
   const queue = heavyRunQueue({ ...subagent, status: row.status }, childShell?.source);
   const queueLabel = queue ? heavyRunQueueLabel(queue, m) : null;
@@ -458,15 +507,26 @@ function RemoteSubagentRow(props: {
         meta={
           queueLabel !== null ? (
             <SubagentQueueLine label={queueLabel} />
-          ) : preview ? (
-            <span
-              className={cn(
-                "min-w-0 flex-1 truncate",
-                row.status === "failed" ? "text-destructive/90" : "text-muted-foreground/85",
-              )}
-            >
-              {preview}
-            </span>
+          ) : modelLabel || preview ? (
+            <>
+              {modelLabel ? (
+                <SubagentModelCard
+                  label={modelLabel}
+                  instanceId={provider?.instanceId}
+                  entries={deriveProviderInstanceEntries(remoteProviders)}
+                />
+              ) : null}
+              {preview ? (
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate",
+                    row.status === "failed" ? "text-destructive/90" : "text-muted-foreground/85",
+                  )}
+                >
+                  {modelLabel ? `· ${preview}` : preview}
+                </span>
+              ) : null}
+            </>
           ) : null
         }
         updatedAt={!row.active && row.updatedAt ? DateTime.formatIso(row.updatedAt) : null}
@@ -746,7 +806,13 @@ function SubagentRowItem(props: {
             <SubagentQueueLine label={queueLabel} />
           ) : modelLabel || branchLabel || preview ? (
             <>
-              {modelLabel ? <span className="shrink-0">{modelLabel}</span> : null}
+              {modelLabel ? (
+                <SubagentModelCard
+                  label={modelLabel}
+                  instanceId={provider?.instanceId}
+                  entries={ctx.providerEntries}
+                />
+              ) : null}
               {branchLabel ? (
                 <span className="inline-flex min-w-0 max-w-28 shrink-0 items-center gap-0.5 font-mono">
                   <GitBranchIcon aria-hidden className="size-2.5 shrink-0" />
@@ -1039,6 +1105,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
           projectsById,
           providers,
           providersByInstanceId,
+          providerEntries: deriveProviderInstanceEntries(providers ?? []),
           providersByEnvironment,
           openSurfaceIds: new Set(openSurfaces.map((surface) => surface.id)),
           workflowMemberDescendants: overview.workflowMemberDescendants,
