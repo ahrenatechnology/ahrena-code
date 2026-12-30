@@ -348,13 +348,13 @@ function Analysis({
     return (
       <>
         <p role="status">{labels.revoked}</p>
-        <p className="text-muted-foreground">{gt`The import stopped. Its accepted memories stay in history, and recall no longer uses them.`}</p>
+        <p className="text-muted-foreground">{gt`The import stopped reading this source. Its accepted memories stay stored and in history, and recall keeps using them.`}</p>
       </>
     );
   if (revokeGrantId === grantId)
     return (
       <>
-        <p>{gt`Revoke access to this source? The import stops. Accepted memories stay stored and in history, but recall no longer uses them.`}</p>
+        <p>{gt`Revoke access to this source? The import stops reading it. Accepted memories stay stored and in history, and recall keeps using them.`}</p>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setRevokeGrantId(null)}>{gt`Back`}</Button>
           <Button

@@ -318,7 +318,7 @@ it("#1144/AC-1 lists Linear and says when the environment has no Linear connecti
   expect(commands).toEqual([{ kind: "preview" }, { kind: "preview" }]);
 });
 
-it("#1144/AC-2 #1144/AC-3 #1144/AC-4 shows a paused import's resume time and skips, and cancels or revokes it", async () => {
+it("#1144/AC-2 #1144/AC-3 #1144/AC-4 #1174/AC-1 #1174/AC-2 #1174/AC-3 shows a paused import's resume time and skips, and cancels or revokes it", async () => {
   const resumeAt = Date.UTC(2100, 0, 1);
   const commands: KnowledgeAction["command"][] = [];
   const skipped = (["rate_limit", "rate_limit", "permission"] as const).map((limit, at) => ({
@@ -374,12 +374,20 @@ it("#1144/AC-2 #1144/AC-3 #1144/AC-4 shows a paused import's resume time and ski
   await expect.element(button("Cancel analysis")).toBeVisible();
   await button("Revoke access").click();
   await expect
-    .element(page.getByText(/Accepted memories stay stored and in history/))
+    .element(
+      page.getByText(
+        "Revoke access to this source? The import stops reading it. Accepted memories stay stored and in history, and recall keeps using them.",
+      ),
+    )
     .toBeVisible();
   await button("Confirm revocation").click();
   await expect.element(page.getByText("Access revoked")).toBeVisible();
   await expect
-    .element(page.getByText(/accepted memories stay in history, and recall no longer uses them/))
+    .element(
+      page.getByText(
+        "The import stopped reading this source. Its accepted memories stay stored and in history, and recall keeps using them.",
+      ),
+    )
     .toBeVisible();
   expect(commands.slice(1).map((command) => command.kind)).toEqual([
     "start",
