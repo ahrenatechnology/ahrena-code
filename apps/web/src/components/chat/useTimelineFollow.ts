@@ -434,8 +434,8 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     return true;
   };
   const onComposerPageScrollKeyDownStable = useStableCallback(onComposerPageScrollKeyDown);
-  // The list does not follow footer layout, so the resting composer cannot scroll it. Growth
-  // above the composer (a new notice) would cover the last rows instead.
+  // The list follows a growing inset only inside its end threshold. Following mode re-pins
+  // after any growth, so a new notice above the composer never covers the last rows.
   const followedInsetRef = useRef(composerTimelineInset);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list after its bottom inset grows
   useLayoutEffect(() => {

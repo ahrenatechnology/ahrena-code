@@ -386,6 +386,9 @@ describe("MessagesTimeline work rows", () => {
       expect(screen.container.textContent).toContain("Still working.");
       expect(viewport.scrollTop).toBeGreaterThan(0);
       expect(distance()).toBeLessThanOrEqual(1);
+      // Legend's first scroll reaches the end before the list has loaded and starts following;
+      // the shrink must land on a list that follows the end, not on that first scroll.
+      expect(props.listRef.current!.getState().isFollowingEnd).toBe(true);
     });
     const shortfalls: number[] = [];
     // Scroll events dispatch a frame late, so one can read the content after the revealed reply
