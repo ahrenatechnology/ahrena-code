@@ -493,18 +493,25 @@
       </p>
       <p class="note">
         <strong>What changed (pending approval).</strong> On line three, the model card's icon is
-        now the sidebar row's <code>ProviderInstanceIcon</code> (compact, initials badge, inline
-        placement) in place of the plain 12px provider mark: a 14px logo with the instance's
-        initials on a 12px tab at its lower right. The tab takes the instance's accent colour, or a
-        neutral fill when it has none. As in the sidebar, it shows only when the instance has an
-        accent colour or shares its provider with another instance; otherwise the logo stands alone.
-        Model names, lines one and two and the rest of design A are unchanged. The agent rows drawn
-        here assume Claude instance “Ahrena Ultra” (AU, green accent) and Codex instance “Codex
-        Work” (CW, no accent).
+        now <code>ProviderInstanceIcon</code> (compact, inline placement) in place of the plain 12px
+        provider mark: a 14px logo with the provider acronym on a 12px tab at its lower right. The
+        acronym is the one the composer's model picker shows
+        (<code>resolveProviderInstanceInitials</code>). The tab takes the provider's accent colour,
+        or a neutral fill when it has none. It shows when <code>shouldShowInstanceBadge</code> says
+        so, as in the composer picker and the sidebar: the provider has an accent colour, or another
+        one has the same logo; otherwise the logo stands alone. Model names, lines one and two and
+        the rest of design A are unchanged. The agent rows drawn here assume the Claude provider
+        “Ahrena Ultra” (AU, green accent) and the Codex provider “Codex Work” (CW, no accent, one of
+        two Codex providers).
+      </p>
+      <p class="note">
+        Providers with the same logo whose acronyms collide drop the words they all start with:
+        “Barte Team” and “Barte Tools” would both read BT, so they read TE and TO. Across different
+        logos the logo already tells them apart, and the acronym stays.
       </p>
       <div class="views">
         <figure>
-          <figcaption>Instance with an accent colour</figcaption>
+          <figcaption>Provider with an accent colour</figcaption>
           <span class="model"
             ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
               ><svg class="claude" aria-hidden="true"><use href="#claude" /></svg
@@ -513,7 +520,7 @@
           >
         </figure>
         <figure>
-          <figcaption>No accent, provider with two instances</figcaption>
+          <figcaption>No accent, two providers with this logo</figcaption>
           <span class="model"
             ><span class="inst" role="img" aria-label="Codex, Codex Work"
               ><svg class="openai" aria-hidden="true"><use href="#openai" /></svg
@@ -522,10 +529,25 @@
           >
         </figure>
         <figure>
-          <figcaption>No accent, only instance of its provider</figcaption>
+          <figcaption>No accent, only provider with this logo</figcaption>
           <span class="model"
             ><span class="inst" role="img" aria-label="Claude"
               ><svg class="claude" aria-hidden="true"><use href="#claude" /></svg></span
+            >Opus 4.6</span
+          >
+        </figure>
+        <figure>
+          <figcaption>Colliding acronyms, both “BT”</figcaption>
+          <span class="model"
+            ><span class="inst" role="img" aria-label="Claude, Barte Team"
+              ><svg class="claude" aria-hidden="true"><use href="#claude" /></svg
+              ><b class="itab" aria-hidden="true">TE</b></span
+            >Opus 4.6</span
+          >
+          <span class="model"
+            ><span class="inst" role="img" aria-label="Claude, Barte Tools"
+              ><svg class="claude" aria-hidden="true"><use href="#claude" /></svg
+              ><b class="itab" aria-hidden="true">TO</b></span
             >Opus 4.6</span
           >
         </figure>
@@ -1426,7 +1448,7 @@
         </h2>
         <p class="note">
           No resolvable agent: today's row with provider avatar, full title and no name; the only
-          change is the instance mark before the model. First: no thread agent and
+          change is the provider mark and acronym before the model. First: no thread agent and
           <code>Fix:</code> is not an agent. Second: no thread agent and no prefix. A resolved agent
           whose title names another word (thread Athena, title <code>Apollo: …</code>) shows
           Athena’s portrait and name and keeps the full title, as the sidebar does.
