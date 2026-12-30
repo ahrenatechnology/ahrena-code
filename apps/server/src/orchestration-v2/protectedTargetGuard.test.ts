@@ -113,12 +113,12 @@ describe("protected-target guard status", () => {
   it("#1158/AC-1 the provider snapshot carries the guard and whether full access is allowed", () => {
     for (const driver of DRIVERS) {
       const guarded = driver === "claudeAgent" || driver === "codex";
-      const snapshot = withProtectedTargetGuard({ driver: ProviderDriverKind.make(driver) });
+      const provider = { driver: ProviderDriverKind.make(driver) };
       assert.deepStrictEqual(
-        snapshot,
+        withProtectedTargetGuard(provider),
         guarded
-          ? { driver, fullAccessAllowed: true }
-          : { driver, protectedTargetGuard: "unsupported", fullAccessAllowed: false },
+          ? { ...provider, fullAccessAllowed: true }
+          : { ...provider, protectedTargetGuard: "unsupported", fullAccessAllowed: false },
         driver,
       );
     }
