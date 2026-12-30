@@ -15,6 +15,7 @@ import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useAutoIconConnection } from "./useAutoIconConnection";
 import { useAutoIconUrl } from "./useAutoIconUrl";
+import { type ImageModelCatalogState, isModelUnavailable } from "./useImageModelCatalog";
 import { useScopedSettings, useScopedSettingsMixed } from "./useScopedSettings";
 
 const ACCEPTED = ["image/png", "image/jpeg", "image/webp"];
@@ -69,7 +70,11 @@ function Portrait({ src, label }: { readonly src: string | null; readonly label:
 }
 
 /** Settings > Labs: Ahrena Auto's icon, uploaded or generated, previewed before it applies. */
-export function AutoIconRow(): ReactElement {
+export function AutoIconRow({
+  catalog,
+}: {
+  readonly catalog: ImageModelCatalogState;
+}): ReactElement {
   const gt = useGT();
   const searchable = useSearchableSetting();
   const model = useScopedSettings((settings) => settings.imageGenerationModel);
@@ -139,6 +144,9 @@ export function AutoIconRow(): ReactElement {
   };
 
   const busy = step.kind !== "idle";
+  // A model that left the catalog keeps its place, but cannot draw.
+  const unavailable = isModelUnavailable(catalog.catalog, model);
+  const canGenerate = model !== null && !unavailable;
   const control = mixed ? (
     <p className="text-sm text-muted-foreground">{gt`Choose a single environment to change its icon.`}</p>
   ) : step.kind === "preview" ? (
@@ -164,7 +172,7 @@ export function AutoIconRow(): ReactElement {
   ) : (
     <div className="flex flex-wrap items-center gap-2">
       <Portrait src={iconUrl} label={gt`Auto icon`} />
-      {model !== null ? (
+      {canGenerate ? (
         <Input
           size="sm"
           className="w-full sm:w-48"
@@ -195,7 +203,7 @@ export function AutoIconRow(): ReactElement {
         {gt`Upload image`}
       </Button>
       {model !== null ? (
-        <Button size="sm" disabled={busy} onClick={generate}>
+        <Button size="sm" disabled={busy || unavailable} onClick={generate}>
           {busy ? gt`Generating…` : gt`Generate`}
         </Button>
       ) : null}
@@ -227,7 +235,7 @@ export function AutoIconRow(): ReactElement {
       {...searchable("auto-icon")}
       settingKeys={["autoIconRevision"]}
       description={
-        model === null
+        !canGenerate
           ? gt`The icon shown for ${{ name }}. Upload a PNG, JPEG or WebP up to 2 MB. Applies to every client of this server.`
           : gt`The icon shown for ${{ name }}. Upload a PNG, JPEG or WebP up to 2 MB, or generate one: the name and your description are then sent to the image model. Applies to every client of this server.`
       }

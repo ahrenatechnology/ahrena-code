@@ -19283,9 +19283,50 @@
   "6a328224de0502b9": "по умолчанию",
   "3a6db4ed8fb7bb53": "Поиск шрифтов…",
   "ea08337bcadd35b4": "Шрифты не найдены.",
+  "6251fcfcad3c8245": [["model"], " (unavailable)"],
   "2befdb5c470ae41e": "The model that draws a custom icon for Ahrena Auto, from the cloud keys and providers this installation has configured. The account behind the chosen model is billed for each image. Applies to every client of this server.",
   "8105ecd765b420ac": "Image model",
   "5ec2998fb2e355f4": "Loading models…",
+  "dd74c42ef314708d": [
+    "No configured source can generate images yet. Add a cloud key in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Voice settings"
+    },
+    ", or set up a provider that offers image models in",
+    " ",
+    {
+      "t": "Link",
+      "i": 2,
+      "c": "Providers"
+    },
+    "."
+  ],
+  "3d9814d0e5dae685": [
+    "Configure ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " again in",
+    " ",
+    {
+      "t": "Link",
+      "i": 2,
+      "c": "Voice settings"
+    },
+    " ",
+    "or",
+    " ",
+    {
+      "t": "Link",
+      "i": 3,
+      "c": "Providers"
+    },
+    ", or choose another model."
+  ],
   "4a7f1ccc1afa477a": "Could not load the models.",
   "66331c42aa85b043": ["Couldn't load models from ", ["source"], "."],
   "552e844450a93349": "Данные профиля браузера недоступны для очистки.",

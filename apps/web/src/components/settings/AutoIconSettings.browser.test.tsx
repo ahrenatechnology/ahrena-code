@@ -346,6 +346,77 @@ describe("Ahrena Auto icon (#1194)", () => {
     expect(screen.container.textContent).not.toContain("secret-ish detail");
   });
 
+  it("#1194/AC-2 loads the model catalog once on opening Labs, for both rows", async () => {
+    setup();
+    await using screen = await render(<AhrenaLabsSettings />);
+    await expect.element(screen.getByRole("button", { name: "Upload image" })).toBeVisible();
+    await expect.poll(() => requests.models.mock.calls.length).toBe(1);
+    await userEvent.click(screen.getByRole("combobox", { name: "Image model" }));
+    await expect.element(page.getByRole("option", { name: "GPT Image 1" })).toBeVisible();
+    expect(requests.models).toHaveBeenCalledOnce();
+  });
+
+  it("#1194/AC-1 turns the select off and links to Voice and Providers when no source can draw images", async () => {
+    setup();
+    requests.models.mockResolvedValue({ sources: [] });
+    await using screen = await render(<AhrenaLabsSettings />);
+    await expect.element(screen.getByRole("combobox", { name: "Image model" })).toBeDisabled();
+    await expect
+      .element(screen.getByText(/No configured source can generate images yet/))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("link", { name: "Voice settings" }))
+      .toHaveAttribute("href", "/settings/voice");
+    await expect
+      .element(screen.getByRole("link", { name: "Providers" }))
+      .toHaveAttribute("href", "/settings/providers");
+    await expect.element(screen.getByRole("button", { name: "Upload image" })).toBeEnabled();
+    await expect.element(screen.getByRole("button", { name: "Generate" })).not.toBeInTheDocument();
+  });
+
+  it("#1194/AC-2 offers Try again when a source fails to list its models", async () => {
+    setup();
+    await using screen = await render(<AhrenaLabsSettings />);
+    await expect.element(screen.getByText("Couldn't load models from xAI.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await expect.poll(() => requests.models.mock.calls.length).toBe(2);
+  });
+
+  it("#1194/AC-2 offers Try again when the catalog fails, and lists the models after it", async () => {
+    setup();
+    requests.models.mockRejectedValueOnce(new Error("upstream body: secret-ish detail"));
+    await using screen = await render(<AhrenaLabsSettings />);
+    await expect.element(screen.getByText("Could not load the models.")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("secret-ish detail");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await expect.element(screen.getByText("Could not load the models.")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Image model" }));
+    await expect.element(page.getByRole("option", { name: "GPT Image 1" })).toBeVisible();
+  });
+
+  it("#1194/AC-5 shows a model no longer in the catalog as unavailable, with Generate off and Upload image on", async () => {
+    setup({
+      imageGenerationModel: { source: "xai", model: "grok-2-image" },
+      autoIconRevision: "r1",
+    });
+    requests.models.mockResolvedValue({
+      sources: [{ source: "openai", models: [{ id: "gpt-image-1", name: "GPT Image 1" }] }],
+    });
+    requests.image.mockResolvedValue(new Blob(["x"], { type: "image/png" }));
+    await using screen = await render(<AhrenaLabsSettings />);
+    await expect
+      .element(screen.getByRole("combobox", { name: "Image model" }))
+      .toHaveTextContent("grok-2-image (unavailable)");
+    await expect.element(screen.getByText(/Configure xAI again in/)).toBeVisible();
+    await expect.element(screen.getByRole("link", { name: "Voice settings" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Generate" })).toBeDisabled();
+    await expect.element(screen.getByRole("button", { name: "Upload image" })).toBeEnabled();
+    await expect.element(screen.getByRole("button", { name: "Remove custom icon" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("textbox", { name: "Description (optional)" }))
+      .not.toBeInTheDocument();
+  });
+
   it("#1194/AC-6 applies an uploaded image with Use this icon", async () => {
     setup();
     await using screen = await render(<AhrenaLabsSettings />);

@@ -18039,9 +18039,50 @@
   "6a328224de0502b9": "padrão",
   "3a6db4ed8fb7bb53": "Pesquisar fontes…",
   "ea08337bcadd35b4": "Nenhuma fonte encontrada.",
+  "6251fcfcad3c8245": [["model"], " (indisponível)"],
   "2befdb5c470ae41e": "O modelo que desenha um ícone personalizado para o Ahrena Auto, a partir das chaves de nuvem e dos provedores configurados nesta instalação. A conta por trás do modelo escolhido é cobrada por imagem. Vale para todos os clientes deste servidor.",
   "8105ecd765b420ac": "Modelo de imagem",
   "5ec2998fb2e355f4": "Carregando modelos…",
+  "dd74c42ef314708d": [
+    "Nenhuma fonte configurada gera imagens ainda. Adicione uma chave de nuvem em",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Configurações de voz"
+    },
+    ", ou configure um provedor que ofereça modelos de imagem em",
+    " ",
+    {
+      "t": "Link",
+      "i": 2,
+      "c": "Provedores"
+    },
+    "."
+  ],
+  "3d9814d0e5dae685": [
+    "Configure ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de novo em",
+    " ",
+    {
+      "t": "Link",
+      "i": 2,
+      "c": "Configurações de voz"
+    },
+    " ",
+    "ou",
+    " ",
+    {
+      "t": "Link",
+      "i": 3,
+      "c": "Provedores"
+    },
+    ", ou escolha outro modelo."
+  ],
   "4a7f1ccc1afa477a": "Não foi possível carregar os modelos.",
   "66331c42aa85b043": ["Não foi possível carregar os modelos de ", ["source"], "."],
   "552e844450a93349": "Os dados do perfil do navegador não estão disponíveis para limpeza.",
