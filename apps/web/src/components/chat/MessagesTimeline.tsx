@@ -255,6 +255,14 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
   animated: true,
 } as const satisfies MaintainScrollAtEndOptions;
 
+// The composer inset sits in the footer. When it shrinks, the browser clamps the scroll at
+// once but reports it a frame later; pinning on the footer's layout tells Legend now, before a
+// row it measures first is anchored from the stale offset and lands past the end.
+const TIMELINE_MAINTAIN_SCROLL_AT_END_INSET_SHRINK = {
+  ...TIMELINE_MAINTAIN_SCROLL_AT_END,
+  on: { ...TIMELINE_MAINTAIN_SCROLL_AT_END.on, footerLayout: true },
+} as const satisfies MaintainScrollAtEndOptions;
+
 const CITED_HISTORY_LOADING: CitedHistory = { _tag: "loading" };
 
 export interface MessagesTimelineHistoryControls {
@@ -1449,15 +1457,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
           settlingListIdentity === null &&
           !insetSettling
         ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
-        : TIMELINE_MAINTAIN_SCROLL_AT_END;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the browser clamps the scroll of content a shrinking inset shortened, but reports it a frame later; a row LegendList measures first anchors from the stale offset and lands past the end
-  useLayoutEffect(() => {
-    if (!insetSettling) return;
-    const viewport = listRef.current?.getScrollableNode();
-    if (viewport && listRef.current?.getState().scroll !== viewport.scrollTop) {
-      viewport.dispatchEvent(new Event("scroll"));
-    }
-  }, [insetSettling, listRef]);
+        : insetSettling
+          ? TIMELINE_MAINTAIN_SCROLL_AT_END_INSET_SHRINK
+          : TIMELINE_MAINTAIN_SCROLL_AT_END;
   // Legend animates every end pin of an animated list and queues resize pins behind a running
   // smooth scroll, so narrowing the timeline or shrinking its height pushes the live end away.
   // The scroll observer fires before Legend's item ResizeObserver, so also pin after rewrapped
