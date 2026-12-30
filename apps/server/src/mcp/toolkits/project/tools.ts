@@ -357,7 +357,7 @@ const MemoryDeleteTool = Tool.make("ahrena_memory_delete", {
 const MemoryClaudeSourcesTool = Tool.make("ahrena_memory_claude_sources", {
   ...memoryTool,
   description:
-    "List this project's Claude Code memory directories with their account, and which one is bound. Only the user binds a directory, in Settings.",
+    "List this project's Claude Code memory directories with their account, and which one is bound. Only the user binds a directory, in Import knowledge.",
 })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
   .annotate(Tool.Readonly, true)
