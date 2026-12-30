@@ -9,6 +9,7 @@ import {
   EnvironmentId,
   FRAMEWORK_REVISION,
   EventId,
+  type FrameworkAgentSelection,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -50,6 +51,13 @@ import { ProjectToolkit } from "./tools.ts";
 
 const environmentId = EnvironmentId.make("environment");
 
+interface AgentSettings {
+  readonly frameworkAgentCatalogEnabled?: boolean;
+  readonly frameworkAutoEnabled?: boolean;
+  readonly autoDisplayName?: string;
+  readonly frameworkAgentDefaults?: Record<ProjectId, FrameworkAgentSelection | null>;
+}
+
 const clientLaunchHarness = (input: {
   readonly runtimeModeCeiling: RuntimeMode;
   readonly pullRequests?: boolean;
@@ -83,6 +91,8 @@ const clientLaunchHarness = (input: {
   /** What the host says of a pull request a review names. */
   readonly pullRequestState?: PullRequestState;
   readonly pullRequestReadFails?: boolean;
+  /** Labs settings the new thread's default agent follows. */
+  readonly agentSettings?: AgentSettings;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -104,6 +114,7 @@ const clientLaunchHarness = (input: {
     },
     settings: {
       fallbackModelSelection: input.fallbackModel ?? null,
+      ...input.agentSettings,
       ...(input.defaultAutoPull === undefined ? {} : { defaultAutoPull: input.defaultAutoPull }),
       ...(input.defaultRuntimeMode === undefined
         ? {}
@@ -1784,4 +1795,130 @@ it.effect.each(["its lineage", "its opening message"] as const)(
       const ordered = yield* launchFrom("Launch a new athena for it");
       expect(ordered.launched).toHaveLength(byLineage ? 1 : 0);
     }),
+);
+
+// The project's default model runs on the `claudeAgent` instance; only its driver varies.
+const projectModelProvider = (driver: string): ServerProvider => ({
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  driver: ProviderDriverKind.make(driver),
+  enabled: true,
+  installed: true,
+  status: "ready",
+  version: null,
+  auth: { status: "authenticated" },
+  checkedAt: "2026-01-01T00:00:00Z",
+  models: [],
+  slashCommands: [],
+  skills: [],
+});
+
+it.effect.each<{
+  readonly name: string;
+  readonly agentSettings: AgentSettings;
+  readonly expected: FrameworkAgentSelection | undefined;
+  readonly driver?: string;
+}>([
+  {
+    name: "#1147/AC-5 a launch that names no role starts as Ahrena Auto, which carries the custom Auto name",
+    agentSettings: { autoDisplayName: "Kleber" },
+    expected: { id: AHRENA_AUTO_ID, revision: FRAMEWORK_REVISION },
+  },
+  {
+    name: "#1147/AC-1 a launch that names no role starts as Athena when Auto is off",
+    agentSettings: { frameworkAutoEnabled: false },
+    expected: { id: "ahrena-engineering-development:athena", revision: FRAMEWORK_REVISION },
+  },
+  {
+    name: "#1147/AC-5 a launch that names no role starts with none when the agent catalog is off",
+    agentSettings: { frameworkAgentCatalogEnabled: false, autoDisplayName: "Kleber" },
+    expected: undefined,
+  },
+  {
+    name: "#1147/AC-1 a launch that names no role follows the project's default role",
+    agentSettings: {
+      frameworkAgentDefaults: {
+        [ProjectId.make("project:client-target")]: {
+          id: "ahrena-engineering-backend:apollo",
+          revision: FRAMEWORK_REVISION,
+        },
+      },
+    },
+    expected: { id: "ahrena-engineering-backend:apollo", revision: FRAMEWORK_REVISION },
+  },
+  {
+    name: "#1147/AC-1 a launch that names no role starts with none when the project's default is cleared",
+    agentSettings: { frameworkAgentDefaults: { [ProjectId.make("project:client-target")]: null } },
+    expected: undefined,
+  },
+  {
+    name: "#1147/AC-1 a launch that names no role starts with none on a provider without Ahrena roles",
+    agentSettings: {},
+    driver: "devReplay",
+    expected: undefined,
+  },
+])("$name", ({ agentSettings, expected, driver }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: ThreadLaunch.ThreadLaunchInput[] = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        agentSettings,
+        providers: [projectModelProvider(driver ?? "claudeAgent")],
+      });
+      const result = yield* call("ahrena_thread_launch", { projectId, title: "Opened by a tool" });
+      expect(result.at(-1)?.result).toHaveProperty("threadId");
+      expect(launched).toHaveLength(1);
+      expect(launched[0]?.agentSelection).toEqual(expected);
+    }),
+  ),
+);
+
+it.effect(
+  "#1147/AC-3 a launch keeps the role it names, a retry keeps the first launch's, and a delegated child gets no default",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const launched: ThreadLaunch.ThreadLaunchInput[] = [];
+        const { projectId, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          linked: true,
+          launched,
+          providers: [projectModelProvider("claudeAgent")],
+        });
+        const apollo = { id: "ahrena-engineering-backend:apollo", revision: FRAMEWORK_REVISION };
+        yield* call("ahrena_thread_launch", {
+          projectId,
+          title: "Named role",
+          agentSelection: apollo,
+        } as never);
+        yield* call("ahrena_thread_launch", {
+          projectId,
+          title: "Retried",
+          clientRequestId: "r-1",
+        });
+        yield* call("ahrena_thread_launch", {
+          projectId,
+          title: "Retried",
+          clientRequestId: "r-1",
+        });
+        yield* call("ahrena_thread_launch", {
+          projectId,
+          title: "Delegated child",
+          delegatedFrom: {
+            environmentId: EnvironmentId.make("environment-parent"),
+            threadId: ThreadId.make("thread-parent"),
+            title: "Parent",
+          },
+        });
+
+        expect(launched.map((launch) => launch.agentSelection)).toEqual([
+          apollo,
+          { id: AHRENA_AUTO_ID, revision: FRAMEWORK_REVISION },
+          // The retry replays the accepted command, which holds the role it started with.
+          undefined,
+          undefined,
+        ]);
+      }),
+    ),
 );

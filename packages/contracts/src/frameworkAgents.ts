@@ -311,3 +311,32 @@ export function supportsFrameworkAgents(driver: string, universalRuntime = false
     (universalRuntime && driver.length > 0 && driver !== "devReplay")
   );
 }
+
+/**
+ * The agent a new chat starts with when its creator names none: the project's default, else
+ * Ahrena Auto, else Athena. A default the settings or the provider would refuse is no default,
+ * so it never makes the creation fail.
+ */
+export function defaultFrameworkAgentSelection(input: {
+  readonly settings: {
+    readonly frameworkAgentCatalogEnabled: boolean;
+    readonly frameworkAutoEnabled: boolean;
+    readonly frameworkAgentDefaults?: Readonly<Record<string, FrameworkAgentSelection | null>>;
+  };
+  readonly projectId: string;
+  readonly driver: string | undefined;
+  readonly universalRuntime: boolean;
+  /** Whether the environment runs Ahrena Auto at all. */
+  readonly autoAvailable: boolean;
+}): FrameworkAgentSelection | null {
+  const { settings } = input;
+  if (!settings.frameworkAgentCatalogEnabled || input.driver === undefined) return null;
+  if (!supportsFrameworkAgents(input.driver, input.universalRuntime)) return null;
+  const autoOn = input.autoAvailable && settings.frameworkAutoEnabled;
+  const defaults = settings.frameworkAgentDefaults;
+  if (defaults !== undefined && Object.hasOwn(defaults, input.projectId)) {
+    const projectDefault = defaults[input.projectId] ?? null;
+    return projectDefault?.id === AHRENA_AUTO_ID && !autoOn ? null : projectDefault;
+  }
+  return autoOn ? DEFAULT_FRAMEWORK_AGENT : ATHENA_FRAMEWORK_AGENT;
+}

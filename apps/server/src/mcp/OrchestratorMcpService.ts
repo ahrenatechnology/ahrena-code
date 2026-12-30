@@ -134,6 +134,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { isHeavyTaskRole } from "../orchestration-v2/HeavyRunGate.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
+import { newThreadAgentSelection } from "./newThreadAgentSelection.ts";
 import { requireChildTitle } from "./requireChildTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -4129,6 +4130,23 @@ const make = Effect.gen(function* () {
                 request.interactionMode,
               );
               yield* assertTargetEnabledForProject(parent, commandId, target);
+              // A retry replays the accepted command, which keeps the agent it started with.
+              const agentSelection = isRetryOfAcceptedCreation
+                ? undefined
+                : newThreadAgentSelection(
+                    yield* serverSettings.getSettings.pipe(
+                      Effect.mapError(() =>
+                        failure("orchestration_error", "Unable to read server settings."),
+                      ),
+                    ),
+                    {
+                      projectId: parent.thread.projectId,
+                      driver: providers.find(
+                        (provider) => provider.instanceId === target.modelSelection.instanceId,
+                      )?.driver,
+                      callerRole: parent.thread.agentSelection?.id,
+                    },
+                  );
               const title = threadTitle({
                 parentTitle: parent.thread.title,
                 prompt: request.prompt,
@@ -4159,6 +4177,7 @@ const make = Effect.gen(function* () {
                   title,
                   ...(request.title?.trim() ? { titleRenamed: true } : {}),
                   modelSelection: target.modelSelection,
+                  ...(agentSelection === undefined ? {} : { agentSelection }),
                   runtimeMode,
                   interactionMode,
                   branch: parent.thread.branch,
