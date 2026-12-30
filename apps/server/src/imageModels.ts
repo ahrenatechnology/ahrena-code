@@ -48,7 +48,7 @@ const OpenRouterImageReply = Schema.Struct({
 const isOpenAiImageModel = (id: string) => id.startsWith("gpt-image") || id.startsWith("dall-e");
 
 /** Reduces a provider's status to a reason; its body, which may echo the request, is never read. */
-export function imageModelFailureFor(status: number): ImageModelFailure {
+function imageModelFailureFor(status: number): ImageModelFailure {
   if (status === 402 || status === 429) return "quota";
   if (status === 400 || status === 422) return "refused";
   return "unavailable";
