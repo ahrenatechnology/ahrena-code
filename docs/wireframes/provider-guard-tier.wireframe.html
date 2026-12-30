@@ -79,10 +79,6 @@
       figure.narrow {
         width: 320px;
       }
-      figure.alt {
-        outline: 1px dashed var(--muted);
-        outline-offset: 8px;
-      }
       figcaption {
         font-size: 12px;
         color: var(--muted);
@@ -323,7 +319,8 @@
     </style>
   </head>
   <body>
-    <!-- Approval: pending. -->
+    <!-- Approval: approved by Fernando Seguim on 2026-12-30, on b9a2af1d7f: drop-back = the thread switches itself to Supervised and says so (proposal A); mobile = tier only in rows that already exist, plus the picker. -->
+    <p><b>Aprovado</b> por Fernando Seguim em 2026-12-30.</p>
     <h1>Liberdade acompanha o controle: proteção por provedor (#1063)</h1>
     <p>
       Cenário: dado um provedor sem a proteção de alvos protegidos ativa, quando a pessoa escolhe o
@@ -612,7 +609,9 @@
     </div>
     <div class="grid">
       <figure class="">
-        <figcaption>Caiu (proposta A): a thread estava em acesso total</figcaption>
+        <figcaption>
+          Caiu: a thread estava em acesso total muda sozinha para Supervisionado
+        </figcaption>
         <div class="chat">
           <div class="banner warn">
             <div class="grow">
@@ -698,31 +697,13 @@
           </div>
         </div>
       </figure>
-      <figure class="alt">
-        <figcaption>
-          Alternativa B para a queda: o envio trava até a pessoa trocar (padrão do aviso de política
-          gerenciada)
-        </figcaption>
-        <div class="chat">
-          <div class="banner warn">
-            <div class="grow">
-              <b>Troque o modo para continuar</b>
-              <div class="sub">Acesso total bloqueado: a proteção não carregou nesta máquina.</div>
-            </div>
-            <button class="primary">Mudar para Supervisionado</button>
-          </div>
-          <div class="composer">
-            <div class="ph">Pergunte qualquer coisa…</div>
-            <div class="bar">
-              <span class="chip">Claude Opus 5.5 &#9662;</span
-              ><span class="chip end">&#8856; Acesso total</span><span class="send">&#8593;</span>
-            </div>
-          </div>
-        </div>
-      </figure>
     </div>
     <h2 id="mobile">4. Mobile: apps/mobile (React Native)</h2>
-    <p>O motivo entra como descrição da opção desabilitada no menu Runtime.</p>
+    <p>
+      O motivo entra como descrição da opção desabilitada no menu Runtime. A linha de proteção
+      aparece só nas linhas que a tela de contas já lista; nenhum agente ganha linha nova. Quem não
+      tem linha mostra o motivo só no seletor Runtime.
+    </p>
     <div class="grid">
       <figure class="">
         <figcaption>Contas de IA: três estados</figcaption>
@@ -977,7 +958,8 @@
     <h2 id="nitro">5. Mobile: apps/mobile-nitro</h2>
     <p>
       O menu do Nitro não mostra descrição por opção. O motivo vai em uma linha fixa abaixo de
-      "Runtime".
+      "Runtime". A linha de proteção aparece só nas linhas que a tela de contas já lista; nenhum
+      agente ganha linha nova. Quem não tem linha mostra o motivo só no seletor Runtime.
     </p>
     <div class="grid">
       <figure class="">
