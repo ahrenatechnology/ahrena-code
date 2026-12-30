@@ -8,7 +8,11 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import { deriveSubagentTreeRows as derive, splitAgentTitle } from "./subagentTree.ts";
+import {
+  deriveSubagentTreeRows as derive,
+  frameworkAgentOf,
+  splitAgentTitle,
+} from "./subagentTree.ts";
 import { subagentRequest } from "./threadShell.ts";
 
 const at = (minute: number) =>
@@ -253,5 +257,19 @@ describe("splitAgentTitle", () => {
       title: "Plan: Link the AWS account",
       agentId: null,
     });
+  });
+});
+
+describe("frameworkAgentOf", () => {
+  it("#1079/AC-1 names a framework agent the way its rows show it", () => {
+    expect(frameworkAgentOf("ahrena-engineering-development:athena")).toEqual({
+      name: "athena",
+      label: "Athena",
+    });
+  });
+
+  it("#1079/AC-2 names nothing for an id that is not a framework agent", () => {
+    expect(frameworkAgentOf(null)).toBeNull();
+    expect(frameworkAgentOf("someone-else:helper")).toBeNull();
   });
 });

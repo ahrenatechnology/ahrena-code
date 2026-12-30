@@ -40,7 +40,6 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
 import {
   AuthOrchestrationOperateScope,
-  FRAMEWORK_AGENTS,
   type ContextMenuSource,
   type EnvironmentId,
   type EnvironmentMachineKind,
@@ -151,15 +150,16 @@ import {
   type SnoozePreset,
 } from "../Sidebar.snooze";
 import { useQuietThreadShell, useSubagentTree } from "../../state/entities";
-import type {
-  SubagentTreeRow,
-  SubagentTreeStatus,
+import {
+  frameworkAgentOf,
+  type SubagentTreeRow,
+  type SubagentTreeStatus,
 } from "@t3tools/client-runtime/state/subagentTree";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
 import { HighlightedSearchText, ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { LINE_BADGE_ROOM_CLASS_NAME, ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
@@ -286,9 +286,6 @@ function terminalProcessLabel(count: number, resolve: MessageResolver): string {
   );
 }
 
-// The compact provider's account tab ring reaches past the icon's right edge, and the tab hangs
-// below it. A clipped line ending in it keeps room past its right edge without moving its items.
-const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
 const DIMMED_PROJECT_ICON_CLASS_NAME =
   "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0";
 
@@ -952,8 +949,8 @@ function SidebarSubagentTree(props: {
             ? null
             : (props.providerEntryByInstanceId.get(row.providerInstanceId) ?? null);
         const threadId = row.threadId;
-        const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.id === row.agentId);
-        const agentName = agent ? agent.name[0]!.toUpperCase() + agent.name.slice(1) : null;
+        const agent = frameworkAgentOf(row.agentId);
+        const agentName = agent?.label ?? null;
         const view = statusView(row.status);
         return (
           <li key={row.key} className="list-none">

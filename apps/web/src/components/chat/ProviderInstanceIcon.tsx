@@ -88,6 +88,10 @@ function resolveProviderInstanceAcpRegistryIconUrl(input: {
   );
 }
 
+// The compact logo's acronym tab ring reaches past the icon's right edge, and the tab hangs below
+// it. A clipped line ending in it keeps room past its right edge without moving its items.
+export const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
+
 export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   driverKind: ProviderDriverKind;
   displayName: string;
