@@ -133,10 +133,13 @@ export function runtimeModeDenial(
   );
 }
 
-type ProviderGuardSnapshot = Pick<ServerProvider, "protectedTargetGuard" | "fullAccessAllowed">;
+export type ProviderGuardSnapshot = Pick<
+  ServerProvider,
+  "protectedTargetGuard" | "fullAccessAllowed"
+>;
 
 /** Full access needs the protected-target guard; the provider snapshot says when it is not in force. */
-function providerGuardDenial(
+export function providerGuardDenial(
   provider: ProviderGuardSnapshot | undefined,
   mode: RuntimeMode,
   resolve: MessageResolver = mSource,

@@ -1,7 +1,11 @@
 import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { getProviderSummary, getProviderVersionAdvisoryPresentation } from "./providerStatus";
+import {
+  getProviderGuardTier,
+  getProviderSummary,
+  getProviderVersionAdvisoryPresentation,
+} from "./providerStatus";
 
 const provider: ServerProvider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -113,5 +117,38 @@ it("shows compatibility in the version popover even when the installed version i
     updateCommand: null,
     emphasis: "normal",
     targetVersion: null,
+  });
+});
+
+describe("getProviderGuardTier", () => {
+  it("#1064/AC-2 says full access is available, or why it is locked, from the snapshot", () => {
+    expect(getProviderGuardTier(provider)).toBeNull();
+    expect(
+      getProviderGuardTier({
+        ...provider,
+        protectedTargetGuard: "enforced",
+        fullAccessAllowed: true,
+      }),
+    ).toEqual({ tone: "available", text: "Full access available · protected targets guarded" });
+    expect(
+      getProviderGuardTier({
+        ...provider,
+        protectedTargetGuard: "missing",
+        fullAccessAllowed: false,
+      }),
+    ).toEqual({
+      tone: "missing",
+      text: "Full access locked: the protection did not load on this machine.",
+    });
+    expect(
+      getProviderGuardTier({
+        ...provider,
+        protectedTargetGuard: "unsupported",
+        fullAccessAllowed: false,
+      }),
+    ).toEqual({
+      tone: "unsupported",
+      text: "Full access locked: this provider does not protect protected targets yet.",
+    });
   });
 });

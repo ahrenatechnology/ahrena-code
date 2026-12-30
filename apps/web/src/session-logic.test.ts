@@ -34,6 +34,7 @@ import {
   findLatestTaskList,
   isLatestRunSettled,
   selectMessageImageResources,
+  systemNoticeLabel,
   type TimelineEntry,
   workEntryDisplayIndicatesToolFailure,
   workEntryIndicatesToolSuccess,
@@ -1785,5 +1786,21 @@ describe("findLatestTaskList", () => {
 
   it("keeps a list from an older server live while any run is active", () => {
     expect(withLaterRun(undefined)).toEqual(["completed", "running", "pending"]);
+  });
+});
+
+describe("systemNoticeLabel", () => {
+  it("#1064/AC-2 names the drop-back to Supervised with its reason, and keeps other notices", () => {
+    expect(
+      systemNoticeLabel({
+        id: "turn-item:run-1:signal:protected-target-guard-unenforced",
+        message: "server text",
+      }),
+    ).toBe(
+      "Switched to Supervised: this provider's protection for protected targets is not in force, so each action now needs your approval.",
+    );
+    expect(systemNoticeLabel({ id: "turn-item:run-1:signal:other", message: "server text" })).toBe(
+      "server text",
+    );
   });
 });
