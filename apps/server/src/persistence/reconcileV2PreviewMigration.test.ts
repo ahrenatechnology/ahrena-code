@@ -150,6 +150,7 @@ describe("V2 preview upgrade", () => {
         [169, "ArgosRoundVerdicts"],
         [170, "KnowledgeImport"],
         [171, "KnowledgeImportGrants"],
+        [172, "KnowledgeImportTextCursor"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);

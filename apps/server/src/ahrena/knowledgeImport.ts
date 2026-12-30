@@ -76,7 +76,7 @@ export const knowledgeSources = Effect.fn("KnowledgeImport.sources")(function* (
       grantId: state.grantId,
       generation: state.generation,
       phase: state.status,
-      cursor: state.cursor,
+      cursor: Number(state.cursor),
       batch: state.batch,
     });
   }
@@ -135,14 +135,14 @@ const proposals = Effect.fn("KnowledgeImport.proposals")(function* (
     yield* reviewGrants(deps, scope, generation),
   );
   const result = [];
-  let cursor: number | undefined;
+  let cursor: string | undefined;
   let items: ReturnType<typeof extract> = [];
   for (const row of pending) {
     if (row.generation !== generation || (id !== undefined && row.id !== id)) continue;
     if (cursor !== row.startCursor) {
       cursor = row.startCursor;
       const source = yield* currentSource(deps, scope, generation);
-      const batch = yield* source.read(cursor);
+      const batch = yield* source.read(Number(cursor));
       items = batch.documents
         .filter((d) => d.occurredAt >= selection.from && d.occurredAt <= selection.to)
         .flatMap((doc) => extract(doc, selection.categories, scope.source));
@@ -201,7 +201,7 @@ const worker = Effect.fn("KnowledgeImport.worker")(function* (
       const source = yield* currentSource(deps, scope, state.generation);
       stage = "read";
       if (scope.source === "ahrena") reader ??= source;
-      const batch = yield* (reader ?? source).read(state.cursor);
+      const batch = yield* (reader ?? source).read(Number(state.cursor));
       if (
         batch.documents.length > 100 ||
         (!batch.complete && !(batch.consumed ?? batch.documents.length))
@@ -217,7 +217,7 @@ const worker = Effect.fn("KnowledgeImport.worker")(function* (
       stage = "checkpoint";
       const next = yield* store.advance(scope, expected, {
         kind: "batch",
-        cursor: state.cursor + (batch.consumed ?? batch.documents.length),
+        cursor: String(Number(state.cursor) + (batch.consumed ?? batch.documents.length)),
         items: items.map(({ summary: _summary, ...metadata }) => metadata),
         complete: batch.complete,
       });
@@ -327,7 +327,7 @@ export const knowledge = Effect.fn("KnowledgeImport.manage")(function* (
     grantId: state.grantId,
     generation: state.generation,
     phase: state.status,
-    cursor: state.cursor,
+    cursor: Number(state.cursor),
     batch: state.batch,
     ...page,
     pending: page.pending.map(({ exactFingerprint: _exactFingerprint, ...item }) => item),
