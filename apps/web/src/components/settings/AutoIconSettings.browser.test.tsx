@@ -1,11 +1,23 @@
 // The Auto icon flow drawn in docs/wireframes/auto-custom-icon.wireframe.html.
-import { AutoIconError, DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts";
+import {
+  AutoIconError,
+  DEFAULT_FRAMEWORK_AGENT,
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  ThreadId,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import * as Option from "effect/Option";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render, type Screen } from "../../../test/render";
+import { AgentShelf } from "../chat/AgentShelf";
+import { ThreadCoordinator } from "../sidebar/ThreadCoordinator";
+import type { Thread } from "../../types";
 import { AhrenaLabsSettings } from "./AhrenaLabsSettings";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the scoped hooks read the live environment store and settings scope.
@@ -26,6 +38,17 @@ const current = vi.hoisted(() => ({
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the connection comes from the live environment store.
 vi.mock(import("./useAutoIconConnection"), () => ({
   useAutoIconConnection: (() => connection) as never,
+}));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the portrait reads the chat's environment settings from the live store.
+vi.mock(import("../../hooks/useSettings"), async (original) => ({
+  ...(await original()),
+  useEnvironmentSettings: ((_id: unknown, select?: (settings: unknown) => unknown) =>
+    select ? select(current.settings) : current.settings) as never,
+}));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the portrait reads the chat's connection from the live store.
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  usePreparedConnection: (() => Option.some(connection)) as never,
 }));
 // One object, as the store hands back: a new one per render would refetch the icon forever.
 const connection = vi.hoisted(() => ({ environmentId: "env" }));
@@ -190,8 +213,57 @@ describe("Ahrena Auto icon (#1194)", () => {
       .not.toBeInTheDocument();
   });
 
-  // quarantine: #1194 the portrait on the sidebar and agent shelf is the next run of this plan.
-  it.todo("#1194/AC-4 shows an accepted icon in the sidebar coordinator and on the agent shelf");
+  describe("#1194/AC-4 the Auto portrait", () => {
+    const environmentId = EnvironmentId.make("env");
+    const autoThread = { environmentId, agentSelection: DEFAULT_FRAMEWORK_AGENT };
+    const surfaces = (
+      <>
+        <ThreadCoordinator thread={autoThread as EnvironmentThreadShell} />
+        <AgentShelf
+          environmentId={environmentId}
+          projectId={null}
+          thread={autoThread as Thread}
+          target={{ environmentId, threadId: ThreadId.make("auto-thread") }}
+          routeKind="server"
+          provider="codex"
+          busy={false}
+          compact={false}
+        />
+      </>
+    );
+    const customIcons = (root: Element) => root.querySelectorAll("img[src^='blob:']").length;
+
+    it("#1194/AC-4 shows an accepted icon in the sidebar coordinator and on the agent shelf", async () => {
+      setup({ autoIconRevision: "r1" });
+      requests.image.mockResolvedValue(new Blob(["x"], { type: "image/png" }));
+      await using screen = await render(surfaces);
+      const coordinator = screen.getByLabelText("Coordinating agent: Ahrena Auto");
+      await expect.poll(() => customIcons(coordinator.element())).toBe(1);
+      const trigger = screen.getByRole("button", { name: "Open agent shelf" });
+      expect(customIcons(trigger.element())).toBe(1);
+      await userEvent.click(trigger);
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog).toBeVisible();
+      // The Auto card and the panel of the selected agent.
+      expect(customIcons(dialog.element())).toBe(2);
+      // Every surface shares one read of the icon.
+      expect(requests.image.mock.calls.length).toBeLessThanOrEqual(1);
+    });
+
+    it("#1194/AC-4 keeps the default icon without a custom one, and restores it on removal", async () => {
+      setup({ autoIconRevision: "r1" });
+      requests.image.mockResolvedValue(new Blob(["x"], { type: "image/png" }));
+      await using screen = await render(surfaces);
+      const coordinator = screen.getByLabelText("Coordinating agent: Ahrena Auto");
+      await expect.poll(() => customIcons(coordinator.element())).toBe(1);
+      const reads = requests.image.mock.calls.length;
+      current.settings = { ...current.settings, autoIconRevision: "" };
+      await screen.rerender(<>{surfaces}</>);
+      await expect.poll(() => customIcons(screen.container)).toBe(0);
+      expect(coordinator.element().querySelector("svg")).not.toBeNull();
+      expect(requests.image).toHaveBeenCalledTimes(reads);
+    });
+  });
 
   it("offers Remove custom icon while one exists", async () => {
     setup({ imageGenerationModel: MODEL, autoIconRevision: "r1" });

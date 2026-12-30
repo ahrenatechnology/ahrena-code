@@ -36,6 +36,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon } from "../ui/input-group";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { AutoPortrait } from "../AutoPortrait";
 import { AgentPromptDialog } from "./AgentPromptDialog";
 import { AgentSkills, portraitSrc, SkillShelf } from "./AgentShelfSkills";
 import { ComposerControl } from "./ComposerControl";
@@ -216,6 +217,12 @@ export function AgentShelf(props: {
             decoding="async"
             className="size-6 shrink-0 rounded-full object-cover"
           />
+        ) : currentId === AHRENA_AUTO_ID ? (
+          <AutoPortrait
+            environmentId={props.environmentId}
+            className="size-6 shrink-0 rounded-full object-cover"
+            fallback={<LibraryIcon aria-hidden="true" />}
+          />
         ) : (
           <LibraryIcon aria-hidden="true" />
         )}
@@ -303,7 +310,13 @@ export function AgentShelf(props: {
                         setFeedback(null);
                       }}
                     >
-                      <strong>{autoName}</strong>
+                      <span className="flex items-center gap-3">
+                        <AutoPortrait
+                          environmentId={props.environmentId}
+                          className="size-10 shrink-0 rounded-lg object-cover"
+                        />
+                        <strong>{autoName}</strong>
+                      </span>
                       <span className="text-xs leading-relaxed text-muted-foreground">{gt`Choose and delegate to the right agent for each step, preserving context.`}</span>
                     </button>
                     {filtersEnabled && agents.length === 0 ? (
@@ -377,6 +390,12 @@ export function AgentShelf(props: {
                   >
                     <p className="text-xs text-muted-foreground">{gt`Selected agent`}</p>
                     <div className="flex items-center gap-3">
+                      {picked === AHRENA_AUTO_ID && (
+                        <AutoPortrait
+                          environmentId={props.environmentId}
+                          className="size-12 shrink-0 rounded-lg object-cover"
+                        />
+                      )}
                       {selected && (
                         <img
                           src={portraitSrc(selected.name)}
