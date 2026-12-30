@@ -297,7 +297,9 @@ const findWindowsShims = Effect.fn("cli.update.find_windows_shims")(function* (
   const path = yield* Path.Path;
   const environment = yield* HostProcess.Environment;
   const candidates = [
-    ...(environment["T3CODE_INSTALL_BIN_DIR"] ? [environment["T3CODE_INSTALL_BIN_DIR"]] : []),
+    ...(environment["AHRENA_CODE_INSTALL_BIN_DIR"]
+      ? [environment["AHRENA_CODE_INSTALL_BIN_DIR"]]
+      : []),
     ...(environment["PATH"] ?? environment["Path"] ?? "").split(";"),
   ]
     .filter((entry) => entry.trim().length > 0)

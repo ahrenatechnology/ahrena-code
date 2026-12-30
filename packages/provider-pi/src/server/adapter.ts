@@ -504,7 +504,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             environment: {
               ...options.environment,
               ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
-              T3CODE_THREAD_ID: input.threadId,
+              AHRENA_CODE_THREAD_ID: input.threadId,
             },
             mcpSession,
             extensionPath,
@@ -535,7 +535,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 ? trackAgentProcess(agentScope, connectionScope, pid, "pi", input.threadId)
                 : agentScope.hold(scopeUnit, pid),
           });
-          // Its tools carry T3CODE_THREAD_ID, so port discovery must scan while Pi runs.
+          // Its tools carry AHRENA_CODE_THREAD_ID, so port discovery must scan while Pi runs.
           const trackAgent = host.trackAgent;
           if (trackAgent !== undefined) {
             yield* Effect.acquireRelease(Effect.sync(trackAgent), (release) =>
@@ -3325,7 +3325,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 environment: {
                   ...options.environment,
                   ...copyInput.environment,
-                  T3CODE_THREAD_ID: input.threadId,
+                  AHRENA_CODE_THREAD_ID: input.threadId,
                 },
                 mcpSession,
                 extensionPath,

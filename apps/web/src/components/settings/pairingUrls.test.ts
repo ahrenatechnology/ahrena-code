@@ -17,7 +17,7 @@ describe("settings pairing URL helpers", () => {
   it("has no hosted pairing URL when Connect is not configured", () => {
     vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "");
     vi.stubEnv("VITE_AHRENA_CODE_RELAY_URL", "");
-    vi.stubEnv("VITE_T3CODE_RELAY_URL", "");
+    vi.stubEnv("VITE_AHRENA_CODE_RELAY_URL", "");
 
     expect(
       resolveHostedPairingUrl("https://host.tailnet.example.ts.net:3773", "PAIRCODE"),

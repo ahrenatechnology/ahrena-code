@@ -7330,7 +7330,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
               SSH_ASKPASS: "ssh-askpass",
               SSH_ASKPASS_REQUIRE: "force",
               T3_TEST_SSH_ASKPASS_LOG: sshLogPath,
-              T3CODE_GIT_PRESERVE_ASKPASS: preserveAskpass ? "1" : "0",
+              AHRENA_CODE_GIT_PRESERVE_ASKPASS: preserveAskpass ? "1" : "0",
             }),
           );
         }),

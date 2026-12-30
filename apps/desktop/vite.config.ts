@@ -24,9 +24,12 @@ const devElectronCommand =
   NodeOS.platform() === "win32"
     ? "node scripts/dev-electron.mjs"
     : "exec node scripts/dev-electron.mjs";
-const clerkPublishableKey = brandEnvironmentValue(repoEnv, "T3CODE_CLERK_PUBLISHABLE_KEY")?.trim();
-const clerkJwtTemplate = brandEnvironmentValue(repoEnv, "T3CODE_CLERK_JWT_TEMPLATE")?.trim();
-const relayUrl = brandEnvironmentValue(repoEnv, "T3CODE_RELAY_URL")?.trim();
+const clerkPublishableKey = brandEnvironmentValue(
+  repoEnv,
+  "AHRENA_CODE_CLERK_PUBLISHABLE_KEY",
+)?.trim();
+const clerkJwtTemplate = brandEnvironmentValue(repoEnv, "AHRENA_CODE_CLERK_JWT_TEMPLATE")?.trim();
+const relayUrl = brandEnvironmentValue(repoEnv, "AHRENA_CODE_RELAY_URL")?.trim();
 const connectConfig: DesktopBridge["connectConfig"] =
   clerkPublishableKey && clerkJwtTemplate && relayUrl
     ? { clerkPublishableKey, clerkJwtTemplate, relayUrl }
@@ -39,8 +42,8 @@ const publicConfigDefine = {
         ),
       }
     : {}),
-  __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkPublishableKey ?? ""),
-  __T3CODE_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
+  __AHRENA_CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkPublishableKey ?? ""),
+  __AHRENA_CODE_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
 };
 
 const PAGE_WORLD_MODULE = /[\\/]src[\\/]preview[\\/]PageWorld\.ts$/;
@@ -82,7 +85,7 @@ export default defineConfig({
       },
       dev: {
         command:
-          "node scripts/build-browser-secret.mjs && node scripts/build-apple-speech.mjs && node scripts/build-preview-annotation-css.mjs && cross-env T3CODE_DESKTOP_DEV=1 vp pack --watch",
+          "node scripts/build-browser-secret.mjs && node scripts/build-apple-speech.mjs && node scripts/build-preview-annotation-css.mjs && cross-env AHRENA_CODE_DESKTOP_DEV=1 vp pack --watch",
         dependsOn: ["ahrena-code#build"],
         cache: false,
       },

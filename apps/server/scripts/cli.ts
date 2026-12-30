@@ -171,9 +171,9 @@ const buildExeCmd = Command.make(
             cwd: serverDir,
             env: {
               ...env,
-              T3CODE_PACK_EXE: packMode,
-              T3CODE_CLI_ASSET_DIR: cliAssetDir,
-              T3CODE_PACK_EXE_TARGET: target ?? "",
+              AHRENA_CODE_PACK_EXE: packMode,
+              AHRENA_CODE_CLI_ASSET_DIR: cliAssetDir,
+              AHRENA_CODE_PACK_EXE_TARGET: target ?? "",
             },
             stdout: config.verbose ? "inherit" : "ignore",
             stderr: "inherit",

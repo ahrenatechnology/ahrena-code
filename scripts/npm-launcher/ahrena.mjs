@@ -10,21 +10,12 @@ const { version } = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8"),
 );
 
-// Older runtimes still consume legacy names; canonical input always wins.
-for (const name of Object.keys(process.env)) {
-  if (!/^(?:AHRENA_CODE_|T3CODE_)/.test(name)) continue;
-  const canonical = name.replace(/^T3CODE_/, "AHRENA_CODE_");
-  const legacy = canonical.replace(/^AHRENA_CODE_/, "T3CODE_");
-  const value = process.env[canonical] ?? process.env[legacy];
-  if (value !== undefined) process.env[canonical] = process.env[legacy] = value;
-}
-
 const SUPPORTED = ["darwin-arm64", "linux-arm64", "linux-x64", "win32-arm64", "win32-x64"];
 // Well inside launchd's 20 s ExitTimeOut, which SIGKILLs only the launcher and orphans the runtime.
 const TERMINATE_GRACE_MS = 5_000;
 
 function ahrenaHome() {
-  const raw = ((process.env.AHRENA_CODE_HOME ?? process.env.T3CODE_HOME) || "").trim();
+  const raw = (process.env.AHRENA_CODE_HOME || "").trim();
   if (raw === "") return path.join(os.homedir(), ".ahrena-code");
   if (raw === "~") return os.homedir();
   if (raw.startsWith("~/") || raw.startsWith("~\\")) return path.join(os.homedir(), raw.slice(2));
@@ -89,7 +80,7 @@ const executable = (dir) => path.join(dir, process.platform === "win32" ? "t3.ex
 async function install(dir, key) {
   const archive = `t3-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
   const base = (
-    (process.env.AHRENA_CODE_RELEASE_BASE_URL ?? process.env.T3CODE_RELEASE_BASE_URL) ||
+    process.env.AHRENA_CODE_RELEASE_BASE_URL ||
     "https://github.com/ahrenatechnology/ahrena-code/releases/download"
   ).replace(/\/+$/, "");
   const sums = await (await get(`${base}/v${version}/SHA256SUMS`)).text();
@@ -204,7 +195,6 @@ async function main() {
     env: {
       ...process.env,
       AHRENA_CODE_NPM_LAUNCHER_PATH: import.meta.filename,
-      T3CODE_NPM_LAUNCHER_PATH: import.meta.filename,
     },
   });
   if (ipc) {

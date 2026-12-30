@@ -120,7 +120,7 @@ describe("DesktopPreReadyPlatform", () => {
               DesktopConfig.layerTest({
                 XDG_DATA_HOME: "/xdg",
                 APPIMAGE: "/Applications/current.AppImage",
-                T3CODE_HOME: " /home/alice/.t3-desktop ",
+                AHRENA_CODE_HOME: " /home/alice/.t3-desktop ",
               }),
             ),
           ),
@@ -129,7 +129,7 @@ describe("DesktopPreReadyPlatform", () => {
         assert.equal(identity.desktopName, "technology.ahrena.code.desktop");
         assert.include(identity.desktopEntry ?? "", "Exec=/xdg/technology.ahrena.code/open-url %U");
         assert.include(identity.handler ?? "", "app='/Applications/current.AppImage'");
-        assert.include(identity.handler ?? "", "T3CODE_HOME='/home/alice/.t3-desktop'");
+        assert.include(identity.handler ?? "", "AHRENA_CODE_HOME='/home/alice/.t3-desktop'");
         assert.include(identity.desktopEntry ?? "", "Name=Ahrena Code (Beta)");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/ahrena-code;");
         assert.include(

@@ -640,7 +640,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       Effect.gen(function* () {
         const h = yield* makeHarness({
           environment: [
-            { name: "T3CODE_THREAD_ID", value: "thread-antigravity-ambient" },
+            { name: "AHRENA_CODE_THREAD_ID", value: "thread-antigravity-ambient" },
             { name: "AHRENA_ACP_MCP_ENDPOINT", value: "http://127.0.0.1:9/ambient" },
             { name: "AHRENA_ACP_MCP_AUTHORIZATION", value: "Bearer ambient-token" },
             { name: "AHRENA_ACP_MCP_NODE", value: "/ambient/node" },
@@ -689,7 +689,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         );
         expect(agentLaunches).toHaveLength(2);
         expect(agentLaunches[1]?.environment).toMatchObject({
-          T3CODE_THREAD_ID: threadId,
+          AHRENA_CODE_THREAD_ID: threadId,
           AHRENA_ACP_MCP_ENDPOINT: endpoint,
           AHRENA_ACP_MCP_AUTHORIZATION: "Bearer antigravity-thread-token",
           AHRENA_ACP_MCP_NODE: process.execPath,
@@ -697,7 +697,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         });
         // Model refresh and sign-in launches are not part of a thread.
         expect(agentLaunches[0]?.environment).toMatchObject({
-          T3CODE_THREAD_ID: "thread-antigravity-ambient",
+          AHRENA_CODE_THREAD_ID: "thread-antigravity-ambient",
           AHRENA_ACP_MCP_ENDPOINT: "http://127.0.0.1:9/ambient",
           AHRENA_ACP_MCP_AUTHORIZATION: "Bearer ambient-token",
           AHRENA_ACP_MCP_NODE: "/ambient/node",

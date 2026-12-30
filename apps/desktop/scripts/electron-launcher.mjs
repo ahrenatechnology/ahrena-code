@@ -110,17 +110,20 @@ function shellSingleQuote(value) {
 function makeDevelopmentEnvironmentScript(environment) {
   const envEntries = [
     ["VITE_DEV_SERVER_URL", environment.VITE_DEV_SERVER_URL],
-    ["T3CODE_PORT", brandEnvironmentValue(environment, "AHRENA_CODE_PORT")],
-    ["T3CODE_HOME", brandEnvironmentValue(environment, "AHRENA_CODE_HOME")],
-    ["T3CODE_COMMIT_HASH", brandEnvironmentValue(environment, "AHRENA_CODE_COMMIT_HASH")],
-    ["T3CODE_OTLP_TRACES_URL", brandEnvironmentValue(environment, "AHRENA_CODE_OTLP_TRACES_URL")],
+    ["AHRENA_CODE_PORT", brandEnvironmentValue(environment, "AHRENA_CODE_PORT")],
+    ["AHRENA_CODE_HOME", brandEnvironmentValue(environment, "AHRENA_CODE_HOME")],
+    ["AHRENA_CODE_COMMIT_HASH", brandEnvironmentValue(environment, "AHRENA_CODE_COMMIT_HASH")],
     [
-      "T3CODE_OTLP_EXPORT_INTERVAL_MS",
+      "AHRENA_CODE_OTLP_TRACES_URL",
+      brandEnvironmentValue(environment, "AHRENA_CODE_OTLP_TRACES_URL"),
+    ],
+    [
+      "AHRENA_CODE_OTLP_EXPORT_INTERVAL_MS",
       brandEnvironmentValue(environment, "AHRENA_CODE_OTLP_EXPORT_INTERVAL_MS"),
     ],
-    ["T3CODE_OTLP_HEADERS", brandEnvironmentValue(environment, "AHRENA_CODE_OTLP_HEADERS")],
-    ["T3CODE_OTLP_PROTOCOL", brandEnvironmentValue(environment, "AHRENA_CODE_OTLP_PROTOCOL")],
-    ["T3CODE_DESKTOP_APP_USER_MODEL_ID", APP_BUNDLE_ID],
+    ["AHRENA_CODE_OTLP_HEADERS", brandEnvironmentValue(environment, "AHRENA_CODE_OTLP_HEADERS")],
+    ["AHRENA_CODE_OTLP_PROTOCOL", brandEnvironmentValue(environment, "AHRENA_CODE_OTLP_PROTOCOL")],
+    ["AHRENA_CODE_DESKTOP_APP_USER_MODEL_ID", APP_BUNDLE_ID],
   ].filter((entry) => typeof entry[1] === "string" && entry[1].trim().length > 0);
   return [
     ...envEntries.map(

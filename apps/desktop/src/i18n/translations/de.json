@@ -50,13 +50,13 @@
   "a7cd80781293a798": "Ahrena Code verwendet für diesen Start das Windows-Backend und versucht es beim nächsten App-Start erneut mit WSL.",
   "1d2cdba7f33a334f": "Das WSL-Backend konnte nicht starten",
   "e75e1b7dc0ea739a": "Es wird auf das Windows-Backend ausgewichen, damit Ahrena Code sich öffnen kann. Aktiviere das WSL-Backend unter Einstellungen > Freigabe & Zugriff wieder, sobald die WSL-Distribution repariert ist.",
-  "a2c19cf35075639e": "Ein anderer Ahrena Code-Code-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder ein älterer Hintergrunddienst ist dafür eingerichtet. Stoppe diesen Server oder versuche `ahrena update`. Wenn der ältere Launcher sich nicht aktualisieren kann, führe `ahrena service uninstall` aus und installiere ihn optional mit `ahrena service install` aus einer aktuellen CLI neu. Verwende `npx t3@latest`, wenn `t3` fehlt oder veraltet ist, und übergib jedem Befehl `--base-dir` mit dem Ahrena Code-Home des Dienstes. Öffne Ahrena Code dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln.",
-  "e7f3c3c8a1367eae": [
+  "5213371e8a59250f": "Ein anderer Ahrena Code-Code-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder ein älterer Hintergrunddienst ist dafür eingerichtet. Stoppe diesen Server oder versuche `ahrena update`. Wenn der ältere Launcher sich nicht aktualisieren kann, führe `ahrena service uninstall` aus und installiere ihn optional mit `ahrena service install` aus einer aktuellen CLI neu. Verwende `npx t3@latest`, wenn `t3` fehlt oder veraltet ist, und übergib jedem Befehl `--base-dir` mit dem Ahrena Code-Home des Dienstes. Öffne Ahrena Code dann erneut. Du kannst auch ein separates AHRENA_CODE_HOME setzen und mit dem laufenden Server koppeln.",
+  "4a8cd6e82c9aadcc": [
     "Ein anderer Ahrena Code-Code-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder ein älterer Hintergrunddienst ist dafür eingerichtet. Stoppe diesen Server oder versuche `ahrena update`. Wenn der ältere Launcher sich nicht aktualisieren kann, führe `ahrena service uninstall` aus und installiere ihn optional mit `ahrena service install` aus einer aktuellen CLI neu. Verwende `npx t3@latest`, wenn `t3` fehlt oder veraltet ist, und übergib jedem Befehl `",
     ["flag"],
-    "`. Öffne Ahrena Code dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "`. Öffne Ahrena Code dann erneut. Du kannst auch ein separates AHRENA_CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
-  "82fff8fd0b719aac": [
+  "e258f17989434b6f": [
     "Der Ahrena Code-Code-Hintergrunddienst verwendet dieses Ahrena Code-Home (PID ",
     ["pid"],
     ", Port ",
@@ -65,32 +65,32 @@
     ["version"],
     "). Stoppe ihn mit `",
     ["command"],
-    "` und öffne Ahrena Code dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "` und öffne Ahrena Code dann erneut. Du kannst auch ein separates AHRENA_CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
-  "1668f8b698459e79": [
+  "c5ae480dcbd4a8f4": [
     "Der Ahrena Code-Code-Hintergrunddienst verwendet dieses Ahrena Code-Home (PID ",
     ["pid"],
     ", Port ",
     ["port"],
     "). Stoppe ihn mit `",
     ["command"],
-    "` und öffne Ahrena Code dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "` und öffne Ahrena Code dann erneut. Du kannst auch ein separates AHRENA_CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
-  "d0fbc4e64a597ec2": [
+  "1c803a4a7ee0a9b7": [
     "Ein anderer Ahrena Code-Code-Server (zum Beispiel `ahrena serve` oder einer, der über SSH gestartet wurde) verwendet dieses Ahrena Code-Home (PID ",
     ["pid"],
     ", Port ",
     ["port"],
     ", Version ",
     ["version"],
-    "). Wenn eine Ahrena Code-Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne Ahrena Code erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "). Wenn eine Ahrena Code-Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne Ahrena Code erneut. Du kannst auch ein separates AHRENA_CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
-  "835f4f55c3c2bc56": [
+  "c97bc32a062d917b": [
     "Ein anderer Ahrena Code-Code-Server (zum Beispiel `ahrena serve` oder einer, der über SSH gestartet wurde) verwendet dieses Ahrena Code-Home (PID ",
     ["pid"],
     ", Port ",
     ["port"],
-    "). Wenn eine Ahrena Code-Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne Ahrena Code erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
+    "). Wenn eine Ahrena Code-Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne Ahrena Code erneut. Du kannst auch ein separates AHRENA_CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
   "5fc39e81d8249875": "Environments",
   "e3c934558953f8ae": "Sharing & access",

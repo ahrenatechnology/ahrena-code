@@ -29,7 +29,6 @@ import { telemetryChannel } from "../config.ts";
 import * as ManagedLimits from "./managedLimits.ts";
 import * as ManagedProviders from "./managedProviders.ts";
 import * as ManagedSettings from "./managedSettings.ts";
-import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 export class ManagedPolicy extends Context.Service<
   ManagedPolicy,
@@ -199,11 +198,9 @@ const make = Effect.gen(function* () {
   // builds never do: any override a user can set is a way around the policy.
   const devPath =
     telemetryChannel === "dev"
-      ? yield* Config.option(
-          withLegacyBrandConfig(Config.String("AHRENA_CODE_DEV_MANAGED_POLICY_PATH"), () =>
-            Config.String("T3CODE_DEV_MANAGED_POLICY_PATH"),
-          ),
-        ).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+      ? yield* Config.option(Config.String("AHRENA_CODE_DEV_MANAGED_POLICY_PATH")).pipe(
+          Effect.orElseSucceed(() => Option.none<string>()),
+        )
       : Option.none<string>();
   const platform = yield* HostProcess.Platform;
   const policy = yield* Option.match(devPath, {

@@ -24,7 +24,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { getTelemetryIdentity, type TelemetryOwner } from "./Identify.ts";
-import { withLegacyBrandConfig, brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 interface BufferedAnalyticsEvent {
   readonly uuid: string;
@@ -80,23 +80,19 @@ const BUILT_IN_INGEST_HOST =
     : __AHRENA_CODE_TELEMETRY_HOST__;
 
 const TelemetryEnvConfig = Config.all({
-  ingestKey: withLegacyBrandConfig(Config.String("AHRENA_CODE_TELEMETRY_KEY"), () =>
-    Config.String("T3CODE_TELEMETRY_KEY"),
-  ).pipe(Config.withDefault(BUILT_IN_INGEST_KEY)),
-  ingestHost: withLegacyBrandConfig(Config.String("AHRENA_CODE_TELEMETRY_HOST"), () =>
-    Config.String("T3CODE_TELEMETRY_HOST"),
-  ).pipe(Config.withDefault(BUILT_IN_INGEST_HOST)),
-  enabled: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_TELEMETRY_ENABLED"), () =>
-    Config.Boolean("T3CODE_TELEMETRY_ENABLED"),
-  ).pipe(Config.option),
-  flushBatchSize: withLegacyBrandConfig(
-    Config.Number("AHRENA_CODE_TELEMETRY_FLUSH_BATCH_SIZE"),
-    () => Config.Number("T3CODE_TELEMETRY_FLUSH_BATCH_SIZE"),
-  ).pipe(Config.withDefault(20)),
-  maxBufferedEvents: withLegacyBrandConfig(
-    Config.Number("AHRENA_CODE_TELEMETRY_MAX_BUFFERED_EVENTS"),
-    () => Config.Number("T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS"),
-  ).pipe(Config.withDefault(1_000)),
+  ingestKey: Config.String("AHRENA_CODE_TELEMETRY_KEY").pipe(
+    Config.withDefault(BUILT_IN_INGEST_KEY),
+  ),
+  ingestHost: Config.String("AHRENA_CODE_TELEMETRY_HOST").pipe(
+    Config.withDefault(BUILT_IN_INGEST_HOST),
+  ),
+  enabled: Config.Boolean("AHRENA_CODE_TELEMETRY_ENABLED").pipe(Config.option),
+  flushBatchSize: Config.Number("AHRENA_CODE_TELEMETRY_FLUSH_BATCH_SIZE").pipe(
+    Config.withDefault(20),
+  ),
+  maxBufferedEvents: Config.Number("AHRENA_CODE_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
+    Config.withDefault(1_000),
+  ),
   wslDistroName: Config.String("WSL_DISTRO_NAME").pipe(Config.option),
 });
 
@@ -188,14 +184,12 @@ export const make = Effect.gen(function* () {
     )
       return Effect.succeed(false);
     const preference = brandEnvironmentValue(hostEnvironment, "AHRENA_CODE_TELEMETRY_ENABLED");
-    return withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_TELEMETRY_ENABLED"), () =>
-      Config.Boolean("T3CODE_TELEMETRY_ENABLED"),
-    ).pipe(
+    return Config.Boolean("AHRENA_CODE_TELEMETRY_ENABLED").pipe(
       Config.withDefault(enabledByDefault),
       Effect.provideService(
         ConfigProvider.ConfigProvider,
         ConfigProvider.fromEnv({
-          env: preference === undefined ? {} : { T3CODE_TELEMETRY_ENABLED: preference },
+          env: preference === undefined ? {} : { AHRENA_CODE_TELEMETRY_ENABLED: preference },
         }),
       ),
       Effect.orElseSucceed(() => false),

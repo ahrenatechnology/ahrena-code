@@ -146,7 +146,7 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
       brandEnvironmentValue(entries, "AHRENA_CODE_LAN") === undefined &&
       brandEnvironmentValue(entries, "AHRENA_CODE_HOST") === undefined
     ) {
-      yield* writeServiceEnv(baseDir, { T3CODE_LAN: "false" });
+      yield* writeServiceEnv(baseDir, { AHRENA_CODE_LAN: "false" });
     }
   }
   if (

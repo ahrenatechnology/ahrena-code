@@ -102,8 +102,8 @@ const recordTwentyEvents = Effect.gen(function* () {
 const analyticsLayerWith = (
   client: HttpClient.HttpClient,
   policy?: ManagedPolicyDocument,
-  telemetryEnv: { readonly T3CODE_TELEMETRY_ENABLED?: boolean } = {
-    T3CODE_TELEMETRY_ENABLED: true,
+  telemetryEnv: { readonly AHRENA_CODE_TELEMETRY_ENABLED?: boolean } = {
+    AHRENA_CODE_TELEMETRY_ENABLED: true,
   },
 ) =>
   AnalyticsService.layer.pipe(
@@ -114,8 +114,8 @@ const analyticsLayerWith = (
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           ...telemetryEnv,
-          T3CODE_TELEMETRY_KEY: "phc_test_key",
-          T3CODE_TELEMETRY_HOST: "http://localhost",
+          AHRENA_CODE_TELEMETRY_KEY: "phc_test_key",
+          AHRENA_CODE_TELEMETRY_HOST: "http://localhost",
         }),
       ),
     ),
@@ -179,8 +179,8 @@ interface CapturedRequest {
 
 /** Records one event with the given endpoint settings, flushes, and returns every request sent. */
 const requestsSentWith = (endpoint: {
-  readonly T3CODE_TELEMETRY_KEY?: string;
-  readonly T3CODE_TELEMETRY_HOST?: string;
+  readonly AHRENA_CODE_TELEMETRY_KEY?: string;
+  readonly AHRENA_CODE_TELEMETRY_HOST?: string;
 }) =>
   Effect.gen(function* () {
     const requests: Array<CapturedRequest> = [];
@@ -202,7 +202,7 @@ const requestsSentWith = (endpoint: {
       ),
       Layer.provide(
         ConfigProvider.layer(
-          ConfigProvider.fromUnknown({ T3CODE_TELEMETRY_ENABLED: true, ...endpoint }),
+          ConfigProvider.fromUnknown({ AHRENA_CODE_TELEMETRY_ENABLED: true, ...endpoint }),
         ),
       ),
       Layer.provide(
@@ -225,10 +225,10 @@ const requestsSentWith = (endpoint: {
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService test", (it) => {
   it.effect(
-    "waits for desktop shell consent and honors a late telemetry opt-out, including AHRENA_CODE_TELEMETRY_ENABLED=false over a legacy true (#513/AC-1)",
+    "waits for desktop shell consent and honors a late telemetry opt-out through AHRENA_CODE_TELEMETRY_ENABLED (#513/AC-1)",
     () =>
       Effect.gen(function* () {
-        const env: NodeJS.ProcessEnv = { T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
+        const env: NodeJS.ProcessEnv = { AHRENA_CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
         const batches = yield* sendFor(
           0,
           respondWithStatus(204),
@@ -236,11 +236,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
             const analytics = yield* AnalyticsService.AnalyticsService;
             yield* analytics.record("test.before-discovery");
             yield* analytics.flush;
-            env.T3CODE_TELEMETRY_ENABLED = "false";
-            delete env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
+            env.AHRENA_CODE_TELEMETRY_ENABLED = "false";
+            delete env.AHRENA_CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
             yield* analytics.record("test.opted-out");
             yield* analytics.flush;
-            env.T3CODE_TELEMETRY_ENABLED = "true";
+            env.AHRENA_CODE_TELEMETRY_ENABLED = "true";
             yield* analytics.record("test.allowed");
             yield* analytics.flush;
             env.AHRENA_CODE_TELEMETRY_ENABLED = "false";
@@ -344,10 +344,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       const layerTelemetry = AnalyticsService.layer.pipe(Layer.provideMerge(layerServerConfig));
       const layerConfig = ConfigProvider.layer(
         ConfigProvider.fromUnknown({
-          T3CODE_TELEMETRY_ENABLED: true,
-          T3CODE_TELEMETRY_KEY: "phc_test_key",
-          T3CODE_TELEMETRY_HOST: "http://localhost",
-          T3CODE_TELEMETRY_FLUSH_BATCH_SIZE: 20,
+          AHRENA_CODE_TELEMETRY_ENABLED: true,
+          AHRENA_CODE_TELEMETRY_KEY: "phc_test_key",
+          AHRENA_CODE_TELEMETRY_HOST: "http://localhost",
+          AHRENA_CODE_TELEMETRY_FLUSH_BATCH_SIZE: 20,
           // A name its user chose; only the family may leave the machine.
           WSL_DISTRO_NAME: "Acme-Client-Secret-Ubuntu",
         }),
@@ -451,9 +451,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       const layerTelemetry = AnalyticsService.layer.pipe(Layer.provideMerge(layerServerConfig));
       const layerConfig = ConfigProvider.layer(
         ConfigProvider.fromUnknown({
-          T3CODE_TELEMETRY_ENABLED: false,
-          T3CODE_TELEMETRY_KEY: "phc_test_key",
-          T3CODE_TELEMETRY_HOST: "http://localhost",
+          AHRENA_CODE_TELEMETRY_ENABLED: false,
+          AHRENA_CODE_TELEMETRY_KEY: "phc_test_key",
+          AHRENA_CODE_TELEMETRY_HOST: "http://localhost",
         }),
       );
       const layerBatchServer = HttpServer.serve(
@@ -487,11 +487,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
   );
   it.effect("#350/AC-2 sends nothing to any host when no ingest key is configured", () =>
     Effect.gen(function* () {
-      const withHostOnly = yield* requestsSentWith({ T3CODE_TELEMETRY_HOST: "http://localhost" });
+      const withHostOnly = yield* requestsSentWith({
+        AHRENA_CODE_TELEMETRY_HOST: "http://localhost",
+      });
       const withNothing = yield* requestsSentWith({});
       const withBlankKey = yield* requestsSentWith({
-        T3CODE_TELEMETRY_KEY: "  ",
-        T3CODE_TELEMETRY_HOST: "http://localhost",
+        AHRENA_CODE_TELEMETRY_KEY: "  ",
+        AHRENA_CODE_TELEMETRY_HOST: "http://localhost",
       });
 
       assert.deepEqual(withHostOnly, []);
@@ -503,8 +505,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
   it.effect("#350/AC-3 posts the batch to the configured host with the configured key", () =>
     Effect.gen(function* () {
       const requests = yield* requestsSentWith({
-        T3CODE_TELEMETRY_KEY: "phc_configured_key",
-        T3CODE_TELEMETRY_HOST: "https://analytics.example.test",
+        AHRENA_CODE_TELEMETRY_KEY: "phc_configured_key",
+        AHRENA_CODE_TELEMETRY_HOST: "https://analytics.example.test",
       });
 
       assert.deepEqual(requests, [

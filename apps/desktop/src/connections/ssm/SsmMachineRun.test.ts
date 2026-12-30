@@ -55,7 +55,7 @@ describe("#520/AC-4 running a machine command", () => {
       machineEnvironment({
         PATH: "/bin",
         AWS_PROFILE: "acme",
-        T3CODE_HOME: "x",
+        AHRENA_CODE_HOME: "x",
         AHRENA_CODE_MODE: "y",
         ELECTRON_RUN_AS_NODE: "1",
         EMPTY: undefined,

@@ -242,7 +242,7 @@ it("#938/AC-11 resolves a named ~/.t3 without migrating", () => {
 
 it("#938/AC-5 points a unit's home, program and log at ~/.ahrena-code", () => {
   const unit = [
-    "Environment=T3CODE_HOME=/home/me/.t3",
+    "Environment=AHRENA_CODE_HOME=/home/me/.t3",
     "ExecStart=/home/me/.t3/runtime/versions/0.12.1/t3 __service-launcher",
     "StandardOutput=append:/home/me/.t3/userdata/logs/boot-service.log",
     "WorkingDirectory=/home/me/.t3-elsewhere",
@@ -250,7 +250,7 @@ it("#938/AC-5 points a unit's home, program and log at ~/.ahrena-code", () => {
   assert.equal(
     rewriteServiceUnitHome(unit, "/home/me/.t3", "/home/me/.ahrena-code"),
     [
-      "Environment=T3CODE_HOME=/home/me/.ahrena-code",
+      "Environment=AHRENA_CODE_HOME=/home/me/.ahrena-code",
       "ExecStart=/home/me/.ahrena-code/runtime/versions/0.12.1/t3 __service-launcher",
       "StandardOutput=append:/home/me/.ahrena-code/userdata/logs/boot-service.log",
       "WorkingDirectory=/home/me/.t3-elsewhere",
@@ -258,11 +258,11 @@ it("#938/AC-5 points a unit's home, program and log at ~/.ahrena-code", () => {
   );
   assert.equal(
     rewriteServiceUnitHome(
-      "<key>T3CODE_HOME</key>\n<string>/Users/me/.t3</string>",
+      "<key>AHRENA_CODE_HOME</key>\n<string>/Users/me/.t3</string>",
       "/Users/me/.t3",
       "/Users/me/.ahrena-code",
     ),
-    "<key>T3CODE_HOME</key>\n<string>/Users/me/.ahrena-code</string>",
+    "<key>AHRENA_CODE_HOME</key>\n<string>/Users/me/.ahrena-code</string>",
   );
 });
 

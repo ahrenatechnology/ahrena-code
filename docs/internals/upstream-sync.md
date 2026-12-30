@@ -57,7 +57,7 @@ reduces mechanical conflicts when synchronizing upstream improvements.
 | -------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------ |
 | Attribution and provenance       | README, About, LICENSE, TRADEMARK, upstream history         | Preserve factual credit and authorship.                      |
 | Upstream internal identifiers    | `@t3tools/*`, native T3 modules, lint rules                 | Retain to reduce synchronization conflicts.                  |
-| Compatibility inputs and formats | `.t3`, `t3.json`, `T3CODE_*`, old RPC/clipboard markers     | Preserve behavior and readers; test both supported dialects. |
+| Compatibility inputs and formats | `.t3`, `t3.json`, old RPC/clipboard markers                 | Preserve behavior and readers; test both supported dialects. |
 | External ownership               | T3 services, upstream URLs, vendor patch names and tarballs | Keep the real destination/name and explain ownership.        |
 | Public fork identity             | Ahrena app name, artwork, CLI, published MCP tools          | Use Ahrena without suggesting endorsement.                   |
 

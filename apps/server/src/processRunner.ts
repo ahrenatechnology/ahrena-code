@@ -1,4 +1,3 @@
-import { withBrandEnvironmentAliases } from "@t3tools/shared/brandEnvironment";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -304,7 +303,7 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
   const spawnCommand = yield* resolveSpawnCommand(
     input.command,
     input.args,
-    input.env === undefined ? {} : { env: withBrandEnvironmentAliases(input.env), extendEnv },
+    input.env === undefined ? {} : { env: input.env, extendEnv },
   );
 
   const toSpawnError = (cause: unknown) =>
@@ -324,7 +323,7 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
     ...((input.spawnCwd ?? input.cwd) ? { cwd: input.spawnCwd ?? input.cwd } : {}),
     ...(input.env !== undefined
       ? {
-          env: withBrandEnvironmentAliases(input.env),
+          env: input.env,
           extendEnv,
         }
       : {}),

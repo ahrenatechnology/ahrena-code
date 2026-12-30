@@ -109,7 +109,6 @@ describe("runProcess", () => {
         expect(command.options.shell).toBe(true);
         expect(command.options.env).toMatchObject({
           AHRENA_CODE_HOME: "/canonical",
-          T3CODE_HOME: "/canonical",
         });
         return makeHandle({ stdout: "[]" });
       }),

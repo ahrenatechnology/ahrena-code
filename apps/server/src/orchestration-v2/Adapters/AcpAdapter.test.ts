@@ -4140,7 +4140,7 @@ describe("AcpAdapter", () => {
       assert.equal(
         yield* runEnvTerminal(
           `${SESSION_ID}-fork`,
-          "process.stdout.write(`${process.env.T3CODE_THREAD_ID ?? ''}\n${process.env.AHRENA_ACP_MCP_AUTHORIZATION ?? ''}`)",
+          "process.stdout.write(`${process.env.AHRENA_CODE_THREAD_ID ?? ''}\n${process.env.AHRENA_ACP_MCP_AUTHORIZATION ?? ''}`)",
         ),
         "thread-acp-native-fork-target\nBearer target-thread-token",
       );
@@ -4461,7 +4461,7 @@ describe("AcpAdapter", () => {
         "Bearer rollback-target-token",
       );
       assert.equal(
-        acp.runtimeInputs[1]?.processEnvironment?.T3CODE_THREAD_ID,
+        acp.runtimeInputs[1]?.processEnvironment?.AHRENA_CODE_THREAD_ID,
         "thread-acp-rollback-session-target",
       );
       const mcp = acp.runtimeInputs[1]?.mcpServers?.[0];
@@ -5758,7 +5758,7 @@ describe("AcpAdapter", () => {
         command: process.execPath,
         args: [
           "-e",
-          "process.stdout.write(`${process.env.T3CODE_THREAD_ID}|${process.env.AHRENA_ACP_MCP_AUTHORIZATION}`)",
+          "process.stdout.write(`${process.env.AHRENA_CODE_THREAD_ID}|${process.env.AHRENA_ACP_MCP_AUTHORIZATION}`)",
         ],
       });
       yield* controller.terminalWaitForExit({

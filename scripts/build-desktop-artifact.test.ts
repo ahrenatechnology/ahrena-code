@@ -330,7 +330,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       const cliFailure = yield* Effect.flip(resolve("mac", Option.some(false)));
       assert.equal(cliFailure._tag, "UnsignedMacDesktopBuildError");
       const envFailure = yield* Effect.flip(
-        resolve("mac", Option.none(), { T3CODE_DESKTOP_SIGNED: "false" }),
+        resolve("mac", Option.none(), { AHRENA_CODE_DESKTOP_SIGNED: "false" }),
       );
       assert.equal(envFailure._tag, "UnsignedMacDesktopBuildError");
       assert.equal(
@@ -983,7 +983,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ).pipe(
       Effect.provide(
         ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { T3CODE_DESKTOP_UNTRUSTED_BUNDLE: "true" } }),
+          ConfigProvider.fromEnv({ env: { AHRENA_CODE_DESKTOP_UNTRUSTED_BUNDLE: "true" } }),
         ),
       ),
     ),
@@ -1021,8 +1021,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
   it("signs local-only builds without claiming a third-party passkey domain", () => {
     const configuration = resolveMacPasskeySigningConfiguration({
-      T3CODE_APPLE_TEAM_ID: "93MX2NV4T7",
-      T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/ahrena.provisionprofile",
+      AHRENA_CODE_APPLE_TEAM_ID: "93MX2NV4T7",
+      AHRENA_CODE_MACOS_PROVISIONING_PROFILE: "/tmp/ahrena.provisionprofile",
     });
     assert.deepStrictEqual(configuration.rpDomains, []);
     assert.strictEqual(configuration.appId, "technology.ahrena.code");
@@ -1036,9 +1036,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
   it("derives macOS passkey signing configuration from the Clerk publishable key", () => {
     const configuration = resolveMacPasskeySigningConfiguration({
-      T3CODE_APPLE_TEAM_ID: "abc1234567",
-      T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
-      T3CODE_CLERK_PUBLISHABLE_KEY: `pk_test_${btoa("example.clerk.accounts.dev$")}`,
+      AHRENA_CODE_APPLE_TEAM_ID: "abc1234567",
+      AHRENA_CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
+      AHRENA_CODE_CLERK_PUBLISHABLE_KEY: `pk_test_${btoa("example.clerk.accounts.dev$")}`,
     });
 
     assert.deepStrictEqual(configuration, {
@@ -1051,9 +1051,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
   it("normalizes explicit macOS passkey RP domains and renders required entitlements", () => {
     const configuration = resolveMacPasskeySigningConfiguration({
-      T3CODE_APPLE_TEAM_ID: "ABC1234567",
-      T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
-      T3CODE_CLERK_PASSKEY_RP_DOMAINS:
+      AHRENA_CODE_APPLE_TEAM_ID: "ABC1234567",
+      AHRENA_CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
+      AHRENA_CODE_CLERK_PASSKEY_RP_DOMAINS:
         " Clerk.Example.com,example.clerk.accounts.dev,clerk.example.com ",
     });
     const entitlements = renderMacPasskeyEntitlements(configuration, {

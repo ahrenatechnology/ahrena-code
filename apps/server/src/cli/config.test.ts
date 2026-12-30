@@ -253,7 +253,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         lan: Option.none<boolean>(),
       };
       const layerConfig = ConfigProvider.layer(
-        ConfigProvider.fromEnv({ env: { T3CODE_DEV_AUTH_TOKEN: secret } }),
+        ConfigProvider.fromEnv({ env: { AHRENA_CODE_DEV_AUTH_TOKEN: secret } }),
       );
       const error = yield* resolveServerConfig(flags, Option.none()).pipe(
         Effect.provide(Layer.mergeAll(layerConfig, NetService.layer)),
@@ -319,12 +319,12 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
             ConfigProvider.layer(
               ConfigProvider.fromEnv({
                 env: {
-                  T3CODE_MODE: "web",
-                  T3CODE_BOOTSTRAP_FD: String(fd),
-                  T3CODE_HOME: baseDir,
-                  T3CODE_NO_BROWSER: "true",
-                  T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "true",
-                  T3CODE_LOG_WS_EVENTS: "true",
+                  AHRENA_CODE_MODE: "web",
+                  AHRENA_CODE_BOOTSTRAP_FD: String(fd),
+                  AHRENA_CODE_HOME: baseDir,
+                  AHRENA_CODE_NO_BROWSER: "true",
+                  AHRENA_CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "true",
+                  AHRENA_CODE_LOG_WS_EVENTS: "true",
                 },
               }),
             ),
@@ -423,8 +423,8 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
             ConfigProvider.layer(
               ConfigProvider.fromEnv({
                 env: {
-                  T3CODE_NO_BROWSER: "false",
-                  T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "true",
+                  AHRENA_CODE_NO_BROWSER: "false",
+                  AHRENA_CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "true",
                 },
               }),
             ),
@@ -472,19 +472,19 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
   });
 
   it.effect(
-    "accepts both bootstrap home names and prefers Ahrena bootstrap and env overrides",
+    "#1053/AC-2 accepts both bootstrap home names, prefers Ahrena overrides and ignores T3CODE_HOME",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bootstrap-alias-" });
-        for (const dialect of ["upstream", "ahrena", "both", "env"] as const) {
+        for (const dialect of ["upstream", "ahrena", "both", "env", "t3Env"] as const) {
           const upstream = path.join(root, dialect, "upstream");
           const branded = path.join(root, dialect, "branded");
           const expected = dialect === "upstream" ? upstream : branded;
           const fd = yield* openBootstrapFd(
             makeDesktopBootstrap({
-              t3Home: dialect === "ahrena" ? undefined : upstream,
+              t3Home: dialect === "ahrena" || dialect === "t3Env" ? undefined : upstream,
               ahrenaHome: dialect === "upstream" || dialect === "env" ? undefined : branded,
             }),
           );
@@ -502,7 +502,11 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
                 ConfigProvider.layer(
                   ConfigProvider.fromEnv({
                     env:
-                      dialect === "env" ? { AHRENA_CODE_HOME: branded, T3CODE_HOME: upstream } : {},
+                      dialect === "env"
+                        ? { AHRENA_CODE_HOME: branded, T3CODE_HOME: upstream }
+                        : dialect === "t3Env"
+                          ? { T3CODE_HOME: upstream }
+                          : {},
                   }),
                 ),
                 NetService.layer,
@@ -543,6 +547,39 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
+  it.effect("#1053/AC-2 #1053/AC-3 ignores T3CODE_PORT and T3CODE_HOST and prefers port 3780", () =>
+    Effect.gen(function* () {
+      const baseDir = yield* FileSystem.FileSystem.pipe(
+        Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: "t3-cli-t3-env-" })),
+      );
+      const preferred: Array<number> = [];
+      const config = yield* resolveServerConfig(
+        { ...minimalWebFlags(baseDir), port: Option.none(), host: Option.none() },
+        Option.none(),
+        {
+          selectAutomaticPort: (port) =>
+            Effect.sync(() => {
+              preferred.push(port);
+              return port;
+            }),
+        },
+      ).pipe(
+        Effect.provide(
+          Layer.merge(
+            NetService.layer,
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773", T3CODE_HOST: "0.0.0.0" } }),
+            ),
+          ),
+        ),
+      );
+
+      expect(preferred).toEqual([3780]);
+      expect(config.port).toBe(3780);
+      expect(config.host).not.toBe("0.0.0.0");
+    }),
+  );
+
   it.effect("uses the automatic port selector only when no port is configured", () =>
     Effect.gen(function* () {
       const baseDir = yield* FileSystem.FileSystem.pipe(
@@ -576,19 +613,19 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         50_123,
       );
       expect(selected).toEqual([
-        [3773, undefined],
-        [3773, "100.64.0.7"],
+        [3780, undefined],
+        [3780, "100.64.0.7"],
       ]);
       expect(yield* resolvePort({ port: Option.some(8788) })).toBe(8788);
       expect(
         yield* resolvePort({ mode: Option.some("desktop" as const), port: Option.none() }),
-      ).toBe(3773);
+      ).toBe(3780);
       expect(selected).toHaveLength(2);
     }),
   );
 
   it.effect(
-    "resolves each signal's endpoint through T3CODE_OTLP_*_URL, an OTEL endpoint, the bootstrap envelope, and persisted Settings, in that order",
+    "resolves each signal's endpoint through AHRENA_CODE_OTLP_*_URL, an OTEL endpoint, the bootstrap envelope, and persisted Settings, in that order",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -624,8 +661,8 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
               ConfigProvider.layer(
                 ConfigProvider.fromEnv({
                   env: {
-                    T3CODE_OTLP_TRACES_URL: "http://t3:4318/v1/traces",
-                    T3CODE_OTLP_HEADERS: "x-key=secret",
+                    AHRENA_CODE_OTLP_TRACES_URL: "http://t3:4318/v1/traces",
+                    AHRENA_CODE_OTLP_HEADERS: "x-key=secret",
                     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://otel-traces:4318/custom",
                     OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: "http://otel-metrics:4318/custom",
                     OTEL_EXPORTER_OTLP_HEADERS: "x-key=otel",
@@ -648,93 +685,97 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         expect(resolved.otlpLogsUrl).toBe("http://settings:4318/v1/logs");
         expect(resolved.otlpLogsExport.headers).toBeUndefined();
         expect(resolved).toMatchObject({
-          otlpTracesVariable: "T3CODE_OTLP_TRACES_URL",
+          otlpTracesVariable: "AHRENA_CODE_OTLP_TRACES_URL",
           otlpMetricsVariable: "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
         });
         expect(resolved.otlpLogsVariable).toBeUndefined();
       }),
   );
 
-  it.effect("listens on private networks per T3CODE_LAN, else under the service launcher", () =>
-    Effect.gen(function* () {
-      const { join } = yield* Path.Path;
-      const baseDir = join(NodeOS.tmpdir(), "t3-cli-config-service-host");
-      const resolveHost = (input: {
-        readonly connected: boolean;
-        readonly env?: Record<string, string>;
-      }) =>
-        resolveServerConfig(minimalWebFlags(baseDir), Option.none()).pipe(
-          Effect.map(({ host, privateNetworkOnly }) => ({ host, privateNetworkOnly })),
-          Effect.provide(
-            Layer.mergeAll(
-              ConfigProvider.layer(ConfigProvider.fromEnv({ env: input.env ?? {} })),
-              NetService.layer,
+  it.effect(
+    "listens on private networks per AHRENA_CODE_LAN, else under the service launcher",
+    () =>
+      Effect.gen(function* () {
+        const { join } = yield* Path.Path;
+        const baseDir = join(NodeOS.tmpdir(), "t3-cli-config-service-host");
+        const resolveHost = (input: {
+          readonly connected: boolean;
+          readonly env?: Record<string, string>;
+        }) =>
+          resolveServerConfig(minimalWebFlags(baseDir), Option.none()).pipe(
+            Effect.map(({ host, privateNetworkOnly }) => ({ host, privateNetworkOnly })),
+            Effect.provide(
+              Layer.mergeAll(
+                ConfigProvider.layer(ConfigProvider.fromEnv({ env: input.env ?? {} })),
+                NetService.layer,
+              ),
             ),
-          ),
-          Effect.provideService(HostProcess.Environment, {
-            [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify({
-              protocol: SERVICE_LAUNCHER_PROTOCOL,
-              childVersion: packageJson.version,
+            Effect.provideService(HostProcess.Environment, {
+              [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify({
+                protocol: SERVICE_LAUNCHER_PROTOCOL,
+                childVersion: packageJson.version,
+              }),
             }),
-          }),
-          Effect.provideService(ServiceLauncherHostProcess, {
-            connected: input.connected,
-            send: () => false,
-            on: () => undefined,
-            off: () => undefined,
-          }),
-        );
+            Effect.provideService(ServiceLauncherHostProcess, {
+              connected: input.connected,
+              send: () => false,
+              on: () => undefined,
+              off: () => undefined,
+            }),
+          );
 
-      expect(
-        yield* resolveHost({
-          connected: false,
-          env: { AHRENA_CODE_HOST: "127.0.0.2", T3CODE_HOST: "127.0.0.3" },
-        }),
-      ).toEqual({
-        host: "127.0.0.2",
-        privateNetworkOnly: undefined,
-      });
-      expect(
-        yield* resolveHost({
-          connected: false,
-          env: { AHRENA_CODE_LAN: "false", T3CODE_LAN: "true" },
-        }),
-      ).toEqual({
-        host: undefined,
-        privateNetworkOnly: undefined,
-      });
-      expect(
-        (yield* Effect.result(
-          resolveHost({
+        expect(
+          yield* resolveHost({
             connected: false,
-            env: { AHRENA_CODE_LAN: "invalid", T3CODE_LAN: "true" },
+            env: { AHRENA_CODE_HOST: "127.0.0.2", T3CODE_HOST: "127.0.0.3" },
           }),
-        ))._tag,
-      ).toBe("Failure");
-      // A service installed before T3CODE_LAN existed.
-      expect(yield* resolveHost({ connected: true })).toEqual({
-        host: "0.0.0.0",
-        privateNetworkOnly: true,
-      });
-      // `service.env` reaches the server as its environment.
-      expect(yield* resolveHost({ connected: true, env: { T3CODE_HOST: "127.0.0.1" } })).toEqual({
-        host: "127.0.0.1",
-        privateNetworkOnly: undefined,
-      });
-      expect(yield* resolveHost({ connected: true, env: { T3CODE_LAN: "false" } })).toEqual({
-        host: undefined,
-        privateNetworkOnly: undefined,
-      });
-      expect(yield* resolveHost({ connected: false, env: { T3CODE_LAN: "true" } })).toEqual({
-        host: "0.0.0.0",
-        privateNetworkOnly: true,
-      });
-      // Without the launcher's IPC channel the context was inherited, e.g. by
-      // `ahrena serve` started from an agent inside the service.
-      expect(yield* resolveHost({ connected: false })).toEqual({
-        host: undefined,
-        privateNetworkOnly: undefined,
-      });
-    }),
+        ).toEqual({
+          host: "127.0.0.2",
+          privateNetworkOnly: undefined,
+        });
+        expect(
+          yield* resolveHost({
+            connected: false,
+            env: { AHRENA_CODE_LAN: "false", T3CODE_LAN: "true" },
+          }),
+        ).toEqual({
+          host: undefined,
+          privateNetworkOnly: undefined,
+        });
+        expect(
+          (yield* Effect.result(
+            resolveHost({
+              connected: false,
+              env: { AHRENA_CODE_LAN: "invalid", T3CODE_LAN: "true" },
+            }),
+          ))._tag,
+        ).toBe("Failure");
+        // A service installed before AHRENA_CODE_LAN existed.
+        expect(yield* resolveHost({ connected: true })).toEqual({
+          host: "0.0.0.0",
+          privateNetworkOnly: true,
+        });
+        // `service.env` reaches the server as its environment.
+        expect(
+          yield* resolveHost({ connected: true, env: { AHRENA_CODE_HOST: "127.0.0.1" } }),
+        ).toEqual({
+          host: "127.0.0.1",
+          privateNetworkOnly: undefined,
+        });
+        expect(yield* resolveHost({ connected: true, env: { AHRENA_CODE_LAN: "false" } })).toEqual({
+          host: undefined,
+          privateNetworkOnly: undefined,
+        });
+        expect(yield* resolveHost({ connected: false, env: { AHRENA_CODE_LAN: "true" } })).toEqual({
+          host: "0.0.0.0",
+          privateNetworkOnly: true,
+        });
+        // Without the launcher's IPC channel the context was inherited, e.g. by
+        // `ahrena serve` started from an agent inside the service.
+        expect(yield* resolveHost({ connected: false })).toEqual({
+          host: undefined,
+          privateNetworkOnly: undefined,
+        });
+      }),
   );
 });

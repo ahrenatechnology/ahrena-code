@@ -38,7 +38,7 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
-  it.effect("prefers canonical home configuration and accepts the legacy home", () =>
+  it.effect("#1053/AC-2 reads AHRENA_CODE_HOME and ignores T3CODE_HOME", () =>
     Effect.gen(function* () {
       const canonical = yield* makeEnvironment(
         {},
@@ -46,7 +46,7 @@ describe("DesktopEnvironment", () => {
       );
       const legacy = yield* makeEnvironment({}, { T3CODE_HOME: "/legacy" });
       assert.equal(canonical.baseDir, "/canonical");
-      assert.equal(legacy.baseDir, "/legacy");
+      assert.equal(legacy.baseDir, "/Users/alice/.ahrena-code");
     }),
   );
 

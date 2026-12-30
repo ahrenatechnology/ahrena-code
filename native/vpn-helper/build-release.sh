@@ -16,7 +16,7 @@ usage: build-release.sh MODE --arch arm64|x64 [options]
                   -> dist/<arch>/vpn-helper-client
   build-helper  build the helper pinned to the signed engine and client; needs
                 AHRENA_VPN_ENGINE_CDHASH, AHRENA_VPN_CLIENT_CDHASH and
-                APPLE_TEAM_ID or T3CODE_APPLE_TEAM_ID, all public values
+                APPLE_TEAM_ID or AHRENA_CODE_APPLE_TEAM_ID, all public values
                   -> dist/<arch>/ahrena-vpn-helper
   stage         accept a binary built in another job
                   --kind client|helper --file PATH --sha256 HEX
@@ -124,7 +124,7 @@ build_client() {
   print_toolchain
   # A development build has no team id, so build.rs asks for no pins: nothing the job carries may reach it (#443).
   (
-    unset AHRENA_VPN_HELPER_TEAM_ID T3CODE_APPLE_TEAM_ID APPLE_TEAM_ID AHRENA_VPN_ENGINE_CDHASH AHRENA_VPN_CLIENT_CDHASH
+    unset AHRENA_VPN_HELPER_TEAM_ID AHRENA_CODE_APPLE_TEAM_ID APPLE_TEAM_ID AHRENA_VPN_ENGINE_CDHASH AHRENA_VPN_CLIENT_CDHASH
     cargo_build vpn-helper-client "$work/client-target"
   )
 }
@@ -133,8 +133,8 @@ build_helper() {
   require_macos
   require_pin AHRENA_VPN_ENGINE_CDHASH
   require_pin AHRENA_VPN_CLIENT_CDHASH
-  local team="${APPLE_TEAM_ID:-${T3CODE_APPLE_TEAM_ID:-}}"
-  [[ -n "${team//[[:space:]]/}" ]] || { echo "::error::APPLE_TEAM_ID or T3CODE_APPLE_TEAM_ID must be set to build the helper" >&2; exit 1; }
+  local team="${APPLE_TEAM_ID:-${AHRENA_CODE_APPLE_TEAM_ID:-}}"
+  [[ -n "${team//[[:space:]]/}" ]] || { echo "::error::APPLE_TEAM_ID or AHRENA_CODE_APPLE_TEAM_ID must be set to build the helper" >&2; exit 1; }
   rm -rf "$work/helper-target" "$helper_bin"; mkdir -p "$work"
   print_toolchain
   AHRENA_VPN_HELPER_TEAM_ID="$team" cargo_build ahrena-vpn-helper "$work/helper-target"
