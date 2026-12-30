@@ -19,10 +19,8 @@ it("#786/AC-4 sends only explicit decisions and clears the review on an uncertai
   };
 
   const commands: KnowledgeAction["command"][] = [];
-  const run = async (
-    action: KnowledgeAction | { kind: "knowledgeSources" },
-  ): Promise<OwnedMemoryResult> => {
-    if (action.kind === "knowledgeSources")
+  const run = async (action: Parameters<ClaudeRun>[0]): Promise<OwnedMemoryResult> => {
+    if (action.kind !== "knowledge")
       return {
         status: "knowledgeSources",
         sources: [{ selection, grantId, generation: 2, phase: "complete", cursor: 2, batch: 1 }],
@@ -100,10 +98,8 @@ it("#786/AC-4 revokes a remote analysis without reading proposals or starting a 
     destination: "project",
   };
   const commands: KnowledgeAction["command"][] = [];
-  const run = async (
-    action: KnowledgeAction | { kind: "knowledgeSources" },
-  ): Promise<OwnedMemoryResult> => {
-    if (action.kind === "knowledgeSources")
+  const run = async (action: Parameters<ClaudeRun>[0]): Promise<OwnedMemoryResult> => {
+    if (action.kind !== "knowledge")
       return {
         status: "knowledgeSources",
         sources: [
@@ -164,10 +160,8 @@ it("#786/AC-4 scopes a cancelled job to its environment and project and waits fo
   };
   const commands: KnowledgeAction["command"][] = [];
   function view(scope: string) {
-    const run = async (
-      action: KnowledgeAction | { kind: "knowledgeSources" },
-    ): Promise<OwnedMemoryResult> => {
-      if (action.kind === "knowledgeSources")
+    const run = async (action: Parameters<ClaudeRun>[0]): Promise<OwnedMemoryResult> => {
+      if (action.kind !== "knowledge")
         return {
           status: "knowledgeSources",
           sources:
@@ -232,10 +226,8 @@ it("#786/AC-5 discards an open revocation when polling finds a different grant a
   };
   const commands: KnowledgeAction["command"][] = [];
   const next = Promise.withResolvers<OwnedMemoryResult>();
-  const run = async (
-    action: KnowledgeAction | { kind: "knowledgeSources" },
-  ): Promise<OwnedMemoryResult> => {
-    if (action.kind === "knowledgeSources")
+  const run = async (action: Parameters<ClaudeRun>[0]): Promise<OwnedMemoryResult> => {
+    if (action.kind !== "knowledge")
       return {
         status: "knowledgeSources",
         sources: [{ selection, grantId, generation: 7, phase: "running", cursor: 2, batch: 1 }],
@@ -288,10 +280,8 @@ async function chooseLinear() {
 it("#1144/AC-1 lists Linear and says when the environment has no Linear connection", async () => {
   let connected = false;
   const commands: KnowledgeAction["command"][] = [];
-  const run = async (
-    action: KnowledgeAction | { kind: "knowledgeSources" },
-  ): Promise<OwnedMemoryResult> => {
-    if (action.kind === "knowledgeSources") return { status: "knowledgeSources", sources: [] };
+  const run = async (action: Parameters<ClaudeRun>[0]): Promise<OwnedMemoryResult> => {
+    if (action.kind !== "knowledge") return { status: "knowledgeSources", sources: [] };
     expect(action.selection.source).toBe("linear");
     commands.push(action.command);
     return connected
@@ -326,10 +316,8 @@ it("#1144/AC-2 #1144/AC-3 #1144/AC-4 #1174/AC-1 #1174/AC-2 #1174/AC-3 shows a pa
     limit,
     skippedAt: at,
   }));
-  const run = async (
-    action: KnowledgeAction | { kind: "knowledgeSources" },
-  ): Promise<OwnedMemoryResult> => {
-    if (action.kind === "knowledgeSources") return { status: "knowledgeSources", sources: [] };
+  const run = async (action: Parameters<ClaudeRun>[0]): Promise<OwnedMemoryResult> => {
+    if (action.kind !== "knowledge") return { status: "knowledgeSources", sources: [] };
     const { command } = action;
     commands.push(command);
     if (command.kind === "preview") return { status: "knowledgePreview", ...linearPreview };
@@ -395,4 +383,195 @@ it("#1144/AC-2 #1144/AC-3 #1144/AC-4 #1174/AC-1 #1174/AC-2 #1174/AC-3 shows a pa
     "resume",
     "revoke",
   ]);
+});
+
+type ClaudeRun = (
+  action: KnowledgeAction | { kind: "knowledgeSources" } | { kind: "claudeMemoryCandidates" },
+) => Promise<OwnedMemoryResult | null>;
+type Candidate = Extract<
+  OwnedMemoryResult,
+  { status: "claudeMemoryCandidates" }
+>["candidates"][number];
+const work = { account: "work@synthetic", directory: "/synthetic/work/memory" };
+const home = { account: "home@synthetic", directory: "/synthetic/home/memory" };
+
+function claudeImport(run: ClaudeRun) {
+  return (
+    <KnowledgeImport
+      project={{ title: "Orbit", label: "Synthetic" }}
+      scope="claude"
+      run={run}
+      denied={vi.fn()}
+      close={vi.fn()}
+    />
+  );
+}
+
+async function chooseClaudeScope() {
+  for (const [name, option] of [
+    ["Date range", "Last 7 days"],
+    ["Provider", "Local"],
+  ] as const) {
+    await page.getByRole("combobox", { name }).click();
+    await page.getByRole("option", { name: option }).click();
+  }
+  await page.getByRole("checkbox", { name: "Decisions" }).click();
+  await page.getByRole("checkbox", { name: "Claude", exact: true }).click();
+}
+
+it("#1207/AC-1 shows the project and every Claude Code candidate before confirming", async () => {
+  const listed: string[] = [];
+  const run: ClaudeRun = async (action) => {
+    listed.push(action.kind);
+    if (action.kind === "knowledgeSources") return { status: "knowledgeSources", sources: [] };
+    if (action.kind === "claudeMemoryCandidates")
+      return {
+        status: "claudeMemoryCandidates",
+        candidates: [
+          { ...work, bound: false },
+          { ...home, bound: false },
+        ],
+      };
+    throw new Error("no knowledge command expected");
+  };
+  await using screen = await render(claudeImport(run));
+  await expect.element(page.getByText("Claude Code memory")).not.toBeInTheDocument();
+  await chooseClaudeScope();
+  const block = page.getByRole("group", { name: "Claude Code memory" });
+  await expect.element(block.getByText("Orbit · Synthetic")).toBeVisible();
+  for (const { account, directory } of [work, home]) {
+    await expect.element(block.getByText(account)).toBeVisible();
+    await expect.element(block.getByText(directory)).toBeVisible();
+  }
+  await expect.element(page.getByRole("radio", { checked: true })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Preview scope" })).toBeDisabled();
+  expect(await auditAccessibility(screen.container)).toEqual([]);
+  expect(listed).toEqual(["knowledgeSources", "claudeMemoryCandidates"]);
+});
+
+it("#1207/AC-2 confirms the picked candidate, sends its account and directory, then shows it bound", async () => {
+  const commands: KnowledgeAction["command"][] = [];
+  let candidates: Candidate[] = [{ ...work, bound: false }];
+  const run: ClaudeRun = async (action) => {
+    if (action.kind === "knowledgeSources") return { status: "knowledgeSources", sources: [] };
+    if (action.kind === "claudeMemoryCandidates")
+      return { status: "claudeMemoryCandidates", candidates };
+    expect(action.selection.source).toBe("claude");
+    commands.push(action.command);
+    if (action.command.kind === "preview")
+      return { status: "knowledgePreview", ...work, digest: "e".repeat(64) };
+    candidates = [{ ...work, bound: true, grantId }];
+    return {
+      status: "knowledgeProgress",
+      grantId,
+      generation: 1,
+      phase: "running",
+      cursor: 0,
+      batch: 0,
+      pending: [],
+    };
+  };
+  await using _screen = await render(claudeImport(run));
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await chooseClaudeScope();
+  await expect.element(button("Preview scope")).toBeDisabled();
+  await page.getByRole("radio", { name: `${work.account} · ${work.directory}` }).click();
+  await expect.element(button("Preview scope")).toBeDisabled();
+  await button("Confirm directory").click();
+  await expect.element(page.getByText("Confirmed")).toBeVisible();
+  await button("Preview scope").click();
+  await expect.element(page.getByRole("checkbox", { name: /activate/i })).not.toBeInTheDocument();
+  await page.getByRole("checkbox", { name: /authorize/i }).click();
+  await button("Start analysis").click();
+  await expect.element(button("Change scope")).toBeVisible();
+  expect(commands).toEqual([
+    { kind: "preview", ...work },
+    {
+      kind: "start",
+      digest: "e".repeat(64),
+      confirmed: true,
+      ...work,
+      activate: true,
+    },
+  ]);
+  await button("Change scope").click();
+  await page.getByRole("checkbox", { name: "Claude", exact: true }).click();
+  await expect.element(page.getByText("Bound", { exact: true })).toBeVisible();
+  await expect.element(button("Confirm directory")).not.toBeInTheDocument();
+});
+
+it("#1207/AC-3 revokes the bound source in place, then shows it not bound and lets another be picked", async () => {
+  const commands: KnowledgeAction["command"][] = [];
+  let candidates: Candidate[] = [
+    { ...work, bound: true, grantId },
+    { ...home, bound: false },
+  ];
+  const run: ClaudeRun = async (action) => {
+    if (action.kind === "knowledgeSources") return { status: "knowledgeSources", sources: [] };
+    if (action.kind === "claudeMemoryCandidates")
+      return { status: "claudeMemoryCandidates", candidates };
+    commands.push(action.command);
+    candidates = candidates.map(({ grantId: _grant, ...c }) => ({ ...c, bound: false }));
+    return {
+      status: "knowledgeProgress",
+      grantId,
+      generation: 1,
+      phase: "revoked",
+      cursor: 0,
+      batch: 0,
+      pending: [],
+    };
+  };
+  await using _screen = await render(claudeImport(run));
+  const other = page.getByRole("radio", { name: `${home.account} · ${home.directory}` });
+  await chooseClaudeScope();
+  await expect.element(page.getByText("Bound", { exact: true })).toBeVisible();
+  await expect.element(other).toBeDisabled();
+  await expect
+    .element(page.getByText("Revoke the bound directory before choosing another."))
+    .toBeVisible();
+  const block = page.getByRole("group", { name: "Claude Code memory" });
+  const inBlock = (name: string) => block.getByRole("button", { name, exact: true });
+  await inBlock("Revoke access").click();
+  await expect
+    .element(
+      page.getByText(
+        "Revoke access to this source? The import stops reading it. Accepted memories stay stored and in history, and recall keeps using them.",
+      ),
+    )
+    .toBeVisible();
+  await inBlock("Back").click();
+  expect(commands).toEqual([]);
+  await inBlock("Revoke access").click();
+  await inBlock("Confirm revocation").click();
+  await expect.element(page.getByText("Bound", { exact: true })).not.toBeInTheDocument();
+  await expect.element(other).toBeEnabled();
+  expect(commands).toEqual([{ kind: "revoke", grantId }]);
+});
+
+it("#1207/AC-4 says when no Claude Code memory exists, and shows loading and a retryable error", async () => {
+  const replies = [
+    Promise.withResolvers<OwnedMemoryResult | null>(),
+    Promise.withResolvers<OwnedMemoryResult | null>(),
+  ];
+  let calls = 0;
+  const run: ClaudeRun = async (action) => {
+    if (action.kind === "knowledgeSources") return { status: "knowledgeSources", sources: [] };
+    if (action.kind === "claudeMemoryCandidates") return replies[calls++]!.promise;
+    throw new Error("no knowledge command expected");
+  };
+  await using _screen = await render(claudeImport(run));
+  await chooseClaudeScope();
+  await expect.element(page.getByText("Looking for Claude Code memory…")).toBeVisible();
+  replies[0]!.resolve({ status: "unavailable", correlationId: "hidden-diagnostic" });
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("Could not list Claude Code memory.");
+  await expect.element(page.getByText("hidden-diagnostic")).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  replies[1]!.resolve({ status: "claudeMemoryCandidates", candidates: [] });
+  await expect
+    .element(page.getByText("No Claude Code memory was found for this project."))
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Preview scope" })).toBeDisabled();
 });
