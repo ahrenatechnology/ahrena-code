@@ -8,6 +8,7 @@ import {
 } from "../../ahrena/protectedPaths.ts";
 
 const WRITERS = ["Bash", "Write", "Edit", "NotebookEdit"] as const;
+const WRITERS_MATCHER = WRITERS.join("|");
 
 /** The flag-settings rules that deny the protected files; they outrank `bypassPermissions`. */
 export const CLAUDE_PROTECTED_PATH_DENY_RULES: ReadonlyArray<string> = DENIED_PATH_PATTERNS.map(
@@ -51,7 +52,7 @@ export function claudeProtectedPathHooks(
 ): Array<HookCallbackMatcher> {
   return [
     {
-      matcher: WRITERS.join("|"),
+      matcher: WRITERS_MATCHER,
       // No `onFailure: "block"`: a CLI without hook_on_failure_supported refuses the session. The
       // check fails closed itself instead, and the flag-settings deny rules hold either way.
       hooks: [
@@ -70,4 +71,21 @@ export function claudeProtectedPathHooks(
       ],
     },
   ];
+}
+
+/** Enforced only when the session carries the protected hook and every deny rule. */
+export function claudeProtectedTargetGuard(options: {
+  readonly settings?: unknown;
+  readonly hooks?: { readonly PreToolUse?: ReadonlyArray<{ readonly matcher?: string }> };
+}): "enforced" | "missing" {
+  const deny =
+    typeof options.settings === "object" && options.settings !== null
+      ? (options.settings as { readonly permissions?: { readonly deny?: unknown } }).permissions
+          ?.deny
+      : undefined;
+  const rulesInForce =
+    Array.isArray(deny) && CLAUDE_PROTECTED_PATH_DENY_RULES.every((rule) => deny.includes(rule));
+  const hookInstalled =
+    options.hooks?.PreToolUse?.some((entry) => entry.matcher === WRITERS_MATCHER) === true;
+  return rulesInForce && hookInstalled ? "enforced" : "missing";
 }

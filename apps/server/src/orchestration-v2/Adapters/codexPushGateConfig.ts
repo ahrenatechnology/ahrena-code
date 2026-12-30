@@ -58,3 +58,20 @@ export function codexPushGateConfig(
     ),
   };
 }
+
+/** Enforced only when a thread config carries the protected guard's hook. */
+export function codexProtectedTargetGuard(
+  config: Readonly<Record<string, Schema.Json>>,
+): "enforced" | "missing" {
+  const hooks = config["hooks.PreToolUse"];
+  return Array.isArray(hooks) &&
+    hooks.some(
+      (entry) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        !Array.isArray(entry) &&
+        entry.matcher === GUARD_MATCHER,
+    )
+    ? "enforced"
+    : "missing";
+}

@@ -136,6 +136,7 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import { holdsAhrenaRole } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { protectedTargetGuardStatus } from "./protectedTargetGuard.ts";
 import { makeNativeSpawnGuard } from "./nativeSpawnGuard.ts";
 import { rolesOfThread } from "./selfDelegation.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -1527,6 +1528,10 @@ export const layerWithOptions = (
         readonly onlyIf?: Effect.Effect<boolean>;
       }) {
         const now = yield* DateTime.now;
+        const payload: OrchestrationV2ProviderSession = {
+          ...input.payload,
+          protectedTargetGuard: protectedTargetGuardStatus(input.runtime),
+        };
         const events = yield* Effect.forEach(input.threadIds, (threadId) =>
           Effect.gen(function* () {
             return {
@@ -1539,7 +1544,7 @@ export const layerWithOptions = (
               driver: input.runtime.driver,
               providerInstanceId: input.runtime.instanceId,
               occurredAt: now,
-              payload: input.payload,
+              payload,
             } satisfies OrchestrationV2DomainEvent;
           }),
         );

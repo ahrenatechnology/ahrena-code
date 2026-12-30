@@ -65,6 +65,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -78,6 +79,7 @@ import * as EffectWorker from "../EffectWorker.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as CodexAdapterTestkit from "./CodexAdapter.testkit.ts";
+import { codexProtectedTargetGuard } from "./codexPushGateConfig.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapter.testkit.ts";
 import packageJson from "../../../package.json" with { type: "json" };
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
@@ -3953,6 +3955,40 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
       const error = yield* Effect.flip(thread.turn("carry on"));
       assert.equal(error._tag, "ProviderAdapterThreadInUseError");
       assert.equal(resumes, 2);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#1061/AC-1 a thread resumed before a turn keeps its protected guard enforced", () =>
+    Effect.gen(function* () {
+      let backgroundCompaction = false;
+      const { harness, thread, controller } = yield* openCodexHarness({
+        scenario: "codex-resume-protected-guard",
+        backgroundCompaction: Effect.sync(() => backgroundCompaction),
+        runtimePolicy: { environment: { AHRENA_PROTECTED_GUARD: Redacted.make("/state/guard") } },
+        client: {
+          onRequest: (method, params, ctrl, fallback) =>
+            method === "thread/unsubscribe"
+              ? ctrl
+                  .schedule(
+                    ctrl.emitNotification("thread/closed", {
+                      threadId: (params as { readonly threadId: string }).threadId,
+                    }),
+                  )
+                  .pipe(Effect.as({ status: "unsubscribed" }))
+              : fallback(),
+        },
+      });
+      // A changed compaction setting reloads the thread before its next turn.
+      backgroundCompaction = true;
+      yield* thread.turn("carry on");
+      const resume = controller.requests().find((r) => r.method === "thread/resume")?.params as {
+        readonly config?: Record<string, unknown>;
+      };
+      assert.strictEqual(
+        codexProtectedTargetGuard((resume.config ?? {}) as Record<string, Schema.Json>),
+        "enforced",
+      );
+      assert.strictEqual(harness.session.protectedTargetGuard, "enforced");
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
