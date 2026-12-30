@@ -3764,9 +3764,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           };
           const first = yield* service.createThreads(scope, request);
           const child = first.threads[0]!;
-          assert.isUndefined(
+          // The parent runs Athena; the child starts as the composer's default, Ahrena Auto.
+          assert.deepEqual(
             (yield* orchestrator.getThreadProjection(child.threadId)).thread.agentSelection,
-            "#818/AC-2 a create_threads thread runs no role, so it is never its caller's",
+            DEFAULT_FRAMEWORK_AGENT,
+            "#818/AC-2 #1147/AC-2 a create_threads thread starts with the default agent, never its caller's role",
           );
           const selection = parentEnabled
             ? { instanceId: codexInstanceId, model: "gpt-5.4" }
@@ -3775,6 +3777,25 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           assert.equal(child.providerInstanceId, selection.instanceId);
           assert.equal(child.model, selection.model);
           assert.deepEqual(yield* service.createThreads(scope, request), first);
+          // With Auto off, a retry keeps the committed thread's Auto, and a new thread would
+          // default to Athena, its caller's own role, so it starts with none.
+          yield* settings.updateSettings({ frameworkAutoEnabled: false });
+          assert.deepEqual(yield* service.createThreads(scope, request), first);
+          assert.deepEqual(
+            (yield* orchestrator.getThreadProjection(child.threadId)).thread.agentSelection,
+            DEFAULT_FRAMEWORK_AGENT,
+            "#1147/AC-3 a replayed create_threads keeps the committed thread's agent",
+          );
+          const athenaDefault = yield* service.createThreads(scope, {
+            ...request,
+            clientRequestId: "athena-default",
+          });
+          assert.isUndefined(
+            (yield* orchestrator.getThreadProjection(athenaDefault.threads[0]!.threadId)).thread
+              .agentSelection,
+            "#818/AC-2 a default never gives a create_threads thread its caller's role",
+          );
+          yield* settings.updateSettings({ frameworkAutoEnabled: true });
 
           // The creation receipt exists, but this prompt has not been accepted yet.
           const withPrompt = {

@@ -16,6 +16,7 @@ import {
   type RunId,
   type ServerProvider,
   supportsFrameworkAgents,
+  type FrameworkAgentSelection,
 } from "@t3tools/contracts";
 import type { Tool } from "effect/ai";
 import * as Effect from "effect/Effect";
@@ -59,6 +60,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { forwardedWithOrder, guardCallerSelfDelegation } from "../../callerSelfDelegation.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
+import { newThreadAgentSelection } from "../../newThreadAgentSelection.ts";
 import { checkWorkflowStepTitle } from "../../../orchestration-v2/childSessionTitle.ts";
 import { requireChildTitle } from "../../requireChildTitle.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -679,6 +681,8 @@ const launchesThread = McpToolAccess.startsThreads(
               Effect.orElseSucceed(() => runtimeMode),
             )
           : runtimeMode;
+      // A retry replays the accepted command, which keeps the agent it started with.
+      let agentSelection: FrameworkAgentSelection | undefined = input.agentSelection;
       if (!replaying) {
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
         // The role would otherwise fail at the thread's first turn, after a thread exists.
@@ -695,6 +699,20 @@ const launchesThread = McpToolAccess.startsThreads(
             message:
               "This provider does not support canonical Ahrena roles. No thread was created.",
           });
+        // A call that names no agent starts as the composer would; a delegated task or a
+        // workflow step is its run's child, not a chat.
+        if (
+          agentSelection === undefined &&
+          input.delegatedFrom === undefined &&
+          input.workflowRun === undefined
+        )
+          agentSelection = newThreadAgentSelection(
+            yield* ServerSettings.ServerSettingsService.pipe(
+              Effect.flatMap((settings) => settings.getSettings),
+              Effect.mapError(unavailable),
+            ),
+            { projectId, driver, callerRole: caller?.agentSelection?.id },
+          );
         startedRuntimeMode = yield* resolveRuntimeMode(startedRuntimeMode, input.runtimeMode, {
           modelSelection,
           supportedRuntimeModes: providers.find(
@@ -714,7 +732,7 @@ const launchesThread = McpToolAccess.startsThreads(
         modelSelection,
         // The role changes the thread's instructions only: modes, tools and the link's fence
         // are resolved above and below without it, for every caller.
-        ...(input.agentSelection === undefined ? {} : { agentSelection: input.agentSelection }),
+        ...(agentSelection === undefined ? {} : { agentSelection }),
         ...(authorizedByMessageId === undefined ? {} : { authorizedByMessageId }),
         runtimeMode: startedRuntimeMode,
         interactionMode,
