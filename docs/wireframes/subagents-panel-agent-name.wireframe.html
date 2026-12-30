@@ -1,0 +1,1789 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wireframe: agent name on Subagents panel rows (#1078)</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #fcfcfc;
+        --card: #fff;
+        --fg: #18181b;
+        --muted: #71717a;
+        --border: #e4e4e7;
+        --accent: #f4f4f5;
+        --hover: rgb(244 244 245/0.6);
+        --info: #3b82f6;
+        --info-fg: #1d4ed8;
+        --success: #10b981;
+        --bad: #ef4444;
+        --bad-fg: #b91c1c;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #000;
+        --card: #000;
+        --fg: #f1f3f7;
+        --muted: #a3a3a3;
+        --border: rgb(255 255 255/8%);
+        --accent: #191a1d;
+        --hover: rgb(25 26 29/0.9);
+        --info-fg: #60a5fa;
+        --bad: #f15757;
+        --bad-fg: #f87171;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px 16px 48px;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          14px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Inter Variable",
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 1100px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 32px 0 4px;
+      }
+      p {
+        margin: 0 0 6px;
+      }
+      code {
+        font-size: 12px;
+        background: var(--accent);
+        padding: 1px 4px;
+        border-radius: 4px;
+      }
+      .note,
+      figcaption,
+      .muted {
+        color: var(--muted);
+      }
+      .note {
+        font-size: 13px;
+        max-width: 760px;
+      }
+      .tag {
+        font-size: 11px;
+        font-weight: 500;
+        border: 1px solid var(--border);
+        border-radius: 99px;
+        padding: 1px 8px;
+        margin-left: 6px;
+        color: var(--muted);
+      }
+      .tag.changes {
+        color: var(--info-fg);
+        border-color: currentColor;
+      }
+      .theme {
+        font: inherit;
+        color: inherit;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 4px 10px;
+        cursor: pointer;
+      }
+      .views {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 20px;
+        align-items: flex-start;
+        margin-top: 8px;
+      }
+      figure {
+        margin: 0;
+        max-width: 100%;
+      }
+      figcaption {
+        font-size: 11px;
+        margin-bottom: 4px;
+      }
+      .panel {
+        width: 340px;
+        max-width: 100%;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 6px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 6px 6px 8px;
+        border-radius: 6px;
+        outline: none;
+      }
+      .row:hover,
+      .row.hover,
+      .row:focus-within {
+        background: var(--hover);
+      }
+      .row:focus-visible {
+        box-shadow: inset 0 0 0 2px var(--info);
+      }
+      .ava {
+        position: relative;
+        display: inline-flex;
+        width: 24px;
+        height: 24px;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+      }
+      .ava.prov {
+        border-radius: 50%;
+        border: 1px solid var(--border);
+        background: var(--accent);
+        color: var(--muted);
+      }
+      .face {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background-size: cover;
+      }
+      .dot {
+        position: absolute;
+        right: -2px;
+        bottom: -2px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        box-shadow: 0 0 0 2px var(--bg);
+      }
+      .dot.info {
+        background: var(--info);
+      }
+      .dot.success {
+        background: var(--success);
+      }
+      .dot.bad {
+        background: var(--bad);
+      }
+      .body {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-width: 0;
+      }
+      .l1,
+      .l2,
+      .meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .title,
+      .agent {
+        font-size: 14px;
+        line-height: 18px;
+        font-weight: 500;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .task {
+        font-size: 12px;
+        line-height: 17px;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .meta {
+        font-size: 11px;
+        line-height: 16px;
+        color: var(--muted);
+        overflow: hidden;
+        white-space: nowrap;
+        padding-bottom: 5px;
+        margin-bottom: -5px;
+      }
+      .who {
+        font-weight: 500;
+        color: var(--fg);
+        flex: none;
+      }
+      .fix {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+      }
+      .model {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        color: color-mix(in srgb, var(--fg) 75%, transparent);
+      }
+      /* ProviderInstanceIcon, size compact, badge placement inline */
+      .inst {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+      }
+      .inst svg {
+        width: 14px;
+        height: 14px;
+        flex: none;
+        opacity: 0.6;
+      }
+      /* providerInstanceTabMetrics(14) */
+      .itab {
+        position: relative;
+        display: flex;
+        flex: none;
+        align-self: flex-end;
+        align-items: center;
+        justify-content: center;
+        height: 12px;
+        margin: 0 0 -3px -4px;
+        padding: 0 2.5px;
+        border-radius: 4px;
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: 0.025em;
+        color: var(--fg);
+        background: light-dark(
+          color-mix(in srgb, var(--fg) 10%, var(--bg)),
+          color-mix(in srgb, var(--fg) 24%, var(--bg))
+        );
+        box-shadow: 0 0 0 1.5px var(--card);
+      }
+      /* the instance's accent colour; black text per providerAccentForegroundColor */
+      .itab.accent {
+        background: #70e8a7;
+        color: #000;
+      }
+      .model .claude {
+        fill: #d97757;
+      }
+      .model .openai {
+        fill: var(--fg);
+      }
+      .mono {
+        font-family: ui-monospace, monospace;
+      }
+      .grow {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .faint {
+        opacity: 0.85;
+      }
+      .badge {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: 2px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .trail {
+        margin-left: auto;
+        flex: none;
+        font-size: 11px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .trail em {
+        font-style: normal;
+        color: var(--muted);
+      }
+      .trail b {
+        font-weight: 500;
+      }
+      .ago {
+        margin-left: auto;
+        flex: none;
+      }
+      .info-t {
+        color: var(--info-fg);
+      }
+      .bad-t {
+        color: var(--bad-fg);
+      }
+      .actions {
+        position: absolute;
+        right: 4px;
+        top: 50%;
+        transform: translateY(-50%);
+        display: flex;
+        gap: 2px;
+        padding: 2px 2px 2px 20px;
+        background: var(--bg);
+        mask-image: linear-gradient(to right, transparent, black 1rem);
+        opacity: 0;
+        pointer-events: none;
+      }
+      .actions.shift {
+        right: 36px;
+      }
+      .row button {
+        display: grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--fg);
+        cursor: pointer;
+      }
+      .row button.stop {
+        color: var(--bad);
+      }
+      .row:hover .actions,
+      .row.hover .actions,
+      .row:focus-within .actions {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .row.has-actions:hover .hides,
+      .row.has-actions.hover .hides,
+      .row.has-actions:focus-within .hides {
+        opacity: 0;
+      }
+      .elbow {
+        position: absolute;
+        top: 0;
+        height: 50%;
+        width: 8px;
+        border-left: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+        border-bottom-left-radius: 2px;
+      }
+      .rail {
+        width: 1px;
+        height: 32px;
+        margin-left: -8px;
+        flex: none;
+        background: var(--border);
+      }
+      .phase {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 8px 0 28px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .phase .rail {
+        height: 20px;
+      }
+      footer {
+        border-top: 1px solid var(--border);
+        margin-top: 6px;
+        padding: 6px 4px 0;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .empty {
+        height: 150px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 220px;
+      }
+      .retry {
+        font: inherit;
+        font-size: 12px;
+        color: inherit;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 2px 10px;
+      }
+      .spin {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        border: 2px solid var(--border);
+        border-top-color: var(--fg);
+      }
+      table {
+        border-collapse: collapse;
+        font-size: 13px;
+        margin-top: 8px;
+      }
+      td,
+      th {
+        border: 1px solid var(--border);
+        padding: 6px 10px;
+        text-align: left;
+        vertical-align: top;
+      }
+      .face.athena {
+        background-image: url(data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBAUEBAYFBQUGBgYHCQ4JCQgICRINDQoOFRIWFhUSFBQXGiEcFxgfGRQUHScdHyIjJSUlFhwpLCgkKyEkJST/2wBDAQYGBgkICREJCREkGBQYJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCT/wAARCAAwADADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD5ypWVlxuVlyNwyMZHr9KmsHgjvraS6TzLdZUaVP7yAjI/Kve73RtA8cafa3VzZxTR+Xtt5kbY6pngAr29jXnZjmkcFKPPFuL6roerl2VSxsZezklJdH1Pn2iu08cfDi48Mo19YvJdadn5tw/eQf72Oq/7X50zwn4Cj1O0XVtcvBp2lscRlmCvP9Ceg9+Se3rWyzPDOj9YUvd/G/a3f+tjJ5XiVX+ruPvfhbvft/W5x6qzZ2qzYGTgZwPX6Ule+afZeFvBmnNe2cUCW1wvlyXRbzDIvXaWJ6HB4H5V4RdPFJdTvAmyFpGMa/3VJOB+WKzy/MljJT5INRXV9TTMMslgowc5pt9F0Ic4Ga998BfDvz/C2lwRfYhPe3cAu5rmLzRGkoJyq9CR8qjJAyc89K8DVSxCqpYk4AAySfSvo34dPqvg/R4LPU7ePUklQCZd37yAZzsGThscemCPYVy55WVONPmel9u+n6f5HTklCdR1PZrW2j7a/qYthNPpnjTWvCH2K8uILaaaPyWtz8kKgYkIHy7XBb5VGMDvmrHjCz1+wh0vULLR777CbxbIrZ2+65K+WrAL/wA8g24KDwTg9OBXpt14i0zxPaXenXI1K0iaLYLu4B+R+oGQTgjg8nkcd6Sz8Rab4WsbXTLZtTu4hHta6ttwEj8kjJIyeSeCcDjtXic2F9r7e3y6ep7X+2fV/YXfNft07X9TyX4x+Azpvh6S8F7cXMtnfTDMxGWhyow2MBmRmK7sDODXiVe//FRNW8Y6JKthax2MVqNyWynMlwgydpwcD1xzkivAOte/kleNWlLla0e3Zf1c8HOcPOlUhzp3a1fd/wBWR0fw6t4bnxjp4nXeELSImPvOqkr+vP4V7he6pBp1rPczuPLt1yx/vN/dHv0/OvnbS9Uu9Gvo76xl8qePIVsZ4IwR+VXNV8U6rrMHkXVwvk53FI1Chj7+tc+aZPUxuIjPmtFK346nXlOcUsFhpQcW5N3/AAVj62+H95BNoEMCXKfbELPcxBgTvJySR1xzj8BR8QbyCDw9NDJcp9rYq9vEWAO8HIIHXHGPxNfKNv478R2lvBBbanJbiAARvEqrIMDH3sZOc8+tFz468RXltPb3WpSXK3AIkeVVZ2BGMbsZHt6Vz/2JXta6/H/L8B/2th/a89n36b9r3/E92stVg1G2t7q2kUpcKGjOeh67T7/4V4H4wto7PxTqsEMZijW4YhCMbc84+mTx7U3SvFWq6NB5FrcL5IO4JIgYKfb0qlqWo3Wr30t7eSebPKQWbGM4GB+gFdWVZTUwVecr3i1+uhGb5vSx1CEUmpp6/dqf/9k=);
+      }
+      .face.argos {
+        background-image: url(data:image/jpeg;base64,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);
+      }
+      .face.daedalus {
+        background-image: url(data:image/jpeg;base64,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);
+      }
+      .face.apollo {
+        background-image: url(data:image/jpeg;base64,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);
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="claude" viewBox="0 0 256 257">
+        <path
+          d="m50.228 170.321 50.357-28.257.843-2.463-.843-1.361h-2.462l-8.426-.518-28.775-.778-24.952-1.037-24.175-1.296-6.092-1.297L0 125.796l.583-3.759 5.12-3.434 7.324.648 16.202 1.101 24.304 1.685 17.629 1.037 26.118 2.722h4.148l.583-1.685-1.426-1.037-1.101-1.037-25.147-17.045-27.22-18.017-14.258-10.37-7.713-5.25-3.888-4.925-1.685-10.758 7-7.713 9.397.649 2.398.648 9.527 7.323 20.35 15.75L94.817 91.9l3.889 3.24 1.555-1.102.195-.777-1.75-2.917-14.453-26.118-15.425-26.572-6.87-11.018-1.814-6.61c-.648-2.723-1.102-4.991-1.102-7.778l7.972-10.823L71.42 0 82.05 1.426l4.472 3.888 6.61 15.101 10.694 23.786 16.591 32.34 4.861 9.592 2.592 8.879.973 2.722h1.685v-1.556l1.36-18.211 2.528-22.36 2.463-28.776.843-8.1 4.018-9.722 7.971-5.25 6.222 2.981 5.12 7.324-.713 4.73-3.046 19.768-5.962 30.98-3.889 20.739h2.268l2.593-2.593 10.499-13.934 17.628-22.036 7.778-8.749 9.073-9.657 5.833-4.601h11.018l8.1 12.055-3.628 12.443-11.342 14.388-9.398 12.184-13.48 18.147-8.426 14.518.778 1.166 2.01-.194 30.46-6.481 16.462-2.982 19.637-3.37 8.88 4.148.971 4.213-3.5 8.62-20.998 5.184-24.628 4.926-36.682 8.685-.454.324.519.648 16.526 1.555 7.065.389h17.304l32.21 2.398 8.426 5.574 5.055 6.805-.843 5.184-12.962 6.611-17.498-4.148-40.83-9.721-14-3.5h-1.944v1.167l11.666 11.406 21.387 19.314 26.767 24.887 1.36 6.157-3.434 4.86-3.63-.518-23.526-17.693-9.073-7.972-20.545-17.304h-1.36v1.814l4.73 6.935 25.017 37.59 1.296 11.536-1.814 3.76-6.481 2.268-7.13-1.297-14.647-20.544-15.1-23.138-12.185-20.739-1.49.843-7.194 77.448-3.37 3.953-7.778 2.981-6.48-4.925-3.436-7.972 3.435-15.749 4.148-20.544 3.37-16.333 3.046-20.285 1.815-6.74-.13-.454-1.49.194-15.295 20.999-23.267 31.433-18.406 19.702-4.407 1.75-7.648-3.954.713-7.064 4.277-6.286 25.47-32.405 15.36-20.092 9.917-11.6-.065-1.686h-.583L44.07 198.125l-12.055 1.555-5.185-4.86.648-7.972 2.463-2.593 20.35-13.999-.064.065Z"
+        />
+      </symbol>
+      <symbol id="openai" viewBox="100 100 411 411">
+        <path
+          fill-rule="evenodd"
+          d="M252.794 108.802C289.191 99.0484 326.265 110.305 351.148 135.135C385.113 126.072 422.85 134.862 449.492 161.505C476.136 188.149 484.925 225.888 475.862 259.85V259.854C500.696 284.735 511.95 321.81 502.198 358.207C492.447 394.602 464.161 421.084 430.215 430.217C421.083 464.162 394.603 492.448 358.206 502.199C321.812 511.951 284.734 500.693 259.852 475.864C225.887 484.927 188.15 476.137 161.507 449.495C134.864 422.851 126.073 385.111 135.136 351.149C110.304 326.266 99.0496 289.192 108.801 252.795C118.552 216.4 146.84 189.918 180.784 180.785C189.917 146.841 216.396 118.553 252.794 108.802ZM374.292 407.145C374.292 411.271 372.092 415.086 368.517 417.148L283.723 466.102C302.487 480.585 327.555 486.459 352.217 479.852C386.997 470.532 410.068 439.312 410.555 405.006V317.717C410.555 315.08 409.125 312.621 406.843 311.303L374.292 292.509V407.145ZM251.868 415.897C248.296 417.959 243.893 417.959 240.317 415.897L155.526 366.942C152.366 390.436 159.811 415.08 177.866 433.136H177.863C203.325 458.594 241.896 462.962 271.85 446.232L347.449 402.586C349.735 401.268 351.148 398.8 351.148 396.163V358.579L251.868 415.897ZM368.602 220.628C366.319 219.309 363.474 219.318 361.191 220.637L328.641 239.431L427.921 296.749C431.496 298.811 433.697 302.627 433.697 306.752V404.661C455.622 395.654 473.244 376.881 479.851 352.218C489.169 317.442 473.668 281.85 444.201 264.274L368.602 220.628ZM177.303 206.34C155.377 215.348 137.756 234.122 131.148 258.783C121.832 293.561 137.331 329.153 166.799 346.727L242.398 390.373C244.68 391.692 247.525 391.684 249.807 390.366L282.357 371.572L183.078 314.253C179.504 312.189 177.303 308.375 177.303 304.251V206.34ZM259.849 279.145V331.858L305.5 358.213L351.15 331.858V279.145L305.5 252.789L259.849 279.145ZM327.276 144.9C308.512 130.418 283.445 124.543 258.782 131.15C224.002 140.471 200.931 171.691 200.445 205.995V293.286C200.445 295.923 201.875 298.381 204.158 299.7L236.707 318.493V203.856C236.707 199.731 238.909 195.916 242.483 193.853L327.276 144.9ZM433.137 177.867C407.675 152.407 369.103 148.038 339.149 164.769L263.55 208.415C261.265 209.734 259.852 212.202 259.852 214.838V252.423L359.132 195.105C362.703 193.041 367.108 193.041 370.682 195.105L455.473 244.06C458.635 220.567 451.189 195.922 433.135 177.867H433.137Z"
+        />
+      </symbol>
+    </svg>
+    <main>
+      <h1>Agent name on Subagents panel rows, without the repeated prefix</h1>
+      <p class="note">
+        Wireframe for #1078 (bug #1048). Status:
+        <strong>approved</strong> by Fernando (design owner) on 2026-12-30, at commit
+        <code>d8dee4a9d918e56b1ea946266029d2c44a73c9d1</code>: the model card with the provider
+        acronym. Labels below that read “pending approval” are covered by this approval. Design A
+        was first approved at commit <code>6f2b762f8a3b0d3d11a83f6353c003f4d1bdba9e</code> (<a
+          href="https://github.com/ahrenatechnology/ahrena-code/issues/1078#issuecomment-8207584368"
+          >approval</a
+        >). Alternative B was rejected. That approval also settled the <code>Apollo:</code> edge
+        case of section 6, which follows the sidebar.
+      </p>
+      <p class="note">
+        <strong>What changed (pending approval).</strong> On line three, the model card's icon is
+        now <code>ProviderInstanceIcon</code> (compact, inline placement) in place of the plain 12px
+        provider mark: a 14px logo with the provider acronym on a 12px tab at its lower right. The
+        acronym is the one the composer's model picker shows
+        (<code>resolveProviderInstanceInitials</code>). The tab takes the provider's accent colour,
+        or a neutral fill when it has none. It shows when <code>shouldShowInstanceBadge</code> says
+        so, as in the composer picker and the sidebar: the provider has an accent colour, or another
+        one has the same logo; otherwise the logo stands alone. Model names, lines one and two and
+        the rest of design A are unchanged. The agent rows drawn here assume the Claude provider
+        “Ahrena Ultra” (AU, green accent) and the Codex provider “Codex Work” (CW, no accent, one of
+        two Codex providers).
+      </p>
+      <p class="note">
+        Providers with the same logo whose acronyms collide drop the words they all start with:
+        “Barte Team” and “Barte Tools” would both read BT, so they read TE and TO. Across different
+        logos the logo already tells them apart, and the acronym stays.
+      </p>
+      <div class="views">
+        <figure>
+          <figcaption>Provider with an accent colour</figcaption>
+          <span class="model"
+            ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+              ><svg class="claude" aria-hidden="true"><use href="#claude" /></svg
+              ><b class="itab accent" aria-hidden="true">AU</b></span
+            >Opus 4.6</span
+          >
+        </figure>
+        <figure>
+          <figcaption>No accent, two providers with this logo</figcaption>
+          <span class="model"
+            ><span class="inst" role="img" aria-label="Codex, Codex Work"
+              ><svg class="openai" aria-hidden="true"><use href="#openai" /></svg
+              ><b class="itab" aria-hidden="true">CW</b></span
+            >GPT-5.5</span
+          >
+        </figure>
+        <figure>
+          <figcaption>No accent, only provider with this logo</figcaption>
+          <span class="model"
+            ><span class="inst" role="img" aria-label="Claude"
+              ><svg class="claude" aria-hidden="true"><use href="#claude" /></svg></span
+            >Opus 4.6</span
+          >
+        </figure>
+        <figure>
+          <figcaption>Colliding acronyms, both “BT”</figcaption>
+          <span class="model"
+            ><span class="inst" role="img" aria-label="Claude, Barte Team"
+              ><svg class="claude" aria-hidden="true"><use href="#claude" /></svg
+              ><b class="itab" aria-hidden="true">TE</b></span
+            >Opus 4.6</span
+          >
+          <span class="model"
+            ><span class="inst" role="img" aria-label="Claude, Barte Tools"
+              ><svg class="claude" aria-hidden="true"><use href="#claude" /></svg
+              ><b class="itab" aria-hidden="true">TO</b></span
+            >Opus 4.6</span
+          >
+        </figure>
+      </div>
+      <p class="note">
+        For the code: line three clips its overflow, so it needs room below and to the side for the
+        tab, as the sidebar gives it (<code>LINE_BADGE_ROOM_CLASS_NAME</code>).
+      </p>
+      <p>
+        Given a subagent whose title starts with its agent’s name, when the Subagents panel lists
+        it, then the row names the agent once and the title reads as the task.
+      </p>
+      <p class="note">
+        Structure and tokens follow <code>ThreadSubagentsPanel.tsx</code>; name and portrait follow
+        the sidebar’s agent row. The provider avatar of a resolved row gives way to the agent’s
+        portrait, as in the sidebar and Lineage; the provider's mark moves to the model on line
+        three.
+      </p>
+      <button class="theme" id="theme" type="button">Toggle light / dark</button>
+      <section id="s1">
+        <h2>
+          1 · The title repeats the agent's name (local row) <span class="tag changes">changes</span
+          ><span class="tag">#1078/AC-1</span>
+        </h2>
+        <p class="note">
+          Thread agent Athena, title <code>Athena: Link the AWS account</code>. Approved: the name
+          takes line one, as in the sidebar and Lineage; the task is line two; model, branch and
+          preview stay on line three.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>Today</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Athena: Link the AWS account</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="meta"
+                      ><span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Reading the SSM profile</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>A · approved at 6f2b762</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Link the AWS account</span></span
+                    ><span class="meta"
+                      ><span class="fix">Opus 4.6</span
+                      ><span class="grow faint">· Reading the SSM profile</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>A · revision (pending approval)</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Link the AWS account</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Opus 4.6</span
+                      ><span class="grow faint">· Reading the SSM profile</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="s2">
+        <h2>
+          2 · Running, hover with actions, finished, failed <span class="tag changes">changes</span
+          ><span class="tag">#1078/AC-1</span><span class="tag">#1078/AC-3</span>
+        </h2>
+        <p class="note">
+          Order in each panel: running, the same row under the pointer, finished, failed. Hover
+          hides the status and time and shows the existing actions: Stop (only while active) and
+          Open in main view. Point at any row or focus it with Tab to try it.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>A · revision (pending approval)</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Link the AWS account</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Opus 4.6</span
+                      ><span class="grow faint">· Reading the SSM profile</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row hover has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Link the AWS account</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Opus 4.6</span
+                      ><span class="grow faint">· Reading the SSM profile</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"
+                    ><span class="face argos"></span><i class="dot success"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Argos</span
+                      ><span class="trail hides"
+                        ><span><em>3m 10s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Review the pull request</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Codex, Codex Work"
+                          ><svg class="openai" aria-hidden="true">
+                            <use href="#openai" /></svg
+                          ><b class="itab" aria-hidden="true">CW</b></span
+                        >GPT-5.5</span
+                      ><span class="grow faint">· Approved, no findings</span
+                      ><span class="ago hides">2m ago</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face daedalus"></span><i class="dot bad"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Daedalus</span
+                      ><span class="trail hides"
+                        ><span class="bad-t">Failed · <em>1m 04s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Draw the panel wireframe</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Opus 4.6</span
+                      ><span class="grow bad-t">· Push rejected by the remote</span
+                      ><span class="ago hides">5m ago</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="s3">
+        <h2>
+          3 · Remote child row <span class="tag changes">changes</span
+          ><span class="tag">#1078/AC-1</span><span class="tag">#1078/AC-3</span>
+        </h2>
+        <p class="note">
+          The “on …” badge follows the task. A remote row has no row actions today, so hover keeps
+          its status and time.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>A · running, pointer over it</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row hover" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="l2"
+                      ><span class="task">Link the AWS account</span
+                      ><span class="badge">on mac-studio</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Opus 4.6</span
+                      ><span class="grow faint">· Reading the SSM profile</span></span
+                    ></span
+                  >
+                </li>
+              </ul>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>A · failed</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face argos"></span><i class="dot bad"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Argos</span
+                      ><span class="trail hides"
+                        ><span class="bad-t">Failed · <em>58s</em></span></span
+                      ></span
+                    ><span class="l2"
+                      ><span class="task">Review the pull request</span
+                      ><span class="badge">on mac-studio</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Opus 4.6</span
+                      ><span class="grow bad-t">· Connection lost</span
+                      ><span class="ago hides">1m ago</span></span
+                    ></span
+                  >
+                </li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="s4">
+        <h2>
+          4 · Workflow group <span class="tag changes">changes</span
+          ><span class="tag">#1078/AC-1</span><span class="tag">#1078/AC-2</span>
+        </h2>
+        <p class="note">
+          The group row is named after the workflow, so it gets no agent name (Lineage does the
+          same). A member titled <code>Argos: Review the contracts</code> follows the same rule as
+          any row; a member with no prefix is unchanged.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>A · expanded group</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">release-checks</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>4m</em></span></span
+                      ></span
+                    ><span class="meta"><span class="grow faint">2 of 3 done</span></span></span
+                  ><button class="chev" aria-label="Collapse release-checks">
+                    <svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg></button
+                  ><span class="actions shift"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="phase">
+                  <span class="rail"></span
+                  ><svg
+                    class=""
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 9 6 6 6-6" /></svg
+                  ><span class="grow">Review</span><span>1/2</span><span>3m</span>
+                </li>
+                <li class="row" tabindex="0" style="padding-left: 1.75rem">
+                  <span class="rail"></span
+                  ><span class="ava"
+                    ><span class="face argos"></span><i class="dot success"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Argos</span
+                      ><span class="trail hides"
+                        ><span><em>2m</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Review the contracts</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Sonnet 4.6</span
+                      ><span class="grow faint">· No findings</span></span
+                    ></span
+                  >
+                </li>
+                <li class="row" tabindex="0" style="padding-left: 1.75rem">
+                  <span class="rail"></span
+                  ><span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Summarise the results</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>40s</em></span></span
+                      ></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Sonnet 4.6</span
+                      ><span class="grow faint">· Collecting</span></span
+                    ></span
+                  >
+                </li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="s5">
+        <h2>
+          5 · Nested depth <span class="tag changes">changes</span
+          ><span class="tag">#1078/AC-1</span>
+        </h2>
+        <p class="note">
+          Indent and elbow as today, capped at three levels. Long tasks truncate on line two; the
+          name never competes with them for width.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>A · four levels</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>6m</em></span></span
+                      ></span
+                    ><span class="l2"
+                      ><span class="task">Link the AWS account</span
+                      ><span class="badge"
+                        ><svg
+                          class=""
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="12" cy="18" r="3" />
+                          <circle cx="6" cy="6" r="3" />
+                          <circle cx="18" cy="6" r="3" />
+                          <path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9M12 12v3" /></svg
+                        >1</span
+                      ></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Opus 4.6</span
+                      ><span class="grow faint">· Waiting on two agents</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 1.75rem">
+                  <span class="elbow" style="left: 1.25rem"></span
+                  ><span class="ava"
+                    ><span class="face daedalus"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Daedalus</span
+                      ><span class="trail hides"
+                        ><span class="info-t"><b>Needs approval</b> · <em>2m</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Draw the panel wireframe</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Sonnet 4.6</span
+                      ><span class="grow faint">· git push</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 3rem">
+                  <span class="elbow" style="left: 2.5rem"></span
+                  ><span class="ava"><span class="face argos"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Argos</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>31s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Review the wireframe</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Sonnet 4.6</span
+                      ><span class="fix mono"
+                        ><svg
+                          class=""
+                          width="10"
+                          height="10"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M6 3v12" />
+                          <circle cx="18" cy="6" r="3" />
+                          <circle cx="6" cy="18" r="3" />
+                          <path d="M18 9a9 9 0 0 1-9 9" /></svg
+                        >fix/1078</span
+                      ></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 4.25rem">
+                  <span class="elbow" style="left: 3.75rem"></span
+                  ><span class="ava"
+                    ><span class="face apollo"></span><i class="dot success"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Apollo</span
+                      ><span class="trail hides"
+                        ><span><em>12s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Check the links</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Sonnet 4.6</span
+                      ><span class="ago hides">now</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+              <footer>2 running · 1 waiting · 1 done · 4 subagents</footer>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="s6">
+        <h2>
+          6 · No resolvable agent, or a prefix that is not the agent
+          <span class="tag">#1078/AC-2</span>
+        </h2>
+        <p class="note">
+          No resolvable agent: today's row with provider avatar, full title and no name; the only
+          change is the provider mark and acronym before the model. First: no thread agent and
+          <code>Fix:</code> is not an agent. Second: no thread agent and no prefix. A resolved agent
+          whose title names another word (thread Athena, title <code>Apollo: …</code>) shows
+          Athena’s portrait and name and keeps the full title, as the sidebar does.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>No agent · only the model mark is new</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Fix: the login redirect</span
+                      ><span class="trail hides"
+                        ><span class="info-t">Running · <em>42s</em></span></span
+                      ></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Opus 4.6</span
+                      ><span class="grow faint">· Editing the callback</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava prov"
+                    ><svg
+                      class=""
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
+                    ><i class="dot success"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="title">Explore the sync engine</span
+                      ><span class="trail hides"
+                        ><span><em>2m</em></span></span
+                      ></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Opus 4.6</span
+                      ><span class="grow faint">· Mapped 14 files</span
+                      ><span class="ago hides">4m ago</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>Thread Athena, title “Apollo: …”</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot bad"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span class="bad-t">Failed · <em>20s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Apollo: Link the AWS account</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Opus 4.6</span
+                      ><span class="grow bad-t">· No credentials</span
+                      ><span class="ago hides">1m ago</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="s7">
+        <h2>7 · Queued row, and the panel with no rows <span class="tag changes">changes</span></h2>
+        <p class="note">
+          A queued row keeps its queue line on line three, after the model card. The empty, loading
+          and error panels do not change.
+        </p>
+        <div class="views">
+          <figure>
+            <figcaption>A · queued</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
+                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
+                  <span class="ava"><span class="face athena"></span><i class="dot info"></i></span
+                  ><span class="body"
+                    ><span class="l1"
+                      ><span class="agent">Athena</span
+                      ><span class="trail hides"
+                        ><span><em>3s</em></span></span
+                      ></span
+                    ><span class="l2"><span class="task">Link the AWS account</span></span
+                    ><span class="meta"
+                      ><span class="model"
+                        ><span class="inst" role="img" aria-label="Claude, Ahrena Ultra"
+                          ><svg class="claude" aria-hidden="true">
+                            <use href="#claude" /></svg
+                          ><b class="itab accent" aria-hidden="true">AU</b></span
+                        >Opus 4.6</span
+                      ><span class="info-t grow">· Queued for a test slot · 2nd</span></span
+                    ></span
+                  ><span class="actions"
+                    ><button aria-label="Stop subagent" class="stop">
+                      <svg
+                        class="stopic"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
+                      </svg></button
+                    ><button aria-label="Open in main view">
+                      <svg
+                        class=""
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 7h10v10M7 17 17 7" />
+                      </svg></button
+                  ></span>
+                </li>
+              </ul>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>Empty</figcaption>
+            <div class="panel empty">
+              <span class="muted"
+                ><svg
+                  class=""
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 8V4H8" />
+                  <rect width="16" height="12" x="4" y="8" rx="2" />
+                  <path d="M2 14h2M20 14h2M15 13v2M9 13v2" /></svg></span
+              ><b>No subagents yet</b>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>Loading</figcaption>
+            <div class="panel empty">
+              <span class="spin"></span><span class="muted">Loading…</span>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>Error</figcaption>
+            <div class="panel empty">
+              <span class="muted"
+                ><svg
+                  class=""
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 8V4H8" />
+                  <rect width="16" height="12" x="4" y="8" rx="2" />
+                  <path d="M2 14h2M20 14h2M15 13v2M9 13v2" /></svg></span
+              ><b>Could not load subagents</b><button class="retry">Retry</button>
+            </div>
+          </figure>
+        </div>
+      </section>
+      <section id="flow">
+        <h2>States and flow</h2>
+        <table>
+          <tr>
+            <th>Step</th>
+            <th>What the person sees</th>
+          </tr>
+          <tr>
+            <td>Panel opens</td>
+            <td>Loading, then the rows, or Empty, or Error with Retry</td>
+          </tr>
+          <tr>
+            <td>Agent resolves (thread agent, or an agent-name prefix)</td>
+            <td>
+              Portrait, name, task without the prefix. Until then the row is today's row, plus the
+              model card.
+            </td>
+          </tr>
+          <tr>
+            <td>Running or waiting</td>
+            <td>Status and time on line one; hover or focus swaps them for the actions</td>
+          </tr>
+          <tr>
+            <td>Finished or failed</td>
+            <td>
+              Time, or “Failed” in red; relative time on line three; only Open in main view on hover
+            </td>
+          </tr>
+          <tr>
+            <td>Click a row</td>
+            <td>The thread opens in the side panel, as today</td>
+          </tr>
+        </table>
+        <p class="note">
+          Rule: the same as the sidebar (<code>splitAgentTitle</code>, #1069): the prefix is
+          <code>Name:</code> or <code>Name ·</code>, any case. Out of scope: hover card, tooltips
+          and button labels.
+        </p>
+      </section>
+    </main>
+    <script>
+      const root = document.documentElement;
+      if (matchMedia("(prefers-color-scheme: dark)").matches) root.dataset.theme = "dark";
+      document.getElementById("theme").addEventListener("click", () => {
+        root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+      });
+    </script>
+  </body>
+</html>
