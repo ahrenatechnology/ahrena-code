@@ -20,7 +20,7 @@ import { gh, githubReader, type Gh, type GitHubSource } from "./githubKnowledge.
 import { digest, type Document } from "./knowledgeEvidence.ts";
 import { linearReader, type LinearKnowledge } from "./linearKnowledge.ts";
 import {
-  activeGrant,
+  grantStatus,
   type Cursor,
   type Selection,
   type Source,
@@ -449,7 +449,7 @@ export const resolveSource = Effect.fn("KnowledgeImport.resolve")(function* (
 export const resolveClaudeMemory = Effect.fn("KnowledgeImport.resolveClaude")(function* (
   ctx: Context,
   grants: {
-    readonly store: Parameters<typeof activeGrant>[0];
+    readonly store: Parameters<typeof grantStatus>[0];
     readonly environmentId: string;
   },
   options: { readonly confirmedOnly: boolean; readonly choice?: ClaudeMemoryCandidate },
@@ -463,7 +463,32 @@ export const resolveClaudeMemory = Effect.fn("KnowledgeImport.resolveClaude")(fu
     confirmedOnly: options.confirmedOnly,
     ...(options.choice ? { choice: options.choice } : {}),
     open: (choice) => resolveSource({ ...ctx, claude: { ...homes, choice } }, "claude"),
+    // A revoked grant still binds its source: what it imported stays readable.
     confirmed: (source) =>
-      activeGrant(grants.store, grants.environmentId, ctx.projectId, "claude", source),
+      grantStatus(grants.store, grants.environmentId, ctx.projectId, "claude", source).pipe(
+        Effect.map((status) => status !== undefined),
+      ),
   });
+});
+
+/** A session's Claude source: a revoked binding keeps its imported entries and imports nothing new. */
+export const claudeSessionSource = Effect.fn("KnowledgeImport.claudeSession")(function* (
+  ctx: Context,
+  grants: Parameters<typeof resolveClaudeMemory>[1],
+) {
+  const bound = yield* resolveClaudeMemory(ctx, grants, { confirmedOnly: true });
+  if (!bound?.directory) return;
+  const status = yield* grantStatus(
+    grants.store,
+    grants.environmentId,
+    ctx.projectId,
+    "claude",
+    bound,
+  );
+  return {
+    kind: "claude" as const,
+    projectId: ctx.projectId,
+    directory: bound.directory,
+    ...(status === "revoked" ? { importsStopped: true as const } : {}),
+  };
 });

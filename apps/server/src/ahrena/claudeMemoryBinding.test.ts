@@ -9,7 +9,12 @@ import type { Instance } from "./OwnedMemory.ts";
 import { claudeProjectFolder, discoverClaudeMemory } from "./claudeMemoryBinding.ts";
 import { makeClaudeMemorySessions } from "./claudeMemorySessions.ts";
 import { originOf } from "./knowledgeImport.ts";
-import { resolveClaudeMemory, resolveSource, type Context } from "./knowledgeSources.ts";
+import {
+  claudeSessionSource,
+  resolveClaudeMemory,
+  resolveSource,
+  type Context,
+} from "./knowledgeSources.ts";
 
 const fs = NodeFS.promises;
 const projectId = ProjectId.make("project");
@@ -122,12 +127,8 @@ function session(f: Effect.Success<ReturnType<typeof fixture>>) {
     },
     // The same resolver serverMemory.ts uses: only a confirmed binding is read.
     resolveSource: () =>
-      resolveClaudeMemory(f.ctx, f.deps, { confirmedOnly: true }).pipe(
-        Effect.map((source) =>
-          source?.directory
-            ? { kind: "claude" as const, projectId, directory: source.directory }
-            : { kind: "absent" as const, projectId },
-        ),
+      claudeSessionSource(f.ctx, f.deps).pipe(
+        Effect.map((source) => source ?? { kind: "absent" as const, projectId }),
         Effect.mapError(() => "unavailable" as const),
       ),
   });
@@ -236,22 +237,23 @@ it.effect("#697/AC-5 needs a fresh confirmation for a replaced directory or anot
   }),
 );
 
-it.effect("#697/AC-6 withholds imported entries once the binding is revoked", () =>
+it.effect("#697/AC-6 keeps imported entries after a revoke and imports nothing new", () =>
   Effect.gen(function* () {
     const f = yield* fixture();
     const origin = yield* f.confirm("account-a");
-    const { adapter, scope, writes } = session(f);
+    const { adapter, scope, writes, instance } = session(f);
     yield* adapter.prepare(scope);
-    assert.equal((yield* adapter.importedMemory.importedPaths(scope)).size, 1);
+    const imported = yield* adapter.importedMemory.importedPaths(scope);
+    assert.equal(imported.size, 1);
     f.grants.set(origin, "revoked");
-    assert.isUndefined(yield* adapter.importedMemory.forSession(scope));
-    assert.equal((yield* adapter.importedMemory.importedPaths(scope)).size, 0);
     yield* Effect.promise(() =>
       fs.writeFile(NodePath.join(f.memory("account-a"), "MEMORY.md"), "After revoke"),
     );
     yield* adapter.prepare(scope);
     assert.equal(writes.length, 1);
-    assert.equal((yield* adapter.importedMemory.importedPaths(scope)).size, 0);
+    assert.include(writes[0], "Decision from account-a");
+    assert.strictEqual(yield* adapter.importedMemory.forSession(scope), instance);
+    assert.deepEqual(yield* adapter.importedMemory.importedPaths(scope), imported);
   }),
 );
 

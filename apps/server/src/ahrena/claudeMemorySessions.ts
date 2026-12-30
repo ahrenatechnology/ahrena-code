@@ -12,7 +12,12 @@ import { syncClaudeMemory } from "./claudeMemorySync.ts";
 
 export type ClaudeMemorySource =
   | { readonly kind: "absent"; readonly projectId: ProjectId; readonly directory?: never }
-  | { readonly kind: "claude"; readonly projectId: ProjectId; readonly directory: string };
+  | {
+      readonly kind: "claude";
+      readonly projectId: ProjectId;
+      readonly directory: string;
+      readonly importsStopped?: true;
+    };
 interface Dependencies {
   readonly memory: Pick<OwnedMemory["Service"], "getInstance">;
   readonly registry: Pick<McpSessionRegistry["Service"], "isActive">;
@@ -144,7 +149,7 @@ export function makeClaudeMemorySessions(deps: Dependencies): ClaudeMemorySessio
         providerInstanceId: source.providerInstanceId,
       },
       source.directory,
-      mode,
+      source.importsStopped ? "keep" : mode,
     );
     if (Option.isSome(result) && result.value.ready) binding.paths = result.value.paths;
   });

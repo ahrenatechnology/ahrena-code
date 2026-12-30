@@ -6,7 +6,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as KnowledgeStore from "./persistence/KnowledgeImportStore.ts";
 import { approved } from "./ahrena/knowledgeImport.ts";
-import { resolveClaudeMemory, resolveSource } from "./ahrena/knowledgeSources.ts";
+import {
+  claudeSessionSource,
+  resolveClaudeMemory,
+  resolveSource,
+} from "./ahrena/knowledgeSources.ts";
 import { claudeAccountHomes } from "./ahrena/claudeMemoryBinding.ts";
 import { ServerSettingsService } from "./serverSettings.ts";
 import { LinearKnowledge } from "./ahrena/linearKnowledge.ts";
@@ -85,14 +89,11 @@ export const layer = Layer.effect(
           Effect.mapError(() => "unavailable" as const),
         );
         if (!ctx) return absent;
-        const bound = yield* resolveClaudeMemory(
-          ctx,
-          { store: stores[1], environmentId: scope.environmentId },
-          { confirmedOnly: true },
-        ).pipe(Effect.mapError(() => "unavailable" as const));
-        return bound?.directory
-          ? { kind: "claude" as const, projectId: thread.projectId, directory: bound.directory }
-          : absent;
+        const bound = yield* claudeSessionSource(ctx, {
+          store: stores[1],
+          environmentId: scope.environmentId,
+        }).pipe(Effect.mapError(() => "unavailable" as const));
+        return bound ?? absent;
       }),
     });
     const base = { ...sessions.importedMemory, prepare: sessions.prepare };

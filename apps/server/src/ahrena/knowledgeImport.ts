@@ -425,7 +425,7 @@ export const knowledge = Effect.fn("KnowledgeImport.manage")(function* (
 });
 
 // A grant that was authorized and not revoked is the person's confirmation of this exact source.
-export const activeGrant = Effect.fn("KnowledgeImport.activeGrant")(function* (
+export const grantStatus = Effect.fn("KnowledgeImport.grantStatus")(function* (
   store: Pick<Dependencies["store"], "progress">,
   environmentId: string,
   projectId: string,
@@ -438,7 +438,7 @@ export const activeGrant = Effect.fn("KnowledgeImport.activeGrant")(function* (
     source,
     origin: originOf(current),
   });
-  return state !== undefined && state.status !== "revoked";
+  if (state) return state.status === "revoked" ? ("revoked" as const) : ("active" as const);
 });
 
 // Read the human decision at query time. A revoke stops reads, not what the person accepted.
