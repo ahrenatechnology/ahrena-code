@@ -2727,7 +2727,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           })),
         );
 
-    it.effect("#805/AC-5 #800/AC-5 lists only the calling thread's project competences", () =>
+    it.effect("#805/AC-4 #800/AC-5 lists only the calling thread's project competences", () =>
       Effect.gen(function* () {
         const capabilities = yield* capabilitiesWithCompetences(competencesByProject);
         assert.deepEqual(
@@ -2737,7 +2737,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
-    it.effect("#805/AC-5 #800/AC-5 gives a peer link's thread no competence list", () =>
+    it.effect("#805/AC-4 #800/AC-5 gives a peer link's thread no competence list", () =>
       Effect.gen(function* () {
         const records = parentProjection([]);
         const capabilities = yield* capabilitiesWithCompetences(competencesByProject, {
@@ -2750,7 +2750,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
-    it.effect("#805/AC-5 #800/AC-5 gives a client with no calling thread no competence list", () =>
+    it.effect("#805/AC-4 #800/AC-5 gives a client with no calling thread no competence list", () =>
       Effect.gen(function* () {
         for (const client of [
           { sessionId: "reader", label: "Claude Code", access: "read-only" },
