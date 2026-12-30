@@ -291,16 +291,22 @@ describe("Ahrena Auto icon (#1194)", () => {
       .not.toBeInTheDocument();
   });
 
-  it.each([
-    ["still loading", () => new Promise<never>(() => undefined), "Loading models…"],
-    ["failing", () => Promise.reject(new Error("offline")), "Could not load the models."],
-  ])("#1194/AC-6 uploads an image while the model list is %s", async (_case, models, shown) => {
+  it("#1194/AC-6 uploads an image while the model list is still loading, the picker off and labelled Loading models…", async () => {
     setup();
-    requests.models.mockImplementation(models);
+    requests.models.mockImplementation(() => new Promise<never>(() => undefined));
     await using screen = await render(<AhrenaLabsSettings />);
-    await userEvent.click(screen.getByRole("combobox", { name: "Image model" }));
-    await expect.element(screen.getByText(shown)).toBeVisible();
-    await userEvent.keyboard("{Escape}");
+    const picker = screen.getByRole("combobox", { name: "Image model" });
+    await expect.element(picker).toBeDisabled();
+    await expect.element(picker).toHaveTextContent("Loading models…");
+    await upload(screen, await pngFile());
+    await expect.element(screen.getByRole("button", { name: "Use this icon" })).toBeVisible();
+  });
+
+  it("#1194/AC-6 uploads an image while the model list is failing", async () => {
+    setup();
+    requests.models.mockImplementation(() => Promise.reject(new Error("offline")));
+    await using screen = await render(<AhrenaLabsSettings />);
+    await expect.element(screen.getByText("Could not load the models.")).toBeVisible();
     await upload(screen, await pngFile());
     await expect.element(screen.getByRole("button", { name: "Use this icon" })).toBeVisible();
   });
@@ -380,6 +386,16 @@ describe("Ahrena Auto icon (#1194)", () => {
     await expect.element(screen.getByText("Couldn't load models from xAI.")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await expect.poll(() => requests.models.mock.calls.length).toBe(2);
+  });
+
+  it("#1194/AC-2 names a failing source once, in the status line, not again in the open select", async () => {
+    setup();
+    await using screen = await render(<AhrenaLabsSettings />);
+    await expect.element(screen.getByText("Couldn't load models from xAI.")).toBeVisible();
+    await userEvent.click(screen.getByRole("combobox", { name: "Image model" }));
+    await expect.element(page.getByRole("option", { name: "GPT Image 1" })).toBeVisible();
+    expect(page.getByText("Couldn't load models from xAI.").elements()).toHaveLength(1);
+    expect(page.getByText("xAI", { exact: true }).elements()).toHaveLength(0);
   });
 
   it("#1194/AC-2 offers Try again when the catalog fails, and lists the models after it", async () => {

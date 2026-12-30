@@ -42,11 +42,13 @@ export function ImageModelRow({
   const update = useUpdateScopedSettings();
   const models = typeof catalog === "object" ? catalog.sources : [];
   const empty = typeof catalog === "object" && models.length === 0;
+  const loading = catalog === "loading";
   const unavailable = !mixed && isModelUnavailable(catalog, selected);
   const failingSources = catalog === "failed" ? null : models.filter(({ failure }) => failure);
   const value = mixed ? null : selected === null ? NONE : key(selected);
   const label = (current: string | null) => {
     if (current === null) return gt`Mixed`;
+    if (loading) return gt`Loading models…`;
     if (current === NONE || selected === null) return gt`None`;
     if (unavailable) return gt`${{ model: selected.model }} (unavailable)`;
     const listed = models
@@ -112,7 +114,7 @@ export function ImageModelRow({
       control={
         <Select
           value={value}
-          disabled={empty && selected === null}
+          disabled={loading || (empty && selected === null)}
           onValueChange={(next) => {
             if (next === null || next === value) return;
             if (next === NONE) return update({ imageGenerationModel: null });
@@ -129,27 +131,25 @@ export function ImageModelRow({
             <SelectItem hideIndicator value={NONE}>
               {gt`None`}
             </SelectItem>
-            {catalog === "loading" ? (
-              <p className="px-2 py-1 text-xs text-muted-foreground">{gt`Loading models…`}</p>
-            ) : null}
-            {models.map(({ source, models: listed, failure }) => (
-              <SelectGroup key={source}>
-                <SelectSeparator />
-                <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
-                  {SOURCE_LABELS[source]}
-                </p>
-                {failure ? (
-                  <p className="px-2 py-1 text-xs text-destructive">
-                    {gt`Couldn't load models from ${{ source: SOURCE_LABELS[source] }}.`}
+            {models
+              .filter(({ models: listed }) => listed.length > 0)
+              .map(({ source, models: listed }) => (
+                <SelectGroup key={source}>
+                  <SelectSeparator />
+                  <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                    {SOURCE_LABELS[source]}
                   </p>
-                ) : null}
-                {listed.map((model) => (
-                  <SelectItem key={model.id} hideIndicator value={key({ source, model: model.id })}>
-                    {model.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            ))}
+                  {listed.map((model) => (
+                    <SelectItem
+                      key={model.id}
+                      hideIndicator
+                      value={key({ source, model: model.id })}
+                    >
+                      {model.name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              ))}
           </SelectPopup>
         </Select>
       }
