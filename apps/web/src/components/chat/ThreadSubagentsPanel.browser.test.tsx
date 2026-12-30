@@ -7,6 +7,7 @@ import {
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -14,6 +15,7 @@ const state = vi.hoisted(() => ({
   projection: null as unknown,
   shells: [] as unknown[],
   providers: new Map<string, unknown>(),
+  commands: [] as unknown[],
 }));
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the panel reads the live environment store; the test only needs one thread's family.
@@ -37,6 +39,13 @@ vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
   useEnvironmentScope: () => true,
 }));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- row commands go to an environment; the test records what Stop sends.
+vi.mock(import("../../state/use-atom-command"), () => ({
+  useAtomCommand: (() => async (request: unknown) => {
+    state.commands.push(request);
+    return { _tag: "Success" };
+  }) as never,
+}));
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- mounting the thread family opens a connection, and the route view pulls in the whole app.
 vi.mock(import("../ThreadRouteView"), () => ({ useOpenThreadFamily: () => {} }));
 
@@ -55,6 +64,10 @@ interface Child {
   readonly remote?: boolean;
   /** The provider instance it runs on; without one it keeps the fixture's, which is not listed. */
   readonly provider?: ServerProvider;
+  /** Running unless set; a finished child took ninety seconds. */
+  readonly status?: "running" | "completed" | "failed";
+  /** Its place in the queue for a heavy-run slot. */
+  readonly queuePosition?: number;
 }
 
 function provider(
@@ -147,10 +160,12 @@ function renderPanel(children: ReadonlyArray<Child>) {
       prompt: child.title,
       title: child.title,
       model: null,
-      status: "running",
+      status: child.status ?? "running",
+      ...(child.queuePosition === undefined ? {} : { slotQueuePosition: child.queuePosition }),
       result: null,
       startedAt: at,
-      completedAt: null,
+      completedAt:
+        (child.status ?? "running") === "running" ? null : DateTime.add(at, { seconds: 90 }),
       updatedAt: at,
     })),
   };
@@ -310,4 +325,42 @@ it("shows the model card on a row whose agent does not resolve (#1079/AC-5)", as
   expect(card.accent).toBe("#22c55e");
   expect(card.tab?.textContent).toBe("AU");
   expect(unclipped(card.tab!), "acronym tab is not clipped").toBe(true);
+});
+
+it("keeps the row's actions, status and time while running, queued, done and failed (#1079/AC-3)", async () => {
+  state.commands = [];
+  await using screen = await renderPanel([
+    { id: "running", title: "Athena: Link the AWS account", agent: ATHENA },
+    { id: "queued", title: "Athena: Wait for a slot", agent: ATHENA, queuePosition: 2 },
+    { id: "done", title: "Athena: Rotate the key", agent: ATHENA, status: "completed" },
+    { id: "failed", title: "Fix: the login redirect", status: "failed" },
+  ]);
+  await expect.element(screen.getByRole("list", { name: "Subagents" })).toBeVisible();
+  const text = (id: string) => row(screen, id).element().textContent;
+  const action = (id: string, name: string) => row(screen, id).getByRole("button", { name });
+  const stops = (id: string) => row(screen, id).getByRole("button", { name: /^Stop subagent/ });
+
+  // Status and time. A finished row drops the status word and keeps how long it took.
+  expect(text("running")).toMatch(/Running·\d/);
+  expect(text("queued")).toContain("Queued: waiting for a free slot on this machine (position 2)");
+  expect(text("queued")).not.toContain("Running");
+  expect(text("done")).toMatch(/1m.*ago/);
+  expect(text("done")).not.toMatch(/Running|Failed/);
+  expect(text("failed")).toMatch(/Failed·1m.*ago/);
+
+  // Only a child that can still be stopped offers Stop; every local child opens in the main view.
+  for (const id of ["running", "queued"]) expect(stops(id).all()).toHaveLength(1);
+  for (const id of ["done", "failed"]) expect(stops(id).all()).toHaveLength(0);
+  for (const id of ["running", "queued", "done", "failed"]) {
+    expect(action(id, "Open in main view").all()).toHaveLength(1);
+  }
+
+  await row(screen, "running").hover();
+  await stops("running").click();
+  await expect.poll(() => state.commands).toHaveLength(1);
+  expect(JSON.stringify(state.commands[0])).toContain('"task-running"');
+
+  await row(screen, "done").hover();
+  await action("done", "Open in main view").click();
+  await expect.poll(() => screen.router?.state.location.pathname).toBe("/local/done");
 });
