@@ -440,3 +440,258 @@ it("#1099/AC-5 skips a worktree whose repository is gone, names it in the record
     "prunable",
   );
 });
+
+const WIDE_STATE_SCHEMA = `
+  CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, payload_json TEXT NOT NULL);
+  CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT NOT NULL);
+  CREATE TABLE orchestration_v2_projection_messages (
+    message_id TEXT PRIMARY KEY,
+    streaming INTEGER NOT NULL DEFAULT 0,
+    payload_json TEXT NOT NULL
+  );
+  CREATE TABLE checkpoint_refs (scope TEXT, cwd TEXT, PRIMARY KEY (scope, cwd)) WITHOUT ROWID;
+  CREATE VIRTUAL TABLE orchestration_v2_message_search USING fts5(text, tokenize = 'trigram');
+  CREATE TRIGGER orchestration_v2_message_search_update
+  AFTER UPDATE ON orchestration_v2_projection_messages
+  BEGIN
+    DELETE FROM orchestration_v2_message_search WHERE rowid = old.rowid;
+    INSERT INTO orchestration_v2_message_search (rowid, text)
+    SELECT new.rowid, json_extract(new.payload_json, '$.text');
+  END;
+`;
+
+/** A state database whose paths sit in tables no fixed list names, beside an FTS index. */
+const withWideStateDatabase = (userHome: string, worktree: string, body: string) => {
+  const file = NodePath.join(userHome, ".t3", "userdata", "statev2.sqlite");
+  NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+  const db = new NodeSqlite.DatabaseSync(file);
+  db.exec(WIDE_STATE_SCHEMA);
+  db.prepare("INSERT INTO orchestration_events (payload_json) VALUES (?)").run(
+    JSON.stringify({ type: "thread.created", cwd: worktree, nested: [{ path: worktree }] }),
+  );
+  db.prepare("INSERT INTO projection_projects VALUES ('p1', ?)").run(
+    NodePath.join(userHome, ".t3", "projects", "scratch"),
+  );
+  db.prepare("INSERT INTO orchestration_v2_projection_messages VALUES ('m1', 0, ?)").run(
+    JSON.stringify({ text: body }),
+  );
+  db.prepare("INSERT INTO orchestration_v2_projection_messages VALUES ('m2', 0, ?)").run(
+    JSON.stringify({ text: worktree }),
+  );
+  db.prepare(
+    "INSERT INTO orchestration_v2_message_search (rowid, text) SELECT rowid, json_extract(payload_json, '$.text') FROM orchestration_v2_projection_messages",
+  ).run();
+  db.prepare("INSERT INTO checkpoint_refs VALUES ('s1', ?)").run(worktree);
+  db.close();
+};
+
+/** Every text value under the legacy home in a plain table, as `table.column`. */
+const legacyValuesIn = (home: string, legacy: string) => {
+  const db = new NodeSqlite.DatabaseSync(NodePath.join(home, "userdata", "statev2.sqlite"));
+  try {
+    const found: Array<string> = [];
+    const tables = db
+      .prepare(
+        "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%'",
+      )
+      .all();
+    for (const { name } of tables) {
+      for (const { name: column } of db
+        .prepare("SELECT name FROM pragma_table_info(?)")
+        .all(String(name))) {
+        const hits = db
+          .prepare(
+            `SELECT count(*) AS n FROM "${String(name)}" WHERE typeof("${String(column)}") = 'text' AND (instr("${String(column)}", ?) > 0)`,
+          )
+          .get(`"${legacy}/`);
+        const plain = db
+          .prepare(
+            `SELECT count(*) AS n FROM "${String(name)}" WHERE substr("${String(column)}", 1, ?) = ?`,
+          )
+          .get(legacy.length + 1, `${legacy}/`);
+        if (Number(hits?.n) + Number(plain?.n) > 0) found.push(`${String(name)}.${String(column)}`);
+      }
+    }
+    return found;
+  } finally {
+    db.close();
+  }
+};
+
+const searchTexts = (home: string) => {
+  const db = new NodeSqlite.DatabaseSync(NodePath.join(home, "userdata", "statev2.sqlite"));
+  try {
+    return db
+      .prepare("SELECT text FROM orchestration_v2_message_search ORDER BY rowid")
+      .all()
+      .map((row) => String(row.text));
+  } finally {
+    db.close();
+  }
+};
+
+const messageTexts = (home: string) => {
+  const db = new NodeSqlite.DatabaseSync(NodePath.join(home, "userdata", "statev2.sqlite"));
+  try {
+    return db
+      .prepare("SELECT payload_json FROM orchestration_v2_projection_messages ORDER BY message_id")
+      .all()
+      .map((row) => JSON.parse(String(row.payload_json)).text as string);
+  } finally {
+    db.close();
+  }
+};
+
+it("#1146/AC-1 rewrites every text column outside FTS tables, and the index follows its triggers", async () => {
+  using homes = makeUserHome();
+  const worktree = NodePath.join(homes.legacy, "worktrees", "repo", "t3-1");
+  withWideStateDatabase(homes.userHome, worktree, "plain body");
+
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.deepEqual(legacyValuesIn(homes.home, homes.legacy), []);
+  const moved = NodePath.join(homes.home, "worktrees", "repo", "t3-1");
+  assert.deepEqual(searchTexts(homes.home), ["plain body", moved]);
+});
+
+it("#1146/AC-2 leaves a path that only appears inside a longer text unchanged", async () => {
+  using homes = makeUserHome();
+  const worktree = NodePath.join(homes.legacy, "worktrees", "repo", "t3-1");
+  const body = `I edited ${worktree}/src/index.ts for you`;
+  withWideStateDatabase(homes.userHome, worktree, body);
+
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.equal(messageTexts(homes.home)[0], body);
+});
+
+/** The folder Claude Code keeps a cwd's transcripts in. */
+const claudeProjectOf = (configDir: string, cwd: string) =>
+  NodePath.join(configDir, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
+
+/** `~/.claude` and a second Claude home that a provider instance names in the settings. */
+const withClaudeHomes = (userHome: string) => {
+  const instanceHome = NodePath.join(userHome, "claude-work");
+  write(
+    NodePath.join(userHome, ".t3", "userdata", "settings.json"),
+    JSON.stringify({
+      providerInstances: {
+        claudeWork: {
+          driver: "claudeAgent",
+          environment: [{ name: "CLAUDE_CONFIG_DIR", value: "~/claude-work", sensitive: false }],
+        },
+        codex: { driver: "codex", config: { homePath: "~/codex-home" } },
+      },
+    }),
+  );
+  return [NodePath.join(userHome, ".claude"), instanceHome];
+};
+
+const claudeClashes = (home: string) =>
+  (
+    JSON.parse(read(NodePath.join(home, LEGACY_HOME_MIGRATED_FILE))) as {
+      readonly claudeProjectClashes?: ReadonlyArray<{ readonly from: string; readonly to: string }>;
+    }
+  ).claudeProjectClashes;
+
+it("#1146/AC-3 renames each Claude home's transcript folder of a moved worktree to its new path", async () => {
+  using homes = makeUserHome();
+  const { worktree } = withLegacyWorktree(homes.userHome, "repo");
+  const unmoved = NodePath.join(homes.userHome, "Workspace", "repo");
+  const configDirs = withClaudeHomes(homes.userHome);
+  for (const configDir of configDirs) {
+    write(NodePath.join(claudeProjectOf(configDir, worktree), "session.jsonl"), configDir);
+    write(NodePath.join(claudeProjectOf(configDir, unmoved), "other.jsonl"), "kept");
+  }
+
+  const result = await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.equal(result.status, "migrated");
+  const movedTo = NodePath.join(homes.home, NodePath.relative(homes.legacy, worktree));
+  for (const configDir of configDirs) {
+    assert.deepEqual(tree(claudeProjectOf(configDir, movedTo)), { "session.jsonl": configDir });
+    assert.isTrue(absent(claudeProjectOf(configDir, worktree)));
+    assert.deepEqual(tree(claudeProjectOf(configDir, unmoved)), { "other.jsonl": "kept" });
+  }
+});
+
+it("#1146/AC-4 never overwrites a transcript folder already under the new name and names the clash", async () => {
+  using homes = makeUserHome();
+  const { worktree } = withLegacyWorktree(homes.userHome, "repo");
+  const [claudeHome] = withClaudeHomes(homes.userHome);
+  const movedTo = NodePath.join(homes.home, NodePath.relative(homes.legacy, worktree));
+  const from = claudeProjectOf(claudeHome!, worktree);
+  const to = claudeProjectOf(claudeHome!, movedTo);
+  write(NodePath.join(from, "old.jsonl"), "old");
+  write(NodePath.join(to, "new.jsonl"), "new");
+
+  const result = await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.equal(result.status, "migrated");
+  assert.deepEqual(tree(from), { "old.jsonl": "old" });
+  assert.deepEqual(tree(to), { "new.jsonl": "new" });
+  assert.deepEqual(claudeClashes(homes.home), [{ from, to }]);
+});
+
+it("#1146/AC-5 a resume after a crash mid-step, and a rerun, end as one clean run", async () => {
+  using clean = makeUserHome();
+  using crashed = makeUserHome();
+  for (const homes of [clean, crashed]) {
+    const { worktree } = withLegacyWorktree(homes.userHome, "repo");
+    withLegacyWorktree(homes.userHome, "lib");
+    withWideStateDatabase(homes.userHome, worktree, `see ${worktree}/a.ts`);
+    for (const configDir of withClaudeHomes(homes.userHome)) {
+      write(NodePath.join(claudeProjectOf(configDir, worktree), "s.jsonl"), "s");
+      write(
+        NodePath.join(
+          claudeProjectOf(configDir, worktree.replace(`${NodePath.sep}repo`, `${NodePath.sep}lib`)),
+          "l.jsonl",
+        ),
+        "l",
+      );
+    }
+  }
+  await migrateLegacyHome({ userHome: clean.userHome, legacyHeld: notHeld });
+  // The crash: ~/.t3 is moved and one transcript folder renamed, nothing else.
+  NodeFS.renameSync(crashed.legacy, crashed.home);
+  NodeFS.writeFileSync(
+    NodePath.join(crashed.home, LEGACY_HOME_JOURNAL_FILE),
+    `${JSON.stringify({ from: crashed.legacy, to: crashed.home })}\n`,
+  );
+  const crashedWorktree = NodePath.join(crashed.legacy, "worktrees", "repo", "t3-repo");
+  NodeFS.renameSync(
+    claudeProjectOf(NodePath.join(crashed.userHome, ".claude"), crashedWorktree),
+    claudeProjectOf(
+      NodePath.join(crashed.userHome, ".claude"),
+      NodePath.join(crashed.home, "worktrees", "repo", "t3-repo"),
+    ),
+  );
+
+  await migrateLegacyHome({ userHome: crashed.userHome, legacyHeld: notHeld });
+  await migrateLegacyHome({ userHome: crashed.userHome, legacyHeld: notHeld });
+
+  const stateOf = (homes: typeof clean) => {
+    const encodedHome = homes.userHome.replace(/[^a-zA-Z0-9]/g, "-");
+    const db = new NodeSqlite.DatabaseSync(NodePath.join(homes.home, "userdata", "statev2.sqlite"));
+    try {
+      const rows = ["orchestration_events", "projection_projects", "checkpoint_refs"].map((table) =>
+        db.prepare(`SELECT * FROM ${table}`).all(),
+      );
+      return JSON.stringify({
+        rows,
+        messages: messageTexts(homes.home),
+        search: searchTexts(homes.home),
+        claude: ["claude-work", ".claude"].map((dir) =>
+          Object.keys(tree(NodePath.join(homes.userHome, dir))).toSorted(),
+        ),
+        record: read(NodePath.join(homes.home, LEGACY_HOME_MIGRATED_FILE)),
+      })
+        .replaceAll(homes.userHome, "~")
+        .replaceAll(encodedHome, "~");
+    } finally {
+      db.close();
+    }
+  };
+  assert.equal(stateOf(crashed), stateOf(clean));
+  assert.isTrue(absent(NodePath.join(crashed.home, LEGACY_HOME_JOURNAL_FILE)));
+});
