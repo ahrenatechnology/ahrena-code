@@ -812,6 +812,37 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   }
   const insetSettling = insetShrink.rows === rows;
+  // Legend learns of the browser's clamp from a late scroll event and reads the drop as the user
+  // leaving the end, so it stops following; a row measured in between then strands the view.
+  const insetClampRef = useRef<{ readonly inset: number; readonly top: number | null }>({
+    inset: contentInsetEndAdjustment,
+    top: null,
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the scroll the browser clamped in this commit, before Legend's late scroll event
+  useLayoutEffect(() => {
+    const previous = insetClampRef.current.inset;
+    if (previous === contentInsetEndAdjustment) return;
+    const list = listRef.current;
+    const viewport = list?.getScrollableNode();
+    const shrankWhileFollowing =
+      contentInsetEndAdjustment < previous && viewport && list?.getState().isFollowingEnd;
+    insetClampRef.current = {
+      inset: contentInsetEndAdjustment,
+      top: shrankWhileFollowing ? viewport.scrollTop : null,
+    };
+  }, [contentInsetEndAdjustment, listRef]);
+  const repinAfterInsetClamp = () => {
+    const clamp = insetClampRef.current;
+    if (clamp.top === null) return;
+    const list = listRef.current;
+    const viewport = list?.getScrollableNode();
+    if (!list || !viewport || !insetSettling || Math.abs(viewport.scrollTop - clamp.top) > 1) {
+      insetClampRef.current = { ...clamp, top: null };
+    } else if (!list.getState().isFollowingEnd) {
+      insetClampRef.current = { ...clamp, top: null };
+      void list.scrollToEnd({ animated: false });
+    }
+  };
   const readAloudSettings = useClientSettings((settings) => settings.readAloud);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Lends the read-aloud player a way back to a reply that virtualization unmounted.
   useEffect(
@@ -1308,6 +1339,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   const handleScroll = () => {
     if (restoringThreadPosition || listRef.current?.getState?.().data !== rows) return;
+    repinAfterInsetClamp();
     const isAtEnd = rememberPosition(liveFollowEnabled && !anchoredEndSpace);
     if (isAtEnd !== undefined && !citationPositioning) {
       onIsAtEndChange(isAtEnd);
