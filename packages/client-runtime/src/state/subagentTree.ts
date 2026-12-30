@@ -67,6 +67,16 @@ export function splitAgentTitle(
   return agent && match ? { title: match[2]!, agentId: agent.id } : { title, agentId: null };
 }
 
+/** The framework agent an id names, with the capitalised name a row shows for it. */
+export function frameworkAgentOf(
+  agentId: string | null,
+): { readonly name: string; readonly label: string } | null {
+  const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.id === agentId);
+  return agent
+    ? { name: agent.name, label: agent.name[0]!.toUpperCase() + agent.name.slice(1) }
+    : null;
+}
+
 const holdsWork = (child: ChildShell) =>
   backgroundWorkHoldsCompletion(child.pendingBackgroundTasks ?? []);
 
