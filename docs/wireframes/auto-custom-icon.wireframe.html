@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Wireframe: image model and custom Ahrena Auto icon (#1192)</title>
+<!-- barte:artefato-estatico -->
+<style>
+:root{color-scheme:light;--bg:#fcfcfc;--card:#fff;--sidebar:#fafafa;--fg:#18181b;--muted:#71717a;--border:#e4e4e7;--input:#d4d4d8;--accent:#f4f4f5;--primary:oklch(.488 .217 264);--bad:#b91c1c;--warn:#b45309}
+:root[data-theme=dark]{color-scheme:dark;--bg:#000;--card:#111;--sidebar:#111;--fg:#f5f5f5;--muted:#a3a3a3;--border:rgb(255 255 255/8%);--input:rgb(255 255 255/18%);--accent:#191a1d;--primary:oklch(.571 .21 264);--bad:#f87171;--warn:#fbbf24}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px 64px;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Inter Variable","Segoe UI",system-ui,sans-serif}
+main{max-width:960px;margin:0 auto}
+h1{font-size:19px;margin:0 0 4px}
+h2{font-size:16px;margin:44px 0 4px;border-top:1px solid var(--border);padding-top:20px}
+h4{font-size:13px;margin:22px 0 6px}
+.note{color:var(--muted);font-size:13px;margin:0 0 8px}
+a{color:inherit}
+nav a{margin-right:12px;font-size:13px}
+.screen{display:flex;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--bg)}
+.side{width:176px;flex:none;background:var(--sidebar);border-right:1px solid var(--border);padding:10px 8px;font-size:13px;color:var(--muted)}
+.side div{padding:5px 8px;border-radius:8px}
+.side .on{background:var(--accent);color:var(--fg)}
+.page{flex:1;min-width:0;padding:14px}
+.sec{font-size:15px;font-weight:600;padding:0 14px 8px}
+.group{border:1px solid var(--border);border-radius:12px;background:var(--card)}
+.row{display:flex;gap:24px;align-items:center;justify-content:space-between;padding:12px 16px;flex-wrap:wrap}
+.row+.row{border-top:1px solid var(--border)}
+.row.dim{opacity:.45}
+.row.new{box-shadow:inset 3px 0 var(--primary)}
+.text{flex:1 1 300px;min-width:0}
+.title{font-weight:500}
+.desc{font-size:12px;color:var(--muted);max-width:42rem}
+.status{font-size:12px;padding-top:4px;color:var(--muted)}
+.status.bad{color:var(--bad)}.status.warn{color:var(--warn)}
+.ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.select,.input,.btn{height:28px;border-radius:8px;border:1px solid var(--input);background:var(--bg);padding:0 10px;font-size:13px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.select{min-width:200px;justify-content:space-between}
+.input{width:220px;color:var(--muted);justify-content:flex-start}
+.input.typed{color:var(--fg)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn.off{opacity:.45}
+.popup{margin:4px 0 0 auto;width:260px;border:1px solid var(--border);border-radius:10px;background:var(--card);box-shadow:0 8px 24px rgb(0 0 0/18%);padding:4px;font-size:13px}
+.popup div{padding:5px 8px;border-radius:6px}
+.popup .g{font-size:12px;font-weight:500;color:var(--muted)}
+.popup .on{background:var(--accent)}
+.popup hr{border:0;border-top:1px solid var(--border);margin:4px 8px}
+.ico{width:40px;height:40px;border-radius:999px;border:1px solid var(--border);display:inline-flex;align-items:center;justify-content:center;flex:none;overflow:hidden}
+.ico svg{width:60%;height:60%}
+.ico.custom svg{width:100%;height:100%}
+.ico.s16{width:16px;height:16px;border:0}.ico.s16:not(.custom) svg{width:16px;height:16px}
+.ico.s24{width:24px;height:24px}.ico.s48{width:48px;height:48px;border-radius:10px}
+.spin{width:14px;height:14px;border-radius:99px;border:2px solid var(--input);border-top-color:var(--primary);animation:s .8s linear infinite}
+.ico.wait{border-style:dashed}
+@keyframes s{to{transform:rotate(360deg)}}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.box{border:1px solid var(--border);border-radius:12px;background:var(--card);padding:12px}
+.box .cap{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:8px}
+.thread{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:8px}
+.small{font-size:11px;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+.card{border:1px solid var(--border);border-radius:12px;padding:10px 12px;display:flex;gap:12px;align-items:center}
+.flow{font-size:13px;border:1px solid var(--border);border-radius:12px;background:var(--card);padding:12px 16px;overflow-x:auto;white-space:pre;font-family:ui-monospace,Menlo,Consolas,monospace}
+table{border-collapse:collapse;font-size:13px}td,th{border:1px solid var(--border);padding:5px 10px;text-align:left;vertical-align:top}
+@media(max-width:640px){.side{display:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>Image model and a custom icon for Ahrena Auto</h1>
+<p class="note">Wireframe for #1192 (story #1154). It fixes structure, states and flow, not visual design. A blue bar marks what is new. "Kleber" stands for the configured Auto name; the model names are examples of what the sources list. Status: <b>proposed, awaiting the design owner</b>.</p>
+<p class="note">Scenario: <i>Given an image model is selected, when the person generates an icon for Ahrena Auto and chooses "Use this icon", then that icon replaces the default wherever Auto's portrait is shown; "Discard" or a model failure leaves the current icon unchanged.</i></p>
+<nav><a href="#flow">Flow</a><a href="#model">1. Image model</a><a href="#icon">2. Auto icon</a><a href="#places">3. Where the icon shows</a><a href="#open">Open questions</a> <button class="btn" onclick="var r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'':'dark'">Light / dark</button></nav>
+
+<h2 id="flow">Flow</h2>
+<div class="flow">Settings > Labs
+ Image model = None ................ today's Labs, no icon row
+   | pick a model
+ Auto icon (default) -- Generate --> Generating -- ok ----> Preview -- Use this icon --> Auto icon (custom)
+   ^        ^                           |  |                  |                             |
+   |        |            Cancel --------+  +-- fails --> Error (icon unchanged; Generate retries)
+   |        +---------------------------------------- Discard (back to the icon held before)
+   +------------------------------------------------- Remove custom icon -------------------+</div>
+
+<h2 id="model">1. Image model row</h2>
+<p class="note">Sits under "Auto name" in Settings > Labs > Beta, above "Default execution machine".</p>
+<div id="s-model"></div>
+
+<h2 id="icon">2. Auto icon row</h2>
+<p class="note">Appears right under "Image model" only when a model is selected (one exception, state 2.11). The other Labs rows do not change and are omitted here.</p>
+<div id="s-icon"></div>
+
+<h2 id="places">3. Where the Auto portrait shows, default and custom</h2>
+<p class="note">Read from the code today: only the sidebar coordinator draws an icon for Auto (a generic bot). The agent shelf draws Auto as text. Lineage and the Subagents panel draw subagents (specialist portraits or the provider's icon); their bot icon is a generic fallback, not Auto's portrait. A specialist coordinating under Auto ("Auto · Athena") keeps the specialist portrait, and the plain "Ahrena" row keeps the bot.</p>
+<div id="s-places"></div>
+
+<h2 id="open">Open questions for the design owner</h2>
+<table>
+<tr><th>Question</th><th>Drawn as (recommended)</th><th>Alternative</th></tr>
+<tr><td>Agent shelf, Lineage and Subagents panel show no Auto portrait today. Add it?</td><td>Shelf: yes, on the Auto card, detail panel and composer button, only when a custom icon exists. Lineage and Subagents panel: unchanged.</td><td>Also put the icon on a Lineage row that points to an Auto chat (3.3, option B).</td></tr>
+<tr><td>Model set back to "None" while a custom icon exists?</td><td>Icon stays; the row offers only "Remove custom icon" (2.11).</td><td>Hide the row entirely; the icon can then only be removed after picking a model again.</td></tr>
+</table>
+</main>
+<script>
+var BOT='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>';
+var ART='<svg viewBox="0 0 40 40"><rect width="40" height="40" fill="#f59e0b"/><circle cx="20" cy="22" r="13" fill="#fde68a"/><circle cx="15" cy="20" r="2.4" fill="#1f2937"/><circle cx="25" cy="20" r="2.4" fill="#1f2937"/><path d="M14 27q6 5 12 0" stroke="#1f2937" stroke-width="2.2" fill="none"/><path d="M8 14q12-14 24 0" fill="#7c3aed"/></svg>';
+function ico(custom,cls){return '<span class="ico '+(custom?'custom ':'')+(cls||'')+'">'+(custom?ART:BOT)+'</span>'}
+function btn(t,c){return '<span class="btn '+(c||'')+'">'+t+'</span>'}
+function sel(t,off){return '<span class="select'+(off?' btn off':'')+'"><span>'+t+'</span><span>&#8964;</span></span>'}
+function row(title,desc,ctl,status,cls){return '<div class="row '+(cls||'')+'"><div class="text"><div class="title">'+title+'</div><div class="desc">'+desc+'</div>'+(status||'')+'</div><div class="ctl">'+ctl+'</div></div>'}
+function st(t,k){return '<div class="status '+(k||'')+'">'+t+'</div>'}
+var MD='The model that draws a custom icon for Ahrena Auto. Uses an API key set up for Voice, and that account is billed for each image. Applies to every client of this server.';
+var ID='The icon shown for Kleber. The name and your description are sent to the image model. Applies to every client of this server.';
+function model(ctl,status){return row('Image model',MD,ctl,status,'new')}
+function labs(rows){return '<div class="group">'+rows+'</div>'}
+function state(el,n,h,note,body){document.getElementById(el).innerHTML+='<h4>'+n+' '+h+'</h4>'+(note?'<p class="note">'+note+'</p>':'')+body}
+var sidebar='<div class="side"><div>General</div><div>Providers</div><div>Voice</div><div class="on">Labs</div><div>About</div></div>';
+var above=row('Ahrena Auto','Choose Auto for new chats on this environment. Requires the agent catalog.','<span class="btn primary">On</span>')+row('Auto persona','Changes how Auto talks and which specialist new work enters through.',sel('Tech Lead'))+row('Auto name','The name Auto shows in the composer, the agent shelf and the sidebar.','<span class="input typed">Kleber</span>');
+var below=row('Default execution machine','(unchanged)',sel('This machine'));
+state('s-model','1.1','No image model selected (the default), in the whole screen','Everything else is exactly today\'s Labs: no icon row, no generate action.','<div class="screen">'+sidebar+'<div class="page"><div class="sec">Beta</div>'+labs(above+model(sel('None'))+below)+'</div></div>');
+state('s-model','1.2','Select open, options grouped by source','Only sources with a key on this server appear, and only models that generate images.',labs(model(sel('None')))+'<div class="popup"><div class="on">None</div><hr><div class="g">OpenAI</div><div>gpt-image-1</div><div class="g">xAI</div><div>grok-2-image</div><div class="g">OpenRouter</div><div>google/gemini-2.5-flash-image</div></div>');
+state('s-model','1.3','No image-capable source configured (empty state)','The select stays at "None" and cannot be opened.',labs(model(sel('None',1),st('No source can generate images yet. Add an OpenAI, xAI or OpenRouter API key in <a href="#">Voice settings</a>.'))));
+state('s-model','1.4','Loading the model list','',labs(model(sel('Loading models…',1))));
+state('s-model','1.5','One source fails to list its models','The other sources stay selectable. If every source fails, only "None" and the retry remain.',labs(model(sel('None'),st('Couldn\'t load models from OpenRouter. '+btn('Try again'),'bad'))));
+state('s-model','1.6','The selected model is no longer available (key removed or model withdrawn)','The choice is kept. Generate is off; an icon already applied stays.',labs(model(sel('grok-2-image (unavailable)'),st('Add the xAI key again in <a href="#">Voice settings</a> or choose another model.','warn'))+row('Auto icon',ID,ico(1)+btn('Generate','off')+btn('Remove custom icon','ghost'),'','new')));
+state('s-model','1.7','Selected environments disagree','Same "Mixed" treatment as the other rows. The icon belongs to one server, so it is not edited across several.',labs(model(sel('Mixed'))+row('Auto icon',ID,'',st('Choose a single environment to change its icon.'),'new')));
+function icon(ctl,status,custom){return labs(model(sel('gpt-image-1'))+row('Auto icon',ID,ico(custom)+ctl,status,'new'))}
+var desc='<span class="input">Description (optional)</span>';
+var typed='<span class="input typed">friendly, purple cap</span>';
+state('s-icon','2.1','Model selected, default icon','',icon(desc+btn('Generate','primary')));
+state('s-icon','2.2','Generating','The current icon stays in place everywhere. Leaving the page cancels, as does "Cancel".',icon(typed+btn('<span class="spin"></span>Generating…','off')+btn('Cancel','ghost'),st('This can take up to a minute.')));
+function preview(from){return icon('<span>&rarr;</span>'+ico(1,'s48')+btn('Discard')+btn('Use this icon','primary'),st('Preview. Nothing changes until you use it.'),from)}
+state('s-icon','2.3','Preview','Current icon, then the new one. To try again: discard, adjust the description, generate.',preview(0));
+state('s-icon','2.4','Applying','',icon('<span>&rarr;</span>'+ico(1,'s48')+btn('Discard','off')+btn('<span class="spin"></span>Saving…','off'),'',0));
+state('s-icon','2.5','Applying or removing fails','The preview is kept so it can be retried.',icon('<span>&rarr;</span>'+ico(1,'s48')+btn('Discard')+btn('Use this icon','primary'),st('Couldn\'t save the icon. Try again.','bad')));
+state('s-icon','2.6','Custom icon applied','',icon(desc+btn('Generate')+btn('Remove custom icon','ghost'),'',1));
+state('s-icon','2.7','Failure: model unavailable','All failures keep the current icon (default or custom) and the typed description.',icon(typed+btn('Generate','primary'),st('gpt-image-1 didn\'t respond. Try again or choose another model. Your icon is unchanged.','bad')));
+state('s-icon','2.8','Failure: request refused','',icon(typed+btn('Generate','primary'),st('OpenAI refused this request. Change the description and try again. Your icon is unchanged.','bad')));
+state('s-icon','2.9','Failure: quota or billing','',icon(typed+btn('Generate','primary')+btn('Remove custom icon','ghost'),st('Your OpenAI account is over its quota or has no credit. Your icon is unchanged.','bad'),1));
+state('s-icon','2.10','Removed','"Remove custom icon" restores the default at once, with no confirmation, and the row returns to 2.1.',icon(desc+btn('Generate','primary')));
+state('s-icon','2.11','Model set back to "None" while a custom icon exists (proposed)','No generate action. Without a custom icon there is no row at all (1.1).',labs(model(sel('None'))+row('Auto icon',ID,ico(1)+btn('Remove custom icon','ghost'),'','new')));
+function places(n,h,note,a,b,la,lb){state('s-places',n,h,note,'<div class="pair"><div class="box"><div class="cap">'+(la||'Default (today)')+'</div>'+a+'</div><div class="box"><div class="cap">'+(lb||'Custom icon')+'</div>'+b+'</div></div>')}
+function co(c){return '<div class="thread"><div><div>Fix the login redirect</div><span class="small">'+ico(c,'s16')+'Kleber</span></div></div><div class="thread"><div><div>Review the release notes</div><span class="small">'+ico(0,'s16')+'Ahrena (not Auto: unchanged)</span></div></div>'}
+places('3.1','Sidebar coordinator','16 px, round, replaces the bot.',co(0),co(1));
+function shelf(c){return '<div class="card">'+(c?ico(1,'s48'):'')+'<div><b>Kleber</b><div class="small">Choose and delegate to the right agent for each step.</div></div></div><p class="note">Composer button</p>'+btn((c?ico(1,'s24'):'&#9638;')+'Agents · Kleber')}
+places('3.2','Agent shelf: Auto card, selected-agent panel and composer button','The default stays text only, as today. The detail panel shows the same 48 px portrait beside the name, as specialists do.',shelf(0),shelf(1));
+function lin(c){return '<div class="small">Lineage</div><div class="thread">'+(c?ico(1,'s24'):'&#8624;')+'<span>Kleber chat (parent)</span></div><div class="thread">&#9678;<span>Run the tests</span></div>'}
+places('3.3','Lineage','Recommended is A: no change with or without a custom icon, since these rows show which provider ran.',lin(0),lin(1),'A: recommended, today and custom identical','B: alternative, parent Auto row carries the icon');
+var sub='<div class="small">Subagents</div><div class="thread">&#9678;<span>Run the tests</span></div><div class="thread">&#9678;<span>Read the logs</span></div>';
+places('3.4','Subagents panel','Lists delegated subagents only, never Auto itself, so nothing changes.',sub,sub,'Default (today)','Custom icon: identical');
+</script>
+</body>
+</html>
