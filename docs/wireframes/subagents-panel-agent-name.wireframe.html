@@ -413,8 +413,14 @@
     <main>
       <h1>Agent name on Subagents panel rows, without the repeated prefix</h1>
       <p class="note">
-        Wireframe for #1078 (bug #1048). Status:
-        <strong>awaiting the design owner’s approval</strong>.
+        Wireframe for #1078 (bug #1048). Status: <strong>approved</strong> by Fernando (design
+        owner): design A, at commit
+        <code>6f2b762f8a3b0d3d11a83f6353c003f4d1bdba9e</code>
+        (<a
+          href="https://github.com/ahrenatechnology/ahrena-code/issues/1078#issuecomment-8207584368"
+          >approval</a
+        >). Alternative B was rejected. The approval also settled the <code>Apollo:</code> edge case
+        of section 6, which follows the sidebar.
       </p>
       <p>
         Given a subagent whose title starts with its agent’s name, when the Subagents panel lists
@@ -432,9 +438,9 @@
           ><span class="tag">#1078/AC-1</span>
         </h2>
         <p class="note">
-          Thread agent Athena, title <code>Athena: Link the AWS account</code>. Recommended: the
-          name takes line one, as in the sidebar and Lineage; the task is line two; model, branch
-          and preview stay on line three.
+          Thread agent Athena, title <code>Athena: Link the AWS account</code>. Approved: the name
+          takes line one, as in the sidebar and Lineage; the task is line two; model, branch and
+          preview stay on line three.
         </p>
         <div class="views">
           <figure>
@@ -504,7 +510,7 @@
             </div>
           </figure>
           <figure>
-            <figcaption>A · recommended</figcaption>
+            <figcaption>A · approved</figcaption>
             <div class="panel">
               <ul aria-label="Subagents">
                 <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
@@ -570,7 +576,7 @@
         </p>
         <div class="views">
           <figure>
-            <figcaption>A · recommended</figcaption>
+            <figcaption>A · approved</figcaption>
             <div class="panel">
               <ul aria-label="Subagents">
                 <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
@@ -1174,17 +1180,18 @@
       <section id="s6">
         <h2>
           6 · No resolvable agent, or a prefix that is not the agent
-          <span class="tag">unchanged</span><span class="tag">#1078/AC-2</span>
+          <span class="tag">#1078/AC-2</span>
         </h2>
         <p class="note">
-          Today's row exactly: provider avatar, full title, no name. First: no thread agent and
-          <code>Fix:</code> is not an agent. Second: no thread agent and no prefix. Third: the
-          thread carries Athena and the title says <code>Apollo:</code>, so, as AC-2 reads, nothing
-          is stripped and no name is added.
+          No resolvable agent: today's row exactly, with provider avatar, full title and no name.
+          First: no thread agent and
+          <code>Fix:</code> is not an agent. Second: no thread agent and no prefix. A resolved agent
+          whose title names another word (thread Athena, title <code>Apollo: …</code>) shows
+          Athena’s portrait and name and keeps the full title, as the sidebar does.
         </p>
         <div class="views">
           <figure>
-            <figcaption>Unchanged</figcaption>
+            <figcaption>No agent · unchanged</figcaption>
             <div class="panel">
               <ul aria-label="Subagents">
                 <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
@@ -1291,260 +1298,26 @@
                       </svg></button
                   ></span>
                 </li>
+              </ul>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>Thread Athena, title “Apollo: …”</figcaption>
+            <div class="panel">
+              <ul aria-label="Subagents">
                 <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
-                  <span class="ava prov"
-                    ><svg
-                      class=""
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
-                    ><i class="dot bad"></i></span
+                  <span class="ava"><span class="face athena"></span><i class="dot bad"></i></span
                   ><span class="body"
                     ><span class="l1"
-                      ><span class="title">Apollo: Link the AWS account</span
+                      ><span class="agent">Athena</span
                       ><span class="trail hides"
                         ><span class="bad-t">Failed · <em>20s</em></span></span
                       ></span
+                    ><span class="l2"><span class="task">Apollo: Link the AWS account</span></span
                     ><span class="meta"
                       ><span class="fix">Opus 4.6</span
                       ><span class="grow bad-t">· No credentials</span
                       ><span class="ago hides">1m ago</span></span
-                    ></span
-                  ><span class="actions"
-                    ><button aria-label="Open in main view">
-                      <svg
-                        class=""
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M7 7h10v10M7 17 17 7" />
-                      </svg></button
-                  ></span>
-                </li>
-              </ul>
-            </div>
-          </figure>
-        </div>
-      </section>
-      <section id="alt">
-        <h2>
-          Alternative B · two lines, name leads the meta line
-          <span class="tag">not recommended</span>
-        </h2>
-        <p class="note">
-          Keeps today's row height, provider avatar and title position; the name opens line two,
-          before the model. Cost: it does not read like the sidebar or Lineage, and the name takes
-          width from the preview.
-        </p>
-        <div class="views">
-          <figure>
-            <figcaption>B · same four states</figcaption>
-            <div class="panel">
-              <ul aria-label="Subagents">
-                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
-                  <span class="ava prov"
-                    ><svg
-                      class=""
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
-                    ><i class="dot info"></i></span
-                  ><span class="body"
-                    ><span class="l1"
-                      ><span class="title">Link the AWS account</span
-                      ><span class="trail hides"
-                        ><span class="info-t">Running · <em>42s</em></span></span
-                      ></span
-                    ><span class="meta"
-                      ><span class="who">Athena</span>· <span class="fix">Opus 4.6</span
-                      ><span class="grow faint">· Reading the SSM profile</span></span
-                    ></span
-                  ><span class="actions"
-                    ><button aria-label="Stop subagent" class="stop">
-                      <svg
-                        class="stopic"
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
-                      </svg></button
-                    ><button aria-label="Open in main view">
-                      <svg
-                        class=""
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M7 7h10v10M7 17 17 7" />
-                      </svg></button
-                  ></span>
-                </li>
-                <li class="row hover has-actions" tabindex="0" style="padding-left: 0.5rem">
-                  <span class="ava prov"
-                    ><svg
-                      class=""
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
-                    ><i class="dot info"></i></span
-                  ><span class="body"
-                    ><span class="l1"
-                      ><span class="title">Link the AWS account</span
-                      ><span class="trail hides"
-                        ><span class="info-t">Running · <em>42s</em></span></span
-                      ></span
-                    ><span class="meta"
-                      ><span class="who">Athena</span>· <span class="fix">Opus 4.6</span
-                      ><span class="grow faint">· Reading the SSM profile</span></span
-                    ></span
-                  ><span class="actions"
-                    ><button aria-label="Stop subagent" class="stop">
-                      <svg
-                        class="stopic"
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" />
-                      </svg></button
-                    ><button aria-label="Open in main view">
-                      <svg
-                        class=""
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M7 7h10v10M7 17 17 7" />
-                      </svg></button
-                  ></span>
-                </li>
-                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
-                  <span class="ava prov"
-                    ><svg
-                      class=""
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
-                    ><i class="dot success"></i></span
-                  ><span class="body"
-                    ><span class="l1"
-                      ><span class="title">Review the pull request</span
-                      ><span class="trail hides"
-                        ><span><em>3m 10s</em></span></span
-                      ></span
-                    ><span class="meta"
-                      ><span class="who">Argos</span>· <span class="fix">Opus 4.6</span
-                      ><span class="grow faint">· Approved, no findings</span
-                      ><span class="ago hides">2m ago</span></span
-                    ></span
-                  ><span class="actions"
-                    ><button aria-label="Open in main view">
-                      <svg
-                        class=""
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M7 7h10v10M7 17 17 7" />
-                      </svg></button
-                  ></span>
-                </li>
-                <li class="row has-actions" tabindex="0" style="padding-left: 0.5rem">
-                  <span class="ava prov"
-                    ><svg
-                      class=""
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg
-                    ><i class="dot bad"></i></span
-                  ><span class="body"
-                    ><span class="l1"
-                      ><span class="title">Draw the panel wireframe</span
-                      ><span class="trail hides"
-                        ><span class="bad-t">Failed · <em>1m 04s</em></span></span
-                      ></span
-                    ><span class="meta"
-                      ><span class="who">Daedalus</span>· <span class="fix">Opus 4.6</span
-                      ><span class="grow bad-t">· Push rejected by the remote</span
-                      ><span class="ago hides">5m ago</span></span
                     ></span
                   ><span class="actions"
                     ><button aria-label="Open in main view">
