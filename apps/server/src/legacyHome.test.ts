@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the migration under test is plain Node, so the tests build temporary homes with node:fs
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -262,5 +263,180 @@ it("#938/AC-5 points a unit's home, program and log at ~/.ahrena-code", () => {
       "/Users/me/.ahrena-code",
     ),
     "<key>T3CODE_HOME</key>\n<string>/Users/me/.ahrena-code</string>",
+  );
+});
+
+const gitEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+);
+
+const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+  NodeChildProcess.execFileSync(
+    "git",
+    ["-c", "user.name=test", "-c", "user.email=test@example.com", ...args],
+    { cwd, env: gitEnv, encoding: "utf8" },
+  );
+
+/** A repository under `~/Workspace` with one commit and a worktree under `~/.t3/worktrees`. */
+const withLegacyWorktree = (userHome: string, name: string) => {
+  const repository = NodePath.join(userHome, "Workspace", name);
+  NodeFS.mkdirSync(repository, { recursive: true });
+  git(repository, "init", "-q");
+  git(repository, "commit", "-q", "--allow-empty", "-m", "init");
+  const worktree = NodePath.join(userHome, ".t3", "worktrees", name, `t3-${name}`);
+  git(repository, "worktree", "add", "-q", "-b", `wt-${name}`, worktree);
+  return { repository, worktree };
+};
+
+const STATE_SCHEMA = `
+  CREATE TABLE orchestration_v2_events (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL
+  );
+  CREATE TABLE orchestration_v2_projection_threads (
+    thread_id TEXT PRIMARY KEY,
+    payload_json TEXT NOT NULL
+  );
+`;
+
+const withStateDatabase = (directory: string, worktreePaths: ReadonlyArray<string>) => {
+  const file = NodePath.join(directory, "userdata", "statev2.sqlite");
+  NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+  const db = new NodeSqlite.DatabaseSync(file);
+  db.exec(STATE_SCHEMA);
+  worktreePaths.forEach((worktreePath, index) => {
+    db.prepare(
+      "INSERT INTO orchestration_v2_events (event_type, payload_json) VALUES ('thread.created', ?)",
+    ).run(JSON.stringify({ threadId: `t${index}`, thread: { worktreePath } }));
+    // Spacing the server would never write, so an untouched row shows it kept every byte.
+    db.prepare(
+      "INSERT INTO orchestration_v2_projection_threads (thread_id, payload_json) VALUES (?, ?)",
+    ).run(`t${index}`, `{ "worktreePath" : ${JSON.stringify(worktreePath)} }`);
+  });
+  db.close();
+};
+
+const storedPayloads = (directory: string) => {
+  const db = new NodeSqlite.DatabaseSync(NodePath.join(directory, "userdata", "statev2.sqlite"));
+  try {
+    return {
+      events: db
+        .prepare("SELECT payload_json FROM orchestration_v2_events ORDER BY sequence")
+        .all()
+        .map((row) => String(row.payload_json)),
+      threads: db
+        .prepare("SELECT payload_json FROM orchestration_v2_projection_threads ORDER BY thread_id")
+        .all()
+        .map((row) => String(row.payload_json)),
+    };
+  } finally {
+    db.close();
+  }
+};
+
+const storedWorktreePaths = (directory: string) => {
+  const { events, threads } = storedPayloads(directory);
+  return {
+    events: events.map((payload) => JSON.parse(payload).thread.worktreePath as string),
+    threads: threads.map((payload) => JSON.parse(payload).worktreePath as string),
+  };
+};
+
+const migrationRecord = (home: string) =>
+  JSON.parse(read(NodePath.join(home, LEGACY_HOME_MIGRATED_FILE))) as {
+    readonly skippedWorktrees?: ReadonlyArray<string>;
+  };
+
+it("#1099/AC-1 moves every stored worktreePath under ~/.t3 to the same path under ~/.ahrena-code", async () => {
+  using homes = makeUserHome();
+  const moved = NodePath.join(homes.legacy, "worktrees", "ahrena-code", "t3-1");
+  withStateDatabase(homes.legacy, [moved]);
+
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  const expected = NodePath.join(homes.home, "worktrees", "ahrena-code", "t3-1");
+  assert.deepEqual(storedWorktreePaths(homes.home), { events: [expected], threads: [expected] });
+});
+
+it("#1099/AC-3 leaves every stored path outside ~/.t3 byte-for-byte as it was", async () => {
+  using homes = makeUserHome();
+  const untouched = [
+    NodePath.join(homes.userHome, "Workspace", "project"),
+    NodePath.join(homes.userHome, ".t3-other", "worktrees", "x"),
+    "/elsewhere/worktrees/x",
+  ];
+  withStateDatabase(homes.legacy, untouched);
+  const before = storedPayloads(homes.legacy);
+
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.deepEqual(storedPayloads(homes.home), before);
+});
+
+it("#1099/AC-2 repairs each moved worktree so git lists it at its new path and not prunable", async () => {
+  using homes = makeUserHome();
+  const { repository, worktree } = withLegacyWorktree(homes.userHome, "repo");
+  withServerState(homes.legacy, "legacy-db");
+
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  const listed = git(repository, "worktree", "list", "--porcelain");
+  const movedTo = NodePath.join(homes.home, NodePath.relative(homes.legacy, worktree));
+  assert.include(listed, `worktree ${movedTo}\n`);
+  assert.notInclude(listed, "prunable");
+  assert.notInclude(listed, homes.legacy);
+});
+
+it("#1099/AC-4 finishes a run that crashed between the move and the rewrite, and a rerun changes nothing", async () => {
+  using clean = makeUserHome();
+  using crashed = makeUserHome();
+  for (const homes of [clean, crashed]) {
+    withLegacyWorktree(homes.userHome, "repo");
+    withStateDatabase(homes.legacy, [
+      NodePath.join(homes.legacy, "worktrees", "repo", "t3-repo"),
+      NodePath.join(homes.userHome, "Workspace", "repo"),
+    ]);
+  }
+  await migrateLegacyHome({ userHome: clean.userHome, legacyHeld: notHeld });
+  // The crash: the journal is written and ~/.t3 is moved, but nothing is rewritten yet.
+  NodeFS.renameSync(crashed.legacy, crashed.home);
+  NodeFS.writeFileSync(
+    NodePath.join(crashed.home, LEGACY_HOME_JOURNAL_FILE),
+    `${JSON.stringify({ from: crashed.legacy, to: crashed.home })}\n`,
+  );
+
+  await migrateLegacyHome({ userHome: crashed.userHome, legacyHeld: notHeld });
+  const afterResume = storedPayloads(crashed.home);
+  await migrateLegacyHome({ userHome: crashed.userHome, legacyHeld: notHeld });
+
+  const relativeTo = (homes: typeof clean, text: string) => text.replaceAll(homes.userHome, "~");
+  const stateOf = (homes: typeof clean) => ({
+    payloads: relativeTo(homes, JSON.stringify(storedPayloads(homes.home))),
+    worktrees: relativeTo(
+      homes,
+      git(NodePath.join(homes.userHome, "Workspace", "repo"), "worktree", "list", "--porcelain"),
+    ),
+    journal: absent(NodePath.join(homes.home, LEGACY_HOME_JOURNAL_FILE)),
+  });
+  assert.deepEqual(stateOf(crashed), stateOf(clean));
+  assert.deepEqual(storedPayloads(crashed.home), afterResume);
+});
+
+it("#1099/AC-5 skips a worktree whose repository is gone, names it in the record, and completes", async () => {
+  using homes = makeUserHome();
+  const gone = withLegacyWorktree(homes.userHome, "gone");
+  withLegacyWorktree(homes.userHome, "kept");
+  NodeFS.rmSync(gone.repository, { recursive: true, force: true });
+
+  const result = await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.equal(result.status, "migrated");
+  assert.deepEqual(migrationRecord(homes.home).skippedWorktrees, [
+    NodePath.join(homes.home, NodePath.relative(homes.legacy, gone.worktree)),
+  ]);
+  assert.notInclude(
+    git(NodePath.join(homes.userHome, "Workspace", "kept"), "worktree", "list", "--porcelain"),
+    "prunable",
   );
 });
