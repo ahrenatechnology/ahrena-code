@@ -27,6 +27,7 @@ import type {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import {
   ChatAttachmentId,
   type ChatAttachment,
@@ -125,6 +126,8 @@ import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
 import { GH_TOOL_ROWS } from "./claudeGhApiGuard.ts";
 import { CLAUDE_PROTECTED_PATH_DENY_RULES } from "./claudeProtectedPathGuard.ts";
+import * as ClaudeProtectedPathGuard from "./claudeProtectedPathGuard.ts";
+import { PROTECTED_TARGET_GUARD_UNENFORCED } from "../protectedTargetGuard.ts";
 import {
   ClaudeSdkFrames,
   claudeRunnerError,
@@ -141,6 +144,9 @@ import {
 import { executableTempRoot } from "../../testUtils/executableTempRoot.ts";
 import { AUTO_GUARD_REFUSED_KIND } from "../../ahrena/autoOutcome.ts";
 import { AUTO_GUARD_HOLD_QUESTION_ID, autoGuardHoldQuestion } from "../../ahrena/autoGuardHold.ts";
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- spied so one test can stand in a session whose query carries no protected guard
+vi.mock("./claudeProtectedPathGuard.ts", { spy: true });
 
 const layerAdapterTest = AdapterHarness.testLayer();
 
@@ -2612,6 +2618,23 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           nativeThreadHasTurns: true,
         });
         assert.notEqual(h.claude.latestOptions()?.resume, "native-thread-not-in-this-home");
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "#1062/AC-1 refuses a full-access first turn before its prompt when the session has no guard",
+    () =>
+      Effect.gen(function* () {
+        vi.mocked(ClaudeProtectedPathGuard.claudeProtectedTargetGuard).mockReturnValueOnce(
+          "missing",
+        );
+        const h = yield* makeClaudeHarness();
+        const error = yield* Effect.flip(h.startTurn("write the file"));
+        assert(error._tag === "ProviderAdapterTurnStartError");
+        assert.isTrue(error.refusedBeforePrompt);
+        assert.equal(error.cause, PROTECTED_TARGET_GUARD_UNENFORCED);
+        assert.strictEqual(h.runtime.protectedTargetGuard, "missing");
+        assert.lengthOf(h.claude.offers(), 0);
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 

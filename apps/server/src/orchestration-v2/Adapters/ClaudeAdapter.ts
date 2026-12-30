@@ -35,6 +35,7 @@ import {
 } from "@t3tools/shared/toolActivity";
 import { field, text } from "../unknownField.ts";
 import { shouldPrepareBackgroundCompaction } from "../BackgroundCompaction.ts";
+import { PROTECTED_TARGET_GUARD_UNENFORCED, refusesFullAccess } from "../protectedTargetGuard.ts";
 import { mergeWorkflowAgentMetadata, type WorkflowAgentMetadata } from "../workflowAgentAnswers.ts";
 import {
   initialWorkflowAgentTranscriptCursor,
@@ -17090,6 +17091,22 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               heldResult: undefined,
               executedModel: undefined,
             };
+            // The session manager cannot see a guard this turn's own setup loaded, so it refuses here.
+            if (
+              refusesFullAccess(
+                { driver: CLAUDE_PROVIDER, protectedTargetGuard },
+                turnInput.runtimePolicy.runtimeMode,
+              )
+            ) {
+              return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                driver: CLAUDE_PROVIDER,
+                threadId: turnInput.threadId,
+                providerThreadId: turnInput.providerThread.id,
+                runId: turnInput.runId,
+                refusedBeforePrompt: true,
+                cause: PROTECTED_TARGET_GUARD_UNENFORCED,
+              });
+            }
             if (turnInput.recoveryEligibility !== undefined) {
               const expected = turnInput.recoveryEligibility;
               const evidence =

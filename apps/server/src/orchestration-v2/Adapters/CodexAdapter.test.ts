@@ -80,6 +80,7 @@ import * as Orchestrator from "../Orchestrator.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as CodexAdapterTestkit from "./CodexAdapter.testkit.ts";
 import { codexProtectedTargetGuard, codexPushGateConfig } from "./codexPushGateConfig.ts";
+import { PROTECTED_TARGET_GUARD_UNENFORCED } from "../protectedTargetGuard.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapter.testkit.ts";
 import packageJson from "../../../package.json" with { type: "json" };
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
@@ -677,10 +678,13 @@ const CODEX_TEST_MODEL_SELECTION = {
   instanceId: CODEX_DEFAULT_INSTANCE_ID,
   model: "gpt-5.4",
 } satisfies ModelSelection;
+// Full access starts only under an enforced protected guard, which the server's gate supplies.
+const CODEX_TEST_GUARD = "/state/guard";
 const CODEX_TEST_RUNTIME_POLICY = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: "/workspace",
+  environment: { AHRENA_PROTECTED_GUARD: Redacted.make(CODEX_TEST_GUARD) },
 });
 const T3_THREAD_ENV_KEY = "shell_environment_policy.set.T3CODE_THREAD_ID";
 const threadEnvOf = (params: unknown) =>
@@ -1601,6 +1605,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         nativeThreadId: "shutdown-thread",
         nativeTurnId: "shutdown-turn",
         prompt,
+        protectedGuard: CODEX_TEST_GUARD,
       });
       // Keep initialization and turn/start request, replacing acceptance and turn/started.
       const harness = yield* makeCodexReplayHarness(
@@ -3988,6 +3993,28 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect(
+    "#1062/AC-1 refuses a full-access first turn before turn/start when the thread loaded no guard",
+    () =>
+      Effect.gen(function* () {
+        const { harness, thread, controller } = yield* openCodexHarness({
+          scenario: "codex-unguarded-full-access",
+          runtimePolicy: { environment: {} },
+        });
+        const error = yield* Effect.flip(thread.turn("write the file"));
+        assert(error._tag === "ProviderAdapterTurnStartError");
+        assert.isTrue(error.refusedBeforePrompt);
+        assert.equal(error.cause, PROTECTED_TARGET_GUARD_UNENFORCED);
+        assert.strictEqual(harness.session.protectedTargetGuard, "missing");
+        assert.isFalse(controller.requests().some((r) => r.method === "turn/start"));
+        // An approval-required turn asks before each write, so it starts without the guard.
+        const { terminal } = yield* thread.turn("write the file", {
+          runtimePolicy: { runtimeMode: "approval-required" },
+        });
+        assert.equal(terminal.status, "completed");
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("#1061/AC-1 a thread resumed before a turn keeps its protected guard enforced", () =>
     Effect.gen(function* () {
       let backgroundCompaction = false;
@@ -4158,6 +4185,7 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
             nativeThreadId: "answer-guard-thread",
             nativeTurnId: "answer-guard-turn",
             prompt: "unused",
+            protectedGuard: CODEX_TEST_GUARD,
           }).slice(0, 5),
         }),
       );

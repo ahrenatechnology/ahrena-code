@@ -221,6 +221,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import { codexProtectedTargetGuard, codexPushGateConfig } from "./codexPushGateConfig.ts";
+import { PROTECTED_TARGET_GUARD_UNENFORCED, refusesFullAccess } from "../protectedTargetGuard.ts";
 import {
   CODEX_DRIVER_KIND,
   CodexAppServerClientFactory,
@@ -849,6 +850,7 @@ const decodeTurnReasoningEffort = Schema.decodeUnknownEffect(
 type CodexTurnStartParams = typeof CodexClient.V2TurnStartParams.Type;
 const decodeCodexTurnStartParams = Schema.decodeUnknownEffect(CodexClient.V2TurnStartParams);
 const isProviderMcpSignInError = Schema.is(ProviderMcpSignInError);
+const isProviderAdapterTurnStartError = Schema.is(ProviderAdapter.ProviderAdapterTurnStartError);
 const isProviderAdapterRuntimeRequestResponseError = Schema.is(
   ProviderAdapter.ProviderAdapterRuntimeRequestResponseError,
 );
@@ -9303,6 +9305,22 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               turnInput,
               codexInput,
             );
+            // Its setup may have just loaded the thread, so the guard is only known from here.
+            if (
+              refusesFullAccess(
+                { driver: CODEX_PROVIDER, protectedTargetGuard },
+                turnInput.runtimePolicy.runtimeMode,
+              )
+            ) {
+              return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                driver: CODEX_PROVIDER,
+                threadId: turnInput.threadId,
+                providerThreadId: turnInput.providerThread.id,
+                runId: turnInput.runId,
+                refusedBeforePrompt: true,
+                cause: PROTECTED_TARGET_GUARD_UNENFORCED,
+              });
+            }
             const continuation = turnContinuations.get(threadId);
             // An orphan turn can start, and the goal can end or change, at any point before the
             // request. So this reads both again after each wait and marks the request sent in the
@@ -10225,6 +10243,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   | ProviderAdapter.ProviderAdapterThreadInUseError
                   | ProviderAdapter.ProviderAdapterTurnStartError
                 > => {
+                  if (isProviderAdapterTurnStartError(cause)) {
+                    return Effect.fail(cause);
+                  }
                   // A reload before the turn resumes the thread, which another client may now hold.
                   if (isCodexActiveWriterError(cause)) {
                     return threadInUseError(turnInput.providerThread, cause).pipe(
