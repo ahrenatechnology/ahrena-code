@@ -20,19 +20,21 @@ export function ThreadCoordinator({
 }): ReactElement {
   const gt = useGT();
   const automatic = thread.agentSelection?.id === AHRENA_AUTO_ID;
-  const id = automatic ? AHRENA_AUTO_ID : coordinatingAgentId(thread);
+  const id = coordinatingAgentId(thread);
   const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.id === id);
-  const name = agent
-    ? agent.name[0]!.toUpperCase() + agent.name.slice(1)
-    : automatic
-      ? autoName
-      : "Ahrena";
+  const agentName = agent ? agent.name[0]!.toUpperCase() + agent.name.slice(1) : undefined;
+  const specialist = automatic ? agentName : undefined;
+  const name = automatic
+    ? specialist
+      ? gt`${{ autoName }} · ${{ specialist }}`
+      : autoName
+    : (agentName ?? "Ahrena");
   return (
     <span
       aria-label={gt`Coordinating agent: ${{ name }}`}
       className="inline-flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground"
     >
-      {agent ? (
+      {agent && !automatic ? (
         <img
           src={`${import.meta.env.BASE_URL}agents/cartoon/${agent.name}.jpg`}
           alt=""
@@ -47,7 +49,7 @@ export function ThreadCoordinator({
       ) : (
         <BotIcon aria-hidden className="size-4 shrink-0" />
       )}
-      <span className="truncate">{automatic && agent ? gt`Auto · ${{ name }}` : name}</span>
+      <span className="truncate">{name}</span>
     </span>
   );
 }
