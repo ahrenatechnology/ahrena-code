@@ -895,3 +895,79 @@ jobs:
           script: |
             const { readNightlyPointer } = require('./.github/scripts/check-nightly-release.cjs');
             await readNightlyPointer({ context, expectedTag: process.env.RELEASE_TAG });
+
+  # The npm launcher is packed in a job with no environment, no secrets and a read-only token, so
+  # the workspace install never runs where the publish identity can be minted.
+  npm-launcher:
+    needs: preflight
+    if: needs.preflight.outputs.due == 'true' && needs.preflight.outputs.publish == 'true' && vars.NPM_PUBLISH == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          use-cache: "false"
+          install-args: --filter=@t3tools/scripts...
+      - name: Pack the launcher for this version
+        run: node scripts/build-npm-launcher.ts --version "$RELEASE_VERSION" --output-dir "$RUNNER_TEMP/npm-launcher"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ahrena-code-npm-launcher
+          path: ${{ runner.temp }}/npm-launcher/ahrena-code.tgz
+          if-no-files-found: error
+
+  # npm trusted publishing: the registry trusts this workflow in environment release through OIDC,
+  # so no npm token exists anywhere. Off until the NPM_PUBLISH repository variable is true.
+  npm-publish:
+    needs: [preflight, publish, npm-launcher]
+    if: needs.preflight.outputs.due == 'true' && needs.preflight.outputs.publish == 'true' && needs.publish.result == 'success' && vars.NPM_PUBLISH == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+      RELEASE_CHANNEL: ${{ needs.preflight.outputs.channel }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ahrena-code-npm-launcher
+          path: npm-launcher
+      - name: Ensure npm supports trusted publishing
+        run: |
+          npm --version
+          if ! node -e 'process.exitCode = require("./.github/scripts/ahrena-release.cjs").npmSupportsTrustedPublishing(process.argv[1]) ? 0 : 1' "$(npm --version)"; then
+            npm install -g --ignore-scripts npm@11.5.1
+            npm --version
+          fi
+      - name: Choose the dist-tag and skip a version already on npm
+        id: plan
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          script: |
+            const { planNpmPublish } = require('./.github/scripts/ahrena-release.cjs');
+            const plan = await planNpmPublish({ version: process.env.RELEASE_VERSION, channel: process.env.RELEASE_CHANNEL, core, exec });
+            core.setOutput('skip', String(plan.skip));
+            core.setOutput('tag', plan.tag);
+      - name: Publish the launcher with provenance
+        if: steps.plan.outputs.skip == 'false'
+        env:
+          NPM_TAG: ${{ steps.plan.outputs.tag }}
+        run: npm publish "npm-launcher/ahrena-code.tgz" --access public --tag "$NPM_TAG"

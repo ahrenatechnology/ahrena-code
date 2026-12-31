@@ -535,3 +535,102 @@ test("#1290/AC-1 the workflow passes nightly_base to the resolver", () => {
   assert.match(jobs.preflight, /NIGHTLY_BASE: \$\{\{ inputs\.nightly_base \}\}/);
   assert.match(jobs.preflight, /nightlyBase: env\.NIGHTLY_BASE/);
 });
+
+function npmFixture(view) {
+  const notices = [];
+  const calls = [];
+  return {
+    notices,
+    calls,
+    core: { notice: (message) => notices.push(message) },
+    exec: {
+      getExecOutput: async (command, args, options) => {
+        calls.push({ command, args, options });
+        return { stdout: "", stderr: "", exitCode: 0, ...view };
+      },
+    },
+  };
+}
+
+test("#1295/AC-1 trusted publishing needs npm 11.5.1 or newer", () => {
+  const { npmSupportsTrustedPublishing } = require("./ahrena-release.cjs");
+  for (const version of ["11.5.1", "11.6.0", "12.0.0", "11.10.2\n"])
+    assert.equal(npmSupportsTrustedPublishing(version), true, version);
+  for (const version of ["11.5.0", "11.4.9", "10.9.2", "", "not a version"])
+    assert.equal(npmSupportsTrustedPublishing(version), false, version);
+});
+
+test("#1295/AC-2 a nightly publishes under the nightly dist-tag and a stable under latest", async () => {
+  const { planNpmPublish } = require("./ahrena-release.cjs");
+  const missing = { exitCode: 1, stderr: "npm error code E404\nnpm error 404 No match found" };
+  const nightly = npmFixture(missing);
+  assert.deepEqual(
+    await planNpmPublish({ version: "0.16.0-nightly.20261231.57", channel: "nightly", ...nightly }),
+    { skip: false, tag: "nightly" },
+  );
+  assert.deepEqual(nightly.calls[0].args, [
+    "view",
+    "@ahrena/code@0.16.0-nightly.20261231.57",
+    "version",
+  ]);
+  const stable = npmFixture({ stdout: "" });
+  assert.deepEqual(await planNpmPublish({ version: "0.16.0", channel: "stable", ...stable }), {
+    skip: false,
+    tag: "latest",
+  });
+  assert.deepEqual(stable.notices, []);
+  await assert.rejects(
+    planNpmPublish({ version: "0.16.0", channel: "nightly", ...npmFixture({}) }),
+    /dist-tag/,
+  );
+});
+
+test("#1295/AC-2 a version already on npm is skipped with a notice; other lookup errors fail", async () => {
+  const { planNpmPublish } = require("./ahrena-release.cjs");
+  const published = npmFixture({ stdout: "0.16.0\n" });
+  assert.deepEqual(await planNpmPublish({ version: "0.16.0", channel: "stable", ...published }), {
+    skip: true,
+    tag: "latest",
+  });
+  assert.match(published.notices[0], /@ahrena\/code@0\.16\.0 is already on npm/);
+  await assert.rejects(
+    planNpmPublish({
+      version: "0.16.0",
+      channel: "stable",
+      ...npmFixture({ exitCode: 1, stderr: "npm error code ETIMEDOUT" }),
+    }),
+    /npm view/,
+  );
+});
+
+test("#1295/AC-1 npm-publish runs after the GitHub release, behind NPM_PUBLISH, with OIDC and no token", () => {
+  const { jobs } = workflowJobs();
+  const publish = jobs["npm-publish"];
+  assert.ok(publish, "npm-publish job");
+  assert.match(publish, /^    needs: \[preflight, publish, npm-launcher\]$/m);
+  assert.match(publish, /vars\.NPM_PUBLISH == 'true'/);
+  assert.match(publish, /needs\.publish\.result == 'success'/);
+  assert.match(publish, /needs\.preflight\.outputs\.publish == 'true'/);
+  assert.match(publish, /^    environment: release$/m);
+  assert.match(publish, /^    timeout-minutes: \d+$/m);
+  assert.match(
+    publish,
+    /^    permissions:\n      contents: read\n      id-token: write\n    [a-z]/m,
+  );
+  assert.doesNotMatch(publish, /secrets\.|NODE_AUTH_TOKEN|NPM_TOKEN|registry-url/);
+  assert.match(publish, /npmSupportsTrustedPublishing/);
+  assert.match(publish, /npm install -g --ignore-scripts npm@11\.\d+\.\d+$/m);
+  assert.match(publish, /planNpmPublish/);
+  assert.match(publish, /if: steps\.plan\.outputs\.skip == 'false'/);
+  assert.match(publish, /npm publish "[^"]*ahrena-code\.tgz" --access public --tag "\$NPM_TAG"/);
+
+  const launcher = jobs["npm-launcher"];
+  assert.ok(launcher, "npm-launcher job");
+  assert.match(launcher, /vars\.NPM_PUBLISH == 'true'/);
+  assert.match(launcher, /^    permissions:\n      contents: read\n    [a-z]/m);
+  assert.doesNotMatch(launcher, /environment:|secrets\.|id-token/);
+  assert.match(
+    launcher,
+    /node scripts\/build-npm-launcher\.ts --version "\$RELEASE_VERSION" --output-dir/,
+  );
+});
