@@ -581,7 +581,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
   );
 
   it.effect(
-    "#1298/AC-2 #1298/AC-3 serves a pre-0.15 launcher's T3CODE_HOME on its T3CODE_PORT and T3CODE_HOST, else 3773",
+    "#1298/AC-2 serves a pre-0.15 launcher's T3CODE_HOME and leaves its port to AHRENA_CODE_PORT or 3780",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -640,33 +640,25 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
             }),
           );
 
-        expect(yield* resolve({ connected: true })).toEqual({
+        expect(
+          yield* resolve({
+            connected: true,
+            launcherEnv: { T3CODE_PORT: "4100", T3CODE_HOST: "127.0.0.5" },
+          }),
+        ).toEqual({ baseDir: legacy, port: 3780, host: undefined });
+        expect(yield* resolve({ connected: true, env: { AHRENA_CODE_PORT: "4200" } })).toEqual({
           baseDir: legacy,
-          port: 3773,
+          port: 4200,
           host: undefined,
         });
-        expect(
-          yield* resolve({
-            connected: true,
-            launcherEnv: { T3CODE_PORT: "4100", T3CODE_HOST: "127.0.0.5" },
-          }),
-        ).toEqual({ baseDir: legacy, port: 4100, host: "127.0.0.5" });
-        expect(
-          yield* resolve({
-            connected: true,
-            launcherEnv: { T3CODE_PORT: "4100", T3CODE_HOST: "127.0.0.5" },
-            env: { AHRENA_CODE_PORT: "4200", AHRENA_CODE_HOST: "127.0.0.6" },
-          }),
-        ).toEqual({ baseDir: legacy, port: 4200, host: "127.0.0.6" });
-        // A 0.15+ launcher names AHRENA_CODE_HOME, and a server outside any launcher keeps 3780.
+        // A 0.15+ launcher names AHRENA_CODE_HOME, and a server outside any launcher ignores T3CODE_HOME.
         const named = path.join(userHome, "named");
-        expect(
-          yield* resolve({
-            connected: true,
-            env: { AHRENA_CODE_HOME: named, T3CODE_PORT: "4100" },
-          }),
-        ).toEqual({ baseDir: named, port: 3780, host: undefined });
-        expect(yield* resolve({ connected: false, launcherEnv: { T3CODE_PORT: "4100" } })).toEqual({
+        expect(yield* resolve({ connected: true, env: { AHRENA_CODE_HOME: named } })).toEqual({
+          baseDir: named,
+          port: 3780,
+          host: undefined,
+        });
+        expect(yield* resolve({ connected: false })).toEqual({
           baseDir: path.join(userHome, ".ahrena-code"),
           port: 3780,
           host: undefined,

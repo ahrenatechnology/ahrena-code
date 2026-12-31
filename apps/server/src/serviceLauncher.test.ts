@@ -2088,10 +2088,11 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
   );
 
   it.effect(
-    "#1298/AC-4 starts a launcher whose unit names only T3CODE_HOME, migrates it and renames the unit's variables",
+    "#1298/AC-4 #1298/AC-7 starts a launcher whose unit names only T3CODE_HOME and leaves no T3CODE_ or ~/.t3 path in the unit or service.env",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
         const userHome = yield* fs.realPath(
           yield* fs.makeTempDirectoryScoped({ prefix: "t3-legacy-home-" }),
         );
@@ -2100,6 +2101,7 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
           unit.path,
           (yield* fs.readFileString(unit.path)).replaceAll("AHRENA_CODE_", "T3CODE_"),
         );
+        yield* fs.writeFileString(path.join(legacy, "service.env"), "T3CODE_LAN=true\n");
 
         const served = yield* Effect.promise(() =>
           resolveLauncherHome({
@@ -2110,10 +2112,14 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
         );
 
         assert.equal(served, home);
-        assert.isFalse(yield* fs.exists(legacy));
         const contents = yield* fs.readFileString(unit.path);
         assert.include(contents, `Environment=AHRENA_CODE_HOME=${home}`);
         assert.notInclude(contents, "T3CODE_");
+        assert.notInclude(contents, legacy);
+        assert.equal(
+          yield* fs.readFileString(path.join(home, "service.env")),
+          "AHRENA_CODE_LAN=true\n",
+        );
         assert.isAtLeast(unit.reloads, 1);
         const unnamed = yield* Effect.promise(() =>
           resolveLauncherHome({ environment: {}, userHome, serviceUnits: [] }).then(

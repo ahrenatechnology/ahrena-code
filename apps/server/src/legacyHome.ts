@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import { instanceClaudeConfigDirs } from "./ahrena/readRoots.ts";
-import { SERVICE_ENV_FILE, SERVICE_STATE_FILE } from "./cloud/serviceProtocol.ts";
+import { SERVICE_ENV_FILE } from "./cloud/serviceProtocol.ts";
 
 const AHRENA_HOME_DIRECTORY = ".ahrena-code";
 const LEGACY_HOME_DIRECTORY = ".t3";
@@ -81,25 +81,16 @@ function renameLegacyVariables(contents: string, pattern: RegExp): string {
 export const renameServiceUnitVariables = (contents: string): string =>
   renameLegacyVariables(contents, /(^Environment=|<key>)([A-Za-z_][A-Za-z0-9_]*)(?==|<\/key>)/gm);
 
-/** The port every server under a pre-0.15 boot service listened on. */
-const LEGACY_SERVICE_PORT = 3773;
-
-/**
- * Renames the moved `service.env` to Ahrena's variables, and keeps a boot service that named no
- * port on the one its clients already use.
- */
-async function rehomeServiceEnvironment(home: string, ranService: boolean): Promise<void> {
+/** Renames the moved `service.env` to Ahrena's variables, so nothing reads `T3CODE_*` again. */
+async function rehomeServiceEnvironment(home: string): Promise<void> {
   const file = NodePath.join(home, SERVICE_ENV_FILE);
   const contents = await NodeFSP.readFile(file, "utf8").catch((cause: unknown) => {
     if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") return undefined;
     throw cause;
   });
-  if (contents === undefined && !ranService) return;
-  let next = renameLegacyVariables(contents ?? "", /^(\s*)([A-Za-z_][A-Za-z0-9_]*)(?=\s*=)/gm);
-  if (ranService && !("AHRENA_CODE_PORT" in NodeUtil.parseEnv(next))) {
-    next = `${next}${next === "" || next.endsWith("\n") ? "" : "\n"}AHRENA_CODE_PORT=${LEGACY_SERVICE_PORT}\n`;
-  }
-  if (next !== contents) await NodeFSP.writeFile(file, next, { mode: 0o600 });
+  if (contents === undefined) return;
+  const next = renameLegacyVariables(contents, /^(\s*)([A-Za-z_][A-Za-z0-9_]*)(?=\s*=)/gm);
+  if (next !== contents) await NodeFSP.writeFile(file, next);
 }
 
 export type LegacyHomeMigrationStatus =
@@ -524,12 +515,9 @@ export async function migrateLegacyHome(
   );
   if (migrationLock === undefined) return outcome("legacy-held");
   // Runs after the move and before any server opens state; a resumed run repeats it harmlessly.
-  // A resumed run no longer sees which home the service state came from; the moved one wins clashes.
-  const rehomeMoved = async (
-    legacyRanService = NodeFS.existsSync(NodePath.join(home, "runtime", SERVICE_STATE_FILE)),
-  ) => {
+  const rehomeMoved = async () => {
     await rehomeStoredPaths(home, legacy);
-    await rehomeServiceEnvironment(home, legacyRanService);
+    await rehomeServiceEnvironment(home);
     const skippedWorktrees = await repairMovedWorktrees(home, legacy);
     const clashes = await carryClaudeProjects(
       options.userHome,
@@ -552,9 +540,6 @@ export async function migrateLegacyHome(
     }
     if (await options.legacyHeld(legacy)) return outcome("legacy-held");
     const source = await NodeFSP.realpath(legacy);
-    const legacyRanService = NodeFS.existsSync(
-      NodePath.join(source, "runtime", SERVICE_STATE_FILE),
-    );
     const ownerLockDir = NodePath.join(source, "userdata");
     let ownerLock = NodeFS.existsSync(ownerLockDir)
       ? await tryAcquireSqliteLock(NodePath.join(ownerLockDir, "server-owner.sqlite"), 0)
@@ -574,7 +559,7 @@ export async function migrateLegacyHome(
     } finally {
       ownerLock?.close();
     }
-    return await rehomeMoved(legacyRanService);
+    return await rehomeMoved();
   } finally {
     migrationLock.close();
   }

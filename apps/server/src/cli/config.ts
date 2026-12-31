@@ -121,15 +121,11 @@ const EnvServerConfig = Config.all({
   lan: Config.Boolean("AHRENA_CODE_LAN").pipe(Config.option, Config.map(Option.getOrUndefined)),
 });
 
-/** A launcher from before 0.15 names its home, port and host only as T3 Code's variables. */
-const LegacyLauncherConfig = Config.all({
-  home: Config.String("T3CODE_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  port: Config.Port("T3CODE_PORT").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  host: Config.String("T3CODE_HOST").pipe(Config.option, Config.map(Option.getOrUndefined)),
-});
-
-/** The port every server under a pre-0.15 launcher listened on. */
-const LEGACY_LAUNCHER_PORT = 3773;
+/** A launcher from before 0.15 names its home only as T3 Code's variable. */
+const LegacyLauncherHomeConfig = Config.String("T3CODE_HOME").pipe(
+  Config.option,
+  Config.map((home) => Option.getOrUndefined(Option.filter(home, (value) => value.trim() !== ""))),
+);
 
 const DevAuthTokenConfig = Config.Redacted("AHRENA_CODE_DEV_AUTH_TOKEN").pipe(
   Config.map((token) => Redacted.make(Redacted.value(token).trim())),
@@ -275,18 +271,15 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ),
   );
   // A 0.15+ launcher always names AHRENA_CODE_HOME. An older one probes the home it names, so its
-  // server serves there, on the port and host its clients already use.
-  const legacyLauncher =
-    env.t3Home === undefined &&
+  // server serves there.
+  const legacyLauncherHome =
+    Option.isNone(explicitBaseDir) &&
     (yield* resolveServiceLauncherMode().pipe(
       Effect.map((launcher) => launcher.managed),
       Effect.orElseSucceed(() => false),
     ))
-      ? yield* LegacyLauncherConfig.pipe(
-          Effect.map((legacy) => (legacy.home?.trim() ? legacy : undefined)),
-        )
+      ? yield* LegacyLauncherHomeConfig
       : undefined;
-  const legacyLauncherHome = Option.isNone(explicitBaseDir) ? legacyLauncher?.home : undefined;
   // A dev server never moves the user's real home.
   if (options?.migrateLegacyHome && devUrl === undefined && legacyLauncherHome === undefined) {
     yield* migrateDefaultServerHome(configuredBaseDir);
@@ -393,7 +386,6 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     normalizedFlags.host,
     Option.fromUndefinedOr(env.host),
     Option.fromUndefinedOr(bootstrap?.host),
-    Option.fromUndefinedOr(legacyLauncher?.host),
   ).pipe(
     Option.map((host) => {
       if (isWildcardHost(host)) return normalizeHostname(host);
@@ -423,9 +415,6 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
       normalizedFlags.port,
       Option.fromUndefinedOr(env.port),
       Option.fromUndefinedOr(bootstrap?.port),
-      Option.fromUndefinedOr(
-        legacyLauncher === undefined ? undefined : (legacyLauncher.port ?? LEGACY_LAUNCHER_PORT),
-      ),
     ),
     {
       onSome: (value) => Effect.succeed(value),
