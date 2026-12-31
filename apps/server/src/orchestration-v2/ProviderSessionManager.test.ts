@@ -4923,7 +4923,7 @@ it.effect.each([
   { enforced: true, answer: false, lookup: "delivery-timeout" },
   { enforced: true, answer: false, lookup: "pages" },
 ])(
-  "#777/AC-2 #777/AC-3 #430/AC-7 #430/AC-8 #698/AC-1 #232/AC-1 #650/AC-1 Auto checks memory and fetches (enforced: $enforced, answer: $answer, lookup: $lookup)",
+  "#777/AC-2 #777/AC-3 #430/AC-7 #430/AC-8 #698/AC-1 #232/AC-1 #650/AC-1 #1268/AC-1 #1268/AC-2 Auto checks memory and fetches (enforced: $enforced, answer: $answer, lookup: $lookup)",
   ({ enforced: firstGuard, answer, lookup }) => {
     const shared = [
       "shared",
@@ -4956,13 +4956,16 @@ it.effect.each([
       const release = yield* Deferred.make<void>();
       let readConfirmed = false;
 
-      const text = answer
-        ? "What does https://example.com/given say?"
-        : share && !followUp
-          ? lookup === "shared"
-            ? "Lembra que todos os nossos projetos utilizam TypeScript e Effect"
-            : "Guarda como uma decisão de arquitetura desse projeto que toda comunicação entre serviços deve utilizar eventos"
-          : "What was decided?";
+      const correction = answer && !enforced && lookup === "shared";
+      const text = correction
+        ? "Correction: the orchard ships on Fridays"
+        : answer
+          ? "What does https://example.com/given say?"
+          : share && !followUp
+            ? lookup === "shared"
+              ? "Lembra que todos os nossos projetos utilizam TypeScript e Effect"
+              : "Guarda como uma decisão de arquitetura desse projeto que toda comunicação entre serviços deve utilizar eventos"
+            : "What was decided?";
       const status = {
         ...(shared
           ? { mode: "shared" as const }
@@ -5177,10 +5180,30 @@ it.effect.each([
                 : ["memory_query"]
               : [],
         );
+        const proposals = Effect.gen(function* () {
+          const queue = yield* manageMemory(
+            {
+              getInstance: Effect.succeedSome(instance),
+              actor: "fixture",
+              authorize: () => Effect.succeed(true),
+            },
+            {
+              scope: { kind: "project", projectId: ProjectId.make("auto-memory") },
+              action: { kind: "suggestions" },
+            },
+          );
+          if (queue.status !== "suggestions") throw new Error("missing proposals");
+          return queue;
+        });
         if (!enforced && answer) {
           assert.isTrue(Exit.isFailure(exit));
           assert.include(JSON.stringify(exit), AUTO_ANSWER_GUARD_UNENFORCED);
           assert.deepEqual(yield* Ref.get(started), []);
+          if (correction)
+            assert.deepEqual(
+              (yield* proposals).proposals.map((proposal) => proposal.body),
+              [text],
+            );
           return;
         }
         assert.isTrue(Exit.isSuccess(exit), JSON.stringify(exit));
@@ -5223,18 +5246,7 @@ it.effect.each([
         assert.notInclude(startedTurn.message.text, "private failure");
         if (share && !followUp) {
           assert.notInclude(calls, "memory_write_page");
-          const queue = yield* manageMemory(
-            {
-              getInstance: Effect.succeedSome(instance),
-              actor: "fixture",
-              authorize: () => Effect.succeed(true),
-            },
-            {
-              scope: { kind: "project", projectId: ProjectId.make("auto-memory") },
-              action: { kind: "suggestions" },
-            },
-          );
-          if (queue.status !== "suggestions") throw new Error("missing proposals");
+          const queue = yield* proposals;
           assert.equal(queue.proposals[0]?.body, text);
           assert.match(queue.proposals[0]?.author ?? "", /^[a-f0-9]{64}$/);
           assert.equal(queue.retention, "runtime");
