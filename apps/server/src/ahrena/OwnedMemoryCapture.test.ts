@@ -261,6 +261,36 @@ it.effect("#1281/AC-3 sends no batch while memory is Disabled and skips what it 
   }),
 );
 
+const providerEnvironment = () => ({ ...process.env });
+
+it.effect("#1281/AC-4 stores each event once and leaves provider environments alone", () =>
+  Effect.gen(function* () {
+    const environment = providerEnvironment();
+    const events = turn("thread-native", "claudeAgent", 0);
+    // The provider reports the same prompt and the same settled command again.
+    const repeated = [0, 2, 2]
+      .flatMap((position) => events.slice(position, position + 1))
+      .map((stored, index) => ({ ...stored, sequence: events.length + index + 1 }));
+    const all = [...events, ...repeated];
+    const { sent, outcomes, observations, drain } = yield* harness({
+      directory: "/fixture/capture-ac-4",
+      events: all,
+    });
+    yield* drain;
+    const keys = sent
+      .flat()
+      .map((entry) => new URL(entry.url, "http://x.invalid").searchParams.get("ingest_key"));
+    const stored = keys.filter((_, index) => outcomes.flat()[index] === "stored");
+    expect(new Set(stored).size).toBe(stored.length);
+    expect(stored).toHaveLength(4);
+    expect(outcomes.flat().filter((outcome) => outcome === "replayed")).toHaveLength(3);
+    expect(yield* observations("thread-native")).toHaveLength(4);
+    expect(JSON.stringify(sent)).not.toContain("CAPTURE_OWNER");
+    expect(providerEnvironment()).toEqual(environment);
+    expect(Object.keys(environment).filter((key) => key.includes("CAPTURE_OWNER"))).toEqual([]);
+  }),
+);
+
 it.effect("#1281/AC-5 leaves the reply text out of every item", () =>
   Effect.gen(function* () {
     const { sent, drain } = yield* harness({
