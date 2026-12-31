@@ -3,6 +3,7 @@ const { createHash } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const { macAppBundle } = require("./ahrena-release.cjs");
 
 // oxlint-disable-next-line t3code/no-global-process-runtime -- CI bootstrap runs without dependencies on the native build runner.
 const host = { platform: process.platform, arch: process.arch };
@@ -65,7 +66,9 @@ const license = path.resolve(__dirname, "../../apps/server/resources/ai-memory-L
 function verifyMac() {
   const root = path.join(
     process.env.RUNNER_TEMP,
-    "ahrena-verify/Ahrena Code.app/Contents/Resources/ai-memory/3.7.3",
+    "ahrena-verify",
+    macAppBundle(process.env.RELEASE_VERSION),
+    "Contents/Resources/ai-memory/3.7.3",
   );
   const { key, final } = JSON.parse(
     fs.readFileSync(path.join(process.env.RUNNER_TEMP, "memory-build/provenance.json"), "utf8"),

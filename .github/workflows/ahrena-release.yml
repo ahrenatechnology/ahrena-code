@@ -1,44 +1,88 @@
 name: Ahrena Code release candidate
 on:
+  # Checks every 30 minutes whether a nightly is due; avoids minute zero, when GitHub is busiest.
+  # The PAUSE_NIGHTLY repository variable set to true skips these runs.
+  schedule:
+    - cron: "8,38 * * * *"
   workflow_dispatch:
     inputs:
+      channel:
+        description: stable cuts the approved version and SHA; nightly resolves its own version from main
+        type: choice
+        options:
+          - stable
+          - nightly
+        default: stable
       version:
-        description: Numeric candidate version (e.g. 0.2.0; major zero, no suffix)
-        required: true
+        description: Stable only. Numeric candidate version (e.g. 0.2.0; major zero, no suffix)
+        required: false
         type: string
       publish:
-        description: Publish the verified CI artifacts after the approved integrated cut
+        description: Stable only. Publish the verified CI artifacts after the approved integrated cut
         type: boolean
         default: false
       expected_sha:
-        description: Full reviewed main commit SHA with successful push CI
-        required: true
+        description: Stable only. Full reviewed main commit SHA with successful push CI
+        required: false
         type: string
 permissions:
   contents: read
   actions: read
+# Nightlies queue in their own group, so a scheduled tick never replaces a pending stable cut.
 concurrency:
-  group: ahrena-release-candidate
+  group: ${{ (github.event_name == 'schedule' || inputs.channel == 'nightly') && 'ahrena-release-nightly' || 'ahrena-release-candidate' }}
   cancel-in-progress: false
 jobs:
+  # Decides the run: a stable dispatch is gated on its approved version and SHA as before; a nightly
+  # (scheduled or dispatched) resolves its version and is due only with new commits on main, six hours
+  # after the last nightly and green push CI. Every other job builds only when `due` is true.
   preflight:
     if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      due: ${{ steps.resolve.outputs.due }}
+      channel: ${{ steps.resolve.outputs.channel }}
+      version: ${{ steps.resolve.outputs.version }}
+      expected_sha: ${{ steps.resolve.outputs.expected_sha }}
+      publish: ${{ steps.resolve.outputs.publish }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+      make_latest: ${{ steps.resolve.outputs.make_latest }}
+      mac_app: ${{ steps.resolve.outputs.mac_app }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - name: Require approved source and successful CI
+        id: resolve
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         env:
+          RELEASE_CHANNEL: ${{ inputs.channel }}
           RELEASE_VERSION: ${{ inputs.version }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
+          RELEASE_PUBLISH: ${{ inputs.publish }}
+          PAUSE_NIGHTLY: ${{ vars.PAUSE_NIGHTLY }}
+          RUN_NUMBER: ${{ github.run_number }}
         with:
           script: |
-            const { assertCandidateSource } = require('./.github/scripts/ahrena-release.cjs');
-            const result = await assertCandidateSource({ github, context, version: process.env.RELEASE_VERSION, expectedSha: process.env.EXPECTED_SHA });
-            await core.summary.addHeading('Approved candidate source').addCodeBlock(JSON.stringify(result, null, 2), 'json').write();
+            const { resolveReleaseRun } = require('./.github/scripts/ahrena-release.cjs');
+            const env = process.env;
+            const run = await resolveReleaseRun({ github, context, core, now: Date.now(), inputs: {
+              channel: env.RELEASE_CHANNEL, version: env.RELEASE_VERSION, expectedSha: env.EXPECTED_SHA,
+              publish: env.RELEASE_PUBLISH, pauseNightly: env.PAUSE_NIGHTLY,
+              runNumber: env.RUN_NUMBER,
+            } });
+            core.setOutput('due', String(run.due));
+            core.setOutput('channel', run.channel);
+            if (run.due) {
+              core.setOutput('version', run.version);
+              core.setOutput('expected_sha', run.expectedSha);
+              core.setOutput('publish', String(run.publish));
+              core.setOutput('prerelease', String(run.prerelease));
+              core.setOutput('make_latest', String(run.makeLatest));
+              core.setOutput('mac_app', run.macApp);
+            }
+            await core.summary.addHeading(run.due ? 'Approved candidate source' : 'No release due').addCodeBlock(JSON.stringify(run, null, 2), 'json').write();
 
   # No crate and no engine source is compiled in a VM that holds the signing identity. The macos job
   # still installs the npm workspace and runs the packager there, as on main. The engine, the VPN
@@ -53,7 +97,7 @@ jobs:
   # The cdhashes and the team id cross jobs as outputs; they are public values, not secrets.
   vpn-engine:
     needs: preflight
-    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main' && needs.preflight.outputs.due == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -128,7 +172,7 @@ jobs:
 
   vpn-client:
     needs: preflight
-    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main' && needs.preflight.outputs.due == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -173,7 +217,7 @@ jobs:
   # publishes their cdhashes and the team id for the helper build. It compiles nothing.
   vpn-sign:
     needs: [preflight, vpn-engine, vpn-client]
-    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main' && needs.preflight.outputs.due == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -274,7 +318,7 @@ jobs:
   # environment and no secrets; the cdhashes and the team id it reads are public job outputs.
   vpn-helper:
     needs: [preflight, vpn-sign]
-    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main' && needs.preflight.outputs.due == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -320,7 +364,7 @@ jobs:
 
   macos:
     needs: [preflight, vpn-sign, vpn-helper]
-    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main' && needs.preflight.outputs.due == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -335,11 +379,13 @@ jobs:
     # The signing secrets are written on the steps that use them, not here, so the dependency
     # install and every other step run without them.
     env:
-      RELEASE_VERSION: ${{ inputs.version }}
+      RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
       AHRENA_CODE_DESKTOP_UPDATE_REPOSITORY: ahrenatechnology/ahrena-code
       AHRENA_CODE_TELEMETRY_KEY: ${{ vars.AHRENA_ANALYTICS_PROJECT_TOKEN }}
       AHRENA_CODE_TELEMETRY_HOST: https://us.i.posthog.com
+      # A nightly packages as "Ahrena Code (Nightly).app".
+      MAC_APP: ${{ needs.preflight.outputs.mac_app }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -384,7 +430,7 @@ jobs:
           MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
         run: |
           set -euo pipefail
-          [[ "$RELEASE_VERSION" =~ ^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+          [[ "$RELEASE_VERSION" =~ ^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-nightly\.[0-9]{8}\.[1-9][0-9]*)?$ ]] || exit 1
           for key in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_TEAM_ID MACOS_PROVISIONING_PROFILE; do
             if [[ -z "${!key}" ]]; then echo "::error::Missing release prerequisite: $key"; exit 1; fi
           done
@@ -446,14 +492,14 @@ jobs:
         run: |
           ditto -x -k release-candidate/*.zip "$RUNNER_TEMP/ahrena-verify"
           node .github/scripts/prepare-release-memory.cjs verify-mac
-          codesign --verify --deep --strict "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
-          spctl --assess --type execute --verbose "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
-          xcrun stapler validate "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/ahrena-verify/$MAC_APP"
+          spctl --assess --type execute --verbose "$RUNNER_TEMP/ahrena-verify/$MAC_APP"
+          xcrun stapler validate "$RUNNER_TEMP/ahrena-verify/$MAC_APP"
       - name: Verify the VPN engine in the candidate
         shell: bash
         run: |
           set -euo pipefail
-          app="$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
+          app="$RUNNER_TEMP/ahrena-verify/$MAC_APP"
           set -a; source "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env"; set +a
           native/vpn-engine/verify-binary.sh "$app/Contents/Resources/vpn/openvpn" technology.ahrena.code.openvpn "$AHRENA_VPN_ENGINE_CDHASH"
           native/vpn-engine/verify-binary.sh "$app/Contents/Resources/ssm/session-manager-plugin" technology.ahrena.code.ssm-plugin "$AHRENA_SSM_PLUGIN_CDHASH"
@@ -508,6 +554,7 @@ jobs:
             release-candidate/*.zip
             release-candidate/*.blockmap
             release-candidate/latest*.yml
+            release-candidate/nightly*.yml
             release-candidate/RELEASE_MANIFEST.json
             release-candidate/SHA256SUMS
           if-no-files-found: error
@@ -520,7 +567,7 @@ jobs:
 
   memory-arm:
     needs: preflight
-    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main' && needs.preflight.outputs.due == 'true'
     runs-on: windows-11-arm
     permissions:
       contents: read
@@ -542,7 +589,7 @@ jobs:
 
   desktop:
     needs: [preflight, memory-arm]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.due == 'true' && github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main' }}
     strategy:
       fail-fast: false
       matrix:
@@ -569,7 +616,7 @@ jobs:
       run:
         shell: bash
     env:
-      RELEASE_VERSION: ${{ inputs.version }}
+      RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
       AHRENA_CODE_DESKTOP_UPDATE_REPOSITORY: ahrenatechnology/ahrena-code
       AHRENA_CODE_TELEMETRY_KEY: ${{ vars.AHRENA_ANALYTICS_PROJECT_TOKEN }}
       AHRENA_CODE_TELEMETRY_HOST: https://us.i.posthog.com
@@ -579,7 +626,7 @@ jobs:
           persist-credentials: false
       - name: Validate and stamp candidate version
         run: |
-          [[ "$RELEASE_VERSION" =~ ^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+          [[ "$RELEASE_VERSION" =~ ^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-nightly\.[0-9]{8}\.[1-9][0-9]*)?$ ]] || exit 1
           node --input-type=module -e 'import fs from "node:fs"; for (const path of ["package.json", "apps/server/package.json", "apps/desktop/package.json", "apps/web/package.json", "packages/contracts/package.json"]) { const pkg = JSON.parse(fs.readFileSync(path)); pkg.version = process.env.RELEASE_VERSION; fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + "\n"); }'
       # Builds the installers and updater feeds that are signed and published later: no earlier cache entry is read.
       - uses: ./.github/actions/setup-ci-deps
@@ -629,6 +676,7 @@ jobs:
             release-candidate/*.deb
             release-candidate/*.blockmap
             release-candidate/latest*.yml
+            release-candidate/nightly*.yml
             release-candidate/RELEASE_MANIFEST.json
             release-candidate/SHA256SUMS
             release-cli/*.tar.gz
@@ -637,7 +685,8 @@ jobs:
           if-no-files-found: error
 
   memory-smoke:
-    needs: [macos, desktop, memory-arm]
+    needs: [preflight, macos, desktop, memory-arm]
+    if: needs.preflight.outputs.due == 'true'
     permissions:
       contents: read
     strategy:
@@ -686,7 +735,7 @@ jobs:
         env:
           MEMORY_TARGET: ${{ matrix.target }}
           MEMORY_ARM_DIGEST: ${{ needs.memory-arm.outputs.digest }}
-          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: node .github/scripts/verify-installer-memory.cjs
       - uses: ./.github/actions/setup-ci-deps
         with:
@@ -700,7 +749,7 @@ jobs:
         run: node apps/server/scripts/smoke-owned-memory.ts --resources "${{ runner.temp }}/installer-memory"
 
   publish:
-    if: inputs.publish
+    if: needs.preflight.outputs.due == 'true' && needs.preflight.outputs.publish == 'true'
     needs: [preflight, vpn-engine, macos, desktop, memory-smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -709,8 +758,11 @@ jobs:
       contents: write
       actions: read
     env:
-      RELEASE_VERSION: ${{ inputs.version }}
-      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+      EXPECTED_SHA: ${{ needs.preflight.outputs.expected_sha }}
+      RELEASE_CHANNEL: ${{ needs.preflight.outputs.channel }}
+      PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+      MAKE_LATEST: ${{ needs.preflight.outputs.make_latest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -732,14 +784,22 @@ jobs:
         with:
           script: |
             const { assertPublishSource } = require('./.github/scripts/ahrena-release.cjs');
-            await assertPublishSource({ github, context, version: process.env.RELEASE_VERSION, expectedSha: process.env.EXPECTED_SHA });
+            await assertPublishSource({ github, context, version: process.env.RELEASE_VERSION, expectedSha: process.env.EXPECTED_SHA, channel: process.env.RELEASE_CHANNEL });
+      # A retry can finish after a newer nightly shipped; never publish behind it.
+      - name: Check nightly order
+        if: needs.preflight.outputs.channel == 'nightly'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          script: |
+            const { assertNightlyOrder } = require('./.github/scripts/check-nightly-release.cjs');
+            await assertNightlyOrder({ github, context, tag: `v${process.env.RELEASE_VERSION}` });
       - name: Assemble the source offer from the pinned checkout
         run: native/vpn-engine/engine-sources.sh assemble engine-sources "$RUNNER_TEMP/engine-source-offer"
       - name: Create draft and upload the exact verified artifacts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Ahrena Code $RELEASE_VERSION" --generate-notes
+          gh release create "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease="$PRERELEASE" --title "Ahrena Code $RELEASE_VERSION" --generate-notes
           gh release upload "v$RELEASE_VERSION" release-assets/* --repo "$GITHUB_REPOSITORY"
           # GPLv2 corresponding source for the bundled OpenVPN: tarballs checked against the pins, plus patches and scripts from this checkout.
           tar -C "$RUNNER_TEMP/engine-source-offer" -czf "engine-sources-$RELEASE_VERSION.tar.gz" .
@@ -752,10 +812,11 @@ jobs:
           gh release download "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --dir "$verify_dir"
           cmp release-assets/SHA256SUMS "$verify_dir/SHA256SUMS"
           (cd "$verify_dir" && sha256sum --check "$GITHUB_WORKSPACE/release-assets/SHA256SUMS")
+      # A nightly is a pre-release and never latest, so stable installs and the latest stable stay put.
       - name: Publish the verified release and updater feeds
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+        run: gh release edit "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease="$PRERELEASE" --latest="$MAKE_LATEST"
       - name: Verify the published tag and release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -763,7 +824,7 @@ jobs:
           actual_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$RELEASE_VERSION" --jq '.object.sha')"
           test "$actual_sha" = "$GITHUB_SHA"
           gh release view "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,tagName > published-release.json
-          node --input-type=module -e 'import fs from "node:fs"; const release = JSON.parse(fs.readFileSync("published-release.json")); if (release.isDraft || release.isPrerelease || release.tagName !== "v" + process.env.RELEASE_VERSION) throw new Error("Published release metadata differs from the approved cut");'
+          node --input-type=module -e 'import fs from "node:fs"; const release = JSON.parse(fs.readFileSync("published-release.json")); if (release.isDraft || release.isPrerelease !== (process.env.PRERELEASE === "true") || release.tagName !== "v" + process.env.RELEASE_VERSION) throw new Error("Published release metadata differs from the approved cut");'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ahrena-code-published-release-evidence
@@ -772,3 +833,60 @@ jobs:
             release-assets/RELEASE_MANIFEST.json
             release-assets/SHA256SUMS
           if-no-files-found: error
+
+  # The desktop updater on the nightly channel reads update-feed/nightly.json first, because
+  # releases.atom lists only GitHub's ten newest tags. Point it at the nightly just published.
+  update-feed:
+    needs: [preflight, publish]
+    if: needs.preflight.outputs.due == 'true' && needs.preflight.outputs.channel == 'nightly' && needs.publish.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Read the update feed
+        id: feed
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          retries: 3
+          script: |
+            const { readNightlyUpdateFeed } = require('./.github/scripts/check-nightly-release.cjs');
+            const { tag, pointerTag, feedNightly, feedTags } = await readNightlyUpdateFeed({ github, context });
+            if (!tag) return;
+            core.info(`Newest nightly: ${tag}. Pointer: ${pointerTag}. Feed: ${feedTags?.join(', ')}.`);
+            core.setOutput('tag', tag);
+            core.setOutput('pointer_stale', pointerTag !== tag);
+            if (feedTags && feedNightly !== tag) core.warning(`Older updaters see ${feedNightly ?? 'no nightly'} first in releases.atom. Expected ${tag}.`);
+      - name: Point the update feed at the newest nightly
+        if: steps.feed.outputs.pointer_stale == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.feed.outputs.tag }}
+        run: |
+          gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq '{tag_name, name, body}' > nightly.json
+          gh release view update-feed > /dev/null 2>&1 ||
+            gh release create update-feed --prerelease --latest=false --title "Update feed" \
+              --notes "The desktop updater reads this release to find the newest nightly. Do not delete it. See docs/operations/ahrena-release.md."
+          gh release upload update-feed nightly.json --clobber
+      # A draft's files are not public, and a release marked latest is the one stable installs update to.
+      - name: Keep the update feed release public and never latest
+        if: steps.feed.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit update-feed --draft=false --prerelease --latest=false
+      - name: Verify the public nightly pointer
+        if: steps.feed.outputs.pointer_stale == 'true'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        env:
+          RELEASE_TAG: ${{ steps.feed.outputs.tag }}
+        with:
+          script: |
+            const { readNightlyPointer } = require('./.github/scripts/check-nightly-release.cjs');
+            await readNightlyPointer({ context, expectedTag: process.env.RELEASE_TAG });

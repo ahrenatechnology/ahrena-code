@@ -6,7 +6,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { recordArtifacts } = require("./ahrena-release.cjs");
 const { assembleRelease } = require("./ahrena-release-promotion.cjs");
-const env = {
+const baseEnv = {
   RELEASE_VERSION: "0.2.0",
   GITHUB_SHA: "a".repeat(40),
   GITHUB_SERVER_URL: "https://github.com",
@@ -14,8 +14,9 @@ const env = {
   GITHUB_RUN_ID: "123",
   GITHUB_RUN_ATTEMPT: "1",
 };
+const env = baseEnv;
 
-async function fixture() {
+async function fixture(env = baseEnv, feed = "latest") {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ahrena-promotion-"));
   const input = path.join(root, "input");
   fs.mkdirSync(input);
@@ -34,14 +35,17 @@ async function fixture() {
         )
         .join("\n");
       fs.writeFileSync(
-        path.join(dir, "latest.yml"),
-        `version: 0.2.0\nfiles:\n${rows}\npath: ${names[0]}\nsha512: old\nreleaseDate: '2026-12-13T00:00:00Z'\n`,
+        path.join(dir, `${feed}.yml`),
+        `version: ${env.RELEASE_VERSION}\nfiles:\n${rows}\npath: ${names[0]}\nsha512: old\nreleaseDate: '2026-12-13T00:00:00Z'\n`,
       );
       await recordArtifacts(dir, platform, arch, env);
       if (platform === "linux") {
         const cli = path.join(input, `cli-${arch}`);
         fs.mkdirSync(cli);
-        fs.writeFileSync(path.join(cli, `t3-0.2.0-linux-${arch}.tar.gz`), "archive");
+        fs.writeFileSync(
+          path.join(cli, `t3-${env.RELEASE_VERSION}-linux-${arch}.tar.gz`),
+          "archive",
+        );
         await recordArtifacts(cli, platform, arch, env);
       }
     }
@@ -152,6 +156,49 @@ test("rejects artifact path traversal and symlinks", async () => {
       );
     } finally {
       f.cleanup();
+    }
+  }
+});
+
+test("#1290/AC-3 a nightly carries nightly*.yml feeds for every lane and no latest*.yml", async () => {
+  const nightlyEnv = { ...baseEnv, RELEASE_VERSION: "0.16.0-nightly.20261231.57" };
+  const f = await fixture(nightlyEnv, "nightly");
+  try {
+    await assembleRelease(f.input, f.output, nightlyEnv);
+    const feeds = fs.readdirSync(f.output).filter((name) => name.endsWith(".yml"));
+    assert.deepEqual(feeds.sort(), [
+      "nightly-linux-arm64.yml",
+      "nightly-linux.yml",
+      "nightly-mac.yml",
+      "nightly.yml",
+    ]);
+    const win = fs.readFileSync(path.join(f.output, "nightly.yml"), "utf8");
+    assert.match(win, /version: '?0\.16\.0-nightly\.20261231\.57'?\n/);
+    assert.match(win, /app-win-arm64.exe/);
+    assert.match(win, /app-win-x64.exe/);
+    const result = JSON.parse(fs.readFileSync(path.join(f.output, "RELEASE_MANIFEST.json")));
+    assert.equal(result.sources.length, 8);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("#1290/AC-3 a stable cut never records a nightly feed, and a nightly never a latest one", async () => {
+  const nightlyEnv = { ...baseEnv, RELEASE_VERSION: "0.16.0-nightly.20261231.57" };
+  for (const [runEnv, feed] of [
+    [baseEnv, "nightly"],
+    [nightlyEnv, "latest"],
+  ]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ahrena-feed-"));
+    try {
+      fs.writeFileSync(path.join(dir, "app.exe"), "app");
+      fs.writeFileSync(
+        path.join(dir, `${feed}.yml`),
+        `version: ${runEnv.RELEASE_VERSION}\nfiles:\n  - url: app.exe\n    sha512: old\n    size: 1\npath: app.exe\nsha512: old\nreleaseDate: '2026-12-13T00:00:00Z'\n`,
+      );
+      await assert.rejects(recordArtifacts(dir, "win", "x64", runEnv), /updater feed/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   }
 });
