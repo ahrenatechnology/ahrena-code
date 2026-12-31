@@ -97,6 +97,7 @@ const PLUGIN_SKILLS = [
       "provisioning-the-code-graph",
       "querying-the-code-graph",
       "reading-the-component-map",
+      "triaging-ci-failures",
     ],
   },
   {
