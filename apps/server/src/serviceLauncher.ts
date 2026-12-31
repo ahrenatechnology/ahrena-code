@@ -13,6 +13,7 @@ import { acquireServiceSelectionLock } from "./cloud/serviceSelectionLock.ts";
 import {
   isLegacyHome,
   migrateLegacyHome,
+  renameServiceUnitVariables,
   rewriteServiceUnitHome,
   type LegacyHomeMigration,
 } from "./legacyHome.ts";
@@ -2303,19 +2304,21 @@ export async function defaultServiceUnits(
   return unit === undefined ? [] : [unit];
 }
 
-// Best effort: a unit left naming ~/.t3 still serves from ~/.ahrena-code through prepareServiceHome.
-async function moveServiceUnitHome(unit: ServiceUnit, legacy: string, home: string) {
+/** Best effort: rewrites a unit under its selection lock and reloads it when its text changed. */
+async function rewriteServiceUnit(
+  unit: ServiceUnit,
+  rewrite: (contents: string) => string | undefined,
+) {
   if (!NodeFS.existsSync(unit.path)) return;
   try {
     const release = await acquireServiceSelectionLock(unit.path);
     try {
       const contents = decodeServiceUnit(await NodeFSP.readFile(unit.path));
-      const installedBaseDir = serviceUnitBaseDirOf(contents);
-      if (installedBaseDir === undefined || NodePath.resolve(installedBaseDir) !== legacy) return;
-      const moved = rewriteServiceUnitHome(contents, legacy, home);
+      const rewritten = rewrite(contents);
+      if (rewritten === undefined || rewritten === contents) return;
       await replaceFileDurably(
         unit.path,
-        unit.path.endsWith(".xml") ? encodeServiceTask(moved) : moved,
+        unit.path.endsWith(".xml") ? encodeServiceTask(rewritten) : rewritten,
       );
       await unit.reload();
     } finally {
@@ -2323,10 +2326,20 @@ async function moveServiceUnitHome(unit: ServiceUnit, legacy: string, home: stri
     }
   } catch (error) {
     process.stderr.write(
-      `[service-launcher] Could not point ${unit.path} at ${home}: ${error instanceof Error ? error.message : String(error)}\n`,
+      `[service-launcher] Could not update ${unit.path}: ${error instanceof Error ? error.message : String(error)}\n`,
     );
   }
 }
+
+// A unit left naming ~/.t3 still serves from ~/.ahrena-code through prepareServiceHome.
+const moveServiceUnitHome = (unit: ServiceUnit, legacy: string, home: string) =>
+  rewriteServiceUnit(unit, (contents) => {
+    const installedBaseDir = serviceUnitBaseDirOf(contents);
+    if (installedBaseDir === undefined || NodePath.resolve(installedBaseDir) !== legacy) {
+      return undefined;
+    }
+    return renameServiceUnitVariables(rewriteServiceUnitHome(contents, legacy, home));
+  });
 
 /**
  * Moves `~/.t3` into `~/.ahrena-code` unless something holds it, and points the given units that
@@ -2363,6 +2376,52 @@ export async function prepareServiceHome(input: {
   return migration.status === "legacy-held" ? input.baseDir : migration.home;
 }
 
+/**
+ * The home an SSH launch serves from: the legacy home while a boot service set up on it holds it,
+ * so the launch updates that service. Anything else holding `~/.t3`, such as T3 Code, keeps it.
+ */
+export async function resolveDefaultServiceHome(input: {
+  readonly userHome: string;
+  readonly serviceUnits: ReadonlyArray<ServiceUnit>;
+  readonly legacyServiceUnits?: ReadonlyArray<ServiceUnit>;
+}): Promise<string> {
+  const migration = await migrateServiceHome(input);
+  if (migration.status !== "legacy-held") return migration.home;
+  for (const unit of [...input.serviceUnits, ...(input.legacyServiceUnits ?? [])]) {
+    const contents = await NodeFSP.readFile(unit.path).then(decodeServiceUnit, () => undefined);
+    const unitHome = contents === undefined ? undefined : serviceUnitBaseDirOf(contents);
+    if (unitHome !== undefined && NodePath.resolve(unitHome) === migration.legacy) {
+      return migration.legacy;
+    }
+  }
+  return migration.home;
+}
+
+/**
+ * The home a launcher serves from. A unit an older Ahrena wrote names only `T3CODE_HOME`; the
+ * launcher starts from it and renames the unit's variables so the next start reads its own.
+ */
+export async function resolveLauncherHome(input: {
+  readonly baseDir?: string | undefined;
+  readonly environment: Readonly<NodeJS.ProcessEnv>;
+  readonly userHome: string;
+  readonly serviceUnits: ReadonlyArray<ServiceUnit>;
+}): Promise<string> {
+  const named = input.baseDir ?? brandEnvironmentValue(input.environment, "AHRENA_CODE_HOME");
+  const legacyNamed = named === undefined || named.trim() === "";
+  const configuredBaseDir = legacyNamed ? input.environment.T3CODE_HOME : named;
+  if (configuredBaseDir === undefined || configuredBaseDir.trim() === "") {
+    throw new Error("AHRENA_CODE_HOME is required by the Ahrena Code service launcher.");
+  }
+  const baseDir = await prepareServiceHome({ ...input, baseDir: configuredBaseDir });
+  if (legacyNamed) {
+    for (const unit of input.serviceUnits) {
+      await rewriteServiceUnit(unit, renameServiceUnitVariables);
+    }
+  }
+  return baseDir;
+}
+
 /** Task Scheduler cannot set variables or redirect output, so a Windows task passes them as flags. */
 export interface LauncherOptions {
   readonly baseDir?: string | undefined;
@@ -2371,11 +2430,6 @@ export interface LauncherOptions {
 }
 
 export async function main(options: LauncherOptions = {}): Promise<void> {
-  const configuredBaseDir =
-    options.baseDir ?? brandEnvironmentValue(process.env, "AHRENA_CODE_HOME");
-  if (configuredBaseDir === undefined || configuredBaseDir.trim() === "") {
-    throw new Error("AHRENA_CODE_HOME is required by the Ahrena Code service launcher.");
-  }
   const output =
     options.logFile === undefined ? undefined : NodeFS.openSync(options.logFile, "a", 0o600);
   // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launcher has no Effect runtime.
@@ -2389,8 +2443,9 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
       ...(options.serviceUnit === undefined ? {} : { [SERVICE_UNIT_ENV]: options.serviceUnit }),
     };
     const startingUnit = await serviceUnitFromEnvironment(unitEnvironment);
-    const baseDir = await prepareServiceHome({
-      baseDir: configuredBaseDir,
+    const baseDir = await resolveLauncherHome({
+      baseDir: options.baseDir,
+      environment: unitEnvironment,
       userHome: NodeOS.homedir(),
       serviceUnits: startingUnit === undefined ? [] : [startingUnit],
     });

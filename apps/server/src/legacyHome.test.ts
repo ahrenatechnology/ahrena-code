@@ -98,6 +98,7 @@ it("#1051/AC-2 merges both homes into ~/.ahrena-code, keeps the replaced files a
     "userdata/statev2.sqlite": "legacy-db",
     "runtime/service-state.json": "legacy-state",
     "runtime/versions/0.13.0/t3": "new-binary",
+    "service.env": "AHRENA_CODE_PORT=3773\n",
     "ssh-launch/key/port": "3773",
     "ssh-launch/other/port": "6000",
     ".pre-migration/userdata/statev2.sqlite": "home-db",
@@ -225,9 +226,40 @@ it("#1051/AC-5 resumes an interrupted migration from its journal and removes ~/.
     "runtime/service-state.json": "legacy-state",
     "runtime/versions/0.13.0/t3": "new-binary",
     "secrets/key": "secret",
+    "service.env": "AHRENA_CODE_PORT=3773\n",
     [LEGACY_HOME_MIGRATED_FILE]: "",
   });
   assert.isTrue(absent(homes.legacy));
+});
+
+it("#1298/AC-5 renames the moved service.env to AHRENA_CODE_ and keeps a boot service on port 3773", async () => {
+  using service = makeUserHome();
+  write(NodePath.join(service.legacy, "runtime", "service-state.json"), "{}");
+  write(
+    NodePath.join(service.legacy, "service.env"),
+    "T3CODE_LAN=true\nT3CODE_HOST=0.0.0.0\nAHRENA_CODE_HOST=127.0.0.2\nOTHER=1\n",
+  );
+  await migrateLegacyHome({ userHome: service.userHome, legacyHeld: notHeld });
+  assert.equal(
+    read(NodePath.join(service.home, "service.env")),
+    "AHRENA_CODE_LAN=true\nT3CODE_HOST=0.0.0.0\nAHRENA_CODE_HOST=127.0.0.2\nOTHER=1\nAHRENA_CODE_PORT=3773\n",
+  );
+
+  using named = makeUserHome();
+  write(NodePath.join(named.legacy, "runtime", "service-state.json"), "{}");
+  write(NodePath.join(named.legacy, "service.env"), "T3CODE_PORT=4000\n");
+  await migrateLegacyHome({ userHome: named.userHome, legacyHeld: notHeld });
+  assert.equal(read(NodePath.join(named.home, "service.env")), "AHRENA_CODE_PORT=4000\n");
+
+  using unmanaged = makeUserHome();
+  withServerState(unmanaged.legacy, "legacy-db");
+  write(NodePath.join(unmanaged.home, "runtime", "service-state.json"), "{}");
+  await migrateLegacyHome({ userHome: unmanaged.userHome, legacyHeld: notHeld });
+  assert.isTrue(absent(NodePath.join(unmanaged.home, "service.env")));
+
+  using fresh = makeUserHome();
+  await migrateLegacyHome({ userHome: fresh.userHome, legacyHeld: notHeld });
+  assert.isTrue(absent(NodePath.join(fresh.home, "service.env")));
 });
 
 it("#938/AC-11 resolves a named ~/.t3 without migrating", () => {

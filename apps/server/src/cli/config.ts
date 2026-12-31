@@ -121,6 +121,16 @@ const EnvServerConfig = Config.all({
   lan: Config.Boolean("AHRENA_CODE_LAN").pipe(Config.option, Config.map(Option.getOrUndefined)),
 });
 
+/** A launcher from before 0.15 names its home, port and host only as T3 Code's variables. */
+const LegacyLauncherConfig = Config.all({
+  home: Config.String("T3CODE_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  port: Config.Port("T3CODE_PORT").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  host: Config.String("T3CODE_HOST").pipe(Config.option, Config.map(Option.getOrUndefined)),
+});
+
+/** The port every server under a pre-0.15 launcher listened on. */
+const LEGACY_LAUNCHER_PORT = 3773;
+
 const DevAuthTokenConfig = Config.Redacted("AHRENA_CODE_DEV_AUTH_TOKEN").pipe(
   Config.map((token) => Redacted.make(Redacted.value(token).trim())),
   Config.mapEffect((token) =>
@@ -264,17 +274,33 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
       Option.fromUndefinedOr(bootstrap?.ahrenaHome ?? bootstrap?.t3Home),
     ),
   );
+  // A 0.15+ launcher always names AHRENA_CODE_HOME. An older one probes the home it names, so its
+  // server serves there, on the port and host its clients already use.
+  const legacyLauncher =
+    env.t3Home === undefined &&
+    (yield* resolveServiceLauncherMode().pipe(
+      Effect.map((launcher) => launcher.managed),
+      Effect.orElseSucceed(() => false),
+    ))
+      ? yield* LegacyLauncherConfig.pipe(
+          Effect.map((legacy) => (legacy.home?.trim() ? legacy : undefined)),
+        )
+      : undefined;
+  const legacyLauncherHome = Option.isNone(explicitBaseDir) ? legacyLauncher?.home : undefined;
   // A dev server never moves the user's real home.
-  if (options?.migrateLegacyHome && devUrl === undefined) {
+  if (options?.migrateLegacyHome && devUrl === undefined && legacyLauncherHome === undefined) {
     yield* migrateDefaultServerHome(configuredBaseDir);
   }
-  const baseDir = yield* resolveBaseDir(configuredBaseDir);
+  const baseDir =
+    legacyLauncherHome === undefined
+      ? yield* resolveBaseDir(configuredBaseDir)
+      : path.resolve(yield* expandHomePath(legacyLauncherHome.trim()));
   const rawCwd = Option.isSome(normalizedFlags.cwd)
     ? yield* normalizeServerCwdArgument(normalizedFlags.cwd.value)
     : process.cwd();
   const cwd = path.resolve(yield* expandHomePath(rawCwd));
   const derivedPaths = yield* ServerConfig.deriveServerPaths(baseDir, devUrl, {
-    baseDirIsExplicit: Option.isSome(explicitBaseDir),
+    baseDirIsExplicit: Option.isSome(explicitBaseDir) || legacyLauncherHome !== undefined,
   });
   // An interactive CLI must not start over a discovered server. Lifetime locking
   // and supervisor handoff are separate; this preflight cannot arbitrate two starts.
@@ -367,6 +393,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     normalizedFlags.host,
     Option.fromUndefinedOr(env.host),
     Option.fromUndefinedOr(bootstrap?.host),
+    Option.fromUndefinedOr(legacyLauncher?.host),
   ).pipe(
     Option.map((host) => {
       if (isWildcardHost(host)) return normalizeHostname(host);
@@ -396,6 +423,9 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
       normalizedFlags.port,
       Option.fromUndefinedOr(env.port),
       Option.fromUndefinedOr(bootstrap?.port),
+      Option.fromUndefinedOr(
+        legacyLauncher === undefined ? undefined : (legacyLauncher.port ?? LEGACY_LAUNCHER_PORT),
+      ),
     ),
     {
       onSome: (value) => Effect.succeed(value),

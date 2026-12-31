@@ -32,6 +32,8 @@ import {
   migrateServiceHome,
   prepareServiceHome,
   readServiceEnvironment,
+  resolveDefaultServiceHome,
+  resolveLauncherHome,
   readServiceState,
   registerServiceTask,
   serviceLauncherIsRunning,
@@ -2049,7 +2051,7 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
   );
 
   it.effect(
-    "#1051/AC-4 resolves the SSH default home to ~/.ahrena-code while ~/.t3 is held, and keeps a unit that names ~/.t3 on it",
+    "#1051/AC-4 #1298/AC-1 moves nothing while ~/.t3 is held, keeps a unit that names ~/.t3 on it, and resolves the SSH default home to the service's ~/.t3",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -2063,14 +2065,18 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
           path.join(legacy, "userdata", "server-owner.sqlite"),
         );
         owner.exec("BEGIN EXCLUSIVE;");
-        const { resolved, prepared } = yield* Effect.promise(async () => ({
+        const { resolved, prepared, ssh, sshWithoutService } = yield* Effect.promise(async () => ({
           resolved: await migrateServiceHome({ userHome, serviceUnits: [unit] }),
           prepared: await prepareServiceHome({ baseDir: legacy, userHome, serviceUnits: [unit] }),
+          ssh: await resolveDefaultServiceHome({ userHome, serviceUnits: [unit] }),
+          sshWithoutService: await resolveDefaultServiceHome({ userHome, serviceUnits: [] }),
         })).pipe(Effect.ensuring(Effect.sync(() => owner.close())));
 
         assert.equal(resolved.status, "legacy-held");
         assert.equal(resolved.home, home);
         assert.equal(prepared, legacy);
+        assert.equal(ssh, legacy);
+        assert.equal(sshWithoutService, home);
         assert.equal(
           yield* fs.readFileString(path.join(legacy, "userdata", "statev2.sqlite")),
           "legacy-db",
@@ -2078,6 +2084,44 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
         assert.isFalse(yield* fs.exists(path.join(home, ".legacy-home-migrated")));
         assert.equal(yield* fs.readFileString(unit.path), before);
         assert.equal(unit.reloads, 0);
+      }),
+  );
+
+  it.effect(
+    "#1298/AC-4 starts a launcher whose unit names only T3CODE_HOME, migrates it and renames the unit's variables",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const userHome = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-legacy-home-" }),
+        );
+        const { legacy, home, unit } = yield* legacyService(userHome, "unit");
+        yield* fs.writeFileString(
+          unit.path,
+          (yield* fs.readFileString(unit.path)).replaceAll("AHRENA_CODE_", "T3CODE_"),
+        );
+
+        const served = yield* Effect.promise(() =>
+          resolveLauncherHome({
+            environment: { T3CODE_HOME: legacy },
+            userHome,
+            serviceUnits: [unit],
+          }),
+        );
+
+        assert.equal(served, home);
+        assert.isFalse(yield* fs.exists(legacy));
+        const contents = yield* fs.readFileString(unit.path);
+        assert.include(contents, `Environment=AHRENA_CODE_HOME=${home}`);
+        assert.notInclude(contents, "T3CODE_");
+        assert.isAtLeast(unit.reloads, 1);
+        const unnamed = yield* Effect.promise(() =>
+          resolveLauncherHome({ environment: {}, userHome, serviceUnits: [] }).then(
+            () => undefined,
+            (cause: unknown) => cause,
+          ),
+        );
+        assert.match(String(unnamed), /AHRENA_CODE_HOME is required/);
       }),
   );
 

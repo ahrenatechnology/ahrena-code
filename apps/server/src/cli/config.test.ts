@@ -580,6 +580,100 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
+  it.effect(
+    "#1298/AC-2 #1298/AC-3 serves a pre-0.15 launcher's T3CODE_HOME on its T3CODE_PORT and T3CODE_HOST, else 3773",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const userHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-legacy-launcher-" });
+        const legacy = path.join(userHome, ".t3");
+        yield* fs.makeDirectory(path.join(legacy, "userdata"), { recursive: true });
+        yield* fs.makeDirectory(path.join(userHome, ".ahrena-code", "userdata"), {
+          recursive: true,
+        });
+        yield* fs.writeFileString(
+          path.join(userHome, ".ahrena-code", "userdata", "statev2.sqlite"),
+          "orphan",
+        );
+        const resolve = (input: {
+          readonly connected: boolean;
+          readonly launcherEnv?: Record<string, string>;
+          readonly env?: Record<string, string>;
+        }) =>
+          resolveServerConfig(
+            {
+              ...minimalWebFlags(legacy),
+              baseDir: Option.none(),
+              port: Option.none(),
+              lan: Option.some(false),
+            },
+            Option.none(),
+            {
+              prepareDirectories: false,
+              selectAutomaticPort: (preferred) => Effect.succeed(preferred),
+            },
+          ).pipe(
+            Effect.map(({ baseDir, port, host }) => ({ baseDir, port, host })),
+            Effect.provide(
+              Layer.mergeAll(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: { T3CODE_HOME: legacy, ...input.launcherEnv, ...input.env },
+                  }),
+                ),
+                NetService.layer,
+              ),
+            ),
+            Effect.provideService(HostProcess.HomeDirectory, userHome),
+            Effect.provideService(HostProcess.Environment, {
+              [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify({
+                protocol: SERVICE_LAUNCHER_PROTOCOL,
+                childVersion: packageJson.version,
+              }),
+            }),
+            Effect.provideService(ServiceLauncherHostProcess, {
+              connected: input.connected,
+              send: () => false,
+              on: () => undefined,
+              off: () => undefined,
+            }),
+          );
+
+        expect(yield* resolve({ connected: true })).toEqual({
+          baseDir: legacy,
+          port: 3773,
+          host: undefined,
+        });
+        expect(
+          yield* resolve({
+            connected: true,
+            launcherEnv: { T3CODE_PORT: "4100", T3CODE_HOST: "127.0.0.5" },
+          }),
+        ).toEqual({ baseDir: legacy, port: 4100, host: "127.0.0.5" });
+        expect(
+          yield* resolve({
+            connected: true,
+            launcherEnv: { T3CODE_PORT: "4100", T3CODE_HOST: "127.0.0.5" },
+            env: { AHRENA_CODE_PORT: "4200", AHRENA_CODE_HOST: "127.0.0.6" },
+          }),
+        ).toEqual({ baseDir: legacy, port: 4200, host: "127.0.0.6" });
+        // A 0.15+ launcher names AHRENA_CODE_HOME, and a server outside any launcher keeps 3780.
+        const named = path.join(userHome, "named");
+        expect(
+          yield* resolve({
+            connected: true,
+            env: { AHRENA_CODE_HOME: named, T3CODE_PORT: "4100" },
+          }),
+        ).toEqual({ baseDir: named, port: 3780, host: undefined });
+        expect(yield* resolve({ connected: false, launcherEnv: { T3CODE_PORT: "4100" } })).toEqual({
+          baseDir: path.join(userHome, ".ahrena-code"),
+          port: 3780,
+          host: undefined,
+        });
+      }),
+  );
+
   it.effect("uses the automatic port selector only when no port is configured", () =>
     Effect.gen(function* () {
       const baseDir = yield* FileSystem.FileSystem.pipe(
