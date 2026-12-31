@@ -65,11 +65,11 @@ const makeClient = (host: FakeLauncherProcess, currentVersion: string) =>
 
 // regression: #34502 a remote update never replaces the launcher, so an installed one stays protocol 3
 it.effect.each([
-  { protocol: 3, launcherHome: "service spelling" },
-  { protocol: 3, launcherHome: "symlink to the service home" },
+  { protocol: 3, launcherHome: "service spelling", namedHome: undefined },
+  { protocol: 3, launcherHome: "symlink to the service home", namedHome: "AHRENA_CODE_HOME" },
 ])(
-  "waits for a protocol-$protocol launcher to commit, then moves owned launchers using a $launcherHome",
-  ({ protocol, launcherHome }) =>
+  "#1300/AC-1 waits for a protocol-$protocol launcher to commit, moves owned launchers using a $launcherHome, and installs the service only when the launcher names no home ($namedHome)",
+  ({ protocol, launcherHome, namedHome }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -78,10 +78,15 @@ it.effect.each([
       const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "t3");
       const installed = path.join(root, ".local/bin/t3");
       const recordedLauncher = path.join(root, "custom/bin/t3");
+      const serviceInstalls = path.join(root, "service-installs");
       for (const version of ["1.0.0", "1.1.0"]) {
         const file = exe(version);
         yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-        yield* fs.writeFileString(file, `#!/bin/sh\necho '${version}'\n`, { mode: 0o755 });
+        yield* fs.writeFileString(
+          file,
+          `#!/bin/sh\n[ "$1" != service ] || echo "${version} $*" >>'${serviceInstalls}'\necho '${version}'\n`,
+          { mode: 0o755 },
+        );
       }
       yield* fs.makeDirectory(path.dirname(installed), { recursive: true });
       yield* fs.symlink(exe("1.0.0"), installed);
@@ -106,6 +111,8 @@ it.effect.each([
       };
       const host = new FakeLauncherProcess({ protocol, childVersion: "1.1.0", update: pending });
       host.env["HOME"] = root;
+      host.env[SERVICE_UNIT_ENV] = "t3code.service";
+      if (namedHome !== undefined) host.env[namedHome] = baseDir;
       // The launcher reloads the user manager after commit, so oomd's watch must already be mirrored.
       const bin = path.join(root, "bin");
       const calls = path.join(root, "systemctl-calls");
@@ -157,6 +164,9 @@ it.effect.each([
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const version = yield* spawner.string(ChildProcess.make(recordedLauncher, ["--version"]));
       expect(version.trim()).toBe("1.1.0");
+      expect(yield* fs.readFileString(serviceInstalls).pipe(Effect.orElseSucceed(() => ""))).toBe(
+        namedHome === undefined ? `1.1.0 service install --base-dir ${baseDir}\n` : "",
+      );
 
       // A later start replays the stored outcome; user pins made since then stay put.
       yield* fs.remove(installed);
