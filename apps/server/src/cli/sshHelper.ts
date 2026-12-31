@@ -26,7 +26,7 @@ import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
 import { defaultHomeOf } from "../legacyHome.ts";
 import {
   defaultServiceUnits,
-  migrateServiceHome,
+  resolveDefaultServiceHome,
   serviceLauncherIsServing,
   stateDirOwned,
 } from "../serviceLauncher.ts";
@@ -272,20 +272,22 @@ const serviceOwner = Command.make("service-owner", {
   ),
 );
 
-/** Prints the home to serve from, after moving ~/.t3 into ~/.ahrena-code when nothing holds it. */
+/** Prints the home to serve from: ~/.ahrena-code after moving ~/.t3 there, or ~/.t3 while its service holds it. */
 const resolveHome = Command.make("resolve-home").pipe(
   Command.withHandler(() =>
     Effect.promise(async () => {
       const userHome = NodeOS.homedir();
-      const migration = await defaultServiceUnits()
-        .then((serviceUnits) => migrateServiceHome({ userHome, serviceUnits }))
+      const home = await Promise.all([defaultServiceUnits(), defaultServiceUnits(undefined, true)])
+        .then(([serviceUnits, legacyServiceUnits]) =>
+          resolveDefaultServiceHome({ userHome, serviceUnits, legacyServiceUnits }),
+        )
         .catch((cause: unknown) => {
           process.stderr.write(
             `Could not move the legacy Ahrena Code home: ${cause instanceof Error ? cause.message : String(cause)}\n`,
           );
           return undefined;
         });
-      process.stdout.write(migration?.home ?? defaultHomeOf(userHome));
+      process.stdout.write(home ?? defaultHomeOf(userHome));
     }),
   ),
 );

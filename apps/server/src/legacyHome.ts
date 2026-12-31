@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import { instanceClaudeConfigDirs } from "./ahrena/readRoots.ts";
+import { SERVICE_ENV_FILE } from "./cloud/serviceProtocol.ts";
 
 const AHRENA_HOME_DIRECTORY = ".ahrena-code";
 const LEGACY_HOME_DIRECTORY = ".t3";
@@ -65,6 +66,31 @@ export function rewriteServiceUnitHome(contents: string, legacy: string, home: s
     new RegExp(`${escapeRegExp(legacy)}(?=[\\\\/"'<\\s]|$)`, "gm"),
     () => home,
   );
+}
+
+/** Renames each `T3CODE_*` variable `pattern` names to `AHRENA_CODE_*` unless that is set too. */
+function renameLegacyVariables(contents: string, pattern: RegExp): string {
+  const named = new Set(Array.from(contents.matchAll(pattern), (match) => match[2]));
+  return contents.replace(pattern, (match, lead: string, name: string) => {
+    const renamed = name.replace(/^T3CODE_/, "AHRENA_CODE_");
+    return renamed === name || named.has(renamed) ? match : `${lead}${renamed}`;
+  });
+}
+
+/** A unit's text naming the `AHRENA_CODE_*` variables where an older Ahrena wrote T3 Code's. */
+export const renameServiceUnitVariables = (contents: string): string =>
+  renameLegacyVariables(contents, /(^Environment=|<key>)([A-Za-z_][A-Za-z0-9_]*)(?==|<\/key>)/gm);
+
+/** Renames the moved `service.env` to Ahrena's variables, so nothing reads `T3CODE_*` again. */
+async function rehomeServiceEnvironment(home: string): Promise<void> {
+  const file = NodePath.join(home, SERVICE_ENV_FILE);
+  const contents = await NodeFSP.readFile(file, "utf8").catch((cause: unknown) => {
+    if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") return undefined;
+    throw cause;
+  });
+  if (contents === undefined) return;
+  const next = renameLegacyVariables(contents, /^(\s*)([A-Za-z_][A-Za-z0-9_]*)(?=\s*=)/gm);
+  if (next !== contents) await NodeFSP.writeFile(file, next);
 }
 
 export type LegacyHomeMigrationStatus =
@@ -491,6 +517,7 @@ export async function migrateLegacyHome(
   // Runs after the move and before any server opens state; a resumed run repeats it harmlessly.
   const rehomeMoved = async () => {
     await rehomeStoredPaths(home, legacy);
+    await rehomeServiceEnvironment(home);
     const skippedWorktrees = await repairMovedWorktrees(home, legacy);
     const clashes = await carryClaudeProjects(
       options.userHome,

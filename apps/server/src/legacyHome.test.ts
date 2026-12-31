@@ -230,6 +230,46 @@ it("#1051/AC-5 resumes an interrupted migration from its journal and removes ~/.
   assert.isTrue(absent(homes.legacy));
 });
 
+it("#1298/AC-5 renames the T3CODE_ entries of the moved service.env to AHRENA_CODE_", async () => {
+  using homes = makeUserHome();
+  write(NodePath.join(homes.legacy, "runtime", "service-state.json"), "{}");
+  write(
+    NodePath.join(homes.legacy, "service.env"),
+    "T3CODE_LAN=true\nT3CODE_HOST=0.0.0.0\nAHRENA_CODE_HOST=127.0.0.2\nOTHER=1\n",
+  );
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+  assert.equal(
+    read(NodePath.join(homes.home, "service.env")),
+    "AHRENA_CODE_LAN=true\nT3CODE_HOST=0.0.0.0\nAHRENA_CODE_HOST=127.0.0.2\nOTHER=1\n",
+  );
+});
+
+it("#1298/AC-6 brings back the ~/.t3 identity over the fresh one an orphan server left in ~/.ahrena-code", async () => {
+  using homes = makeUserHome();
+  for (const [directory, marker] of [
+    [homes.legacy, "legacy"],
+    [homes.home, "orphan"],
+  ] as const) {
+    withServerState(directory, `${marker}-db`);
+    write(NodePath.join(directory, "userdata", "environment-id"), `${marker}-environment`);
+    write(NodePath.join(directory, "userdata", "secrets", "server-signing-key"), `${marker}-key`);
+  }
+
+  const result = await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.equal(result.status, "migrated");
+  assert.equal(read(NodePath.join(homes.home, "userdata", "environment-id")), "legacy-environment");
+  assert.equal(read(NodePath.join(homes.home, "userdata", "statev2.sqlite")), "legacy-db");
+  assert.equal(
+    read(NodePath.join(homes.home, "userdata", "secrets", "server-signing-key")),
+    "legacy-key",
+  );
+  assert.equal(
+    read(NodePath.join(homes.home, ".pre-migration", "userdata", "environment-id")),
+    "orphan-environment",
+  );
+});
+
 it("#938/AC-11 resolves a named ~/.t3 without migrating", () => {
   using homes = makeUserHome();
   assert.equal(namedLegacyHomeOf(homes.userHome), homes.home);
