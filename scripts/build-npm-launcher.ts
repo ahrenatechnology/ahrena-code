@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// GitHub archives avoid npm scanning delays; output <output-dir>/t3/ and publishable t3.tgz.
+// GitHub archives avoid npm scanning delays; output <output-dir>/ahrena-code/ and publishable ahrena-code.tgz.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -17,7 +17,8 @@ import serverPackageJson from "../apps/server/package.json" with { type: "json" 
 
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 
-export const NPM_LAUNCHER_PACKAGE_NAME = "ahrena-code";
+export const NPM_LAUNCHER_PACKAGE_NAME = "@ahrena/code";
+const NPM_LAUNCHER_FILE_STEM = "ahrena-code";
 
 const encodePackageJson = Schema.encodeEffect(fromJsonStringPretty(Schema.Unknown));
 
@@ -38,10 +39,11 @@ export function npmLauncherPackageManifest(version: string, databaseMigration: n
     description:
       "Ahrena Code CLI. Downloads the self-contained executable for this platform from the GitHub Release.",
     license: serverPackageJson.license,
-    repository: serverPackageJson.repository,
+    repository: { type: "git", url: "https://github.com/ahrenatechnology/ahrena-code" },
     bin: { ahrena: "./bin/ahrena.mjs" },
     files: ["bin", "dist"],
     engines: { node: ">=20.11" },
+    publishConfig: { access: "public" },
     ahrenaCode: { databaseMigration },
     t3code: { databaseMigration },
   };
@@ -92,8 +94,8 @@ export const buildNpmLauncher = Effect.fn("buildNpmLauncher")(function* (input: 
     yield* fs.copyFile(readme, path.join(stageDir, "README.md"));
   }
 
-  const packageDir = path.join(input.outputDir, NPM_LAUNCHER_PACKAGE_NAME);
-  const tarball = path.join(input.outputDir, `${NPM_LAUNCHER_PACKAGE_NAME}.tgz`);
+  const packageDir = path.join(input.outputDir, NPM_LAUNCHER_FILE_STEM);
+  const tarball = path.join(input.outputDir, `${NPM_LAUNCHER_FILE_STEM}.tgz`);
   yield* fs.remove(tarball, { force: true });
   const tar = (yield* HostProcess.Platform) === "win32" ? windowsSystemTar() : "tar";
   // npm tarballs root everything under `package/`.
