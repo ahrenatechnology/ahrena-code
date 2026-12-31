@@ -482,3 +482,56 @@ test("#1290/AC-3 every lane uploads the nightly feeds beside the stable ones", (
   }
   assert.match(jobs["update-feed"], /update-feed nightly\.json/);
 });
+
+test("#1290/AC-1 a manual nightly can set its base above the newest stable, and only there", async () => {
+  const releases = [
+    {
+      tagName: "v0.14.0",
+      isDraft: false,
+      isPrerelease: false,
+      publishedAt: "2026-12-29T08:00:00Z",
+    },
+    {
+      tagName: "v0.15.0-nightly.20261230.40",
+      isDraft: false,
+      isPrerelease: true,
+      publishedAt: new Date(now - 7 * HOUR).toISOString(),
+    },
+  ];
+  const manual = (nightlyBase) =>
+    nightlyRun({
+      releases,
+      eventName: "workflow_dispatch",
+      inputs: { channel: "nightly", nightlyBase },
+    }).input;
+  assert.equal((await resolveReleaseRun(manual("0.16.0"))).version, "0.16.0-nightly.20261231.57");
+  for (const [base, reason] of [
+    ["0.16", /0\.MINOR\.PATCH/],
+    ["0.16.0-nightly.1", /0\.MINOR\.PATCH/],
+    ["0.14.0", /newest stable/],
+    ["0.14.9", /shipped nightly/],
+  ])
+    await assert.rejects(resolveReleaseRun(manual(base)), reason);
+  const below = nightlyRun({
+    releases: [releases[0], { ...releases[1], tagName: "v0.17.0-nightly.20261230.40" }],
+    eventName: "workflow_dispatch",
+    inputs: { channel: "nightly", nightlyBase: "0.16.0" },
+  });
+  await assert.rejects(resolveReleaseRun(below.input), /shipped nightly/);
+  const scheduled = nightlyRun({
+    releases: [releases[0], { ...releases[1], tagName: "v0.16.0-nightly.20261230.40" }],
+  });
+  assert.equal((await resolveReleaseRun(scheduled.input)).version, "0.16.0-nightly.20261231.57");
+  const stable = nightlyRun({
+    eventName: "workflow_dispatch",
+    inputs: { version: "0.2.0", expectedSha: sha, nightlyBase: "0.16.0" },
+  });
+  await assert.rejects(resolveReleaseRun(stable.input), /nightly_base/);
+});
+
+test("#1290/AC-1 the workflow passes nightly_base to the resolver", () => {
+  const { head, jobs } = workflowJobs();
+  assert.match(head, /^      nightly_base:\n/m);
+  assert.match(jobs.preflight, /NIGHTLY_BASE: \$\{\{ inputs\.nightly_base \}\}/);
+  assert.match(jobs.preflight, /nightlyBase: env\.NIGHTLY_BASE/);
+});

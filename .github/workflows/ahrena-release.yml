@@ -13,6 +13,10 @@ on:
           - stable
           - nightly
         default: stable
+      nightly_base:
+        description: Manual nightly only. Base 0.MINOR.PATCH above the newest stable (default is the minor after it)
+        required: false
+        type: string
       version:
         description: Stable only. Numeric candidate version (e.g. 0.2.0; major zero, no suffix)
         required: false
@@ -61,6 +65,7 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           RELEASE_PUBLISH: ${{ inputs.publish }}
+          NIGHTLY_BASE: ${{ inputs.nightly_base }}
           PAUSE_NIGHTLY: ${{ vars.PAUSE_NIGHTLY }}
           RUN_NUMBER: ${{ github.run_number }}
         with:
@@ -69,7 +74,7 @@ jobs:
             const env = process.env;
             const run = await resolveReleaseRun({ github, context, core, now: Date.now(), inputs: {
               channel: env.RELEASE_CHANNEL, version: env.RELEASE_VERSION, expectedSha: env.EXPECTED_SHA,
-              publish: env.RELEASE_PUBLISH, pauseNightly: env.PAUSE_NIGHTLY,
+              publish: env.RELEASE_PUBLISH, pauseNightly: env.PAUSE_NIGHTLY, nightlyBase: env.NIGHTLY_BASE,
               runNumber: env.RUN_NUMBER,
             } });
             core.setOutput('due', String(run.due));

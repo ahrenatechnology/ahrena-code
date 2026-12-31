@@ -118,8 +118,9 @@ const compareCores = (left, right) =>
   left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
 
 // The minor after the newest published stable, never below a nightly already shipped: stable
-// promotes a tested nightly, so the nightly line runs one minor ahead of stable.
-async function resolveNightlyBase({ github, context }) {
+// promotes a tested nightly, so the nightly line runs one minor ahead of stable. A manual run may
+// set the base itself, above the newest stable and not below the newest shipped nightly.
+async function resolveNightlyBase({ github, context, requested }) {
   let stable = [0, 0, 0];
   let nightly = [0, 0, 0];
   let cursor = null;
@@ -135,6 +136,18 @@ async function resolveNightlyBase({ github, context }) {
     const { pageInfo } = repository.releases;
     cursor = pageInfo.hasNextPage ? pageInfo.endCursor : null;
   } while (cursor);
+  if (requested) {
+    if (!STABLE_VERSION.test(requested))
+      throw new Error("nightly_base must be a numeric 0.MINOR.PATCH version.");
+    const base = requested.split(".").map(Number);
+    if (compareCores(base, stable) <= 0)
+      throw new Error(`nightly_base must be above the newest stable ${stable.join(".")}.`);
+    if (compareCores(base, nightly) < 0)
+      throw new Error(
+        `nightly_base is below the newest shipped nightly base ${nightly.join(".")}.`,
+      );
+    return requested;
+  }
   const next = [0, stable[1] + 1, 0];
   return (compareCores(nightly, next) > 0 ? nightly : next).join(".");
 }
@@ -145,6 +158,9 @@ async function resolveNightlyRun({ github, context, core, now, inputs }) {
   if (scheduled && inputs.pauseNightly === "true") {
     core.notice("PAUSE_NIGHTLY is true. Skipping the scheduled nightly.");
     return skip;
+  }
+  if (scheduled && inputs.nightlyBase) {
+    throw new Error("nightly_base applies to a manual nightly dispatch only.");
   }
   if (inputs.version) {
     throw new Error("A nightly resolves its own version; leave the version input empty.");
@@ -161,7 +177,7 @@ async function resolveNightlyRun({ github, context, core, now, inputs }) {
     return skip;
   }
   const date = new Date(now).toISOString().slice(0, 10).replaceAll("-", "");
-  const version = `${await resolveNightlyBase({ github, context })}-nightly.${date}.${Number(inputs.runNumber)}`;
+  const version = `${await resolveNightlyBase({ github, context, requested: inputs.nightlyBase })}-nightly.${date}.${Number(inputs.runNumber)}`;
   await assertNightlyOrder({ github, context, tag: `v${version}` });
   await assertPublishSource({
     github,
@@ -183,6 +199,7 @@ async function resolveReleaseRun(input) {
     if (!run.due) return run;
   } else if (channel === "stable") {
     const { version, expectedSha } = inputs;
+    if (inputs.nightlyBase) throw new Error("nightly_base applies to the nightly channel only.");
     await assertCandidateSource({ ...input, version, expectedSha });
     const publish = inputs.publish === true || inputs.publish === "true";
     run = { due: true, channel, version, expectedSha, publish };
