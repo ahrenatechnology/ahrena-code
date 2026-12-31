@@ -2,7 +2,7 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-export const FRAMEWORK_REVISION = "29b3e6a9cfa3383d694ac67f4a66df577ff8da1d";
+export const FRAMEWORK_REVISION = "46626846256dffd1dd2e3337668e1b24380c7e05";
 export const FRAMEWORK_AGENTS = [
   {
     id: "ahrena-engineering-backend:apollo",
@@ -167,7 +167,7 @@ export const FRAMEWORK_AGENTS = [
       "Applies the corrections a review found, as commits on the pull request, and hands it back for review. Use after Argos has published findings on a pull request, to apply the ones that are mechanically applicable - a parameterised query, a redacted log, a pinned dependency, an idiomatic fix - so the review can run again. It never reviews, decides a verdict, or merges.",
     modelHint: "sonnet",
     tools: "Read, Edit, Grep, Glob, Bash, Skill",
-    pluginVersion: "0.2.7",
+    pluginVersion: "0.2.8",
     source: "engineering/quality/agents/erodos.md",
   },
   {
@@ -193,13 +193,14 @@ export const FRAMEWORK_AGENTS = [
       "Develops and reviews agents and skills, and the rules, docs and commands around them, to Anthropic's standard and each vendor's recommendations, cutting their prompts and the context they cost to what the work needs; also designs, builds from an approved design, reviews and debugs an LLM component, code that calls a language model. Use when adding or changing a rule, doc, skill, agent or command in a plugin, when an artifact needs the review a gate cannot give, when a judgment rule should have been a hook, when porting content from another framework, when a skill is wanted in Anthropic's Agent Skills shape, or when an LLM component's shape, prompts, tools, loop, evaluation or tracing need design, building, review or debugging. Not for messages to people, claude.ai artifacts or documents, reading or summarising a page, or lookups.",
     modelHint: "opus",
     tools: "Read, Write, Edit, Grep, Glob, Bash, Skill, WebFetch",
-    pluginVersion: "0.3.6",
+    pluginVersion: "0.3.7",
     source: "foundation/agents/claudionor.md",
   },
 ] as const;
 /** The framework revisions a selection may name: this one, then the older ones that read as it. */
 export const COMPATIBLE_FRAMEWORK_REVISIONS = [
   FRAMEWORK_REVISION,
+  "29b3e6a9cfa3383d694ac67f4a66df577ff8da1d",
   "97b206f2185fd1bca090e8b7d89012e1a101b460",
   "69baa5bdfe40a10e2a82db5d4ece93527fab4bfe",
   "97ad331536e8fa60c9a81ab027fc36219a10e2d0",
