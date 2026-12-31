@@ -1,5 +1,6 @@
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import { hookOutcomes, type HookBatchItem, type HookOutcome } from "./OwnedMemory.ts";
 
 export const maxBytes = 1024 * 1024;
 interface Response {
@@ -294,5 +295,80 @@ export async function initializeMcp(
         throw new Error("unavailable");
       return { content: decoded.content.map(({ text, type }) => ({ type, text })) };
     },
+  };
+}
+
+// The pinned server's own limits for one POST /hook/batch request.
+const maxHookBatchItems = 256;
+const maxHookBatchBytes = 10 * 1024 * 1024;
+
+export function hookBatchBody(items: ReadonlyArray<HookBatchItem>): string | undefined {
+  if (items.length > maxHookBatchItems) return undefined;
+  let body: string;
+  try {
+    body = JSON.stringify(items.map(({ url, body }) => ({ url, body })));
+  } catch {
+    return undefined;
+  }
+  return Buffer.byteLength(body) > maxHookBatchBytes ? undefined : body;
+}
+
+const HookAck = Schema.Struct({
+  accepted: Schema.Int,
+  results: Schema.Array(
+    Schema.Struct({ index: Schema.Int, outcome: Schema.Literals(hookOutcomes) }),
+  ),
+});
+const decodeHookAck = Schema.decodeUnknownSync(Schema.fromJsonString(HookAck));
+
+type HookPost = (request: {
+  body: string;
+  headers: Record<string, string>;
+  signal: AbortSignal;
+}) => Promise<{
+  readonly status: number;
+  readonly type?: string | undefined;
+  readonly text: string;
+}>;
+
+export function hookBatch(
+  post: HookPost,
+  token: Redacted.Redacted<string>,
+  lifetime: AbortSignal,
+): (body: string, count: number, signal: AbortSignal) => Promise<ReadonlyArray<HookOutcome>> {
+  return async (body, count, signal) => {
+    const deadline = AbortSignal.any([signal, lifetime, AbortSignal.timeout(15000)]);
+    deadline.throwIfAborted();
+    const response = await post({
+      body,
+      signal: deadline,
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        authorization: "Bearer " + Redacted.value(token),
+      },
+    });
+    deadline.throwIfAborted();
+    // A saturated server answers 429 with the items it acknowledged before shedding the rest.
+    if (
+      (response.status !== 200 && response.status !== 429) ||
+      response.type?.split(";")[0]?.trim() !== "application/json" ||
+      Buffer.byteLength(response.text) > maxBytes
+    )
+      throw new Error("unavailable");
+    let ack: typeof HookAck.Type;
+    try {
+      ack = decodeHookAck(response.text);
+    } catch {
+      throw new Error("unavailable");
+    }
+    const outcomes: HookOutcome[] = Array.from({ length: count }, () => "unacknowledged");
+    let previous = -1;
+    for (const { index, outcome } of ack.results) {
+      if (index <= previous || index >= count) throw new Error("unavailable");
+      outcomes[index] = outcome;
+      previous = index;
+    }
+    return outcomes;
   };
 }

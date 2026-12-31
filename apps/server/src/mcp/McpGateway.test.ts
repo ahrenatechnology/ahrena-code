@@ -908,6 +908,7 @@ it.effect(
       const writes: string[] = [];
       const memory = yield* buildMemory(() => ({
         instanceId: "owned",
+        sendHookBatch: () => Effect.fail("unavailable" as const),
         callTool: (name, args) =>
           Effect.sync(() => {
             writes.push(name);
@@ -991,6 +992,7 @@ it.effect("#698/AC-1 treats a missing query scope as empty only while authorized
     const logs: unknown[] = [];
     const instance: Memory.Instance = {
       instanceId: "owned",
+      sendHookBatch: () => Effect.fail("unavailable" as const),
       callTool: Effect.fnUntraced(function* (name, args) {
         const global =
           JSON.stringify(args.scopes) === JSON.stringify([memoryLayerScope("global", projectId)]);
@@ -1109,6 +1111,7 @@ it.effect(
       };
       const instance: Memory.Instance = {
         instanceId: "owned",
+        sendHookBatch: () => Effect.fail("unavailable" as const),
         callTool: Effect.fnUntraced(function* (name, args) {
           const at = where(args);
           let result: unknown;
@@ -1191,6 +1194,7 @@ it.effect("#697/AC-9 reauthorizes only fresh auto reads on the replacement runti
     let reads = 0;
     const runtime = (body: string): Memory.Instance => ({
       instanceId: "owned",
+      sendHookBatch: () => Effect.fail("unavailable" as const),
       callTool: Effect.fnUntraced(function* (name, args) {
         if (fail) return yield* Effect.fail("unavailable" as const);
         queried = name === "memory_query";
@@ -1322,6 +1326,7 @@ it.effect(
       const base = yield* McpSessionRegistry.McpSessionRegistry;
       const memory = yield* buildMemory(() => ({
         instanceId: "test",
+        sendHookBatch: () => Effect.fail("unavailable" as const),
         callTool: () => Effect.die("no memory tool call"),
       }));
       const owned = Context.get(memory, Memory.OwnedMemory);
@@ -1442,6 +1447,7 @@ it.effect("#777/AC-1 #777/AC-3 checks project access, human intent and revocatio
     const calls: string[] = [];
     const memory = yield* buildMemory(() => ({
       instanceId: "test",
+      sendHookBatch: () => Effect.fail("unavailable" as const),
       callTool: (name) =>
         Effect.sync(() => {
           calls.push(name);

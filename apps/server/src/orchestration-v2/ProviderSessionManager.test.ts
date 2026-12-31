@@ -2479,6 +2479,7 @@ it.effect.each([
                 ready,
                 Effect.succeed({
                   instanceId: "owned",
+                  sendHookBatch: () => Effect.fail("unavailable" as const),
                   callTool: (name, args) =>
                     failure !== undefined
                       ? Effect.fail(failure)
@@ -4984,6 +4985,7 @@ it.effect.each([
       });
       const instance: Memory.Instance = {
         instanceId: "fixture",
+        sendHookBatch: () => Effect.fail("unavailable" as const),
         callTool: (name, args) =>
           Effect.gen(function* () {
             calls.push(name);

@@ -7,7 +7,7 @@ import * as Config from "effect/Config";
 import * as FileSystem from "effect/FileSystem";
 import * as EffectPath from "effect/Path";
 import * as Option from "effect/Option";
-import { isToolFailure } from "./OwnedMemoryRuntimeMcp.ts";
+import { hookBatchBody, isToolFailure } from "./OwnedMemoryRuntimeMcp.ts";
 import * as WindowsTcp from "../process/windowsTcpListeners.ts";
 import { connectorFor } from "./OwnedMemoryRuntimeConnector.ts";
 import { resolveBinary } from "./OwnedMemoryRuntimeBinary.ts";
@@ -69,6 +69,12 @@ export type Connector = (
       args: Readonly<Record<string, unknown>>,
       signal: AbortSignal,
     ) => Promise<unknown>;
+    // Same pinned socket and token as /mcp; the body is already within the batch limits.
+    readonly sendHookBatch: (
+      body: string,
+      count: number,
+      signal: AbortSignal,
+    ) => Promise<ReadonlyArray<Memory.HookOutcome>>;
   }>;
 }>;
 
@@ -145,6 +151,24 @@ function start(input: Input, deps: Dependencies): Memory.RuntimeHandle {
             },
             catch: (error) =>
               !lifetime.aborted && isToolFailure(error) ? error.reason : ("unavailable" as const),
+          }),
+        sendHookBatch: (items) =>
+          Effect.suspend(() => {
+            const body = hookBatchBody(items);
+            if (body === undefined) return Effect.fail("batch_refused" as const);
+            return Effect.tryPromise({
+              try: async (interrupt) => {
+                lifetime.throwIfAborted();
+                const outcomes = await client.sendHookBatch(
+                  body,
+                  items.length,
+                  AbortSignal.any([interrupt, lifetime]),
+                );
+                lifetime.throwIfAborted();
+                return outcomes;
+              },
+              catch: () => "unavailable" as const,
+            });
           }),
       }),
     );

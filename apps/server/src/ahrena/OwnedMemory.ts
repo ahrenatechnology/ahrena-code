@@ -35,6 +35,27 @@ export interface OwnedMemoryRestart {
   readonly cause: "process_exited" | "start_failed" | "restart_limit";
 }
 
+// One lifecycle event: the query carries event, agent, workspace, project, source_event and
+// ingest_key; the body carries session_id, cwd and the event data.
+export interface HookBatchItem {
+  readonly url: string;
+  readonly body: Readonly<Record<string, unknown>>;
+}
+
+export const hookOutcomes = [
+  "stored",
+  "replayed",
+  "resumed",
+  "ignored_end",
+  "dropped_policy",
+  "dropped_subagent",
+  "dropped_unauthorized",
+  "dropped_collision",
+  "dropped_invalid",
+] as const;
+// An unacknowledged item was not processed and is retried unchanged with the same key.
+export type HookOutcome = (typeof hookOutcomes)[number] | "unacknowledged";
+
 export interface Instance {
   readonly instanceId: string;
   readonly callTool: (
@@ -44,6 +65,10 @@ export interface Instance {
     unknown,
     "unavailable" | "page_not_found" | "precondition_failed" | "query_scope_not_found"
   >;
+  // Outcomes follow the items' order. Over 256 items or 10 MiB is refused unsent.
+  readonly sendHookBatch: (
+    items: ReadonlyArray<HookBatchItem>,
+  ) => Effect.Effect<ReadonlyArray<HookOutcome>, "unavailable" | "batch_refused">;
 }
 
 export type StartFailure = "runtime_unavailable" | "start_failed" | "identity_uncertain";
@@ -214,37 +239,38 @@ const make = Effect.gen(function* () {
     );
     if (!active(handle)) return;
     if (preferences && applied) lastReady = { stored: preferences, applied };
+    const guarded = Effect.fnUntraced(function* <A, E>(operation: () => Effect.Effect<A, E>) {
+      if (!active(handle)) return yield* Effect.fail("unavailable" as const);
+      // Only race interruptible waits. The adapter may be stuck in its own finalizer.
+      const unavailable = Effect.fail("unavailable" as const);
+      const response = yield* Effect.acquireUseRelease(
+        Effect.forkDetach(
+          Effect.suspend((): Effect.Effect<A, E | "unavailable"> =>
+            active(handle) ? operation() : unavailable,
+          ),
+        ),
+        (operation) =>
+          Effect.raceAllFirst([
+            Fiber.join(operation),
+            Deferred.await(invalidated).pipe(Effect.andThen(unavailable)),
+            Deferred.await(handle.exited).pipe(Effect.andThen(unavailable)),
+            Effect.sleep("30 seconds").pipe(Effect.andThen(unavailable)),
+          ]),
+        (operation) =>
+          Effect.sync(() => {
+            if (!operation.pollUnsafe()) operation.interruptUnsafe();
+          }),
+      ).pipe(
+        Effect.catchDefect(() => unavailable),
+        Effect.result,
+      );
+      if (!active(handle)) return yield* Effect.fail("unavailable" as const);
+      return yield* Effect.fromResult(response);
+    });
     instance = {
       instanceId: client.instanceId,
-      callTool: Effect.fnUntraced(function* (
-        name: string,
-        args: Readonly<Record<string, unknown>>,
-      ) {
-        if (!active(handle)) return yield* Effect.fail("unavailable" as const);
-        // Only race interruptible waits. The adapter may be stuck in its own finalizer.
-        const unavailable = Effect.fail("unavailable" as const);
-        const response = yield* Effect.acquireUseRelease(
-          Effect.forkDetach(
-            Effect.suspend(() => (active(handle) ? client.callTool(name, args) : unavailable)),
-          ),
-          (operation) =>
-            Effect.raceAllFirst([
-              Fiber.join(operation),
-              Deferred.await(invalidated).pipe(Effect.andThen(unavailable)),
-              Deferred.await(handle.exited).pipe(Effect.andThen(unavailable)),
-              Effect.sleep("30 seconds").pipe(Effect.andThen(unavailable)),
-            ]),
-          (operation) =>
-            Effect.sync(() => {
-              if (!operation.pollUnsafe()) operation.interruptUnsafe();
-            }),
-        ).pipe(
-          Effect.catchDefect(() => unavailable),
-          Effect.result,
-        );
-        if (!active(handle)) return yield* Effect.fail("unavailable" as const);
-        return yield* Effect.fromResult(response);
-      }),
+      callTool: (name, args) => guarded(() => client.callTool(name, args)),
+      sendHookBatch: (items) => guarded(() => client.sendHookBatch(items)),
     };
     status = { ...status, state: "ready" };
     if (readiness) Deferred.doneUnsafe(readiness, Effect.succeed(true));

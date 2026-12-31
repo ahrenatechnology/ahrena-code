@@ -34,6 +34,7 @@ it.effect.each(["authentication", "status", "status timeout", "no exit", "succes
       else
         yield* Deferred.succeed(ready, {
           instanceId: "fixture",
+          sendHookBatch: () => Effect.fail("unavailable" as const),
           callTool: (name, args) => {
             calls.push(name);
             assert.deepEqual(args, {});

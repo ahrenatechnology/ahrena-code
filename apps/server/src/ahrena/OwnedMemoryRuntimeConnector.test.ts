@@ -86,6 +86,38 @@ it("hands the proven socket to HTTP once and refuses reconnects", async () => {
   }
 });
 
+function windowsConnector(connections: ReadonlySet<NodeNet.Socket>, port: number) {
+  return connectorFor("win32", (buffer, size, family, kind) => {
+    if (family !== 2 || kind !== 5) return 87;
+    const peer = connections.values().next().value?.remotePort;
+    buffer.writeUInt32LE(peer ? 2 : 1);
+    size.writeUInt32LE(peer ? 52 : 28);
+    buffer.writeUInt32LE(2, 4);
+    buffer.writeUInt32BE(0x7f000001, 8);
+    buffer.writeUInt16BE(port, 12);
+    buffer.writeUInt32LE(42, 24);
+    if (peer) {
+      buffer.writeUInt32LE(5, 28);
+      buffer.writeUInt32BE(0x7f000001, 32);
+      buffer.writeUInt16BE(port, 36);
+      buffer.writeUInt32BE(0x7f000001, 40);
+      buffer.writeUInt16BE(peer, 44);
+      buffer.writeUInt32LE(42, 48);
+    }
+    return 0;
+  });
+}
+
+const initialized = JSON.stringify({
+  jsonrpc: "2.0",
+  id: 1,
+  result: {
+    protocolVersion: "2025-06-18",
+    serverInfo: { name: "fixture", version: "1" },
+    capabilities: { tools: {} },
+  },
+});
+
 it("sends MCP over the preconnected loopback socket and cancels without reconnecting", async () => {
   const connections = new Set<NodeNet.Socket>();
   const received = Promise.withResolvers<void>();
@@ -98,17 +130,7 @@ it("sends MCP over the preconnected loopback socket and cancels without reconnec
       return;
     }
     if (requests.length === 1) {
-      res.writeHead(200, { "content-type": "application/json" }).end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          result: {
-            protocolVersion: "2025-06-18",
-            serverInfo: { name: "fixture", version: "1" },
-            capabilities: { tools: {} },
-          },
-        }),
-      );
+      res.writeHead(200, { "content-type": "application/json" }).end(initialized);
     } else if (requests.length === 2) res.writeHead(202).end();
     else received.resolve();
   });
@@ -119,25 +141,7 @@ it("sends MCP over the preconnected loopback socket and cancels without reconnec
   if (!address || typeof address === "string") throw new Error("missing listener");
   const lifetime = new AbortController();
   const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(2500)]);
-  const connect = connectorFor("win32", (buffer, size, family, kind) => {
-    if (family !== 2 || kind !== 5) return 87;
-    const peer = connections.values().next().value?.remotePort;
-    buffer.writeUInt32LE(peer ? 2 : 1);
-    size.writeUInt32LE(peer ? 52 : 28);
-    buffer.writeUInt32LE(2, 4);
-    buffer.writeUInt32BE(0x7f000001, 8);
-    buffer.writeUInt16BE(address.port, 12);
-    buffer.writeUInt32LE(42, 24);
-    if (peer) {
-      buffer.writeUInt32LE(5, 28);
-      buffer.writeUInt32BE(0x7f000001, 32);
-      buffer.writeUInt16BE(address.port, 36);
-      buffer.writeUInt32BE(0x7f000001, 40);
-      buffer.writeUInt16BE(peer, 44);
-      buffer.writeUInt32LE(42, 48);
-    }
-    return 0;
-  });
+  const connect = windowsConnector(connections, address.port);
   try {
     if (!connect) throw new Error("missing connector");
     const connection = await connect(42, signal, () => lifetime.abort());
@@ -155,6 +159,55 @@ it("sends MCP over the preconnected loopback socket and cancels without reconnec
     await rejected;
     await expect(client.callTool("read", {}, signal)).rejects.toThrow();
     expect(requests).toEqual(["/mcp", "/mcp", "/mcp"]);
+    expect(connections.size).toBe(1);
+  } finally {
+    lifetime.abort();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+it("#1279/AC-1 sends a hook batch on the proven MCP socket with the same token", async () => {
+  const connections = new Set<NodeNet.Socket>();
+  const requests: Array<{ url: string; authorization?: string | undefined; body: string }> = [];
+  const server = NodeHttp.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += String(chunk);
+    requests.push({ url: req.url ?? "", authorization: req.headers.authorization, body });
+    if (req.headers.authorization !== "Bearer fixture") return res.writeHead(401).end();
+    if (req.url === "/hook/batch")
+      return res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ accepted: 1, results: [{ index: 0, outcome: "stored" }] }));
+    if (requests.length === 1)
+      return res.writeHead(200, { "content-type": "application/json" }).end(initialized);
+    res.writeHead(202).end();
+  });
+  server.on("connection", (socket) => connections.add(socket));
+  server.listen(0, "127.0.0.1");
+  await NodeEvents.EventEmitter.once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("missing listener");
+  const lifetime = new AbortController();
+  const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(2500)]);
+  try {
+    const connect = windowsConnector(connections, address.port);
+    if (!connect) throw new Error("missing connector");
+    const connection = await connect(42, signal, () => lifetime.abort());
+    const client = await connection.initialize({
+      token: Redacted.make("fixture"),
+      path: "/mcp",
+      redirect: "error",
+      proxy: false,
+    });
+    const item = { url: "/hook?event=session-start&ingest_key=k1", body: { session_id: "s1" } };
+    expect(await client.sendHookBatch(JSON.stringify([item]), 1, signal)).toEqual(["stored"]);
+    expect(requests.map(({ url, authorization }) => [url, authorization])).toEqual([
+      ["/mcp", "Bearer fixture"],
+      ["/mcp", "Bearer fixture"],
+      ["/hook/batch", "Bearer fixture"],
+    ]);
+    expect(JSON.parse(requests[2]!.body)).toEqual([item]);
     expect(connections.size).toBe(1);
   } finally {
     lifetime.abort();

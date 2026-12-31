@@ -14,7 +14,11 @@ const scope = { kind: "project", projectId } as const;
 const path = "notes/test.md";
 const revision = "12345678-1234-4234-8234-123456789012";
 function fixture(callTool: Instance["callTool"]) {
-  const instance = { instanceId: "fixture", callTool };
+  const instance = {
+    instanceId: "fixture",
+    callTool,
+    sendHookBatch: () => Effect.fail("unavailable" as const),
+  };
   return {
     getInstance: Effect.succeedSome(instance),
     authorize: () => Effect.succeed(true),

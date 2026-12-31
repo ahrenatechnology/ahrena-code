@@ -39,6 +39,7 @@ const fixture = Effect.fnUntraced(function* (provider = "codex") {
   const resolutions: McpThreadInvocationScope[] = [];
   const instance: Instance = {
     instanceId: "runtime",
+    sendHookBatch: () => Effect.fail("unavailable" as const),
     callTool: (name, args) =>
       Effect.suspend(() => {
         calls.push(name);

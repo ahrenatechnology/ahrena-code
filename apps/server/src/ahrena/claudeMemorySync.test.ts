@@ -18,6 +18,7 @@ const scope = {
   projectId: "local project",
 };
 type Args = Readonly<Record<string, unknown>>;
+const sendHookBatch = () => Effect.fail("unavailable" as const);
 function ok(value: unknown) {
   return Effect.succeed({ content: [{ type: "text", text: JSON.stringify(value) }] });
 }
@@ -74,7 +75,13 @@ it.effect("#697/AC-9 reopens and conditionally edits existing pages in isolated 
     }
     const run = (owner: typeof scope) =>
       syncClaudeMemory(
-        { getInstance: Effect.succeedSome({ instanceId: owner.instanceId, callTool }) },
+        {
+          getInstance: Effect.succeedSome({
+            instanceId: owner.instanceId,
+            callTool,
+            sendHookBatch,
+          }),
+        },
         owner,
         root,
       );
@@ -113,7 +120,13 @@ it.effect("#1202/AC-3 updates the rank of the same page when the entry's type ch
     }
     const run = () =>
       syncClaudeMemory(
-        { getInstance: Effect.succeedSome({ instanceId: scope.instanceId, callTool }) },
+        {
+          getInstance: Effect.succeedSome({
+            instanceId: scope.instanceId,
+            callTool,
+            sendHookBatch,
+          }),
+        },
         scope,
         root,
       );
@@ -152,7 +165,13 @@ it.effect(
           return ok({ path: args.path, page_id: id, checkpoint: null });
         }
         const result = yield* syncClaudeMemory(
-          { getInstance: Effect.succeedSome({ instanceId: scope.instanceId, callTool }) },
+          {
+            getInstance: Effect.succeedSome({
+              instanceId: scope.instanceId,
+              callTool,
+              sendHookBatch,
+            }),
+          },
           scope,
           root,
         );
@@ -198,7 +217,13 @@ it.effect(
           return ok({ path: args.path, page_id: id, body: header + content, truncated: false });
         }
         const result = yield* syncClaudeMemory(
-          { getInstance: Effect.succeedSome({ instanceId: scope.instanceId, callTool }) },
+          {
+            getInstance: Effect.succeedSome({
+              instanceId: scope.instanceId,
+              callTool,
+              sendHookBatch,
+            }),
+          },
           scope,
           root,
         );
@@ -237,7 +262,7 @@ it.effect("#697/AC-9 never treats a failed, foreign or partial read as absence",
         });
       }
       const result = yield* syncClaudeMemory(
-        { getInstance: Effect.succeedSome({ ...scope, callTool }) },
+        { getInstance: Effect.succeedSome({ ...scope, callTool, sendHookBatch }) },
         scope,
         root,
       );
@@ -257,6 +282,7 @@ it.effect("#697/AC-9 stops before writing after same-ID replacement or revocatio
       const calls: string[] = [];
       const client = {
         ...scope,
+        sendHookBatch: () => Effect.fail("unavailable" as const),
         callTool: (name: string, args: Args) => {
           calls.push(name);
           return ok({ path: args.path, page_id: id, body: header + "Original", truncated: false });
@@ -289,6 +315,7 @@ it.effect(
       const service: Pick<OwnedMemory["Service"], "getInstance"> = {
         getInstance: Effect.succeedSome({
           instanceId: scope.instanceId,
+          sendHookBatch: () => Effect.fail("unavailable" as const),
           callTool: (name) => {
             calls.push(name);
             return Effect.fail("unavailable" as const);
@@ -335,7 +362,13 @@ it.effect(
           });
         }
         const result = yield* syncClaudeMemory(
-          { getInstance: Effect.succeedSome({ instanceId: scope.instanceId, callTool }) },
+          {
+            getInstance: Effect.succeedSome({
+              instanceId: scope.instanceId,
+              callTool,
+              sendHookBatch,
+            }),
+          },
           scope,
           root,
           "create-only",
@@ -400,7 +433,13 @@ it.effect(
       }
       const run = (owner: typeof scope, root: string) =>
         syncClaudeMemory(
-          { getInstance: Effect.succeedSome({ instanceId: owner.instanceId, callTool }) },
+          {
+            getInstance: Effect.succeedSome({
+              instanceId: owner.instanceId,
+              callTool,
+              sendHookBatch,
+            }),
+          },
           owner,
           root,
         );

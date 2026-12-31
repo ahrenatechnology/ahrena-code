@@ -3,6 +3,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Memory from "./OwnedMemory.ts";
+import { hookBatchBody } from "./OwnedMemoryRuntimeMcp.ts";
 
 // In-process stand-in for the ai-memory tools, selected only by the scenario harness.
 // It answers in the pinned runtime's shapes; pages live in this process, one store per home.
@@ -17,7 +18,23 @@ interface Version {
 type Scope = Map<string, Version[]>;
 type Args = Readonly<Record<string, unknown>>;
 
-const homes = new Map<string, Map<string, Scope>>();
+interface Observation {
+  readonly id: string;
+  readonly sessionId: string;
+  readonly cwd: string;
+  readonly sourceEvent: string | null;
+  readonly body: string;
+}
+interface HookScope {
+  readonly keys: Set<string>;
+  readonly observations: Observation[];
+}
+interface Home {
+  readonly pages: Map<string, Scope>;
+  readonly hooks: Map<string, HookScope>;
+}
+
+const homes = new Map<string, Home>();
 
 const text = (value: unknown) =>
   Effect.succeed({ content: [{ type: "text", text: JSON.stringify(value) }] });
@@ -32,7 +49,32 @@ function coordinates(args: Args) {
   return { workspace: string(record.workspace), project: string(record.project) };
 }
 
-const call = Effect.fnUntraced(function* (store: Map<string, Scope>, name: string, args: Args) {
+function sendHookBatch(home: Home, items: ReadonlyArray<Memory.HookBatchItem>) {
+  return items.map(({ url, body }): Memory.HookOutcome => {
+    const query = new URL(url, "http://fake.invalid").searchParams;
+    const sessionId = string(body.session_id);
+    if (!sessionId.trim()) return "dropped_invalid";
+    const key = `${query.get("workspace") ?? ""}/${query.get("project") ?? ""}`;
+    const scope = home.hooks.get(key) ?? { keys: new Set<string>(), observations: [] };
+    home.hooks.set(key, scope);
+    const ingestKey = query.get("ingest_key");
+    const keyed = ingestKey !== null && /^[A-Za-z0-9_-]{1,64}$/.test(ingestKey);
+    if (keyed && scope.keys.has(ingestKey)) return "replayed";
+    if (keyed) scope.keys.add(ingestKey);
+    const { session_id: _session, cwd, ...data } = body;
+    scope.observations.push({
+      id: SecureRandom.uuidV4Unsafe(),
+      sessionId,
+      cwd: string(cwd),
+      sourceEvent: query.get("source_event"),
+      body: typeof data.prompt === "string" ? data.prompt : JSON.stringify(data),
+    });
+    return "stored";
+  });
+}
+
+const call = Effect.fnUntraced(function* (home: Home, name: string, args: Args) {
+  const store = home.pages;
   const at = coordinates(args);
   const key = `${at.workspace}/${at.project}`;
   const scope = store.get(key);
@@ -129,6 +171,27 @@ const call = Effect.fnUntraced(function* (store: Map<string, Scope>, name: strin
         },
       });
     }
+    case "memory_read_session_observations": {
+      const observations = (home.hooks.get(key)?.observations ?? []).filter(
+        (observation) => observation.sessionId === string(args.session_id),
+      );
+      const first = observations[0];
+      if (!first) return yield* fail("unavailable");
+      return yield* text({
+        session: {
+          session_id: first.sessionId,
+          cwd: first.cwd,
+          observation_count: observations.length,
+        },
+        observations: observations.map((observation) => ({
+          id: observation.id,
+          session_id: observation.sessionId,
+          body: observation.body,
+          source_event: observation.sourceEvent,
+        })),
+        total: observations.length,
+      });
+    }
     case "memory_forget_sweep":
       return yield* text({
         dry_run: args.dry_run === true,
@@ -147,16 +210,22 @@ export function make(): Memory.Runtime["Service"] {
     start: ({ directory }) => {
       const ready = Deferred.makeUnsafe<Memory.Instance, Memory.StartFailure>();
       const exited = Deferred.makeUnsafe<void>();
-      const store = homes.get(directory) ?? new Map<string, Scope>();
-      homes.set(directory, store);
+      const home = homes.get(directory) ?? { pages: new Map<string, Scope>(), hooks: new Map() };
+      homes.set(directory, home);
       Deferred.doneUnsafe(
         ready,
         Effect.succeed({
           instanceId: SecureRandom.uuidV4Unsafe(),
           callTool: (name, args) =>
             Effect.suspend(() =>
-              Deferred.isDoneUnsafe(exited) ? fail("unavailable") : call(store, name, args),
+              Deferred.isDoneUnsafe(exited) ? fail("unavailable") : call(home, name, args),
             ),
+          sendHookBatch: (items) =>
+            Effect.suspend(() => {
+              if (hookBatchBody(items) === undefined) return Effect.fail("batch_refused" as const);
+              if (Deferred.isDoneUnsafe(exited)) return Effect.fail("unavailable" as const);
+              return Effect.succeed(sendHookBatch(home, items));
+            }),
         }),
       );
       return { ready, exited, requestStop: () => Deferred.doneUnsafe(exited, Effect.void) };
