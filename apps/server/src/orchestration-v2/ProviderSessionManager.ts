@@ -3558,6 +3558,19 @@ export const layerWithOptions = (
                           Effect.catchCause(() => Effect.undefined),
                         )
                       : undefined;
+                    // Recorded before the Auto checks, which may refuse the turn.
+                    if (memoryEntry && credential && !input.restartContinuationOfRunId) {
+                      yield* McpGateway.recordAutoMemory(
+                        input.threadId,
+                        credential,
+                        input.message.messageId,
+                        input.message.text,
+                      ).pipe(
+                        Effect.provide(memoryContext),
+                        Effect.timeoutOption("1500 millis"),
+                        Effect.catchCause(() => Effect.void),
+                      );
+                    }
                     let decisionNote: string | undefined;
                     let claudeConfigDirs: ReadonlyArray<string> | null = null;
                     let guardFields:
@@ -3601,18 +3614,6 @@ export const layerWithOptions = (
                           ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
                           : {}),
                       });
-                    }
-                    if (memoryEntry && credential && !input.restartContinuationOfRunId) {
-                      yield* McpGateway.recordAutoMemory(
-                        input.threadId,
-                        credential,
-                        input.message.messageId,
-                        input.message.text,
-                      ).pipe(
-                        Effect.provide(memoryContext),
-                        Effect.timeoutOption("1500 millis"),
-                        Effect.catchCause(() => Effect.void),
-                      );
                     }
                     // The instance can be replaced while resolving instructions or checking the turn.
                     const pages = deliverMemory
