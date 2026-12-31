@@ -21,6 +21,7 @@ const VERSION = "1.2.3";
 const decodeManifest = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
+const decodeBin = Schema.decodeUnknownEffect(Schema.Struct({ ahrena: Schema.String }));
 
 const collect = <E>(stream: Stream.Stream<Uint8Array, E>) =>
   stream.pipe(
@@ -131,7 +132,7 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         const manifest = yield* decodeManifest(
           yield* fs.readFileString(path.join(output.packageDir, "package.json")),
         );
-        assert.equal(manifest.name, "ahrena-code");
+        assert.equal(manifest.name, "@ahrena/code");
         assert.equal(manifest.version, VERSION);
         assert.deepStrictEqual(manifest.bin, {
           ahrena: "./bin/ahrena.mjs",
@@ -372,6 +373,78 @@ fs.readFileSync = (file, ...rest) => {
           yield* fs.readDirectory(path.join(root, "other-home/runtime/versions")),
           [],
         );
+      }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "#1294/AC-1 packs @ahrena/code with bin ahrena, the given version and the Ahrena repository",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "ahrena-npm-launcher-ac1-" });
+        const version = "0.16.0-nightly.20261231.1";
+        const output = yield* buildNpmLauncher({ version, outputDir: path.join(root, "out") });
+        const packed = yield* run("tar", ["-xzOf", output.tarball, "package/package.json"], {
+          cwd: root,
+          env: { PATH: (yield* HostProcess.Environment).PATH },
+        });
+        assert.equal(packed.exitCode, 0, packed.stderr);
+        const manifest = yield* decodeManifest(packed.stdout);
+        assert.equal(manifest.name, "@ahrena/code");
+        assert.equal(manifest.version, version);
+        assert.deepStrictEqual(manifest.bin, { ahrena: "./bin/ahrena.mjs" });
+        assert.deepStrictEqual(manifest.repository, {
+          type: "git",
+          url: "https://github.com/ahrenatechnology/ahrena-code",
+        });
+        assert.deepStrictEqual(manifest.publishConfig, { access: "public" });
+      }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "#1294/AC-2 runs ahrena --help from the extracted tarball",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "ahrena-npm-launcher-ac2-" }),
+        );
+        const output = yield* buildNpmLauncher({
+          version: VERSION,
+          outputDir: path.join(root, "out"),
+        });
+        const installed = path.join(root, "installed");
+        yield* fs.makeDirectory(installed);
+        const environmentPath = (yield* HostProcess.Environment).PATH;
+        const unpack = yield* run("tar", ["-xzf", output.tarball, "-C", installed], {
+          cwd: root,
+          env: { PATH: environmentPath },
+        });
+        assert.equal(unpack.exitCode, 0, unpack.stderr);
+        const release = yield* serveFakeRelease(
+          root,
+          `#!/bin/sh\ncase "$1" in --version) echo "${VERSION}" ;; --help) echo "usage: ahrena" ;; *) exit 7 ;; esac\n`,
+        );
+        const manifest = yield* decodeManifest(
+          yield* fs.readFileString(path.join(installed, "package/package.json")),
+        );
+        const { ahrena: bin } = yield* decodeBin(manifest.bin);
+        const help = yield* run(
+          process.execPath,
+          [path.join(installed, "package", bin), "--help"],
+          {
+            cwd: root,
+            env: {
+              PATH: environmentPath,
+              AHRENA_CODE_HOME: path.join(root, "home"),
+              AHRENA_CODE_RELEASE_BASE_URL: release.baseUrl,
+            },
+          },
+        );
+        assert.equal(help.exitCode, 0, help.stderr);
+        assert.equal(help.stdout.trim(), "usage: ahrena");
       }),
   );
 
