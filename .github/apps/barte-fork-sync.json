@@ -1,0 +1,22 @@
+{
+  "owner": "barte-ai-services",
+  "repository": "barte-ai-services/ahrena-code",
+  "variable": "BARTE_FORK_SYNC_APP_ID",
+  "secret": "BARTE_FORK_SYNC_APP_PRIVATE_KEY",
+  "manifest": {
+    "name": "Barte fork sync",
+    "description": "Fast-forwards main of barte-ai-services/ahrena-code from ahrenatechnology/ahrena-code. Installed on that one repository.",
+    "url": "https://github.com/barte-ai-services/ahrena-code",
+    "public": false,
+    "hook_attributes": {
+      "url": "https://github.com/barte-ai-services/ahrena-code",
+      "active": false
+    },
+    "default_permissions": {
+      "contents": "write",
+      "workflows": "write",
+      "metadata": "read"
+    },
+    "default_events": []
+  }
+}
