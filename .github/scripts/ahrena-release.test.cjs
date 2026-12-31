@@ -8,6 +8,9 @@ const {
   assertCandidateSource,
   assertPublishSource,
   recordArtifacts,
+  resolveReleaseRun,
+  releaseFlags,
+  macAppBundle,
 } = require("./ahrena-release.cjs");
 
 const sha = "a".repeat(40);
@@ -222,4 +225,313 @@ test("round-trips AppImage block map sizes and rejects malformed or conflicting 
     /conflicting file/,
   );
   assert.throws(() => mergeUpdateManifests(parse(268880), parse(), "linux"), /conflicting file/);
+});
+
+const HOUR = 60 * 60 * 1000;
+const now = Date.parse("2026-12-31T12:00:00Z");
+function nightlyRun({
+  eventName = "schedule",
+  releases = [
+    {
+      tagName: "v0.15.0",
+      isDraft: false,
+      isPrerelease: false,
+      publishedAt: "2026-12-30T08:00:00Z",
+    },
+    {
+      tagName: "v0.16.0-nightly.20261230.40",
+      isDraft: false,
+      isPrerelease: true,
+      publishedAt: new Date(now - 7 * HOUR).toISOString(),
+    },
+  ],
+  comparison = "ahead",
+  ci = { status: "completed", conclusion: "success" },
+  inputs = {},
+} = {}) {
+  const f = fixture();
+  const calls = [];
+  f.context.eventName = eventName;
+  f.github.graphql = async () => {
+    calls.push("graphql");
+    return {
+      repository: {
+        releases: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: releases },
+      },
+    };
+  };
+  f.github.rest.repos.compareCommitsWithBasehead = async () => ({
+    data: { status: comparison, behind_by: 0 },
+  });
+  f.github.rest.actions.listWorkflowRuns = async () => ({
+    data: { workflow_runs: [{ head_sha: sha, html_url: "https://example.test/ci", ...ci }] },
+  });
+  return {
+    calls,
+    input: {
+      github: f.github,
+      context: f.context,
+      core: { info() {}, notice() {}, warning() {} },
+      now,
+      inputs: { runNumber: "57", ...inputs },
+    },
+  };
+}
+
+test("#1290/AC-1 a due scheduled run resolves the next nightly on green push CI", async () => {
+  const result = await resolveReleaseRun(nightlyRun().input);
+  assert.deepEqual(result, {
+    due: true,
+    channel: "nightly",
+    version: "0.16.0-nightly.20261231.57",
+    expectedSha: sha,
+    publish: true,
+    ...releaseFlags("0.16.0-nightly.20261231.57"),
+    macApp: "Ahrena Code (Nightly).app",
+  });
+});
+
+test("#1290/AC-1 a manual dispatch with the nightly channel resolves the same nightly", async () => {
+  const run = nightlyRun({ eventName: "workflow_dispatch", inputs: { channel: "nightly" } });
+  assert.equal((await resolveReleaseRun(run.input)).version, "0.16.0-nightly.20261231.57");
+  const pinned = nightlyRun({
+    eventName: "workflow_dispatch",
+    inputs: { channel: "nightly", version: "0.16.0" },
+  });
+  await assert.rejects(resolveReleaseRun(pinned.input), /resolves its own version/);
+});
+
+test("#1290/AC-1 the nightly base is the minor after the newest stable, never below a shipped nightly", async () => {
+  const fresh = nightlyRun({
+    releases: [
+      {
+        tagName: "v0.15.0",
+        isDraft: false,
+        isPrerelease: false,
+        publishedAt: "2026-12-30T08:00:00Z",
+      },
+      {
+        tagName: "v0.14.0",
+        isDraft: false,
+        isPrerelease: false,
+        publishedAt: "2026-12-29T08:00:00Z",
+      },
+      { tagName: "v0.17.0", isDraft: true, isPrerelease: false, publishedAt: null },
+    ],
+  });
+  assert.equal((await resolveReleaseRun(fresh.input)).version, "0.16.0-nightly.20261231.57");
+  const ahead = nightlyRun({
+    releases: [
+      {
+        tagName: "v0.14.0",
+        isDraft: false,
+        isPrerelease: false,
+        publishedAt: "2026-12-29T08:00:00Z",
+      },
+      {
+        tagName: "v0.16.0-nightly.20261230.40",
+        isDraft: false,
+        isPrerelease: true,
+        publishedAt: new Date(now - 7 * HOUR).toISOString(),
+      },
+    ],
+  });
+  assert.equal((await resolveReleaseRun(ahead.input)).version, "0.16.0-nightly.20261231.57");
+});
+
+test("#1290/AC-1 a nightly is not due without new commits on main or within six hours of the last", async () => {
+  for (const run of [
+    nightlyRun({ comparison: "identical" }),
+    nightlyRun({
+      releases: [
+        {
+          tagName: "v0.15.0",
+          isDraft: false,
+          isPrerelease: false,
+          publishedAt: "2026-12-30T08:00:00Z",
+        },
+        {
+          tagName: "v0.16.0-nightly.20261231.50",
+          isDraft: false,
+          isPrerelease: true,
+          publishedAt: new Date(now - 2 * HOUR).toISOString(),
+        },
+      ],
+    }),
+  ])
+    assert.deepEqual(await resolveReleaseRun(run.input), { due: false, channel: "nightly" });
+});
+
+test("#1290/AC-1 a nightly requires green push CI on the commit it builds", async () => {
+  for (const ci of [
+    { status: "in_progress", conclusion: null },
+    { status: "completed", conclusion: "failure" },
+  ]) {
+    assert.deepEqual(await resolveReleaseRun(nightlyRun({ ci }).input), {
+      due: false,
+      channel: "nightly",
+    });
+    const dispatched = nightlyRun({
+      ci,
+      eventName: "workflow_dispatch",
+      inputs: { channel: "nightly" },
+    });
+    await assert.rejects(resolveReleaseRun(dispatched.input), /push CI/);
+  }
+});
+
+test("#1290/AC-1 the manual stable path keeps its numeric version and approved SHA gate", async () => {
+  const stable = nightlyRun({
+    eventName: "workflow_dispatch",
+    inputs: { version: "0.2.0", expectedSha: sha, publish: "true" },
+  });
+  assert.deepEqual(await resolveReleaseRun(stable.input), {
+    due: true,
+    channel: "stable",
+    version: "0.2.0",
+    expectedSha: sha,
+    publish: true,
+    prerelease: false,
+    makeLatest: true,
+    macApp: "Ahrena Code.app",
+  });
+  const candidate = nightlyRun({
+    eventName: "workflow_dispatch",
+    inputs: { channel: "stable", version: "0.2.0", expectedSha: sha, publish: "false" },
+  });
+  assert.equal((await resolveReleaseRun(candidate.input)).publish, false);
+  for (const inputs of [
+    { version: "0.16.0-nightly.20261231.57", expectedSha: sha },
+    { version: "0.2.0", expectedSha: "b".repeat(40) },
+    { version: "0.2.0" },
+  ])
+    await assert.rejects(
+      resolveReleaseRun(nightlyRun({ eventName: "workflow_dispatch", inputs }).input),
+    );
+});
+
+test("#1290/AC-4 PAUSE_NIGHTLY=true skips scheduled runs only", async () => {
+  const paused = nightlyRun({ inputs: { pauseNightly: "true" } });
+  assert.deepEqual(await resolveReleaseRun(paused.input), { due: false, channel: "nightly" });
+  assert.deepEqual(paused.calls, []);
+  const manual = nightlyRun({
+    eventName: "workflow_dispatch",
+    inputs: { channel: "nightly", pauseNightly: "true" },
+  });
+  assert.equal((await resolveReleaseRun(manual.input)).due, true);
+});
+
+test("#1290/AC-2 a nightly is a pre-release never marked latest; stable is latest", () => {
+  assert.deepEqual(releaseFlags("0.16.0-nightly.20261231.57"), {
+    prerelease: true,
+    makeLatest: false,
+  });
+  assert.deepEqual(releaseFlags("0.15.0"), { prerelease: false, makeLatest: true });
+  assert.equal(macAppBundle("0.16.0-nightly.20261231.57"), "Ahrena Code (Nightly).app");
+  assert.equal(macAppBundle("0.15.0"), "Ahrena Code.app");
+});
+
+function workflowJobs() {
+  const body = fs
+    .readFileSync(path.join(__dirname, "../workflows/ahrena-release.yml"), "utf8")
+    .split(/^jobs:\n/m);
+  const found = {};
+  for (const block of body[1].split(/^(?=  [\w-]+:\n)/m)) {
+    const name = /^  ([\w-]+):\n/.exec(block)?.[1];
+    if (name) found[name] = block;
+  }
+  return { head: body[0], jobs: found };
+}
+
+test("#1290/AC-1 the release workflow runs on a schedule and builds only a due run", () => {
+  const { head, jobs } = workflowJobs();
+  assert.match(head, /^  schedule:\n    - cron: /m);
+  assert.match(head, /^      channel:\n/m);
+  for (const [name, block] of Object.entries(jobs)) {
+    if (name === "preflight") continue;
+    assert.match(block, /needs\.preflight\.outputs\.due == 'true'/, name);
+    assert.doesNotMatch(block, /inputs\.(version|expected_sha|publish)\b/, name);
+  }
+});
+
+test("#1290/AC-2 the nightly runs the stable lanes and publishes a pre-release that is not latest", () => {
+  const { jobs } = workflowJobs();
+  for (const lane of [
+    "vpn-engine",
+    "vpn-client",
+    "vpn-sign",
+    "vpn-helper",
+    "macos",
+    "memory-arm",
+    "desktop",
+    "memory-smoke",
+    "publish",
+  ])
+    assert.ok(jobs[lane], lane);
+  assert.doesNotMatch(jobs.publish, /--latest(?!=)/);
+  assert.match(jobs.publish, /--prerelease="\$PRERELEASE"/);
+  assert.match(jobs.publish, /--latest="\$MAKE_LATEST"/);
+  assert.match(jobs.publish, /environment: release/);
+});
+
+test("#1290/AC-3 every lane uploads the nightly feeds beside the stable ones", () => {
+  const { jobs } = workflowJobs();
+  for (const lane of ["macos", "desktop"]) {
+    assert.match(jobs[lane], /release-candidate\/latest\*\.yml/, lane);
+    assert.match(jobs[lane], /release-candidate\/nightly\*\.yml/, lane);
+  }
+  assert.match(jobs["update-feed"], /update-feed nightly\.json/);
+});
+
+test("#1290/AC-1 a manual nightly can set its base above the newest stable, and only there", async () => {
+  const releases = [
+    {
+      tagName: "v0.14.0",
+      isDraft: false,
+      isPrerelease: false,
+      publishedAt: "2026-12-29T08:00:00Z",
+    },
+    {
+      tagName: "v0.15.0-nightly.20261230.40",
+      isDraft: false,
+      isPrerelease: true,
+      publishedAt: new Date(now - 7 * HOUR).toISOString(),
+    },
+  ];
+  const manual = (nightlyBase) =>
+    nightlyRun({
+      releases,
+      eventName: "workflow_dispatch",
+      inputs: { channel: "nightly", nightlyBase },
+    }).input;
+  assert.equal((await resolveReleaseRun(manual("0.16.0"))).version, "0.16.0-nightly.20261231.57");
+  for (const [base, reason] of [
+    ["0.16", /0\.MINOR\.PATCH/],
+    ["0.16.0-nightly.1", /0\.MINOR\.PATCH/],
+    ["0.14.0", /newest stable/],
+    ["0.14.9", /shipped nightly/],
+  ])
+    await assert.rejects(resolveReleaseRun(manual(base)), reason);
+  const below = nightlyRun({
+    releases: [releases[0], { ...releases[1], tagName: "v0.17.0-nightly.20261230.40" }],
+    eventName: "workflow_dispatch",
+    inputs: { channel: "nightly", nightlyBase: "0.16.0" },
+  });
+  await assert.rejects(resolveReleaseRun(below.input), /shipped nightly/);
+  const scheduled = nightlyRun({
+    releases: [releases[0], { ...releases[1], tagName: "v0.16.0-nightly.20261230.40" }],
+  });
+  assert.equal((await resolveReleaseRun(scheduled.input)).version, "0.16.0-nightly.20261231.57");
+  const stable = nightlyRun({
+    eventName: "workflow_dispatch",
+    inputs: { version: "0.2.0", expectedSha: sha, nightlyBase: "0.16.0" },
+  });
+  await assert.rejects(resolveReleaseRun(stable.input), /nightly_base/);
+});
+
+test("#1290/AC-1 the workflow passes nightly_base to the resolver", () => {
+  const { head, jobs } = workflowJobs();
+  assert.match(head, /^      nightly_base:\n/m);
+  assert.match(jobs.preflight, /NIGHTLY_BASE: \$\{\{ inputs\.nightly_base \}\}/);
+  assert.match(jobs.preflight, /nightlyBase: env\.NIGHTLY_BASE/);
 });

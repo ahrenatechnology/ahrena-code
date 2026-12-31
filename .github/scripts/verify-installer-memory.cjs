@@ -4,6 +4,7 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { createHash, randomUUID } = require("node:crypto");
 const { pins } = require("./prepare-release-memory.cjs");
+const { macAppBundle } = require("./ahrena-release.cjs");
 
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Bootstrap runs before workspace dependencies are installed.
 const host = { platform: process.platform };
@@ -172,8 +173,9 @@ function extract(platform, arch, image, temp, run, verify) {
     run("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", dest, image]);
     try {
       const apps = fs.readdirSync(dest).filter((name) => name.endsWith(".app"));
-      check(apps.length === 1 && apps[0] === "Ahrena Code.app");
-      const resources = "Ahrena Code.app/Contents/Resources";
+      const app = macAppBundle(process.env.RELEASE_VERSION);
+      check(apps.length === 1 && apps[0] === app);
+      const resources = app + "/Contents/Resources";
       regular(dest, resources + "/" + license);
       verify(path.join(dest, resources));
     } finally {

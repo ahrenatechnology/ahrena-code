@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { updateChannelOf } = require("./ahrena-release.cjs");
 
 const digest = (bytes, algorithm = "sha256") =>
   crypto
@@ -32,6 +33,7 @@ async function assembleRelease(input, output, env = process.env) {
     "linux-arm64-cli",
     "linux-x64-cli",
   ]);
+  const channel = updateChannelOf(env.RELEASE_VERSION);
   const runUrl = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;
   const sources = [];
   fs.mkdirSync(output);
@@ -66,10 +68,12 @@ async function assembleRelease(input, output, env = process.env) {
         throw new Error(`Artifact checksum mismatch: ${entry.name}`);
       let name = entry.name;
       if (name.endsWith(".yml")) {
+        if (!name.startsWith(channel))
+          throw new Error(`Unexpected updater feed ${name} for a ${channel} cut.`);
         if (source.platform === "mac")
-          name = source.arch === "arm64" ? "latest-mac.yml" : "latest-mac-x64.yml";
-        else if (source.platform === "win") name = `latest-win-${source.arch}.yml`;
-        else name = source.arch === "arm64" ? "latest-linux-arm64.yml" : "latest-linux.yml";
+          name = source.arch === "arm64" ? `${channel}-mac.yml` : `${channel}-mac-x64.yml`;
+        else if (source.platform === "win") name = `${channel}-win-${source.arch}.yml`;
+        else name = source.arch === "arm64" ? `${channel}-linux-arm64.yml` : `${channel}-linux.yml`;
       }
       const destination = path.join(output, name);
       if (fs.existsSync(destination) && digest(fs.readFileSync(destination)) !== digest(bytes))
@@ -81,8 +85,8 @@ async function assembleRelease(input, output, env = process.env) {
   }
   if (expected.size) throw new Error(`Missing artifact lanes: ${[...expected].join(", ")}`);
   for (const [platform, primary, secondary, destination] of [
-    ["mac", "latest-mac.yml", "latest-mac-x64.yml", "latest-mac.yml"],
-    ["win", "latest-win-x64.yml", "latest-win-arm64.yml", "latest.yml"],
+    ["mac", `${channel}-mac.yml`, `${channel}-mac-x64.yml`, `${channel}-mac.yml`],
+    ["win", `${channel}-win-x64.yml`, `${channel}-win-arm64.yml`, `${channel}.yml`],
   ]) {
     const read = (name) =>
       parseUpdateManifest(fs.readFileSync(path.join(output, name), "utf8"), name, platform);

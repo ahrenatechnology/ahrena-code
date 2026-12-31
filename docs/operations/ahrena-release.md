@@ -14,11 +14,25 @@ The operator approves the version and full source SHA before dispatch. The workf
 
 ## Version policy
 
-All Ahrena Code cuts, including local review candidates, use numeric `0.MINOR.PATCH` versions with no prerelease or build suffixes. Candidate status belongs in the approval record, not in the version. Keep the major at zero until an explicit future decision authorizes 1.0. Increment MINOR and reset PATCH to zero for new functionality; increment PATCH for fixes only. A numeric version does not authorize stable promotion, publication or installation.
+Stable cuts, including local review candidates, use numeric `0.MINOR.PATCH` versions with no prerelease or build suffixes. The only suffix allowed is the nightly one, `0.MINOR.PATCH-nightly.YYYYMMDD.N`, and only the nightly channel below produces it; never type it into a stable dispatch, which rejects it. Candidate status belongs in the approval record, not in the version. Keep the major at zero until an explicit future decision authorizes 1.0. Increment MINOR and reset PATCH to zero for new functionality; increment PATCH for fixes only. A numeric version does not authorize stable promotion, publication or installation.
 
 Before choosing a version, inspect both installed runtimes, published releases and tags. Advance the existing numeric sequence; do not reset it because the release list is empty. For example, after `0.1.19-ahrena-integrated`, a fixes-only cut is `0.1.20`; a cut adding functionality is `0.2.0`. Never reuse a published version for different bytes.
 
 Use the same numeric value in staged package manifests, desktop build version, CLI archive version, artifact filenames and updater manifests. A separately approved release tag is `v0.MINOR.PATCH` on the exact built source commit. Do not create a tag or publish an updater feed during preparation. Regenerate artifacts and checksums when changing the version; renaming an existing signed archive is insufficient. Keep installed legacy versions available for rollback.
+
+## Nightly channel
+
+The same workflow cuts nightlies on T3's model. A schedule checks every 30 minutes; a nightly is due when `main` has commits since the last nightly, at least six hours have passed since it was published, and push CI on that exact `main` commit is green (a tick that finds CI still running skips and the next one retries). A manual dispatch with `channel=nightly` applies the same checks and fails instead of skipping on red or unfinished CI. The version is resolved, never typed: the minor after the newest published stable (never below a nightly already shipped), the UTC date and the run number, so after `0.15.0` the line is `0.16.0-nightly.YYYYMMDD.N`. A manual nightly can set the base with `-f nightly_base=X.Y.Z`: it must be numeric, above the newest published stable and not below the newest shipped nightly's base, and a stable dispatch rejects it. Scheduled runs then stay on that base, because they never go below a shipped nightly, until a stable at or above it ships. Use it to start the `0.16.0` line before `0.15.0` is published.
+
+A nightly runs every stable lane (signed and notarized macOS, Linux, Windows and the Linux CLI archives that remote servers update from) and the same `release` environment, and always publishes. It is a GitHub pre-release that is never marked latest, so `latest*.yml` and the latest stable release stay as they were. Its updater feeds are `nightly-mac.yml`, `nightly.yml` (Windows), `nightly-linux.yml` and `nightly-linux-arm64.yml`, which a desktop app on the `nightly` channel reads. The `update-feed` job then points the `update-feed` release's `nightly.json` at the new tag, because the updater reads that pointer before `releases.atom`. Do not delete the `update-feed` release. The macOS app of a nightly is `Ahrena Code (Nightly).app`.
+
+```sh
+gh workflow run ahrena-release.yml --repo ahrenatechnology/ahrena-code --ref main -f channel=nightly
+```
+
+**Pause.** Set the repository variable `PAUSE_NIGHTLY` to `true` (`gh variable set PAUSE_NIGHTLY --body true`); scheduled runs then end in the preflight without building. A manual `channel=nightly` dispatch still runs. Delete the variable or set it to `false` to resume.
+
+**Promote.** From 0.16.0, a stable is a nightly that users already ran. Pick the nightly to promote, read the commit it shipped (`gh release view vX.Y.Z-nightly.YYYYMMDD.N --json targetCommitish`), and cut stable `X.Y.Z` from that exact commit with the stable runbook below. The stable gate still requires `main` to point at `expected_sha` when the run starts, so promote while `main` is on that commit; promoting an older nightly commit needs a reviewed change to that gate first.
 
 ## Prerequisites
 
