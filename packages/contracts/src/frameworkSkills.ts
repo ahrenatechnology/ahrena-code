@@ -92,7 +92,12 @@ const PLUGIN_SKILLS = [
     plugin: "ahrena-engineering-fundamentals",
     directory: "engineering/fundamentals",
     specialty: { id: "engineering", label: "Engineering" },
-    skills: ["provisioning-the-code-graph", "querying-the-code-graph", "reading-the-component-map"],
+    skills: [
+      "proving-before-done",
+      "provisioning-the-code-graph",
+      "querying-the-code-graph",
+      "reading-the-component-map",
+    ],
   },
   {
     plugin: "ahrena-engineering-gcp",
