@@ -27,6 +27,7 @@ import {
 import {
   decodeServiceLauncherContext,
   decodeServiceLauncherParentMessage,
+  LEGACY_BOOT_SERVICE_UNIT_FILE,
   SERVICE_LAUNCHER_CONTEXT_ENV,
   SERVICE_UNIT_ENV,
   serviceUnitLogPathOf,
@@ -470,6 +471,42 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
       ),
     );
 
+  // A launcher from before 0.15 names no AHRENA_CODE_HOME and never replaces itself, so the
+  // committed runtime reinstalls the service; bootService hands that to a transient unit.
+  const moveOffLegacyLauncher = (input: {
+    readonly baseDir: string;
+    readonly targetVersion: string;
+  }) =>
+    platform === "linux" &&
+    !environment["AHRENA_CODE_HOME"]?.trim() &&
+    environment[SERVICE_UNIT_ENV] === LEGACY_BOOT_SERVICE_UNIT_FILE
+      ? spawner
+          .exitCode(
+            ChildProcess.make(
+              pinnedRuntimePaths(path, input.baseDir, input.targetVersion, platform).entryPath,
+              ["service", "install", "--base-dir", input.baseDir],
+              { env: environment, stdin: "ignore", stdout: "ignore", stderr: "ignore" },
+            ),
+          )
+          .pipe(
+            Effect.timeout("2 minutes"),
+            Effect.flatMap((exitCode) =>
+              exitCode === 0
+                ? Effect.void
+                : Effect.logWarning("Could not move the service onto its updated launcher", {
+                    exitCode,
+                  }),
+            ),
+            Effect.catchCause((cause) =>
+              Cause.hasInterrupts(cause)
+                ? Effect.interrupt
+                : Effect.logWarning("Could not move the service onto its updated launcher", {
+                    cause,
+                  }),
+            ),
+          )
+      : Effect.void;
+
   const pending = context?.update?.status === "pending" ? context.update : undefined;
   const outcome =
     context?.update === undefined || context.update.status === "pending"
@@ -494,6 +531,12 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
                     Effect.provideService(Path.Path, path),
                     Effect.provideService(HostProcess.Environment, environment),
                     Effect.provideService(HostProcess.Platform, platform),
+                    Effect.andThen(
+                      moveOffLegacyLauncher({
+                        baseDir: input.baseDir,
+                        targetVersion: pending.targetVersion,
+                      }),
+                    ),
                     Effect.as({
                       id: pending.id,
                       fromVersion: pending.fromVersion,

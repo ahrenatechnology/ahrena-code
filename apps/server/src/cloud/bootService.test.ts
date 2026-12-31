@@ -16,6 +16,7 @@ import { HttpClient } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { migrateLegacyHome } from "../legacyHome.ts";
 import { restoreMarkerPath, serviceLauncherLockPath } from "../serviceLauncher.ts";
 import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
@@ -292,7 +293,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     environmentPath: string | undefined = installerPath,
     cliVersion = "1.2.3",
     serviceBaseDir = baseDir,
-    insideService = false,
+    insideService: boolean | string = false,
     hostExecPath = "/usr/bin/t3",
     underSudo = false,
   ) =>
@@ -335,7 +336,11 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                 ...(insideService
                   ? {
                       T3_BOOT_SERVICE_UNIT:
-                        platform === "win32" ? "ahrena-code-task.xml" : "ahrena-code.service",
+                        typeof insideService === "string"
+                          ? insideService
+                          : platform === "win32"
+                            ? "ahrena-code-task.xml"
+                            : "ahrena-code.service",
                     }
                   : {}),
                 ...(underSudo ? { SUDO_USER: "julius" } : {}),
@@ -1557,6 +1562,68 @@ it.layer(NodeServices.layer)("boot service names", (it) => {
 
         expect(yield* fs.exists(legacyPath)).toBe(false);
         expect(commands).toContain(legacyRetirement[platform]);
+      }),
+  );
+
+  it.effect(
+    "#1300/AC-2 moves a pre-0.15 service off the legacy home, unit, variables and port, keeping its identity and data",
+    () =>
+      Effect.gen(function* () {
+        const { makeService, fs, home, commands, invocations } = yield* makeHarness("linux");
+        const path = yield* Path.Path;
+        const legacyHome = path.join(home, ".t3");
+        const { ahrenaHome, legacyPath } = yield* writeLegacyUnit({ platform: "linux", home });
+        yield* fs.writeFileString(
+          legacyPath,
+          (yield* fs.readFileString(legacyPath)).replaceAll("AHRENA_CODE_", "T3CODE_"),
+        );
+        yield* fs.remove(ahrenaHome, { recursive: true });
+        yield* fs.makeDirectory(path.join(legacyHome, "userdata"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(legacyHome, "userdata", "environment-id"),
+          "env-legacy",
+        );
+        yield* fs.writeFileString(path.join(legacyHome, "userdata", "notes.txt"), "kept");
+        yield* fs.writeFileString(path.join(legacyHome, SERVICE_ENV_FILE), "T3CODE_LAN=false\n");
+
+        const inside = yield* makeService(undefined, "1.2.3", legacyHome, "t3code.service");
+        commands.length = 0;
+        invocations.length = 0;
+        expect(yield* inside.install()).toMatchObject({ handedOff: true });
+        const handoff = invocations.find(({ command }) => command === "systemd-run");
+        expect(handoff?.args.slice(-4)).toEqual(["service", "install", "--base-dir", legacyHome]);
+        expect(yield* fs.exists(legacyPath)).toBe(true);
+
+        // The transient unit's `service install` migrates the home it names, then installs.
+        yield* Effect.promise(() =>
+          migrateLegacyHome({
+            userHome: home,
+            legacyHeld: async () => false,
+            environment: {},
+          }),
+        );
+        const outside = yield* makeService(undefined, "1.2.3", ahrenaHome);
+        const plan = yield* outside.install();
+
+        expect(yield* fs.exists(legacyPath)).toBe(false);
+        expect(commands).toContain(legacyRetirement.linux);
+        const unitDir = path.dirname(plan.unitPath);
+        for (const entry of yield* fs.readDirectory(unitDir)) {
+          expect(entry).not.toMatch(/t3code/);
+          const contents = yield* fs.readFileString(path.join(unitDir, entry));
+          expect(contents).not.toMatch(/T3CODE_|3773/);
+        }
+        expect(BootService.bootServiceBaseDirOf(yield* fs.readFileString(plan.unitPath))).toBe(
+          ahrenaHome,
+        );
+        const serviceEnv = yield* fs.readFileString(path.join(ahrenaHome, SERVICE_ENV_FILE));
+        expect(serviceEnv).toBe("AHRENA_CODE_LAN=false\n");
+        expect(yield* fs.readFileString(path.join(ahrenaHome, "userdata", "environment-id"))).toBe(
+          "env-legacy",
+        );
+        expect(yield* fs.readFileString(path.join(ahrenaHome, "userdata", "notes.txt"))).toBe(
+          "kept",
+        );
       }),
   );
 
