@@ -137,3 +137,67 @@ it.effect("pages survive a restart in the same home and stop with the runtime", 
     expect(yield* Effect.flip(second.call("memory_unknown", {}))).toBe("unavailable");
   }),
 );
+
+const hookItem = (key: string, at = { workspace: "ahrena", project: "app" }) => ({
+  url: `/hook?event=user-prompt-submit&agent=claude-code&workspace=${at.workspace}&project=${at.project}&source_event=user-prompt-submit&ingest_key=${key}`,
+  body: { session_id: "native-session-17", cwd: "/work/app", prompt: `Prompt ${key}` },
+});
+
+it.effect("#1279/AC-1 stores a hook batch and reads it back for that project only", () =>
+  Effect.gen(function* () {
+    const { instance, call } = yield* open("/fixture/hooks-stored");
+    const outcomes = yield* instance.sendHookBatch([
+      hookItem("k1"),
+      hookItem("k2"),
+      { url: "/hook?event=post-tool-use&workspace=ahrena&project=app", body: { cwd: "/work/app" } },
+    ]);
+    expect(outcomes).toEqual(["stored", "stored", "dropped_invalid"]);
+    const read = yield* call("memory_read_session_observations", {
+      workspace: "ahrena",
+      project: "app",
+      session_id: "native-session-17",
+    });
+    expect(read).toMatchObject({
+      session: { session_id: "native-session-17", cwd: "/work/app", observation_count: 2 },
+      total: 2,
+    });
+    expect(read.observations).toEqual([
+      expect.objectContaining({ source_event: "user-prompt-submit", body: "Prompt k1" }),
+      expect.objectContaining({ source_event: "user-prompt-submit", body: "Prompt k2" }),
+    ]);
+    expect(
+      yield* Effect.flip(
+        call("memory_read_session_observations", {
+          workspace: "ahrena",
+          project: "other",
+          session_id: "native-session-17",
+        }),
+      ),
+    ).toBe("unavailable");
+  }),
+);
+
+it.effect("#1279/AC-2 answers replayed for every ingest key it already holds", () =>
+  Effect.gen(function* () {
+    const { instance, handle } = yield* open("/fixture/hooks-replayed");
+    const batch = [hookItem("k1"), hookItem("k2")];
+    expect(yield* instance.sendHookBatch(batch)).toEqual(["stored", "stored"]);
+    expect(yield* instance.sendHookBatch(batch)).toEqual(["replayed", "replayed"]);
+    expect(
+      yield* instance.sendHookBatch([hookItem("k1", { workspace: "ahrena", project: "other" })]),
+    ).toEqual(["stored"]);
+    handle.requestStop();
+    const reopened = yield* open("/fixture/hooks-replayed");
+    expect(yield* reopened.instance.sendHookBatch(batch)).toEqual(["replayed", "replayed"]);
+  }),
+);
+
+it.effect("#1279/AC-3 refuses an oversized batch and #1279/AC-4 fails once stopped", () =>
+  Effect.gen(function* () {
+    const { instance, handle } = yield* open("/fixture/hooks-refused");
+    const many = Array.from({ length: 257 }, (_, i) => hookItem(`k${i}`));
+    expect(yield* Effect.flip(instance.sendHookBatch(many))).toBe("batch_refused");
+    handle.requestStop();
+    expect(yield* Effect.flip(instance.sendHookBatch([hookItem("k1")]))).toBe("unavailable");
+  }),
+);

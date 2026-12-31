@@ -25,7 +25,12 @@ function fixture(platform: NodeJS.Platform = "darwin") {
     (_file: string, _args: string[], _options: import("node:child_process").SpawnOptions) => child,
   );
   const binary = vi.fn(async () => "/private/ai-memory");
-  const client = { callTool: vi.fn(async () => "ok") };
+  const client = {
+    callTool: vi.fn(async () => "ok"),
+    sendHookBatch: vi.fn(async (_body: string, count: number, _signal: AbortSignal) =>
+      Array.from({ length: count }, () => "stored" as const),
+    ),
+  };
   const initialize = vi.fn(async () => client);
   const connect = vi.fn(async () => ({ initialize }));
   const start = (open: Connector = connect) =>
@@ -444,5 +449,68 @@ it.effect("#795/AC-1 refuses to launch local embeddings without a complete offli
     yield* Effect.flip(Deferred.await(h.ready));
     expect(f.spawn).not.toHaveBeenCalled();
     yield* Deferred.await(h.exited);
+  }),
+);
+
+const hookItem = (key: string, prompt = "Continue.") => ({
+  url: `/hook?event=user-prompt-submit&agent=claude-code&workspace=ahrena&project=app&ingest_key=${key}`,
+  body: { session_id: "native-session-17", cwd: "/work/app", prompt },
+});
+
+const readyFixture = Effect.fnUntraced(function* () {
+  const f = fixture();
+  const handle = f.start();
+  yield* Effect.promise(() => Promise.resolve());
+  f.child.emit("spawn");
+  const instance = yield* Deferred.await(handle.ready);
+  return { f, handle, instance };
+});
+
+it.effect("#1279/AC-1 sends a hook batch through the authenticated connection", () =>
+  Effect.gen(function* () {
+    const { f, instance } = yield* readyFixture();
+    const items = [hookItem("a"), hookItem("b")];
+    expect(yield* instance.sendHookBatch(items)).toEqual(["stored", "stored"]);
+    const [body, count] = f.client.sendHookBatch.mock.calls[0]!;
+    expect(JSON.parse(body)).toEqual(items);
+    expect(count).toBe(2);
+    f.child.emit("exit");
+  }),
+);
+
+it.effect("#1279/AC-3 refuses an oversized hook batch before any request is made", () =>
+  Effect.gen(function* () {
+    const { f, instance } = yield* readyFixture();
+    const many = Array.from({ length: 257 }, (_, i) => hookItem(`key-${i}`));
+    expect(yield* Effect.flip(instance.sendHookBatch(many))).toBe("batch_refused");
+    const large = [hookItem("large", "x".repeat(10 * 1024 * 1024))];
+    expect(yield* Effect.flip(instance.sendHookBatch(large))).toBe("batch_refused");
+    expect(f.client.sendHookBatch).not.toHaveBeenCalled();
+    f.child.emit("exit");
+  }),
+);
+
+it.effect("#1279/AC-4 fails a hook batch as unavailable when the service is down", () =>
+  Effect.gen(function* () {
+    const { f, instance } = yield* readyFixture();
+    f.client.sendHookBatch.mockRejectedValueOnce(new Error("sensitive"));
+    expect(yield* Effect.flip(instance.sendHookBatch([hookItem("a")]))).toBe("unavailable");
+    f.child.emit("exit", 1, null);
+    expect(yield* Effect.flip(instance.sendHookBatch([hookItem("a")]))).toBe("unavailable");
+    expect(f.client.sendHookBatch).toHaveBeenCalledOnce();
+  }),
+);
+
+it.effect("#1279/AC-4 never opens hook delivery on a listener that fails the ownership proof", () =>
+  Effect.gen(function* () {
+    const f = fixture();
+    f.connect.mockRejectedValue(new Error("sensitive"));
+    const handle = f.start();
+    yield* Effect.promise(() => Promise.resolve());
+    f.child.emit("spawn");
+    expect(yield* Effect.flip(Deferred.await(handle.ready))).toBe("identity_uncertain");
+    expect(f.initialize).not.toHaveBeenCalled();
+    expect(f.client.sendHookBatch).not.toHaveBeenCalled();
+    f.child.emit("exit");
   }),
 );

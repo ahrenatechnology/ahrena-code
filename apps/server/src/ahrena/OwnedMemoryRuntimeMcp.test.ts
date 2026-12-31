@@ -1,6 +1,6 @@
 import { it, expect, vi } from "vite-plus/test";
 import * as Redacted from "effect/Redacted";
-import { initializeMcp } from "./OwnedMemoryRuntimeMcp.ts";
+import { hookBatch, hookBatchBody, initializeMcp } from "./OwnedMemoryRuntimeMcp.ts";
 
 const reply = (id: number, result: unknown) => ({
   status: 200,
@@ -333,4 +333,101 @@ it.each([
   } finally {
     lifetime.abort();
   }
+});
+
+const hookItem = (key: string, prompt = "Continue the parser fix.") => ({
+  url: `/hook?event=user-prompt-submit&agent=claude-code&workspace=ahrena&project=app&source_event=user-prompt-submit&ingest_key=${key}`,
+  body: { session_id: "native-session-17", cwd: "/work/app", prompt },
+});
+const hookAck = (status: number, value: unknown, type = "application/json") => ({
+  status,
+  type,
+  text: JSON.stringify(value),
+});
+const hookItems = (count: number) => Array.from({ length: count }, (_, i) => hookItem(`key-${i}`));
+
+it("#1279/AC-1 posts a hook batch with the bearer token and returns one outcome per item", async () => {
+  const post = vi.fn().mockResolvedValue(
+    hookAck(200, {
+      accepted: 1,
+      accepted_indices: [0, 2],
+      results: [
+        { index: 0, outcome: "stored" },
+        { index: 2, outcome: "replayed" },
+      ],
+    }),
+  );
+  const items = hookItems(3);
+  const body = hookBatchBody(items);
+  if (body === undefined) throw new Error("refused fixture batch");
+  const lifetime = new AbortController();
+  const send = hookBatch(post, token, lifetime.signal);
+  expect(await send(body, items.length, lifetime.signal)).toEqual([
+    "stored",
+    "unacknowledged",
+    "replayed",
+  ]);
+  expect(post).toHaveBeenCalledOnce();
+  const [request] = post.mock.calls[0]!;
+  expect(request.headers.authorization).toBe("Bearer fixture");
+  expect(request.headers["content-type"]).toBe("application/json");
+  expect(JSON.parse(request.body)).toEqual(items);
+  lifetime.abort();
+});
+
+it("#1279/AC-1 reads the acknowledged prefix of a saturated batch", async () => {
+  const post = vi
+    .fn()
+    .mockResolvedValue(
+      hookAck(429, { accepted: 1, results: [{ index: 0, outcome: "dropped_policy" }] }),
+    );
+  const send = hookBatch(post, token, new AbortController().signal);
+  expect(await send(hookBatchBody(hookItems(2))!, 2, new AbortController().signal)).toEqual([
+    "dropped_policy",
+    "unacknowledged",
+  ]);
+});
+
+it("#1279/AC-3 refuses a batch over 256 items or 10 MiB before it is encoded for sending", () => {
+  expect(hookBatchBody(hookItems(256))).toBeTypeOf("string");
+  expect(hookBatchBody(hookItems(257))).toBeUndefined();
+  expect(hookBatchBody([hookItem("big", "x".repeat(10 * 1024 * 1024))])).toBeUndefined();
+  expect(hookBatchBody([hookItem("small", "x".repeat(10 * 1024 * 1024 - 400))])).toBeTypeOf(
+    "string",
+  );
+});
+
+it.each([
+  hookAck(413, { accepted: 0, results: [] }),
+  hookAck(401, {}),
+  hookAck(307, { accepted: 1, results: [{ index: 0, outcome: "stored" }] }),
+  hookAck(200, { accepted: 1, results: [{ index: 0, outcome: "stored" }] }, "text/html"),
+  hookAck(200, { accepted: 1, results: [{ index: 2, outcome: "stored" }] }),
+  hookAck(200, {
+    accepted: 2,
+    results: [
+      { index: 0, outcome: "stored" },
+      { index: 0, outcome: "stored" },
+    ],
+  }),
+  hookAck(200, { accepted: 1, results: [{ index: 0, outcome: "kept" }] }),
+  hookAck(200, { accepted: 1 }),
+  { status: 200, type: "application/json", text: "{" },
+])("#1279/AC-4 fails as unavailable on an unusable acknowledgement %#", async (response) => {
+  const post = vi.fn().mockResolvedValue(response);
+  const send = hookBatch(post, token, new AbortController().signal);
+  await expect(send(hookBatchBody(hookItems(2))!, 2, new AbortController().signal)).rejects.toThrow(
+    "unavailable",
+  );
+});
+
+it("#1279/AC-4 sends nothing once the connection's lifetime has ended", async () => {
+  const post = vi.fn();
+  const lifetime = new AbortController();
+  const send = hookBatch(post, token, lifetime.signal);
+  lifetime.abort();
+  await expect(
+    send(hookBatchBody(hookItems(1))!, 1, new AbortController().signal),
+  ).rejects.toThrow();
+  expect(post).not.toHaveBeenCalled();
 });

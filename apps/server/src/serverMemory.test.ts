@@ -66,6 +66,7 @@ const services = (calls: string[]) =>
                   ready,
                   Effect.succeed({
                     instanceId: "runtime",
+                    sendHookBatch: () => Effect.fail("unavailable" as const),
                     callTool: (name, args) =>
                       args.max_chars !== undefined
                         ? Effect.fail("page_not_found" as const)

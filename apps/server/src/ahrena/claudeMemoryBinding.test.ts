@@ -93,6 +93,7 @@ function session(f: Effect.Success<ReturnType<typeof fixture>>) {
     Effect.succeed({ content: [{ type: "text", text: JSON.stringify(value) }] });
   const instance: Instance = {
     instanceId: "runtime",
+    sendHookBatch: () => Effect.fail("unavailable" as const),
     callTool: (name, args) => {
       const path = String(args.path);
       if (name === "memory_write_page") {

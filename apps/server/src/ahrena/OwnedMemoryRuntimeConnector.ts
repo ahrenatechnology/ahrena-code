@@ -10,7 +10,7 @@ import * as NodeUtil from "node:util";
 import type { buildConnector } from "undici";
 import { readWindowsChildSockets, type TcpQuery } from "../process/windowsTcpListeners.ts";
 import { loadUndici } from "../outboundHttp.ts";
-import { initializeMcp, maxBytes } from "./OwnedMemoryRuntimeMcp.ts";
+import { hookBatch, initializeMcp, maxBytes } from "./OwnedMemoryRuntimeMcp.ts";
 import type { Connector } from "./OwnedMemoryRuntime.ts";
 
 const host = "127.0.0.1";
@@ -161,11 +161,12 @@ export function singleSocket(
   };
 }
 
+type Session = Awaited<ReturnType<Awaited<ReturnType<Connector>>["initialize"]>>;
 function pin(
   socket: NodeNet.Socket,
   port: number,
   lifetime: AbortSignal,
-): (token: Parameters<typeof initializeMcp>[1]) => ReturnType<typeof initializeMcp> {
+): (token: Parameters<typeof initializeMcp>[1]) => Promise<Session> {
   const client = new (loadUndici().Client)("http://" + host + ":" + port, {
     maxResponseSize: maxBytes,
     headersTimeout: 15000,
@@ -181,8 +182,22 @@ function pin(
     },
     { once: true },
   );
-  return (token: Parameters<typeof initializeMcp>[1]) =>
-    initializeMcp(
+  const postHook: Parameters<typeof hookBatch>[0] = async (request) => {
+    const response = await client.request({
+      ...request,
+      path: "/hook/batch",
+      method: "POST",
+      idempotent: false,
+    });
+    const type = response.headers["content-type"];
+    if (Array.isArray(type)) {
+      await response.body.dump();
+      throw new Error("unavailable");
+    }
+    return { status: response.statusCode, type, text: await response.body.text() };
+  };
+  return async (token: Parameters<typeof initializeMcp>[1]) => {
+    const mcp = await initializeMcp(
       async (request) => {
         const response = await client.request({
           ...request,
@@ -206,6 +221,8 @@ function pin(
       lifetime,
       () => socket.destroy(),
     );
+    return { callTool: mcp.callTool, sendHookBatch: hookBatch(postHook, token, lifetime) };
+  };
 }
 
 export function connectorFor(platform: string, query?: TcpQuery | null): Connector | undefined {

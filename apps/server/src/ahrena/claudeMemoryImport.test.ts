@@ -276,6 +276,7 @@ it.effect("#697/AC-9 skips disk reads without a ready authorized instance", (ctx
 
 const instance: Instance = {
   instanceId: owner.instanceId,
+  sendHookBatch: () => Effect.fail("unavailable" as const),
   callTool: () => NodeAssert.fail("Import must be read-only"),
 };
 

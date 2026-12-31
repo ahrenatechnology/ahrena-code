@@ -43,6 +43,7 @@ const fixture = Effect.fnUntraced(function* () {
         Effect.succeed({
           instanceId: String(launches.length),
           callTool: (name) => Effect.succeed(name),
+          sendHookBatch: (items) => Effect.succeed(items.map(() => "stored" as const)),
         }),
       );
       const exited = Deferred.isDoneUnsafe(crash) ? crash : Deferred.makeUnsafe<void>();
@@ -605,6 +606,7 @@ it.effect.each(["disable", "share", "exit", "timeout"] as const)(
             ready,
             Effect.succeed({
               instanceId: "fixture",
+              sendHookBatch: () => Effect.fail("unavailable" as const),
               callTool: () =>
                 Deferred.succeed(entered, undefined).pipe(
                   Effect.andThen(Effect.uninterruptible(Deferred.await(respond))),
@@ -730,6 +732,7 @@ it.effect.each(["page_not_found", "query_scope_not_found"] as const)(
             ready,
             Effect.succeed({
               instanceId: "fixture",
+              sendHookBatch: () => Effect.fail("unavailable" as const),
               callTool: (name) =>
                 Effect.gen(function* () {
                   if (name === "exit") yield* Deferred.succeed(exited, undefined);
@@ -1210,5 +1213,20 @@ it.effect("#795/AC-2 waits for a legacy mode migration before disabling", () =>
       assert.strictEqual((yield* Fiber.join(disabling)).state, "disabled");
       assert.isFalse(enabled);
     }).pipe(Effect.provide(f.build(undefined, store)));
+  }),
+);
+
+it.effect("#1279/AC-4 forwards hook batches only while the instance is live", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    yield* Effect.gen(function* () {
+      const service = yield* Memory.OwnedMemory;
+      yield* drain;
+      const client = Option.getOrThrow(yield* service.getInstance);
+      const item = { url: "/hook?event=session-start&ingest_key=k1", body: { session_id: "s1" } };
+      assert.deepStrictEqual(yield* client.sendHookBatch([item]), ["stored"]);
+      yield* service.restart;
+      assert.strictEqual(yield* Effect.flip(client.sendHookBatch([item])), "unavailable");
+    }).pipe(Effect.provide(f.build()));
   }),
 );
