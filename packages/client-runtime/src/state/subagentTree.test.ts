@@ -11,7 +11,11 @@ import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   deriveSubagentTreeRows as derive,
   frameworkAgentOf,
+  isFinishedAgentStatus,
   splitAgentTitle,
+  splitSubagentTreeRows,
+  type SubagentTreeRow,
+  type SubagentTreeStatus,
 } from "./subagentTree.ts";
 import { subagentRequest } from "./threadShell.ts";
 
@@ -202,6 +206,59 @@ describe("deriveSubagentTreeRows", () => {
       ["failed-awaiting", "failed"],
       ["queued-awaiting", "waiting"],
     ]);
+  });
+});
+
+describe("splitSubagentTreeRows", () => {
+  const row = (key: string, status: SubagentTreeStatus): SubagentTreeRow => ({
+    key,
+    threadId: ThreadId.make(key),
+    title: key,
+    agentId: null,
+    providerInstanceId: null,
+    status,
+    since: null,
+  });
+
+  it("#1384/AC-1 keeps working and waiting-on-person children active and folds finished ones", () => {
+    const rows = [
+      row("working", "working"),
+      row("done", "done"),
+      row("waiting", "waiting"),
+      row("failed", "failed"),
+      row("approval", "approval"),
+      row("input", "input"),
+    ];
+    const { active, previous } = splitSubagentTreeRows(rows);
+    expect(active.map((entry) => entry.key)).toEqual(["working", "waiting", "approval", "input"]);
+    expect(previous.map((entry) => entry.key)).toEqual(["done", "failed"]);
+  });
+
+  it("#1384/AC-5 leaves nothing active when every child has finished", () => {
+    const { active, previous } = splitSubagentTreeRows([row("a", "done"), row("b", "failed")]);
+    expect(active).toEqual([]);
+    expect(previous).toHaveLength(2);
+  });
+
+  it("#1384/AC-4 splits by Lineage's finished rule", () => {
+    for (const status of ["completed", "failed", "error", "cancelled", "interrupted", "idle"]) {
+      expect(isFinishedAgentStatus(status), status).toBe(true);
+    }
+    for (const status of ["running", "pending", "waiting", null, undefined]) {
+      expect(isFinishedAgentStatus(status), String(status)).toBe(false);
+    }
+    const statuses: ReadonlyArray<SubagentTreeStatus> = [
+      "working",
+      "waiting",
+      "approval",
+      "input",
+      "failed",
+      "done",
+    ];
+    for (const status of statuses) {
+      const { previous } = splitSubagentTreeRows([row(status, status)]);
+      expect(previous.length === 1, status).toBe(isFinishedAgentStatus(status));
+    }
   });
 });
 

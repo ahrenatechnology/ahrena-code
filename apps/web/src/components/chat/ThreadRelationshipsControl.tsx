@@ -11,7 +11,11 @@ import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
 } from "@t3tools/client-runtime/state/subagentRuntime";
-import { frameworkAgentOf, splitAgentTitle } from "@t3tools/client-runtime/state/subagentTree";
+import {
+  frameworkAgentOf,
+  isFinishedAgentStatus,
+  splitAgentTitle,
+} from "@t3tools/client-runtime/state/subagentTree";
 import {
   formatSubagentDisplayTitle,
   heavyRunQueue,
@@ -186,9 +190,6 @@ type LineageRow = ThreadRelationshipWalkRow | { readonly remote: RemoteSubagent 
 
 const lineageRowStatus = (row: LineageRow) =>
   "remote" in row ? row.remote.status : row.edge.status;
-
-const isFinishedAgentStatus = (status: string | null | undefined) =>
-  ["completed", "failed", "error", "cancelled", "interrupted", "idle"].includes(status ?? "");
 
 function ThreadLineageGroup<Row extends LineageRow>(props: {
   readonly label: string | null;

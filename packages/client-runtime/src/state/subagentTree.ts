@@ -167,6 +167,32 @@ export function deriveSubagentTreeRows<Child extends ChildShell>(
     .map(({ order: _order, ...row }) => row);
 }
 
+const FINISHED_AGENT_STATUSES: ReadonlySet<string> = new Set([
+  "completed",
+  "failed",
+  "error",
+  "cancelled",
+  "interrupted",
+  "idle",
+  // The sidebar tree's word for a completed or idle child.
+  "done",
+]);
+
+/** Whether a subagent sits under "Previous agents": its run ended or it is idle. */
+export const isFinishedAgentStatus = (status: string | null | undefined) =>
+  FINISHED_AGENT_STATUSES.has(status ?? "");
+
+/** A row's children still in play, and the finished ones a "Previous agents" line folds. */
+export function splitSubagentTreeRows(rows: ReadonlyArray<SubagentTreeRow>): {
+  readonly active: ReadonlyArray<SubagentTreeRow>;
+  readonly previous: ReadonlyArray<SubagentTreeRow>;
+} {
+  const active: Array<SubagentTreeRow> = [];
+  const previous: Array<SubagentTreeRow> = [];
+  for (const row of rows) (isFinishedAgentStatus(row.status) ? previous : active).push(row);
+  return { active, previous };
+}
+
 export function subagentTreeRowsEqual(
   left: ReadonlyArray<SubagentTreeRow>,
   right: ReadonlyArray<SubagentTreeRow>,

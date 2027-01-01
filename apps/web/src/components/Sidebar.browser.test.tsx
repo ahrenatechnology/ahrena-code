@@ -1570,6 +1570,113 @@ describe("sidebar thread card layout", () => {
       .element(screen.getByTestId("sidebar-subagent-row"))
       .toHaveAccessibleName("Audit the telemetry, Working");
   });
+
+  it("#1384/AC-1 #1384/AC-2 #1384/AC-3 #1384/AC-5 folds finished subagents into Previous agents", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarWorkingShelfEnabled: false,
+      sidebarSubagentTreeEnabled: true,
+    });
+    const proj = project("t3code");
+    const coordinator = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-coordinator"),
+      projectId: proj.id,
+      title: "Coordinate the deploy",
+      runningSubagentCount: 6,
+    });
+    const nested = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-nested-coordinator"),
+      projectId: proj.id,
+      title: "Nested coordinator",
+    });
+    const treeRow = (key: string, status: SubagentTreeRow["status"]): SubagentTreeRow => ({
+      key,
+      threadId: ThreadId.make(key),
+      title: key,
+      agentId: null,
+      providerInstanceId: null,
+      status,
+      since: null,
+    });
+    const rowsByThread = new Map<string, ReadonlyArray<SubagentTreeRow>>([
+      [
+        coordinator.id,
+        [
+          treeRow("child-working", "working"),
+          treeRow("child-done", "done"),
+          treeRow("child-input", "input"),
+          treeRow("child-failed", "failed"),
+          treeRow("child-done-2", "done"),
+        ],
+      ],
+      [nested.id, [treeRow("nested-done", "done"), treeRow("nested-failed", "failed")]],
+    ]);
+
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([coordinator, nested]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useSubagentTree).mockImplementation((ref) =>
+      ref === null ? [] : (rowsByThread.get(ref.threadId) ?? []),
+    );
+    stack.defer(() => vi.mocked(useSubagentTree).mockReset());
+
+    const renderSidebar = () =>
+      render(
+        <SidebarProvider>
+          <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          </div>
+        </SidebarProvider>,
+      );
+    const rowOf = (container: HTMLElement, threadId: string) =>
+      container.querySelector<HTMLElement>(`[data-thread-item$="${threadId}"]`)!;
+    const childNames = (row: HTMLElement) =>
+      [...row.querySelectorAll('[data-testid="sidebar-subagent-row"]')].map((child) =>
+        child.getAttribute("aria-label"),
+      );
+    const previousToggle = (row: HTMLElement) =>
+      row.querySelector<HTMLButtonElement>('[data-testid="sidebar-subagent-previous"]');
+
+    {
+      await using screen = await renderSidebar();
+      await expect.element(screen.getByText(coordinator.title)).toBeVisible();
+      const row = rowOf(screen.container, coordinator.id);
+      // AC-1: only active children are rows; finished ones are one collapsed line with a count.
+      expect(childNames(row)).toEqual(["child-working, Working", "child-input, Input"]);
+      const toggle = previousToggle(row)!;
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(toggle.textContent).toContain("Previous agents");
+      expect(toggle.textContent).toContain("3");
+      // AC-3: the badge counts the visible active children, not the server's running count.
+      const badge = row.querySelector('[role="img"][aria-label*="subagent"]');
+      expect(badge?.textContent).toBe("2");
+      // AC-5: a thread with no active child shows only the collapsed line.
+      const nestedRow = rowOf(screen.container, nested.id);
+      expect(childNames(nestedRow)).toEqual([]);
+      expect(previousToggle(nestedRow)?.textContent).toContain("2");
+      expect(nestedRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
+      // AC-2: the line shows and hides the finished children.
+      await userEvent.click(toggle);
+      await expect.poll(() => childNames(row)).toHaveLength(5);
+      expect(previousToggle(row)!.getAttribute("aria-expanded")).toBe("true");
+      expect(childNames(nestedRow)).toEqual([]);
+    }
+    {
+      // AC-2: the expanded state outlives the row for the session.
+      await using screen = await renderSidebar();
+      await expect.element(screen.getByText(coordinator.title)).toBeVisible();
+      const row = rowOf(screen.container, coordinator.id);
+      expect(childNames(row)).toHaveLength(5);
+      await userEvent.click(previousToggle(row)!);
+      await expect.poll(() => childNames(row)).toHaveLength(2);
+    }
+  });
 });
 
 describe("Ahrena chat groups", () => {
