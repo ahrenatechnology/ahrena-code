@@ -80,3 +80,39 @@ export function discardSshRemoteUpdate(environmentId: EnvironmentId): void {
 export function useSshRemoteUpdate(environmentId: EnvironmentId): SshRemoteUpdateState {
   return useSyncExternalStore(subscribe, () => states.get(environmentId) ?? IDLE);
 }
+
+// What a launcher from before 0.15 answers a 0.15.0 server, which staged the runtime in its own
+// home instead of the launcher's.
+const LEGACY_LAUNCHER_MISSING_RUNTIME = "The requested target runtime is missing or incomplete.";
+
+/** Whether the server's update was refused by a launcher from before 0.15. */
+export function refusedByLegacyLauncher(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "_tag" in error &&
+    error._tag === "ServerSelfUpdateError" &&
+    "reason" in error &&
+    typeof error.reason === "string" &&
+    error.reason.trim() === LEGACY_LAUNCHER_MISSING_RUNTIME
+  );
+}
+
+/** Updates over SSH, whose launch moves the service off its old launcher; true when it succeeded. */
+export async function updateOverSsh(
+  bridge: DesktopBridge,
+  environmentId: EnvironmentId,
+  target: DesktopSshEnvironmentTarget,
+): Promise<boolean> {
+  try {
+    const bootstrap = await trackSshRemoteUpdate(
+      bridge,
+      environmentId,
+      target,
+      bridge.ensureSshEnvironment(target, { issuePairingToken: false }),
+    );
+    return bootstrap.remoteUpdate === null || bootstrap.remoteUpdate === undefined;
+  } catch {
+    return false;
+  }
+}

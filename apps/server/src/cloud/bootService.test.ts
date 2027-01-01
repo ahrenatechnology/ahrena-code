@@ -16,6 +16,7 @@ import { HttpClient } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { updateLegacyService } from "../cli/sshHelper.ts";
 import { migrateLegacyHome } from "../legacyHome.ts";
 import { restoreMarkerPath, serviceLauncherLockPath } from "../serviceLauncher.ts";
 import * as BootService from "./bootService.ts";
@@ -138,6 +139,8 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     stateAfterStop?: string;
     /** `undefined` makes `loginctl show-user` fail, as when logind does not know the user. */
     linger: string | undefined;
+    /** Set, every `loginctl` call fails with this stderr, as when the system bus refuses the user. */
+    logindFailure?: string;
     managerReachable: boolean;
     lingerStartsManager: boolean;
     enabled: boolean;
@@ -254,16 +257,21 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                 ? control.task?.enabled === false
                   ? disabledServiceTask(control.task.xml)
                   : (control.task?.xml ?? "")
-                : input.command === "loginctl" && input.args[0] === "show-user"
-                  ? `${control.linger ?? ""}\n`
-                  : input.command === "launchctl" && input.args[0] === "print-disabled"
-                    ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
-                    : input.args[1] === "is-enabled"
-                      ? control.enabled
-                        ? "enabled\n"
-                        : "disabled\n"
-                      : "",
-        stderr: "",
+                : input.command === "id" && input.args[0] === "-un"
+                  ? "theo\n"
+                  : input.command === "loginctl" && input.args[0] === "show-user"
+                    ? `${control.linger ?? ""}\n`
+                    : input.command === "launchctl" && input.args[0] === "print-disabled"
+                      ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
+                      : input.args[1] === "is-enabled"
+                        ? control.enabled
+                          ? "enabled\n"
+                          : "disabled\n"
+                        : "",
+        stderr:
+          input.command === "loginctl" && control.logindFailure !== undefined
+            ? `${control.logindFailure}\n`
+            : "",
         code: ChildProcessSpawner.ExitCode(
           taskMissing && input.args.includes("/HRESULT")
             ? 0x80070002
@@ -275,6 +283,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                 (input.command === "loginctl" &&
                   input.args[0] === "show-user" &&
                   control.linger === undefined) ||
+                (input.command === "loginctl" && control.logindFailure !== undefined) ||
                 (input.args[1] === "is-active" && !control.active) ||
                 (input.command === "launchctl" && input.args[0] === "print" && !control.active) ||
                 (input.args[1] === "is-enabled" && !control.enabled)
@@ -306,7 +315,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
         baseDir: serviceBaseDir,
         logsDir: path.join(serviceBaseDir, "userdata", "logs"),
         cliVersion,
-        host: { execPath: hostExecPath },
+        host: { execPath: hostExecPath, lingerDir: path.join(home, "linger") },
       });
     }).pipe(
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
@@ -416,6 +425,54 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         ).toBe(false);
         expect(yield* fs.readFileString(before.logPath)).toContain("[linger-disabled]");
       }),
+  );
+
+  it.effect(
+    "#1304/AC-5 counts the linger file as enabled when the system bus refuses logind's answer",
+    () =>
+      Effect.gen(function* () {
+        const { service, fs, home, commands, control } = yield* makeHarness();
+        const path = yield* Path.Path;
+        control.logindFailure = "Failed to get user: No buffer space available";
+        yield* fs.makeDirectory(path.join(home, "linger"), { recursive: true });
+        yield* fs.writeFileString(path.join(home, "linger", "theo"), "");
+
+        yield* service.install();
+
+        expect(commands).toContain("systemctl --user daemon-reload");
+        expect(commands.some((command) => command.includes("enable-linger"))).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "#1304/AC-5 names the failing system bus when neither logind nor the linger file answers",
+    () =>
+      Effect.gen(function* () {
+        const { service, commands, control } = yield* makeHarness();
+        control.logindFailure = "Failed to get user: No buffer space available";
+
+        const error = yield* service.install().pipe(Effect.flip);
+
+        expect(error).toMatchObject({
+          _tag: "BootServicePrerequisiteError",
+          problem: "system-bus-unavailable",
+        });
+        expect(error.message).toContain("systemd-logind");
+        expect(error.message).toContain("loginctl show-user 501 --property=Linger --value");
+        expect(error.message).toContain("No buffer space available");
+        expect(error.message).not.toMatch(/[Ll]ingering|check whether this user can run services/);
+        expect(commands.some((command) => command.includes("daemon-reload"))).toBe(false);
+      }),
+  );
+
+  it.effect("keeps a missing linger file disabled when logind answers no", () =>
+    Effect.gen(function* () {
+      const { service, control } = yield* makeHarness();
+      control.linger = "no";
+      control.failCommand = "loginctl enable-linger --no-ask-password 501";
+      const error = yield* service.install().pipe(Effect.flip);
+      expect(error).toMatchObject({ problem: "linger-disabled" });
+    }),
   );
 
   it.effect("enables lingering before installing and repairs stopped or disabled services", () =>
@@ -1624,6 +1681,103 @@ it.layer(NodeServices.layer)("boot service names", (it) => {
         expect(yield* fs.readFileString(path.join(ahrenaHome, "userdata", "notes.txt"))).toBe(
           "kept",
         );
+      }),
+  );
+
+  it.effect(
+    "#1304/AC-3 #1304/AC-4 walks an SSH update of a 0.15.0 server under a pre-0.15 launcher to its end state",
+    () =>
+      Effect.gen(function* () {
+        const { makeService, fs, home, commands } = yield* makeHarness("linux");
+        const path = yield* Path.Path;
+        const legacyHome = path.join(home, ".t3");
+        const { ahrenaHome, legacyPath } = yield* writeLegacyUnit({ platform: "linux", home });
+        yield* fs.writeFileString(
+          legacyPath,
+          (yield* fs.readFileString(legacyPath)).replaceAll("AHRENA_CODE_", "T3CODE_"),
+        );
+        // What the 0.15.0 server left in its own home: a runtime and a clashing identity.
+        const source = path.join(ahrenaHome, "runtime", "versions", "1.2.3");
+        yield* fs.makeDirectory(source, { recursive: true });
+        yield* fs.writeFileString(path.join(source, "t3"), "#!/bin/sh\n");
+        yield* fs.writeFileString(path.join(source, ".install-complete"), "1.2.3");
+        yield* fs.makeDirectory(path.join(ahrenaHome, "userdata"), { recursive: true });
+        yield* fs.writeFileString(path.join(ahrenaHome, "userdata", "environment-id"), "env-new");
+        yield* fs.makeDirectory(path.join(legacyHome, "userdata"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(legacyHome, "userdata", "environment-id"),
+          "env-legacy",
+        );
+        yield* fs.writeFileString(path.join(legacyHome, "userdata", "notes.txt"), "kept");
+        yield* fs.writeFileString(path.join(legacyHome, SERVICE_ENV_FILE), "T3CODE_LAN=false\n");
+        yield* Effect.sync(() => {
+          const db = new NodeSqlite.DatabaseSync(
+            path.join(legacyHome, "userdata", "statev2.sqlite"),
+          );
+          db.exec("CREATE TABLE notes (body TEXT); INSERT INTO notes VALUES ('kept');");
+          db.close();
+        });
+
+        const handoffs: Array<ReadonlyArray<string>> = [];
+        const handedOff = yield* Effect.promise(() =>
+          updateLegacyService({
+            userHome: home,
+            baseDir: legacyHome,
+            version: "1.2.3",
+            platform: "linux",
+            legacyServiceUnits: [{ path: legacyPath }],
+            logPath: path.join(home, "service.log"),
+            run: async (command, args) => {
+              handoffs.push([command, ...args]);
+              return 0;
+            },
+          }),
+        );
+        expect(handoffs).toHaveLength(1);
+        expect(handoffs[0]?.slice(-4)).toEqual([
+          "service",
+          "install",
+          "--base-dir",
+          yield* fs.realPath(legacyHome),
+        ]);
+        expect(handedOff?.home).toBe(ahrenaHome);
+        const backupPath = handedOff?.backupPath ?? "";
+        expect(backupPath.startsWith(yield* fs.realPath(home))).toBe(true);
+
+        // The transient unit's `service install` migrates the home it names, then installs.
+        yield* Effect.promise(() =>
+          migrateLegacyHome({ userHome: home, legacyHeld: async () => false, environment: {} }),
+        );
+        const plan = yield* (yield* makeService(undefined, "1.2.3", ahrenaHome)).install();
+
+        expect(yield* fs.exists(legacyPath)).toBe(false);
+        expect(commands).toContain(legacyRetirement.linux);
+        const unitDir = path.dirname(plan.unitPath);
+        for (const entry of yield* fs.readDirectory(unitDir)) {
+          expect(entry).not.toMatch(/t3code/);
+          expect(yield* fs.readFileString(path.join(unitDir, entry))).not.toMatch(/T3CODE_|3773/);
+        }
+        expect(yield* fs.readFileString(path.join(ahrenaHome, SERVICE_ENV_FILE))).toBe(
+          "AHRENA_CODE_LAN=false\n",
+        );
+        expect(yield* fs.readFileString(path.join(ahrenaHome, "userdata", "environment-id"))).toBe(
+          "env-legacy",
+        );
+        expect(yield* fs.readFileString(path.join(ahrenaHome, "userdata", "notes.txt"))).toBe(
+          "kept",
+        );
+        // The clashing identity is kept aside, and the backup outlives the move.
+        const kept = (yield* fs.readDirectory(ahrenaHome, { recursive: true })).filter(
+          (entry) => entry.includes(".pre-migration") && entry.endsWith("environment-id"),
+        );
+        expect(kept).toHaveLength(1);
+        expect(yield* fs.readFileString(path.join(ahrenaHome, kept[0] ?? ""))).toBe("env-new");
+        const copy = new NodeSqlite.DatabaseSync(backupPath, { readOnly: true });
+        try {
+          expect(copy.prepare("SELECT body FROM notes").get()).toEqual({ body: "kept" });
+        } finally {
+          copy.close();
+        }
       }),
   );
 

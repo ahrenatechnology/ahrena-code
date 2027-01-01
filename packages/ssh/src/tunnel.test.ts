@@ -2012,6 +2012,34 @@ describe("SSH launch on a home a boot service owns", () => {
   );
 
   it.effect(
+    "#1304/AC-1 hands a reachable server's pre-0.15 launcher to the SSH helper's update",
+    () =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
+          archive: true,
+          bootService: { owner: "legacy", legacyLauncher: true },
+          readyAt: 0,
+        });
+        assert.isTrue(result.events.some((event) => event.startsWith("legacy-update ")));
+        assert.deepEqual(serviceCommands(result), []);
+        assert.deepEqual(served(result), []);
+        assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+      }),
+  );
+
+  it.effect("installs over a legacy unit name the helper finds no old launcher behind", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
+        archive: true,
+        bootService: { owner: "legacy" },
+        readyAt: 0,
+      });
+      assert.deepEqual(serviceCommands(result), ["service install --base-dir ~/.ahrena-code"]);
+      assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+    }),
+  );
+
+  it.effect(
     "#939/AC-2 serves through the unit's own server after the update, the only one on its port",
     () =>
       Effect.gen(function* () {

@@ -4,11 +4,12 @@ import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
 
 import { renderBootServiceUnit } from "../cloud/bootService.ts";
-import { keepsRunningServer, probe, serviceOwnerOf } from "./sshHelper.ts";
+import { keepsRunningServer, probe, serviceOwnerOf, updateLegacyService } from "./sshHelper.ts";
 
 const runtime = (fields: Record<string, unknown>) =>
   JSON.stringify({ version: 1, pid: 42, port: 3773, ...fields });
@@ -115,9 +116,136 @@ it("#1052/AC-4 sends an SSH launch to install over an Ahrena service still under
         legacyServiceUnits: serviceUnits,
         version: "1.2.3",
       }),
-      "update",
+      "legacy",
     );
   } finally {
     NodeFS.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const legacyServiceHome = () => {
+  const userHome = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-legacy-update-"));
+  const legacyHome = NodePath.join(userHome, ".t3");
+  const source = NodePath.join(userHome, ".ahrena-code", "runtime", "versions", "1.2.3");
+  NodeFS.mkdirSync(source, { recursive: true });
+  NodeFS.writeFileSync(NodePath.join(source, "t3"), "#!/bin/sh\n", { mode: 0o755 });
+  NodeFS.writeFileSync(NodePath.join(source, ".install-complete"), "1.2.3");
+  NodeFS.mkdirSync(NodePath.join(legacyHome, "userdata"), { recursive: true });
+  const dbPath = NodePath.join(legacyHome, "userdata", "statev2.sqlite");
+  const db = new NodeSqlite.DatabaseSync(dbPath);
+  db.exec("CREATE TABLE notes (body TEXT); INSERT INTO notes VALUES ('kept');");
+  db.close();
+  const unitPath = NodePath.join(userHome, "t3code.service");
+  NodeFS.writeFileSync(
+    unitPath,
+    renderBootServiceUnit({
+      program: [`${legacyHome}/runtime/versions/0.14.0/t3`, "__service-launcher"],
+      baseDir: legacyHome,
+      logPath: `${legacyHome}/logs/boot-service.log`,
+      unitPath,
+    }),
+  );
+  return { userHome, legacyHome, dbPath, legacyServiceUnits: [{ path: unitPath }] };
+};
+
+it("#1304/AC-2 stages the runtime in the legacy home and backs its database up before installing", async () => {
+  const { userHome, legacyHome, dbPath, legacyServiceUnits } = legacyServiceHome();
+  const calls: Array<{ command: string; args: ReadonlyArray<string>; backups: number }> = [];
+  const backupDir = NodePath.join(userHome, ".t3-backups");
+  try {
+    const result = await updateLegacyService({
+      userHome,
+      baseDir: legacyHome,
+      version: "1.2.3",
+      platform: "linux",
+      legacyServiceUnits,
+      logPath: NodePath.join(userHome, "service.log"),
+      run: async (command, args) => {
+        calls.push({ command, args, backups: NodeFS.readdirSync(backupDir).length });
+        return 0;
+      },
+    });
+    const staged = NodePath.join(legacyHome, "runtime", "versions", "1.2.3");
+    assert.equal(NodeFS.readFileSync(NodePath.join(staged, ".install-complete"), "utf8"), "1.2.3");
+    assert.isTrue(NodeFS.statSync(NodePath.join(staged, "t3")).isFile());
+    assert.equal(result?.home, NodePath.join(userHome, ".ahrena-code"));
+    assert.equal(NodePath.dirname(result?.backupPath ?? ""), NodeFS.realpathSync(backupDir));
+    const [backup] = NodeFS.readdirSync(backupDir);
+    assert.match(backup ?? "", /^statev2-before-1\.2\.3-.+\.sqlite$/);
+    const copy = new NodeSqlite.DatabaseSync(NodePath.join(backupDir, backup ?? ""), {
+      readOnly: true,
+    });
+    try {
+      assert.deepEqual(copy.prepare("PRAGMA integrity_check").get(), { integrity_check: "ok" });
+      assert.deepEqual(copy.prepare("SELECT body FROM notes").get(), { body: "kept" });
+    } finally {
+      copy.close();
+    }
+    assert.isTrue(NodeFS.existsSync(dbPath));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.backups, 1);
+  } finally {
+    NodeFS.rmSync(userHome, { recursive: true, force: true });
+  }
+});
+
+it("#1304/AC-3 installs from a transient unit outside the legacy one", async () => {
+  const { userHome, legacyHome, legacyServiceUnits } = legacyServiceHome();
+  const calls: Array<{ command: string; args: ReadonlyArray<string> }> = [];
+  try {
+    await updateLegacyService({
+      userHome,
+      baseDir: legacyHome,
+      version: "1.2.3",
+      platform: "linux",
+      legacyServiceUnits,
+      logPath: NodePath.join(userHome, "service.log"),
+      run: async (command, args) => {
+        calls.push({ command, args });
+        return 0;
+      },
+    });
+    assert.equal(calls[0]?.command, "systemd-run");
+    const args = calls[0]?.args ?? [];
+    assert.includeMembers([...args], ["--user", "--collect", "--setenv=T3_BOOT_SERVICE_UNIT="]);
+    const realLegacyHome = NodeFS.realpathSync(legacyHome);
+    assert.deepEqual(args.slice(-5), [
+      NodePath.join(realLegacyHome, "runtime", "versions", "1.2.3", "t3"),
+      "service",
+      "install",
+      "--base-dir",
+      realLegacyHome,
+    ]);
+  } finally {
+    NodeFS.rmSync(userHome, { recursive: true, force: true });
+  }
+});
+
+it("leaves a home no legacy service holds to the plain install", async () => {
+  const { userHome, legacyHome } = legacyServiceHome();
+  const run = async () => 0;
+  try {
+    for (const input of [
+      { baseDir: legacyHome, platform: "linux" as const, legacyServiceUnits: [] },
+      {
+        baseDir: NodePath.join(userHome, ".ahrena-code"),
+        platform: "linux" as const,
+        legacyServiceUnits: [],
+      },
+      { baseDir: legacyHome, platform: "darwin" as const, legacyServiceUnits: [] },
+    ]) {
+      assert.isUndefined(
+        await updateLegacyService({
+          ...input,
+          userHome,
+          version: "1.2.3",
+          logPath: NodePath.join(userHome, "service.log"),
+          run,
+        }),
+      );
+    }
+    assert.isFalse(NodeFS.existsSync(NodePath.join(legacyHome, "runtime")));
+  } finally {
+    NodeFS.rmSync(userHome, { recursive: true, force: true });
   }
 });

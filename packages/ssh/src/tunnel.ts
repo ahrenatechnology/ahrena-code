@@ -976,7 +976,19 @@ SERVICE_UPDATE=""
 run_service() {
   rm -f "$SERVICE_LOG_FILE"
   (umask 077 && : >"$SERVICE_LOG_FILE")
-  if [ "$1" = update ]; then
+  if [ "$1" = legacy ]; then
+    # Exit 1: no pre-0.15 launcher holds the home, so the plain install below moves the unit.
+    LEGACY_STATUS=0
+    LEGACY_HOME="$("$RUNNER_FILE" __ssh-helper update-legacy-service "$DEFAULT_SERVER_HOME" "$SERVICE_LOG_FILE" 2>>"$SERVICE_LOG_FILE" </dev/null)" || LEGACY_STATUS=$?
+    if [ "$LEGACY_STATUS" -eq 0 ] && [ -n "$LEGACY_HOME" ]; then
+      DEFAULT_SERVER_HOME="$LEGACY_HOME"
+      DEFAULT_RUNTIME_FILE="$DEFAULT_SERVER_HOME/userdata/server-runtime.json"
+    elif [ "$LEGACY_STATUS" -eq 1 ]; then
+      "$RUNNER_FILE" service install --base-dir "$DEFAULT_SERVER_HOME" >>"$SERVICE_LOG_FILE" 2>&1 </dev/null || SERVICE_UPDATE=failed
+    else
+      SERVICE_UPDATE=failed
+    fi
+  elif [ "$1" = update ]; then
     "$RUNNER_FILE" service install --base-dir "$DEFAULT_SERVER_HOME" >>"$SERVICE_LOG_FILE" 2>&1 </dev/null || SERVICE_UPDATE=failed
   else
     "$RUNNER_FILE" service restart --base-dir "$DEFAULT_SERVER_HOME" >>"$SERVICE_LOG_FILE" 2>&1 </dev/null || true
@@ -1139,6 +1151,10 @@ SERVICE_OWNER="$(service_owner)" || SERVICE_OWNER=""
 # A changed runner is the desktop's update; the service serving this home moves with it.
 if [ "$SERVICE_OWNER" = update ] && [ "$REMOTE_MANAGED" = "external" ] && [ "$RUNNER_CHANGED" -eq 1 ]; then
   run_service update
+# A service under T3 Code's unit moves on any launch: its launcher refuses the server's own update.
+elif [ "$SERVICE_OWNER" = legacy ] && [ -n "$REMOTE_PORT" ]; then
+  REMOTE_PORT=""
+  run_service legacy
 fi
 # The server may answer long before it publishes its runtime record, or never
 # publish one; another alias's launch record still names it. Only one server
