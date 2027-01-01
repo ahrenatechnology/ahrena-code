@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { FRAMEWORK_AGENTS } from "./frameworkAgents.ts";
 
 /** A configured cloud key that can generate images. Each one lists its own models at runtime. */
 export const ImageModelSource = Schema.Literals(["openai", "xai", "openrouter"]);
@@ -55,6 +56,13 @@ export type AutoIconPreview = typeof AutoIconPreview.Type;
 
 export const AutoIconAcceptRequest = Schema.Struct({ previewId: AutoIconPreview.fields.previewId });
 export type AutoIconAcceptRequest = typeof AutoIconAcceptRequest.Type;
+
+/** The agents that can carry a custom avatar: the catalog's names. Auto keeps its own icon. */
+export const AgentAvatarName = Schema.Literals(FRAMEWORK_AGENTS.map((agent) => agent.name));
+export type AgentAvatarName = typeof AgentAvatarName.Type;
+
+export const AgentAvatarStyle = Schema.Literals(["characters", "animals", "custom"]);
+export type AgentAvatarStyle = typeof AgentAvatarStyle.Type;
 
 export const AutoIconErrorReason = Schema.Literals([
   "no-model",

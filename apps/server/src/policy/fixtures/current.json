@@ -3,6 +3,8 @@
   "organization": "Example Corp",
   "supportUrl": "https://it.example/t3",
   "settings": {
+    "agentAvatarRevisions": { "value": {}, "locked": true },
+    "agentAvatarStyle": { "value": "characters", "locked": true },
     "autoDisplayName": { "value": "", "locked": true },
     "autoIconRevision": { "value": "", "locked": true },
     "autoPersona": { "value": "neutral", "locked": true },

@@ -209,3 +209,77 @@ describe("Ahrena Auto icon API", () => {
     ),
   );
 });
+
+const avatar = (agent: string, action: string) => `/api/agent-avatars/${agent}/${action}`;
+
+describe("Agent avatar API", () => {
+  it.live(
+    "#P1/AC-2 Given an agent, upload previews, accept applies and serves it, and remove clears it",
+    () =>
+      withApi({ scopes: writer }, (call) =>
+        Effect.promise(async () => {
+          const upload = await call(avatar("athena", "upload"), bytes(PNG));
+          assert.equal(upload.status, 200);
+          const preview = decodePreview(await upload.json());
+          assert.equal((await call(avatar("athena", "image"))).status, 404);
+
+          const accept = await call(
+            avatar("athena", "accept"),
+            json({ previewId: preview.previewId }),
+          );
+          assert.equal(accept.status, 204);
+          const image = await call(avatar("athena", "image"));
+          assert.equal(image.headers.get("content-type"), "image/png");
+          assert.equal(image.headers.get("x-content-type-options"), "nosniff");
+          assert.deepStrictEqual(new Uint8Array(await image.arrayBuffer()), PNG);
+          assert.equal((await call(avatar("argos", "image"))).status, 404);
+          assert.equal((await call("image")).status, 404);
+
+          assert.equal((await call(avatar("athena", "remove"), { method: "POST" })).status, 204);
+          assert.equal((await call(avatar("athena", "image"))).status, 404);
+        }),
+      ),
+  );
+
+  it.live("#P1/AC-3 Given a PDF or a body over 2 MB, an agent upload is a typed rejection", () =>
+    withApi({ scopes: writer }, (call) =>
+      Effect.promise(async () => {
+        const pdf = await call(avatar("iris", "upload"), bytes(new TextEncoder().encode("%PDF")));
+        assert.equal(pdf.status, 422);
+        assert.deepStrictEqual(await pdf.json(), { _tag: "AutoIconError", reason: "invalid-type" });
+        const huge = new Uint8Array(3 * 1024 * 1024);
+        huge.set(PNG);
+        const large = await call(avatar("iris", "upload"), bytes(huge));
+        assert.equal(large.status, 422);
+        assert.include(await large.json(), { reason: "too-large" });
+        assert.equal((await call(avatar("iris", "image"))).status, 404);
+      }),
+    ),
+  );
+
+  it.live(
+    "#P1/AC-4 Given an unknown or malformed agent name, every avatar endpoint refuses it",
+    () =>
+      withApi({ scopes: writer }, (call) =>
+        Effect.promise(async () => {
+          for (const agent of ["auto", "nobody", "..%2F..%2Fsettings", "ATHENA"]) {
+            assert.equal((await call(avatar(agent, "upload"), bytes(PNG))).status, 400, agent);
+            assert.equal((await call(avatar(agent, "remove"), { method: "POST" })).status, 400);
+            assert.equal((await call(avatar(agent, "image"))).status, 400);
+          }
+          // The URL parser resolves a dot segment before routing, so no avatar route matches.
+          assert.equal((await call(avatar("%2E%2E", "upload"), bytes(PNG))).status, 404);
+        }),
+      ),
+  );
+
+  it.live("refuses to change an agent's avatar without the settings scope", () =>
+    withApi({ scopes: [AuthOrchestrationOperateScope] }, (call) =>
+      Effect.promise(async () => {
+        assert.equal((await call(avatar("athena", "upload"), bytes(PNG))).status, 403);
+        assert.equal((await call(avatar("athena", "remove"), { method: "POST" })).status, 403);
+        assert.equal((await call(avatar("athena", "image"))).status, 404);
+      }),
+    ),
+  );
+});

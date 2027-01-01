@@ -8,6 +8,7 @@ import {
   ProviderInstanceEnvironment,
   ProviderInstanceId,
 } from "./providerInstance.ts";
+import { AgentAvatarName } from "./autoIcon.ts";
 import {
   ClientSettingsSchema,
   ClaudeSettings,
@@ -93,6 +94,34 @@ describe("Auto display name setting", () => {
     expect(() =>
       decodeServerSettingsPatch({ imageGenerationModel: { source: "elevenlabs", model: "x" } }),
     ).toThrow();
+  });
+});
+
+describe("Agent avatar style setting", () => {
+  it("#P1/AC-1 decodes a fresh settings file as the characters style with no custom avatars", () => {
+    expect(decodeServerSettings({}).agentAvatarStyle).toBe("characters");
+    expect(decodeServerSettings({}).agentAvatarRevisions).toEqual({});
+  });
+
+  it("#P1/AC-1 patches animals or custom and refuses any other style", () => {
+    expect(decodeServerSettingsPatch({ agentAvatarStyle: "animals" }).agentAvatarStyle).toBe(
+      "animals",
+    );
+    expect(decodeServerSettingsPatch({ agentAvatarStyle: "custom" }).agentAvatarStyle).toBe(
+      "custom",
+    );
+    expect(() => decodeServerSettingsPatch({ agentAvatarStyle: "icons" })).toThrow();
+    expect(requiredScopesForServerSettingsPatch({ agentAvatarStyle: "animals" })).toEqual(
+      requiredScopesForServerSettingsPatch({ frameworkAutoEnabled: false }),
+    );
+  });
+
+  it("#P1/AC-4 names only a catalog agent, never Auto or a path", () => {
+    const decodeName = Schema.decodeUnknownSync(AgentAvatarName);
+    expect(decodeName("athena")).toBe("athena");
+    for (const name of ["auto", "nobody", "../athena", "athena/../../x", "", "ATHENA"]) {
+      expect(() => decodeName(name)).toThrow();
+    }
   });
 });
 
