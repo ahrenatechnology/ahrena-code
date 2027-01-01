@@ -2352,6 +2352,38 @@ it.effect("access changes made while the snapshot loads reach the client after i
   }).pipe(Effect.provide(Layer.fresh(layerConfigSources))),
 );
 
+// #S3/AC-1
+it.effect("the config snapshot advertises avatar sync so clients can trust an empty stamp", () =>
+  Effect.gen(function* () {
+    const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
+    const server = yield* RpcServer.makeNoSerialization(RpcGroup.make(WsSubscribeServerConfigRpc), {
+      ...WS_RPC_SERVER_OPTIONS,
+      onFromServer: (response) =>
+        response._tag === "Chunk"
+          ? Effect.forEach(response.values, (event) => Queue.offer(responses, event), {
+              discard: true,
+            })
+          : Effect.void,
+    }).pipe(
+      Effect.provide(
+        makeServerConfigRpcLayer("avatar-sync-test").pipe(
+          Layer.provide(layerServerConfigRpcServices("avatar-sync-test")),
+        ),
+      ),
+    );
+    yield* server.write(0, {
+      _tag: "Request",
+      id: RpcMessage.RequestId("config"),
+      tag: WS_METHODS.subscribeServerConfig,
+      payload: {},
+      headers: Headers.empty,
+    });
+    const snapshot = yield* Queue.take(responses);
+    if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
+    assert.equal(snapshot.config.agentAvatarSyncVersion, 1);
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources))),
+);
+
 it.effect("on-demand clients get provider config without workspace snapshots", () =>
   Effect.gen(function* () {
     const instanceId = ProviderInstanceId.make("claudeAgent");

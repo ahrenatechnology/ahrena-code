@@ -674,6 +674,35 @@ describe("SERVER_SETTINGS_DEFAULTS_DIGEST", () => {
   });
 });
 
+const baseCompactConfig = {
+  environment: {
+    environmentId: EnvironmentId.make("env-1"),
+    label: "Env",
+    platform: { os: "linux" as const, arch: "x64" as const },
+    serverVersion: "1.0.0",
+    capabilities: { repositoryIdentity: true },
+  },
+  auth: {
+    policy: "loopback-browser" as const,
+    bootstrapMethods: [] as const,
+    sessionMethods: ["browser-session-cookie" as const],
+    sessionCookieName: "t3_session",
+  },
+  cwd: "/tmp",
+  keybindingsConfigPath: "/tmp/keybindings.json",
+  keybindings: [] as const,
+  issues: [] as const,
+  providers: [] as const,
+  availableEditors: [] as const,
+  observability: {
+    logsDirectoryPath: "/tmp/logs",
+    localTracingEnabled: false,
+    otlpTracesEnabled: false,
+    otlpMetricsEnabled: false,
+    otlpLogsEnabled: false,
+  },
+};
+
 describe("sparse ServerSettings wire encoding", () => {
   it("strips default fields and restores defaults and derived legacy maps identically", () => {
     const serverNormalizedDefault = {
@@ -888,35 +917,6 @@ describe("sparse ServerSettings wire encoding", () => {
   });
 
   it("rejects compactSnapshot payloads that omit both settings and sparseSettings", () => {
-    const baseCompactConfig = {
-      environment: {
-        environmentId: EnvironmentId.make("env-1"),
-        label: "Env",
-        platform: { os: "linux" as const, arch: "x64" as const },
-        serverVersion: "1.0.0",
-        capabilities: { repositoryIdentity: true },
-      },
-      auth: {
-        policy: "loopback-browser" as const,
-        bootstrapMethods: [] as const,
-        sessionMethods: ["browser-session-cookie" as const],
-        sessionCookieName: "t3_session",
-      },
-      cwd: "/tmp",
-      keybindingsConfigPath: "/tmp/keybindings.json",
-      keybindings: [] as const,
-      issues: [] as const,
-      providers: [] as const,
-      availableEditors: [] as const,
-      observability: {
-        logsDirectoryPath: "/tmp/logs",
-        localTracingEnabled: false,
-        otlpTracesEnabled: false,
-        otlpMetricsEnabled: false,
-        otlpLogsEnabled: false,
-      },
-    };
-
     expect(() =>
       decodeServerConfigStreamEvent({
         version: 1,
@@ -956,5 +956,21 @@ describe("sparse ServerSettings wire encoding", () => {
     if (fullSettings.type === "compactSnapshot") {
       expect(expandCompactServerConfig(fullSettings.config).settings.defaultAutoPull).toBe(true);
     }
+  });
+
+  // #S3/AC-2
+  it("keeps agentAvatarSyncVersion and still decodes configs from servers without it", () => {
+    const decodeConfig = (config: object) => {
+      const event = decodeServerConfigStreamEvent({
+        version: 1,
+        type: "compactSnapshot",
+        config: { ...baseCompactConfig, sparseSettings: {}, ...config },
+      });
+      if (event.type !== "compactSnapshot") throw new Error("Expected a compactSnapshot");
+      return expandCompactServerConfig(event.config);
+    };
+
+    expect(decodeConfig({ agentAvatarSyncVersion: 1 }).agentAvatarSyncVersion).toBe(1);
+    expect(decodeConfig({})).not.toHaveProperty("agentAvatarSyncVersion");
   });
 });
