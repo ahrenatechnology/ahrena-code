@@ -279,7 +279,7 @@ export function AgentAvatarStyleRow(): ReactElement {
       serverScoped
       {...searchable("agent-avatar-style")}
       settingKeys={["agentAvatarStyle"]}
-      description={gt`How the agents look. Applies to every agent and every client of this server. In Custom, upload a PNG, JPEG or WebP up to 2 MB per agent.`}
+      description={gt`How the agents look. Applies to every agent and to all your connected environments. In Custom, upload a PNG, JPEG or WebP up to 2 MB per agent.`}
       control={
         <Select
           value={shown}
