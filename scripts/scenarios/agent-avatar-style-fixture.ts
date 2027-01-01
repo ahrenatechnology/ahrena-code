@@ -39,7 +39,12 @@ export const enableAgents = (baseUrl: string) =>
       );
       const rpc = yield* rpcClient(T3_HOME, baseUrl);
       yield* rpc["server.updateSettings"]({
-        patch: { frameworkAgentCatalogEnabled: true, frameworkAutoEnabled: true },
+        patch: {
+          frameworkAgentCatalogEnabled: true,
+          frameworkAutoEnabled: true,
+          // Any name: Auto's imagery must not depend on it.
+          autoDisplayName: "Kleber",
+        },
         providerInstanceMutation: {
           operation: "upsert",
           instanceId: ProviderInstanceId.make("autoFixture"),

@@ -66,14 +66,22 @@ test(
     await remove.tap();
     await expect(shown).toHaveAttribute("src", /agents\/cartoon\/athena\.jpg$/);
 
-    // AC-6: Auto's row is the existing Auto icon; an applied one replaces the "A" in every style.
+    // AC-6: Auto's row is the existing Auto icon. It shows under Custom only, else Mentor.
     const auto = '[data-agent-avatar="auto"]';
+    const autoShown = browser.locator(`${auto} img`).first();
+    await expect(autoShown).toHaveAttribute("src", /agents\/cartoon\/auto-character\.jpg$/);
     await browser.locator(`${auto} input[type="file"]`).setInputFiles(image);
     await use.tap();
-    await expect(browser.locator(`${auto} img`).first()).toHaveAttribute("src", /^blob:/);
+    await expect(autoShown).toHaveAttribute("src", /^blob:/);
     await expect.poll(async () => (await storedSetting("autoIconRevision")) ?? "").not.toBe("");
     await screen.getByLabel("Estilo dos avatares", { exact: true }).tap();
     await screen.getByRole("option", "Animais").tap();
+    const strip = '[aria-label="Prévia do estilo"]';
+    await expect(browser.locator(`${strip} img[src$="agents/animal/auto-animal.jpg"]`)).toHaveCount(
+      1,
+    );
+    await expect(browser.locator(`${strip} img[src^="blob:"]`)).toHaveCount(0);
+    // The Auto icon row keeps showing the stored icon.
     await expect(screen.getByRole("img", "Ícone do Auto")).toHaveAttribute("src", /^blob:/);
   },
 );

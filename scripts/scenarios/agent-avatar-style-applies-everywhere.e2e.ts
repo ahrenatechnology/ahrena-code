@@ -1,6 +1,7 @@
 // Settings, avatar style: default, live switch and persistence. Red until the setting exists.
 // Sidebar subagent rows and the relationship icon are not covered: both need a delegation, and
-// fixtures/auto-coordination-agent.mjs no longer parses the Auto routing prompt.
+// fixtures/auto-coordination-agent.mjs no longer parses the Auto routing prompt. For the same
+// reason Auto is asserted in the Settings preview strip only, not on an Auto thread.
 import { FRAMEWORK_REVISION } from "@t3tools/contracts";
 import { expect } from "e2e";
 
@@ -51,6 +52,11 @@ test(
         })
         .toBe(true);
     };
+    // AC-6: Auto follows the style, whatever its display name is.
+    const expectAuto = (image: string) =>
+      expect(
+        browser.locator(`[aria-label="Prévia do estilo"] img[src$="agents/${image}.jpg"]`),
+      ).toHaveCount(1);
     const expectSurfaces = async (folder: "cartoon" | "animal") => {
       const coordinator = browser.locator('[aria-label="Agente coordenador: Athena"] img');
       await expect(coordinator).toHaveAttribute(
@@ -72,6 +78,7 @@ test(
     await openLabs();
     await expect(style()).toHaveText("Personagens");
     await app.screenshot("default");
+    await expectAuto("cartoon/auto-character");
     await style().tap();
     await expect(screen.getByRole("option")).toHaveCount(3);
     await browser.keyboard.press("Escape");
@@ -90,14 +97,12 @@ test(
     await pick("Animais");
     // AC-4: every agent with an animal shows it; the preview strip follows.
     await expectOnly("animal");
+    await expectAuto("animal/auto-animal");
     await app.screenshot("animals-picked");
     // Settings is a dialog over the thread.
     await browser.keyboard.press("Escape");
     await expectSurfaces("animal");
     expect(await browser.evaluate(() => "noReload" in window)).toBe(true);
-    // AC-6: Auto shows the "A" logo, not an animal.
-    await expect(browser.locator('img[src*="agents/animal/auto"]')).toHaveCount(0);
-
     // AC-3: the choice is stored and read back on a fresh load.
     await expect.poll(() => storedSetting("agentAvatarStyle")).toBe("animals");
     await openLabs();
