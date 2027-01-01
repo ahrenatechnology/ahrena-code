@@ -85,4 +85,25 @@ it.layer(NodeServices.layer)("server home migration", (it) => {
         );
       }),
   );
+  it.effect(
+    "#1361/AC-3 a server named on ~/.ahrena-code repairs a home migrated before the fix once, and moves no ~/.t3",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const homes = yield* legacyHomeWithState;
+        const marker = `${homes.home}/.legacy-home-migrated`;
+        yield* fileSystem.makeDirectory(homes.home, { recursive: true });
+        yield* fileSystem.writeFileString(marker, "");
+
+        yield* migrateDefaultServerHome("~/.ahrena-code").pipe(inHome(homes.userHome));
+
+        assert.deepEqual(JSON.parse(yield* fileSystem.readFileString(marker)), {
+          checkoutRepair: 1,
+        });
+        assert.equal(
+          yield* fileSystem.readFileString(`${homes.legacy}/userdata/statev2.sqlite`),
+          "db",
+        );
+      }),
+  );
 });

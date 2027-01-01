@@ -2421,6 +2421,14 @@ export async function migrateServiceHome(input: {
   return migration;
 }
 
+function warnSkippedCheckouts(migration: LegacyHomeMigration): void {
+  const skipped = migration.skippedWorktrees ?? [];
+  if (skipped.length === 0) return;
+  process.stderr.write(
+    `[service-launcher] Warning: could not repair these checkouts after moving ${migration.legacy} into ${migration.home}:\n  ${skipped.join("\n  ")}\n`,
+  );
+}
+
 /**
  * The home a launcher started on `baseDir` serves from. A unit that names `~/.t3` migrates it
  * first, and stays on it while something else holds it.
@@ -2433,6 +2441,7 @@ export async function prepareServiceHome(input: {
 }): Promise<string> {
   if (!isLegacyHome(input.userHome, input.baseDir)) return input.baseDir;
   const migration = await migrateServiceHome(input);
+  warnSkippedCheckouts(migration);
   return migration.status === "legacy-held" ? input.baseDir : migration.home;
 }
 
@@ -2446,6 +2455,7 @@ export async function resolveDefaultServiceHome(input: {
   readonly legacyServiceUnits?: ReadonlyArray<ServiceUnit>;
 }): Promise<string> {
   const migration = await migrateServiceHome(input);
+  warnSkippedCheckouts(migration);
   if (migration.status !== "legacy-held") return migration.home;
   for (const unit of [...input.serviceUnits, ...(input.legacyServiceUnits ?? [])]) {
     const contents = await NodeFSP.readFile(unit.path).then(decodeServiceUnit, () => undefined);
