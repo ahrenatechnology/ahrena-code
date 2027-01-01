@@ -684,6 +684,17 @@ export function SsmConnectionCard({
             </AlertDescription>
           </Alert>
         ) : null}
+        {connection.serverPortMove === null ? null : (
+          <Alert variant="warning">
+            <TriangleAlertIcon />
+            <AlertTitle>
+              {gt`The server moved from port ${{ from: String(connection.serverPortMove.from) }} to ${{ to: String(connection.serverPortMove.to) }}`}
+            </AlertTitle>
+            <AlertDescription>
+              {gt`Point the forward at port ${{ to: String(connection.serverPortMove.to) }}.`}
+            </AlertDescription>
+          </Alert>
+        )}
         {sessionRemoved ? (
           <Alert variant="warning">
             <TriangleAlertIcon />

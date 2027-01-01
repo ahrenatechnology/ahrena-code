@@ -813,6 +813,7 @@ describe("#520/AC-1 the machines the desktop reports", () => {
       portsRead: { responding: 1, total: 1 },
       actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
       proxyCommandLine: null,
+      serverPortMove: null,
       stopBlockedBy: null,
     });
   });
@@ -1115,5 +1116,16 @@ describe("#810/AC-4 T11 the expired login the tunnel's output reported", () => {
     expect(view.session.state).toBe("valid");
     expect(view.reason).toBeNull();
     expect(view.actions).toMatchObject({ start: true, loginAndStart: false });
+  });
+});
+
+describe("#1310 the port the server moved to", () => {
+  it("#1306/AC-1 reads the old and the new port of a recorded move", () => {
+    const view = first(state(connection({ serverPortMove: { from: 3773, to: 3780 } })));
+    expect(view.serverPortMove).toEqual({ from: 3773, to: 3780 });
+  });
+
+  it("#1306/AC-1 reads no move when the desktop recorded none", () => {
+    expect(first(state(connection())).serverPortMove).toBeNull();
   });
 });

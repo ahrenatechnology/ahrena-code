@@ -6,6 +6,7 @@ import {
   checkServerPortMove,
   movedPortProbeSpec,
   savedWithMovedPort,
+  serverPortMoveOf,
 } from "./SsmServerPortCheck.ts";
 import type { TunnelSpec } from "./SsmTunnelSpec.ts";
 
@@ -138,4 +139,24 @@ describe("#1309 detecting a remote that moved from 3773 to 3780 over SSM", () =>
     assert.isNull(savedWithMovedPort([legacy], "workstation", { servesMovedPort: false }));
     assert.isNull(savedWithMovedPort([legacy], "absent", { servesMovedPort: true }));
   });
+});
+
+describe("#1310 the move the connection view carries", () => {
+  it.effect("#1306/AC-1 a recorded move reaches the view with its old and new port", () =>
+    Effect.gen(function* () {
+      const check = yield* checkServerPortMove([port(3773, "unanswered")], probeDouble(true).probe);
+      assert.deepEqual(serverPortMoveOf(check), { from: 3773, to: 3780 });
+    }),
+  );
+
+  it.effect("#1306/AC-1 no look, or a look that found no move, reaches the view as none", () =>
+    Effect.gen(function* () {
+      const noMove = yield* checkServerPortMove(
+        [port(3773, "unanswered")],
+        probeDouble(false).probe,
+      );
+      assert.isNull(serverPortMoveOf(noMove));
+      assert.isNull(serverPortMoveOf(null));
+    }),
+  );
 });

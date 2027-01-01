@@ -88,6 +88,7 @@ const baseConnection = (overrides: Partial<SsmConnectionView> = {}): SsmConnecti
   signInNotFinished: false,
   actions: { start: false, stop: false, reconnect: false, loginAndStart: false },
   proxyCommandLine: null,
+  serverPortMove: null,
   machine: "i-0a1b2c3d4e5f67890",
   region: "sa-east-1",
   user: "ubuntu",

@@ -668,3 +668,33 @@ it("searches the online machines of a signed-in session in the add form, fills M
     config: expect.objectContaining({ targetId: "i-0a1b2c3d4e5f67890", sessionId: "acme" }),
   });
 });
+
+it("#1306/AC-1 shows the port the server moved to, with both ports, and nothing without a move", async () => {
+  using _clock = setNow(new Date("2026-12-19T06:12:00.000Z"));
+  const moved = ssmState({
+    serverPortMove: { from: 3773, to: 3780 },
+    cloud: { sessionId: "acme", state: "valid", expiresAt: "2099-12-19T22:02:00.000Z" },
+    actions: { start: true, stop: false, reconnect: false, loginAndStart: false },
+  });
+  using desktop = installDesktop({
+    aws: awsState({ session: { status: "valid", expiresAt: "2099-12-19T22:02:00.000Z" } }),
+    ssm: moved,
+  });
+  await using screen = await render(<ConnectionsSettings view="environments" />, {
+    locale: "pt-BR",
+  });
+
+  await expect
+    .element(screen.getByText("O servidor mudou da porta 3773 para a 3780", { exact: true }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByText("Aponte o encaminhamento para a porta 3780.", { exact: true }))
+    .toBeVisible();
+  expect(await auditAccessibility(screen.container)).toEqual([]);
+
+  const { serverPortMove: _move, ...unmoved } = moved.connections[0]!;
+  await act(async () => desktop.push.ssm?.({ ...moved, connections: [unmoved] }));
+  await expect
+    .element(screen.getByText("O servidor mudou da porta 3773 para a 3780", { exact: true }))
+    .not.toBeInTheDocument();
+});

@@ -210,6 +210,16 @@ export const DesktopSsmTunnel = Schema.Struct({
 });
 export type DesktopSsmTunnel = typeof DesktopSsmTunnel.Type;
 
+/**
+ * The server port a connection still forwards to and the one the host now serves on, as the
+ * desktop found it (3773 and 3780 since 0.15). The view carries it only while a move is recorded.
+ */
+export const DesktopSsmServerPortMove = Schema.Struct({
+  from: PortSchema,
+  to: PortSchema,
+});
+export type DesktopSsmServerPortMove = typeof DesktopSsmServerPortMove.Type;
+
 export const DesktopSsmConnectionView = Schema.Struct({
   config: DesktopSsmConnectionConfig,
   state: DesktopSsmConnectionState,
@@ -221,6 +231,8 @@ export const DesktopSsmConnectionView = Schema.Struct({
   job: Schema.NullOr(DesktopSsmJob),
   /** Null when no tunnel process lives, which is not the same as a state other than `up`. */
   tunnel: Schema.NullOr(DesktopSsmTunnel).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  /** Absent when no move is recorded, and from a desktop that predates it. */
+  serverPortMove: Schema.optionalKey(DesktopSsmServerPortMove),
 });
 export type DesktopSsmConnectionView = typeof DesktopSsmConnectionView.Type;
 

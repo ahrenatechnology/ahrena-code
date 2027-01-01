@@ -1,4 +1,8 @@
-import type { DesktopSsmConnectionConfig, DesktopSsmPortView } from "@t3tools/contracts";
+import type {
+  DesktopSsmConnectionConfig,
+  DesktopSsmPortView,
+  DesktopSsmServerPortMove,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -17,6 +21,12 @@ import type { TunnelSpec } from "./SsmTunnelSpec.ts";
 export interface ServerPortCheck {
   readonly evidence: ServerPortEvidence | null;
   readonly moves: readonly ServerPortMove[];
+}
+
+/** The move the connection view shows: the first forward a look found on the old port, or none. */
+export function serverPortMoveOf(check: ServerPortCheck | null): DesktopSsmServerPortMove | null {
+  const [move] = check?.moves ?? [];
+  return move === undefined ? null : { from: move.from, to: move.to };
 }
 
 /**

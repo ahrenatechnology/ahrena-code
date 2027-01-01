@@ -20267,6 +20267,8 @@
   "b4a80cdcf6ad2a04": "Forwarded port",
   "32a96e32b58f5aba": ["Your AWS session expires in ", ["span"]],
   "7321e5ec77513b1c": ["Tunnel stopped by you at ", ["time"], "."],
+  "056bd95760595f35": ["The server moved from port ", ["from"], " to ", ["to"]],
+  "369e0e2b7705b072": ["Point the forward at port ", ["to"], "."],
   "89c998505f1ce239": [
     "The AWS session ",
     ["session"],

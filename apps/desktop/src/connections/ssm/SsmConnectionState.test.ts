@@ -67,6 +67,7 @@ const base = (over: Partial<DeriveInput> = {}): DeriveInput => ({
   cloud: valid,
   now: T0,
   memo: null,
+  serverPortMove: null,
   ...over,
 });
 const answering = (): Partial<DeriveInput> => ({
@@ -774,5 +775,13 @@ describe("#771/AC-2 the ProxyCommand's output", () => {
       base({ failure: { reason: "sso-expired", at: "x", exitCode: 255, session: null } }),
     );
     assert.isTrue(view.actions.loginAndStart);
+  });
+});
+
+describe("#1310 the port move, passed to the view", () => {
+  it("#1306/AC-1 carries a recorded move, and none when there is none", () => {
+    const moved = deriveConnection(base({ serverPortMove: { from: 3773, to: 3780 } })).view;
+    assert.deepEqual(moved.serverPortMove, { from: 3773, to: 3780 });
+    assert.isFalse("serverPortMove" in deriveConnection(base()).view);
   });
 });

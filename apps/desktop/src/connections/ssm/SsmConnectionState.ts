@@ -10,6 +10,7 @@ import type {
   DesktopSsmJob,
   DesktopSsmPortView,
   DesktopSsmReason,
+  DesktopSsmServerPortMove,
 } from "@t3tools/contracts";
 import { connectionFailureReason } from "@t3tools/shared/connectionFailure";
 import * as DateTime from "effect/DateTime";
@@ -208,6 +209,8 @@ export interface DeriveInput {
   readonly now: number;
   /** The state and since of the previous derivation. */
   readonly memo: Memo | null;
+  /** The move to 3780 a look at the host recorded; null while none is. */
+  readonly serverPortMove: DesktopSsmServerPortMove | null;
 }
 
 const RELOGIN_STATES: ReadonlyArray<DesktopSsmCloudState> = [
@@ -351,6 +354,7 @@ export function deriveConnection(i: DeriveInput): {
           stopFailed: stopFailed(i),
         }
       : null,
+    ...(i.serverPortMove === null ? {} : { serverPortMove: { ...i.serverPortMove } }),
   };
   return { view, memo: { state, since } };
 }
