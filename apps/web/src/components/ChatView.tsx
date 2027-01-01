@@ -18,6 +18,7 @@ import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
+import { delegationAvatarName } from "./agentAvatar.logic";
 import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
 import {
   announcedRun,
@@ -347,6 +348,7 @@ import {
   useEnvironmentSupportsServerBrowser,
   useProject,
   useQuietThreadProjection,
+  useQuietThreadProjectionSelector,
   useThreadUpdatedAt,
   useThreadLastVisitedAt,
   useQuietThreadVisibleTurnItems,
@@ -1134,6 +1136,13 @@ export default function ChatView(props: ChatViewProps) {
   const parentSubagentTitle = useQuietThreadShellSelector(
     parentSubagentThreadRef,
     selectShellTitle,
+  );
+  // The parent records the agent type a provider-native subagent was started as.
+  const providerSubagentType = useQuietThreadProjectionSelector(
+    parentSubagentThreadRef,
+    (parent) =>
+      parent?.projection.subagents.find((subagent) => subagent.childThreadId === activeThread?.id)
+        ?.subagentType ?? null,
   );
   // Workflow threads open with a script; their replacement plan lives on the parent's coordinator row.
   const workflowOpeningParentId =
@@ -2228,9 +2237,13 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  // Who the subagent is: its agent selection, else the agent its "Agent: title" names.
-  const providerSubagentAgent =
-    serverThread?.agentSelection?.id ?? splitAgentTitle(serverThread?.title ?? "", null).agentId;
+  // Who the subagent is: its agent selection, else the agent type its provider started it as,
+  // else the agent its "Agent: title" names.
+  const providerSubagentAgent = delegationAvatarName(
+    serverThread?.agentSelection?.id,
+    providerSubagentType,
+    splitAgentTitle(serverThread?.title ?? "", null).agentId,
+  );
   const composerMounted = !showProviderSubagentBar;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.

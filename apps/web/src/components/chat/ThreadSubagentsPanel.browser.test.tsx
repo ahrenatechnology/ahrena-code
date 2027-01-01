@@ -68,6 +68,8 @@ interface Child {
   readonly status?: "running" | "completed" | "failed";
   /** Its place in the queue for a heavy-run slot. */
   readonly queuePosition?: number;
+  /** The agent type its provider reports it was started as, such as Claude's `subagent_type`. */
+  readonly subagentType?: string;
 }
 
 function provider(
@@ -171,6 +173,7 @@ function renderPanel(children: ReadonlyArray<Child>) {
       model: child.remote === true ? (child.provider?.models[0]!.slug ?? null) : null,
       status: child.status ?? "running",
       ...(child.queuePosition === undefined ? {} : { slotQueuePosition: child.queuePosition }),
+      ...(child.subagentType === undefined ? {} : { subagentType: child.subagentType }),
       result: null,
       startedAt: at,
       completedAt:
@@ -392,4 +395,52 @@ it("keeps the row's actions, status and time while running, queued, done and fai
   await row(screen, "done").hover();
   await action("done", "Open in main view").click();
   await expect.poll(() => screen.router?.state.location.pathname).toBe("/local/done");
+});
+
+it("#B4/AC-1 draws the agent a provider subagent's type names, with no agent selection", async () => {
+  await using screen = await renderPanel([
+    {
+      id: "iris",
+      title: "Build the cart badge",
+      provider: AHRENA_ULTRA,
+      subagentType: "ahrena-engineering-frontend:iris",
+    },
+  ]);
+  await expect.element(screen.getByRole("list", { name: "Subagents" })).toBeVisible();
+  const iris = row(screen, "iris");
+  await expect.element(iris.getByText("Build the cart badge", { exact: true })).toBeVisible();
+  expect(portrait(iris.element())).toMatch(/agents\/cartoon\/iris\.jpg$/);
+});
+
+it("#B4/AC-2 resolves a row without a drawn subagent type as before", async () => {
+  await using screen = await renderPanel([
+    { id: "plain", title: "Fix: the login redirect", provider: AHRENA_ULTRA },
+    {
+      id: "explore",
+      title: "Map the repository",
+      provider: AHRENA_ULTRA,
+      subagentType: "general-purpose",
+    },
+    { id: "athena", title: "Athena: Link the AWS account", agent: ATHENA },
+  ]);
+  await expect.element(screen.getByRole("list", { name: "Subagents" })).toBeVisible();
+  expect(portrait(row(screen, "plain").element())).toBeNull();
+  expect(portrait(row(screen, "explore").element())).toBeNull();
+  expect(portrait(row(screen, "athena").element())).toMatch(/agents\/cartoon\/athena\.jpg$/);
+});
+
+it("#B4/AC-1 an explicit agent selection wins over the provider's subagent type", async () => {
+  await using screen = await renderPanel([
+    {
+      id: "athena",
+      title: "Link the AWS account",
+      agent: ATHENA,
+      provider: AHRENA_ULTRA,
+      subagentType: "ahrena-engineering-frontend:iris",
+    },
+  ]);
+  await expect.element(screen.getByRole("list", { name: "Subagents" })).toBeVisible();
+  const athena = row(screen, "athena");
+  await expect.element(athena.getByText("Athena", { exact: true })).toBeVisible();
+  expect(portrait(athena.element())).toMatch(/agents\/cartoon\/athena\.jpg$/);
 });

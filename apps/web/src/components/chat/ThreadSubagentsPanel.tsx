@@ -82,6 +82,7 @@ import { threadEnvironment, threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
+import { delegationAvatarName } from "../agentAvatar.logic";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { Button } from "../ui/button";
@@ -455,6 +456,11 @@ function RemoteSubagentRow(props: {
     gt`Subagent`;
   const title = formatSubagentDisplayTitle(rawTitle);
   const shown = resolveRowAgent(rawTitle, childShell?.agentSelection?.id ?? null);
+  // An agent selection names the row, so it draws the face; the provider's subagent type comes
+  // next, drawn with its account badge, and the title's agent last.
+  const typedAgent = frameworkAgentOf(childShell?.agentSelection?.id ?? null)
+    ? null
+    : delegationAvatarName(subagent.subagentType);
   const opener = useLinkedThreadOpener(ctx.threadRef, remoteChild, title);
   const remoteProviders = ctx.providersByEnvironment.get(remoteChild.environmentId) ?? [];
   const provider = remoteProviders.find(
@@ -475,7 +481,7 @@ function RemoteSubagentRow(props: {
         rowId={row.key}
         depth={row.depth}
         avatar={
-          shown.agent ? (
+          shown.agent && typedAgent === null ? (
             <ThreadRelationshipIcon
               status={row.status}
               agentName={shown.agent.name}
@@ -488,6 +494,7 @@ function RemoteSubagentRow(props: {
               driver={provider?.driver}
               remote={remoteChild}
               status={row.status}
+              agentName={typedAgent}
             />
           )
         }
@@ -585,6 +592,11 @@ function SubagentRowItem(props: {
     workflowGroup !== null
       ? { title, agent: null }
       : resolveRowAgent(rawTitle, childShell?.agentSelection?.id ?? null);
+  // An agent selection names the row, so it draws the face; the provider's subagent type comes
+  // next, drawn with its account badge, and the title's agent last.
+  const typedAgent = frameworkAgentOf(childShell?.agentSelection?.id ?? null)
+    ? null
+    : delegationAvatarName(subagent?.subagentType);
   const childSelection =
     subagent?.origin === "app_owned" ? childShell?.modelSelection : subagent?.modelSelection;
   const providerInstanceId =
@@ -764,7 +776,7 @@ function SubagentRowItem(props: {
         rowId={childThreadId ?? row.key}
         depth={depth}
         avatar={
-          shown.agent ? (
+          shown.agent && typedAgent === null ? (
             <ThreadRelationshipIcon
               status={status}
               agentName={shown.agent.name}
@@ -776,6 +788,7 @@ function SubagentRowItem(props: {
               providerInstanceId={providerInstanceId}
               driver={driver}
               status={status}
+              agentName={typedAgent}
             />
           ) : (
             <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted">
