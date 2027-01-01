@@ -209,6 +209,35 @@ async function resolveReleaseRun(input) {
   return { ...run, ...releaseFlags(run.version), macApp: macAppBundle(run.version) };
 }
 
+const NPM_PACKAGE = "@ahrena/code";
+// npm trusted publishing (OIDC from the workflow, no stored token) starts at npm 11.5.1.
+const TRUSTED_PUBLISHING_NPM = [11, 5, 1];
+const npmSupportsTrustedPublishing = (version) => {
+  const core = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version).trim());
+  return Boolean(core) && compareCores(core.slice(1).map(Number), TRUSTED_PUBLISHING_NPM) >= 0;
+};
+
+// The dist-tag follows the release channel; a version already on npm is never published again.
+async function planNpmPublish({ version, channel, core, exec }) {
+  const tag = updateChannelOf(version);
+  if (tag !== (channel === "nightly" ? "nightly" : "latest")) {
+    throw new Error(`Version ${version} does not match the ${channel} dist-tag.`);
+  }
+  const { exitCode, stdout, stderr } = await exec.getExecOutput(
+    "npm",
+    ["view", `${NPM_PACKAGE}@${version}`, "version"],
+    { ignoreReturnCode: true, silent: true },
+  );
+  if (exitCode !== 0 && !/\bE404\b/.test(stderr)) {
+    throw new Error(`npm view exited with code ${exitCode}.`);
+  }
+  if (exitCode === 0 && stdout.trim() === version) {
+    core.notice(`${NPM_PACKAGE}@${version} is already on npm. Skipping the publish.`);
+    return { skip: true, tag };
+  }
+  return { skip: false, tag };
+}
+
 async function recordArtifacts(directory, platform, arch, env = process.env) {
   const { parseUpdateManifest, serializeUpdateManifest } =
     await import("../../scripts/lib/update-manifest.ts");
@@ -287,6 +316,8 @@ module.exports = {
   assertCandidateSource,
   assertPublishSource,
   macAppBundle,
+  npmSupportsTrustedPublishing,
+  planNpmPublish,
   recordArtifacts,
   releaseFlags,
   resolveReleaseRun,
