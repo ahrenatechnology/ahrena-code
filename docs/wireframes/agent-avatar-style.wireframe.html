@@ -16,7 +16,7 @@
         --border: #e4e4e7;
         --input: #d4d4d8;
         --accent: #f4f4f5;
-        --primary: oklch(0.488 0.217 264);
+        --primary: #ea6a12;
         --bad: #b91c1c;
       }
       :root[data-theme="dark"] {
@@ -29,7 +29,7 @@
         --border: rgb(255 255 255/8%);
         --input: rgb(255 255 255/18%);
         --accent: #191a1d;
-        --primary: oklch(0.571 0.21 264);
+        --primary: #f97b22;
         --bad: #f87171;
       }
       * {
@@ -305,7 +305,7 @@
       <h1>Estilo dos avatares em Configurações</h1>
       <p class="note">
         Wireframe do #1327 (história #1325). Fixa estrutura, estados e fluxo, não o desenho visual.
-        A barra azul marca o que é novo. <b id="approval">Aguardando aprovação do Fernando.</b>
+        A barra laranja marca o que é novo. <b id="approval">Aguardando aprovação do Fernando.</b>
       </p>
       <p class="note">
         Cenário: a pessoa abre Configurações, escolhe <i>Animais</i> em "Estilo dos avatares", e a
@@ -354,7 +354,8 @@ Sair de Custom não apaga os uploads: ao voltar, eles continuam lá.</pre>
       <p class="note">
         Nomes que o teste ponta a ponta usa: seletor "Estilo dos avatares"; botões "Enviar imagem
         para &lt;Agente&gt;" e "Remover imagem de &lt;Agente&gt;" (o texto visível é o curto);
-        "Descartar" e "Usar esta imagem"; imagens animais em
+        "Descartar" e "Usar esta imagem"; cada linha por agente marcada com
+        <code>data-agent-avatar="&lt;name&gt;"</code> (Auto: <code>auto</code>); imagens animais em
         <code>agents/animal/&lt;name&gt;.jpg</code>.
       </p>
     </main>
@@ -529,7 +530,9 @@ Sair de Custom não apaga os uploads: ao voltar, eles continuam lá.</pre>
               : "");
         }
         return (
-          '<div class="agent"><div class="name">' +
+          '<div class="agent" data-agent-avatar="' +
+          name +
+          '"><div class="name">' +
           label +
           "</div>" +
           ctl +
@@ -613,12 +616,12 @@ Sair de Custom não apaga os uploads: ao voltar, eles continuam lá.</pre>
       var AUTO =
         '<div class="row dim"><div class="text"><div class="title">Ahrena Auto</div><div class="desc">(sem mudança, assim como as linhas seguintes)</div></div></div>';
       var SIDE =
-        '<div class="side"><div>Geral</div><div>Aparência</div><div>Voz</div><div>Conexões</div><div class="on">Labs</div><div>…</div></div>';
+        '<div class="side"><div>Pesquisar</div><div>Geral</div><div>Aparência</div><div>Chat</div><div>Voz</div><div>…</div><div class="on">Labs</div><div>…</div></div>';
       function screen(row) {
         return (
           '<div class="screen">' +
           SIDE +
-          '<div class="page"><div class="sec">Beta</div><div class="group">' +
+          '<div class="page"><div class="status" style="display:flex;justify-content:space-between;padding:0 14px 12px"><span>Configurações / Labs</span><span aria-label="Fechar">✕</span></div><div class="status" style="padding:0 14px 12px">Aplicando configurações para <b>Todos os projetos</b> em <b>Todos os ambientes</b></div><div class="sec">Beta</div><div class="group">' +
           CATALOG +
           row +
           AUTO +
