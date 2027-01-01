@@ -54,10 +54,18 @@ import { type SsmProxyRequest, type SsmProxyResponse } from "./proxy/SsmProxyPro
 import { ssmPluginPath } from "./SsmPluginPath.ts";
 import { installProxyLauncher } from "./proxy/SsmProxyLauncher.ts";
 import { SsmPortProbe, type SsmPortOutcome } from "./SsmPortProbe.ts";
+import {
+  type ServerPortCheck,
+  checkServerPortMove,
+  movedPortProbeSpec,
+  runMovedPortProbe,
+  savedWithMovedPort,
+} from "./SsmServerPortCheck.ts";
+import { retargetMovedServerPort } from "./SsmServerPortMove.ts";
 import { knownNames, makeMachines } from "./SsmMachines.ts";
 import { SsmStartSession, type SsmStartSessionError } from "./SsmStartSession.ts";
 import { runTunnelProcess } from "./SsmTunnelProcess.ts";
-import { buildTunnel, sessionRequest } from "./SsmTunnelSpec.ts";
+import { type TunnelSpec, buildTunnel, sessionRequest } from "./SsmTunnelSpec.ts";
 
 export class DesktopSsm extends Context.Service<
   DesktopSsm,
@@ -155,6 +163,15 @@ interface Runtime {
   /** The config the running tunnel was started with; an edit saved meanwhile applies on the next start. */
   started: DesktopSsmConnectionConfig | null;
   probes: ReadonlyMap<number, SsmPortOutcome>;
+  /** The running `ssh-over-ssm` tunnel's command, which the one-shot 3780 check rides. */
+  spec: TunnelSpec | null;
+  /**
+   * What the last look at the host found about the 3773 to 3780 move. It outlives the tunnel, so
+   * the next connect can start on 3780 and save the profile once that connect succeeds.
+   */
+  portCheck: ServerPortCheck | null;
+  /** The profile a start moved to 3780, saved when that start's tunnel answers. */
+  movedProfile: DesktopSsmConnectionConfig | null;
   stoppedAt: string | null;
   failure: Failure | null;
   memo: Memo | null;
@@ -178,6 +195,9 @@ const freshRuntime = (): Runtime => ({
   localPorts: [],
   started: null,
   probes: new Map(),
+  spec: null,
+  portCheck: null,
+  movedProfile: null,
   stoppedAt: null,
   failure: null,
   memo: null,
@@ -464,6 +484,9 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       runtime.started = null;
       runtime.stopCause = null;
       runtime.probes = new Map();
+      runtime.spec = null;
+      // A look that found no move is taken again on the next tunnel; a move found waits for its save.
+      if (runtime.portCheck?.evidence?.servesMovedPort !== true) runtime.portCheck = null;
       if (cause === null) {
         const output = outputBytes(runtime);
         const exitCode = Exit.isSuccess(exit) ? exit.value : null;
@@ -516,9 +539,13 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   });
 
   const startStep = Effect.fn("DesktopSsm.startStep")(function* (
-    config: DesktopSsmConnectionConfig,
+    saved: DesktopSsmConnectionConfig,
     runtime: Runtime,
   ) {
+    // A host found serving 3780 is reached there from this start on; the profile is saved once it answers.
+    const evidence = runtime.portCheck?.evidence ?? null;
+    const config = evidence === null ? saved : retargetMovedServerPort(saved, evidence);
+    runtime.movedProfile = config === saved ? null : config;
     // A start over a tunnel whose process lives (its ports stopped answering) replaces it.
     yield* stopTunnel(runtime, "internal");
     const aws = yield* cloud.getState;
@@ -568,6 +595,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
         runtime.outputBytes = 0;
         runtime.localPorts = spec.localPorts;
         runtime.started = config;
+        runtime.spec = config.kind === "ssh-over-ssm" ? spec : null;
         runtime.tunnelSince = since;
         runtime.tunnel = yield* restore(
           runTunnelProcess({
@@ -580,6 +608,32 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     );
   });
 
+  /** Once per live tunnel, a 3773 forward with no answer asks the host, over the same SSH route, about 3780. */
+  const checkPortMove = Effect.fn("DesktopSsm.checkPortMove")(function* (runtime: Runtime) {
+    const { spec, started } = runtime;
+    if (spec === null || started === null || runtime.portCheck?.evidence != null) return;
+    runtime.portCheck = yield* checkServerPortMove(
+      portViews(started, runtime),
+      runMovedPortProbe(movedPortProbeSpec(spec)).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      ),
+    );
+  });
+
+  /** After the connect a move started on 3780 answers, its profile is saved through the store. */
+  const saveMovedProfile = Effect.fn("DesktopSsm.saveMovedProfile")(function* (runtime: Runtime) {
+    const moved = runtime.movedProfile;
+    const evidence = runtime.portCheck?.evidence ?? null;
+    runtime.movedProfile = null;
+    if (moved === null || evidence === null) return;
+    const next = savedWithMovedPort([...connections.values()], moved.id, evidence);
+    if (next === null) return;
+    if (yield* persist(next)) {
+      connections.set(moved.id, moved);
+      runtime.portCheck = null;
+    }
+  });
+
   const probePorts = Effect.fn("DesktopSsm.probePorts")(function* (runtime: Runtime) {
     const owned = runtime.tunnel !== null;
     const entries = yield* Effect.forEach(
@@ -589,6 +643,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       { concurrency: "unbounded" },
     );
     runtime.probes = new Map(entries);
+    yield* checkPortMove(runtime);
     return entries.some(([, outcome]) => outcome.probe === "responding");
   });
 
@@ -629,7 +684,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
               runtime.stoppedAt = null;
               runtime.renewalRestarts = null;
               runtime.failure = null;
-            })
+            }).pipe(Effect.andThen(saveMovedProfile(runtime)))
           : Effect.fail(new SsmJobFailure({ state: "failed" })),
       ),
     );
