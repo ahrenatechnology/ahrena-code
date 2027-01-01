@@ -5,7 +5,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import {
+  AGENT_AVATAR_NAMES,
   CommandId,
+  EnvironmentHttpApi,
   type FrameworkAgentSelection,
   MessageId,
   ProviderDriverKind,
@@ -15,9 +17,11 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
+import { FetchHttpClient } from "effect/http";
+import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import { T3_HOME } from "../e2e.config.ts";
-import { rpcClient, runPromise } from "./t3.ts";
+import { makeState, rpcClient, runPromise } from "./t3.ts";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -57,6 +61,34 @@ export const enableAgents = (baseUrl: string) =>
         },
       });
     }).pipe(Effect.scoped),
+  );
+
+/**
+ * Puts the avatars back to how a fresh install has them: style Personagens, no upload for any
+ * agent or for Auto. The scenarios share one server, so each calls this at its start and its end.
+ */
+export const resetAvatars = (baseUrl: string) =>
+  runPromise(
+    Effect.gen(function* () {
+      const issued = yield* makeState(T3_HOME).cli([
+        "auth",
+        "session",
+        "issue",
+        "--token-only",
+        "--label",
+        "scenario",
+      ]);
+      const headers = { authorization: `Bearer ${issued.stdout.trim()}` };
+      const client = yield* HttpApiClient.make(EnvironmentHttpApi, { baseUrl });
+      yield* client.autoIcon.remove({ headers });
+      yield* Effect.forEach(
+        AGENT_AVATAR_NAMES,
+        (agent) => client.autoIcon.agentRemove({ headers, params: { agent } }),
+        { discard: true },
+      );
+      const rpc = yield* rpcClient(T3_HOME, baseUrl);
+      yield* rpc["server.updateSettings"]({ patch: { agentAvatarStyle: "characters" } });
+    }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
   );
 
 export const launchThread = (

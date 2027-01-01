@@ -2,7 +2,13 @@ import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { part, plural, useGT } from "gt-react";
 import { ArrowLeftIcon, CheckIcon, SearchIcon, XIcon } from "lucide-react";
-import { AHRENA_AUTO_ID, type AgentFacet, type SkillLoad } from "@t3tools/contracts";
+import {
+  AHRENA_AUTO_ID,
+  type AgentFacet,
+  type EnvironmentId,
+  type SkillLoad,
+} from "@t3tools/contracts";
+import { AgentAvatar } from "../AgentAvatar";
 import { agentFacetLabel } from "../AgentFilters";
 import { Button } from "../ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
@@ -17,9 +23,6 @@ import {
   skillLoaders,
   type ShelfSkill,
 } from "./agentShelfSkills.logic";
-
-export const portraitSrc = (name: string): string =>
-  `${import.meta.env.BASE_URL}agents/cartoon/${name}.jpg`;
 
 function LoadGroup(props: { title: string; hint: string; children: ReactNode }): ReactElement {
   return (
@@ -137,7 +140,11 @@ function SkillCard(props: {
   );
 }
 
-function SelectedSkill(props: { skill: ShelfSkill | undefined; label: string }): ReactElement {
+function SelectedSkill(props: {
+  skill: ShelfSkill | undefined;
+  label: string;
+  environmentId: EnvironmentId;
+}): ReactElement {
   const gt = useGT();
   if (!props.skill) {
     return (
@@ -161,13 +168,11 @@ function SelectedSkill(props: { skill: ShelfSkill | undefined; label: string }):
               <ul className="flex flex-col gap-1.5">
                 {agents.map((agent) => (
                   <li key={agent.id} className="flex items-center gap-2 text-sm">
-                    <img
-                      src={portraitSrc(agent.name)}
-                      alt=""
-                      width={24}
-                      height={24}
+                    <AgentAvatar
+                      environmentId={props.environmentId}
+                      name={agent.name}
+                      size={24}
                       loading="lazy"
-                      decoding="async"
                       className="size-6 shrink-0 rounded-full object-cover"
                     />
                     <span>{agentDisplayName(agent)}</span>
@@ -185,7 +190,7 @@ function SelectedSkill(props: { skill: ShelfSkill | undefined; label: string }):
 }
 
 /** The skills view of the agent shelf: every skill by specialty, and who loads the selected one. */
-export function SkillShelf(): ReactElement {
+export function SkillShelf(props: { environmentId: EnvironmentId }): ReactElement {
   const gt = useGT();
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -302,7 +307,11 @@ export function SkillShelf(): ReactElement {
             )}
           >
             <p className="text-xs text-muted-foreground">{gt`Selected skill`}</p>
-            <SelectedSkill skill={selected} label={selectedGroup ? selectedGroup.label : ""} />
+            <SelectedSkill
+              skill={selected}
+              label={selectedGroup ? selectedGroup.label : ""}
+              environmentId={props.environmentId}
+            />
           </aside>
         </div>
       )}

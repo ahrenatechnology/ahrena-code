@@ -4,10 +4,10 @@ import {
   type AutoIconPreview,
   DEFAULT_AUTO_DISPLAY_NAME,
 } from "@t3tools/contracts";
-import { BotIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { type ReactElement, useRef, useState } from "react";
 
+import { agentAvatarSrc } from "../agentAvatar.logic";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { type AutoIconFailure, autoIconFailure, autoIconRequests } from "./autoIconRequests";
@@ -59,13 +59,15 @@ function useNoticeText(model: string) {
   };
 }
 
+/** The stored icon, whatever the avatar style; the style's Auto image while none is applied. */
 function Portrait({ src, label }: { readonly src: string | null; readonly label: string }) {
-  return src === null ? (
-    <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-muted">
-      <BotIcon aria-hidden className="size-6" />
-    </span>
-  ) : (
-    <img src={src} alt={label} className="size-12 shrink-0 rounded-full object-cover" />
+  const style = useScopedSettings((settings) => settings.agentAvatarStyle);
+  return (
+    <img
+      src={src ?? agentAvatarSrc(style, "auto", null)}
+      alt={label}
+      className="size-12 shrink-0 rounded-full object-cover"
+    />
   );
 }
 

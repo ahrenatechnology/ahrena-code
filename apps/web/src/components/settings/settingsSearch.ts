@@ -590,6 +590,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Ahrena experimental agents continuation")],
   },
   {
+    id: "agent-avatar-style",
+    title: msg("Avatar style"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("agent avatar style portrait picture characters animals custom upload")],
+  },
+  {
     id: "framework-auto",
     title: msg("Ahrena Auto"),
     to: "/settings/labs",

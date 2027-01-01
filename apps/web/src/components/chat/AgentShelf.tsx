@@ -36,9 +36,9 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon } from "../ui/input-group";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { AutoPortrait } from "../AutoPortrait";
+import { AgentAvatar } from "../AgentAvatar";
 import { AgentPromptDialog } from "./AgentPromptDialog";
-import { AgentSkills, portraitSrc, SkillShelf } from "./AgentShelfSkills";
+import { AgentSkills, SkillShelf } from "./AgentShelfSkills";
 import { ComposerControl } from "./ComposerControl";
 import { cn } from "~/lib/utils";
 
@@ -209,19 +209,18 @@ export function AgentShelf(props: {
         className="ahrena-agent-trigger"
       >
         {currentAgent ? (
-          <img
-            src={portraitSrc(currentAgent.name)}
-            alt=""
-            width={24}
-            height={24}
-            decoding="async"
+          <AgentAvatar
+            environmentId={props.environmentId}
+            name={currentAgent.name}
+            size={24}
             className="size-6 shrink-0 rounded-full object-cover"
           />
         ) : currentId === AHRENA_AUTO_ID ? (
-          <AutoPortrait
+          <AgentAvatar
             environmentId={props.environmentId}
+            name="auto"
+            size={24}
             className="size-6 shrink-0 rounded-full object-cover"
-            fallback={<LibraryIcon aria-hidden="true" />}
           />
         ) : (
           <LibraryIcon aria-hidden="true" />
@@ -253,7 +252,7 @@ export function AgentShelf(props: {
           </DialogHeader>
           <div className="flex min-h-0 flex-col gap-4 px-6 pb-4">
             {view === "skills" ? (
-              <SkillShelf />
+              <SkillShelf environmentId={props.environmentId} />
             ) : (
               <>
                 <InputGroup>
@@ -311,8 +310,10 @@ export function AgentShelf(props: {
                       }}
                     >
                       <span className="flex items-center gap-3">
-                        <AutoPortrait
+                        <AgentAvatar
                           environmentId={props.environmentId}
+                          name="auto"
+                          size={40}
                           className="size-10 shrink-0 rounded-lg object-cover"
                         />
                         <strong>{autoName}</strong>
@@ -337,13 +338,11 @@ export function AgentShelf(props: {
                         }}
                       >
                         <span className="flex items-center gap-3">
-                          <img
-                            src={portraitSrc(agent.name)}
-                            alt=""
-                            width={40}
-                            height={40}
+                          <AgentAvatar
+                            environmentId={props.environmentId}
+                            name={agent.name}
+                            size={40}
                             loading="lazy"
-                            decoding="async"
                             className="size-10 shrink-0 rounded-lg object-cover"
                           />
                           <span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -391,18 +390,18 @@ export function AgentShelf(props: {
                     <p className="text-xs text-muted-foreground">{gt`Selected agent`}</p>
                     <div className="flex items-center gap-3">
                       {picked === AHRENA_AUTO_ID && (
-                        <AutoPortrait
+                        <AgentAvatar
                           environmentId={props.environmentId}
+                          name="auto"
+                          size={48}
                           className="size-12 shrink-0 rounded-lg object-cover"
                         />
                       )}
                       {selected && (
-                        <img
-                          src={portraitSrc(selected.name)}
-                          alt=""
-                          width={48}
-                          height={48}
-                          decoding="async"
+                        <AgentAvatar
+                          environmentId={props.environmentId}
+                          name={selected.name}
+                          size={48}
                           className="size-12 shrink-0 rounded-lg object-cover"
                         />
                       )}

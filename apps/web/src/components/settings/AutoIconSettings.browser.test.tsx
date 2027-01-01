@@ -233,8 +233,9 @@ describe("Ahrena Auto icon (#1194)", () => {
     );
     const customIcons = (root: Element) => root.querySelectorAll("img[src^='blob:']").length;
 
+    // An applied icon is drawn only under the Custom avatar style.
     it("#1194/AC-4 shows an accepted icon in the sidebar coordinator and on the agent shelf", async () => {
-      setup({ autoIconRevision: "r1" });
+      setup({ autoIconRevision: "r1", agentAvatarStyle: "custom" });
       requests.image.mockResolvedValue(new Blob(["x"], { type: "image/png" }));
       await using screen = await render(surfaces);
       const coordinator = screen.getByLabelText("Coordinating agent: Ahrena Auto");
@@ -251,7 +252,7 @@ describe("Ahrena Auto icon (#1194)", () => {
     });
 
     it("#1194/AC-4 keeps the default icon without a custom one, and restores it on removal", async () => {
-      setup({ autoIconRevision: "r1" });
+      setup({ autoIconRevision: "r1", agentAvatarStyle: "custom" });
       requests.image.mockResolvedValue(new Blob(["x"], { type: "image/png" }));
       await using screen = await render(surfaces);
       const coordinator = screen.getByLabelText("Coordinating agent: Ahrena Auto");
@@ -260,7 +261,9 @@ describe("Ahrena Auto icon (#1194)", () => {
       current.settings = { ...current.settings, autoIconRevision: "" };
       await screen.rerender(<>{surfaces}</>);
       await expect.poll(() => customIcons(screen.container)).toBe(0);
-      expect(coordinator.element().querySelector("svg")).not.toBeNull();
+      expect(coordinator.element().querySelector("img")?.getAttribute("src")).toMatch(
+        /agents\/cartoon\/auto-character\.jpg$/,
+      );
       expect(requests.image).toHaveBeenCalledTimes(reads);
     });
   });

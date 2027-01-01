@@ -9,7 +9,7 @@ import { BotIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import type { ReactElement } from "react";
 
-import { AutoPortrait } from "../AutoPortrait";
+import { AgentAvatar } from "../AgentAvatar";
 
 export function ThreadCoordinator({
   thread,
@@ -34,17 +34,11 @@ export function ThreadCoordinator({
       aria-label={gt`Coordinating agent: ${{ name }}`}
       className="inline-flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground"
     >
-      {agent && !automatic ? (
-        <img
-          src={`${import.meta.env.BASE_URL}agents/cartoon/${agent.name}.jpg`}
-          alt=""
-          className="size-4 shrink-0 rounded-full object-cover"
-        />
-      ) : automatic ? (
-        <AutoPortrait
+      {agent || automatic ? (
+        <AgentAvatar
           environmentId={thread.environmentId}
+          name={automatic ? "auto" : agent!.name}
           className="size-4 shrink-0 rounded-full object-cover"
-          fallback={<BotIcon aria-hidden className="size-4 shrink-0" />}
         />
       ) : (
         <BotIcon aria-hidden className="size-4 shrink-0" />

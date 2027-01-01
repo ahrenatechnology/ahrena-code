@@ -6,7 +6,7 @@ import type {
   makeEnvironmentHttpApiUrlBuilder,
 } from "@t3tools/client-runtime/rpc";
 import { executeAuthenticatedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
-import { type AutoIconErrorReason, AutoIconError } from "@t3tools/contracts";
+import { type AgentAvatarName, type AutoIconErrorReason, AutoIconError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -58,6 +58,19 @@ function send<A, E>(
   );
 }
 
+const toImage = <E>(response: {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string | undefined>>;
+  readonly arrayBuffer: Effect.Effect<ArrayBuffer, E>;
+}) =>
+  response.status === 200
+    ? response.arrayBuffer.pipe(
+        Effect.map(
+          (buffer) => new Blob([buffer], { type: response.headers["content-type"] ?? "" }),
+        ),
+      )
+    : Effect.succeed(null);
+
 /** The environment calls behind the Auto icon and image model rows. */
 export const autoIconRequests = {
   models: (prepared: PreparedConnection) =>
@@ -103,20 +116,40 @@ export const autoIconRequests = {
       "GET",
       (urls) => urls.image(),
       ({ client, headers }) =>
+        client.image({ headers, responseMode: "response-only" }).pipe(Effect.flatMap(toImage)),
+    ),
+  agentUpload: (prepared: PreparedConnection, agent: AgentAvatarName, bytes: Uint8Array) =>
+    send(
+      prepared,
+      "POST",
+      (urls) => urls.agentUpload({ params: { agent } }),
+      ({ client, headers }) => client.agentUpload({ headers, params: { agent }, payload: bytes }),
+    ),
+  agentAccept: (prepared: PreparedConnection, agent: AgentAvatarName, previewId: string) =>
+    send(
+      prepared,
+      "POST",
+      (urls) => urls.agentAccept({ params: { agent } }),
+      ({ client, headers }) =>
+        client.agentAccept({ headers, params: { agent }, payload: { previewId } }),
+    ),
+  agentRemove: (prepared: PreparedConnection, agent: AgentAvatarName) =>
+    send(
+      prepared,
+      "POST",
+      (urls) => urls.agentRemove({ params: { agent } }),
+      ({ client, headers }) => client.agentRemove({ headers, params: { agent } }),
+    ),
+  /** The agent's applied avatar, or `null` while it has none. */
+  agentImage: (prepared: PreparedConnection, agent: AgentAvatarName) =>
+    send(
+      prepared,
+      "GET",
+      (urls) => urls.agentImage({ params: { agent } }),
+      ({ client, headers }) =>
         client
-          .image({ headers, responseMode: "response-only" })
-          .pipe(
-            Effect.flatMap((response) =>
-              response.status === 200
-                ? response.arrayBuffer.pipe(
-                    Effect.map(
-                      (buffer) =>
-                        new Blob([buffer], { type: response.headers["content-type"] ?? "" }),
-                    ),
-                  )
-                : Effect.succeed(null),
-            ),
-          ),
+          .agentImage({ headers, params: { agent }, responseMode: "response-only" })
+          .pipe(Effect.flatMap(toImage)),
     ),
 };
 

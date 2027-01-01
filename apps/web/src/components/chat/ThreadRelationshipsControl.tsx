@@ -1074,6 +1074,7 @@ export function ThreadRelationshipsPanel(props: {
           fallbackIcon={RelationshipIcon}
           status={rowStatus}
           agentName={frameworkAgent?.name}
+          environmentId={props.environmentId}
         />
         {frameworkAgentName !== null && agentTitle !== null ? (
           <span className="flex min-w-0 flex-1 flex-col">

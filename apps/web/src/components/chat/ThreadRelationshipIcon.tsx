@@ -1,8 +1,9 @@
-import type { ProviderDriverKind, ServerProvider } from "@t3tools/contracts";
+import type { EnvironmentId, ProviderDriverKind, ServerProvider } from "@t3tools/contracts";
 import { mSource, msg } from "gt-react";
 import { BotIcon, type LucideIcon } from "lucide-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
+import { AgentAvatar } from "../AgentAvatar";
 import {
   hasInstanceBadge,
   shouldShowInstanceBadge,
@@ -60,6 +61,7 @@ export function ThreadRelationshipIcon({
   status,
   fallbackIcon: FallbackIcon = BotIcon,
   agentName,
+  environmentId,
 }: {
   driver?: ProviderDriverKind | undefined;
   provider?: ServerProvider | undefined;
@@ -68,8 +70,9 @@ export function ThreadRelationshipIcon({
   anyInstanceBadge?: boolean;
   status: string | null;
   fallbackIcon?: LucideIcon;
-  /** A framework agent's name; its cartoon avatar replaces the provider icon. */
+  /** A framework agent's name; its avatar, in its environment's style, replaces the provider icon. */
   agentName?: string | undefined;
+  environmentId?: EnvironmentId | undefined;
 }) {
   const iconClassName = "size-4 shrink-0 text-muted-foreground";
   const entry = driver
@@ -83,10 +86,10 @@ export function ThreadRelationshipIcon({
         agentName ? "size-6" : "h-4 min-w-4",
       )}
     >
-      {agentName ? (
-        <img
-          src={`${import.meta.env.BASE_URL}agents/cartoon/${agentName}.jpg`}
-          alt=""
+      {agentName && environmentId ? (
+        <AgentAvatar
+          environmentId={environmentId}
+          name={agentName}
           className="size-6 shrink-0 rounded-full object-cover"
         />
       ) : driver ? (
