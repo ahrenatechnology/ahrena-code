@@ -688,6 +688,7 @@ const BootServiceProblem = Schema.Literals([
   "user-manager-unavailable",
   "linger-unavailable",
   "linger-disabled",
+  "system-bus-unavailable",
   "service-disabled",
   "service-stopped",
   "restart-pending",
@@ -706,6 +707,8 @@ export function formatBootServiceProblem(
       return "Cannot reach the systemd user manager. Run `systemctl --user status` in a login session for the service user. Install your distribution's systemd user-session support if it is missing; do not run Ahrena Code with sudo.";
     case "linger-unavailable":
       return 'Cannot check whether this user can run services after logout. Run `loginctl show-user "$(id -un)" --property=Linger` and check that systemd-logind is available.';
+    case "system-bus-unavailable":
+      return "Cannot reach the system bus or systemd-logind, so this user's services cannot be checked. Ask an administrator to check `systemctl status dbus systemd-logind` on this machine, then retry.";
     case "linger-disabled":
       return 'Lingering is disabled. Ahrena Code will stop when your last login session ends and will not start at boot. Run `sudo loginctl enable-linger "$(id -un)"` on this machine, then retry the service command as your normal user.';
     case "service-disabled":
@@ -719,10 +722,16 @@ export function formatBootServiceProblem(
 
 export class BootServicePrerequisiteError extends Schema.TaggedError<BootServicePrerequisiteError>()(
   "BootServicePrerequisiteError",
-  { problem: BootServiceProblem, cause: Schema.optional(Schema.Defect()) },
+  {
+    problem: BootServiceProblem,
+    /** The command that failed, and its first stderr line, for a system bus that did not answer. */
+    detail: Schema.optional(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {
   override get message(): string {
-    return `[${this.problem}] ${formatBootServiceProblem(this.problem)}`;
+    const text = `[${this.problem}] ${formatBootServiceProblem(this.problem)}`;
+    return this.detail === undefined ? text : `${text} ${this.detail}`;
   }
 }
 
@@ -837,6 +846,8 @@ export class BootService extends Context.Service<
 
 export interface BootServiceHost {
   readonly execPath: string;
+  /** Where logind keeps one file per lingering login name. */
+  readonly lingerDir?: string;
 }
 
 export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
@@ -1351,6 +1362,38 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     "--property=Linger",
     "--value",
   ];
+  const lingerDir = input.host?.lingerDir ?? "/var/lib/systemd/linger";
+  let systemBusFailure: string | undefined;
+  // Logind keeps this file by login name; it answers when the system bus refuses the user's calls.
+  const lingerFileExists = probe("id", ["-un"]).pipe(
+    Effect.flatMap((name) => {
+      const loginName = succeeded(name) && Option.isSome(name) ? name.value.stdout.trim() : "";
+      return loginName === "" || loginName.includes("/")
+        ? Effect.succeed(false)
+        : fs.exists(path.join(lingerDir, loginName)).pipe(Effect.orElseSucceed(() => false));
+    }),
+  );
+  const lingerProblem = Effect.fn("cloud.boot_service.linger_problem")(function* (
+    linger: Option.Option<ProcessRunner.ProcessRunOutput>,
+  ) {
+    const lingering = succeeded(linger) && Option.isSome(linger) ? linger.value.stdout.trim() : "";
+    if (lingering === "yes") return undefined;
+    if (lingering === "no") return "linger-disabled" as const;
+    // A logind that answers but does not know the user leaves lingering to `enable-linger`.
+    if (succeeded(yield* probe("loginctl", ["list-users", "--no-legend"]))) {
+      return "linger-unavailable" as const;
+    }
+    if (yield* lingerFileExists) return undefined;
+    const stderr = Option.isSome(linger)
+      ? linger.value.stderr
+          .split("\n")
+          .map((line) => line.trim())
+          .find((line) => line !== "")
+          ?.slice(0, 200)
+      : undefined;
+    systemBusFailure = `\`loginctl ${lingerArgs.join(" ")}\` failed${stderr === undefined ? "." : `: ${stderr}`}`;
+    return "system-bus-unavailable" as const;
+  });
   const readSystemdProblems = Effect.fn("cloud.boot_service.read_systemd_problems")(function* (
     includeService: boolean,
   ) {
@@ -1360,10 +1403,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     );
     const problems: BootServiceProblem[] = [];
     if (!succeeded(manager)) problems.push("user-manager-unavailable");
-    const lingering = succeeded(linger) && Option.isSome(linger) ? linger.value.stdout.trim() : "";
-    if (lingering !== "yes") {
-      problems.push(lingering === "no" ? "linger-disabled" : "linger-unavailable");
-    }
+    const lingering = yield* lingerProblem(linger);
+    if (lingering !== undefined) problems.push(lingering);
     if (includeService && succeeded(manager)) {
       const [enabled, active] = yield* Effect.all(
         [
@@ -1392,7 +1433,12 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       problems.includes("linger-unavailable") && problems.includes("user-manager-unavailable");
     const lingerDisabled = problems.includes("linger-disabled");
     if (rootUnderSudo || (!lingerDisabled && !withoutSession)) {
-      return yield* new BootServicePrerequisiteError({ problem: firstProblem });
+      return yield* new BootServicePrerequisiteError({
+        problem: firstProblem,
+        ...(firstProblem === "system-bus-unavailable" && systemBusFailure !== undefined
+          ? { detail: systemBusFailure }
+          : {}),
+      });
     }
     yield* runStep("enabling lingering for this user", "loginctl", [
       "enable-linger",

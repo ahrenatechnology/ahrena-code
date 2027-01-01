@@ -139,6 +139,8 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     stateAfterStop?: string;
     /** `undefined` makes `loginctl show-user` fail, as when logind does not know the user. */
     linger: string | undefined;
+    /** Set, every `loginctl` call fails with this stderr, as when the system bus refuses the user. */
+    logindFailure?: string;
     managerReachable: boolean;
     lingerStartsManager: boolean;
     enabled: boolean;
@@ -255,16 +257,21 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                 ? control.task?.enabled === false
                   ? disabledServiceTask(control.task.xml)
                   : (control.task?.xml ?? "")
-                : input.command === "loginctl" && input.args[0] === "show-user"
-                  ? `${control.linger ?? ""}\n`
-                  : input.command === "launchctl" && input.args[0] === "print-disabled"
-                    ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
-                    : input.args[1] === "is-enabled"
-                      ? control.enabled
-                        ? "enabled\n"
-                        : "disabled\n"
-                      : "",
-        stderr: "",
+                : input.command === "id" && input.args[0] === "-un"
+                  ? "theo\n"
+                  : input.command === "loginctl" && input.args[0] === "show-user"
+                    ? `${control.linger ?? ""}\n`
+                    : input.command === "launchctl" && input.args[0] === "print-disabled"
+                      ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
+                      : input.args[1] === "is-enabled"
+                        ? control.enabled
+                          ? "enabled\n"
+                          : "disabled\n"
+                        : "",
+        stderr:
+          input.command === "loginctl" && control.logindFailure !== undefined
+            ? `${control.logindFailure}\n`
+            : "",
         code: ChildProcessSpawner.ExitCode(
           taskMissing && input.args.includes("/HRESULT")
             ? 0x80070002
@@ -276,6 +283,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                 (input.command === "loginctl" &&
                   input.args[0] === "show-user" &&
                   control.linger === undefined) ||
+                (input.command === "loginctl" && control.logindFailure !== undefined) ||
                 (input.args[1] === "is-active" && !control.active) ||
                 (input.command === "launchctl" && input.args[0] === "print" && !control.active) ||
                 (input.args[1] === "is-enabled" && !control.enabled)
@@ -307,7 +315,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
         baseDir: serviceBaseDir,
         logsDir: path.join(serviceBaseDir, "userdata", "logs"),
         cliVersion,
-        host: { execPath: hostExecPath },
+        host: { execPath: hostExecPath, lingerDir: path.join(home, "linger") },
       });
     }).pipe(
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
@@ -417,6 +425,54 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         ).toBe(false);
         expect(yield* fs.readFileString(before.logPath)).toContain("[linger-disabled]");
       }),
+  );
+
+  it.effect(
+    "#1304/AC-5 counts the linger file as enabled when the system bus refuses logind's answer",
+    () =>
+      Effect.gen(function* () {
+        const { service, fs, home, commands, control } = yield* makeHarness();
+        const path = yield* Path.Path;
+        control.logindFailure = "Failed to get user: No buffer space available";
+        yield* fs.makeDirectory(path.join(home, "linger"), { recursive: true });
+        yield* fs.writeFileString(path.join(home, "linger", "theo"), "");
+
+        yield* service.install();
+
+        expect(commands).toContain("systemctl --user daemon-reload");
+        expect(commands.some((command) => command.includes("enable-linger"))).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "#1304/AC-5 names the failing system bus when neither logind nor the linger file answers",
+    () =>
+      Effect.gen(function* () {
+        const { service, commands, control } = yield* makeHarness();
+        control.logindFailure = "Failed to get user: No buffer space available";
+
+        const error = yield* service.install().pipe(Effect.flip);
+
+        expect(error).toMatchObject({
+          _tag: "BootServicePrerequisiteError",
+          problem: "system-bus-unavailable",
+        });
+        expect(error.message).toContain("systemd-logind");
+        expect(error.message).toContain("loginctl show-user 501 --property=Linger --value");
+        expect(error.message).toContain("No buffer space available");
+        expect(error.message).not.toMatch(/[Ll]ingering|check whether this user can run services/);
+        expect(commands.some((command) => command.includes("daemon-reload"))).toBe(false);
+      }),
+  );
+
+  it.effect("keeps a missing linger file disabled when logind answers no", () =>
+    Effect.gen(function* () {
+      const { service, control } = yield* makeHarness();
+      control.linger = "no";
+      control.failCommand = "loginctl enable-linger --no-ask-password 501";
+      const error = yield* service.install().pipe(Effect.flip);
+      expect(error).toMatchObject({ problem: "linger-disabled" });
+    }),
   );
 
   it.effect("enables lingering before installing and repairs stopped or disabled services", () =>
