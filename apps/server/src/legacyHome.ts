@@ -16,6 +16,8 @@ const PRE_MIGRATION_DIRECTORY = ".pre-migration";
 const MIGRATION_LOCK_FILE = ".legacy-home-migration.lock";
 const MIGRATION_LOCK_WAIT_MS = 60_000;
 const SERVER_STATE_FILES = ["statev2.sqlite", "state.sqlite"] as const;
+// Raised when the checkout repair learns something a home migrated by an earlier version lacks.
+const CHECKOUT_REPAIR = 1;
 
 export const homeDirectoriesOf = (userHome: string) => ({
   home: NodePath.join(userHome, AHRENA_HOME_DIRECTORY),
@@ -114,6 +116,8 @@ export interface LegacyHomeMigration {
   /** The home to serve from. */
   readonly home: string;
   readonly legacy: string;
+  /** The moved checkouts this run could not repair. */
+  readonly skippedWorktrees?: ReadonlyArray<string>;
 }
 
 export interface LegacyHomeMigrationOptions {
@@ -225,6 +229,37 @@ interface ClaudeProjectClash {
   readonly to: string;
 }
 
+interface MigrationRecord {
+  readonly checkoutRepair?: number;
+  readonly skippedWorktrees?: ReadonlyArray<string>;
+  readonly claudeProjectClashes?: ReadonlyArray<ClaudeProjectClash>;
+}
+
+async function readMigrationRecord(home: string): Promise<MigrationRecord | undefined> {
+  const text = await NodeFSP.readFile(NodePath.join(home, LEGACY_HOME_MIGRATED_FILE), "utf8").catch(
+    (cause: unknown) => {
+      if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") return undefined;
+      throw cause;
+    },
+  );
+  if (text === undefined) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed === null || typeof parsed !== "object") return {};
+    const { checkoutRepair, claudeProjectClashes } = parsed as Record<string, unknown>;
+    return {
+      ...(typeof checkoutRepair === "number" ? { checkoutRepair } : {}),
+      // Carried back as the earlier version wrote them.
+      ...(Array.isArray(claudeProjectClashes)
+        ? { claudeProjectClashes: claudeProjectClashes as ReadonlyArray<ClaudeProjectClash> }
+        : {}),
+    };
+  } catch {
+    // An earlier version marked a clean migration with an empty file.
+    return {};
+  }
+}
+
 async function recordMigrated(
   home: string,
   skippedWorktrees: ReadonlyArray<string>,
@@ -232,12 +267,13 @@ async function recordMigrated(
 ): Promise<void> {
   await NodeFSP.mkdir(home, { recursive: true });
   const record = {
+    checkoutRepair: CHECKOUT_REPAIR,
     ...(skippedWorktrees.length === 0 ? {} : { skippedWorktrees }),
     ...(claudeProjectClashes.length === 0 ? {} : { claudeProjectClashes }),
   };
   await NodeFSP.writeFile(
     NodePath.join(home, LEGACY_HOME_MIGRATED_FILE),
-    Object.keys(record).length === 0 ? "" : `${JSON.stringify(record)}\n`,
+    `${JSON.stringify(record)}\n`,
   );
 }
 
@@ -364,28 +400,76 @@ const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const gitEnv = () =>
   Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
 
-/** The linked worktrees under `worktrees`, at `<repository>/<name>` or one level up. */
+/**
+ * The linked worktrees under `worktrees` at any depth, such as `<project>/<session>/<repository>`.
+ * A checkout's own tree, submodules included, is never walked.
+ */
 async function linkedWorktreesUnder(worktrees: string): Promise<ReadonlyArray<string>> {
   const found: Array<string> = [];
-  const visit = async (directory: string, depth: number) => {
+  const visit = async (directory: string) => {
     const dotGit = await lstatOrUndefined(NodePath.join(directory, ".git"));
-    if (dotGit?.isFile()) {
-      found.push(directory);
-      return;
-    }
-    if (depth === 0) return;
+    if (dotGit?.isFile()) found.push(directory);
+    if (dotGit !== undefined) return;
     const entries = await NodeFSP.readdir(directory, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
-      if (entry.isDirectory()) await visit(NodePath.join(directory, entry.name), depth - 1);
+      if (entry.isDirectory()) await visit(NodePath.join(directory, entry.name));
     }
   };
-  await visit(worktrees, 2);
+  await visit(worktrees);
   return found.toSorted();
 }
 
+/** The git dirs of a checkout's submodules, nested ones included, under `<admin>/modules`. */
+async function submoduleGitDirsUnder(modules: string): Promise<ReadonlyArray<string>> {
+  const found: Array<string> = [];
+  const visit = async (directory: string) => {
+    const entries = await NodeFSP.readdir(directory, { withFileTypes: true }).catch(() => []);
+    if (entries.some((entry) => entry.isFile() && entry.name === "config")) {
+      found.push(directory);
+      await visit(NodePath.join(directory, "modules"));
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) await visit(NodePath.join(directory, entry.name));
+    }
+  };
+  await visit(modules);
+  return found;
+}
+
 /**
- * Points each moved worktree's repository back at it with `git worktree repair`. A worktree whose
- * repository is gone, or whose repair fails, is returned so the record names it.
+ * Points each submodule whose `core.worktree` resolves into `legacy` at the same place under
+ * `home`, in the form git wrote it; `git worktree repair` leaves submodules alone.
+ */
+async function rehomeSubmoduleWorktrees(
+  adminDirectory: string,
+  legacy: string,
+  home: string,
+): Promise<void> {
+  for (const gitDir of await submoduleGitDirsUnder(NodePath.join(adminDirectory, "modules"))) {
+    const config = NodePath.join(gitDir, "config");
+    // Run from the home: inside the git dir, its stale core.worktree stops git before it reads.
+    const git = (...args: ReadonlyArray<string>) =>
+      execFile("git", ["config", "--file", config, ...args], { cwd: home, env: gitEnv() });
+    const value = await git("--get", "core.worktree").then(
+      ({ stdout }) => stdout.trim(),
+      () => undefined,
+    );
+    if (value === undefined || value === "") continue;
+    const target = NodePath.resolve(gitDir, value);
+    const moved = rehome(target, legacy, home) as string;
+    if (moved === target) continue;
+    const next = NodePath.isAbsolute(value)
+      ? moved
+      : NodePath.relative(gitDir, moved).split(NodePath.sep).join("/");
+    await git("core.worktree", next);
+  }
+}
+
+/**
+ * Points each moved worktree's repository back at it with `git worktree repair`, and its
+ * submodules at their new place. A worktree whose repository is gone, or whose repair fails, is
+ * returned so the record names it.
  */
 async function repairMovedWorktrees(home: string, legacy: string): Promise<ReadonlyArray<string>> {
   const skipped: Array<string> = [];
@@ -399,13 +483,61 @@ async function repairMovedWorktrees(home: string, legacy: string): Promise<Reado
       skipped.push(worktree);
       continue;
     }
-    if (rehome(backLink.trim(), legacy, home) === backLink.trim()) continue;
     // A failed repair must not hold the home back; the record names the worktree instead.
-    await execFile("git", ["worktree", "repair"], { cwd: worktree, env: gitEnv() }).catch(() =>
-      skipped.push(worktree),
-    );
+    const repaired = await (
+      rehome(backLink.trim(), legacy, home) === backLink.trim()
+        ? Promise.resolve()
+        : execFile("git", ["worktree", "repair"], { cwd: worktree, env: gitEnv() })
+    )
+      .then(() => rehomeSubmoduleWorktrees(adminDirectory, legacy, home))
+      .then(
+        () => true,
+        () => false,
+      );
+    if (!repaired) skipped.push(worktree);
   }
   return skipped;
+}
+
+/**
+ * Repairs the moved checkouts once more on a home an earlier version migrated, which missed
+ * deeper checkouts and submodules, and records it so no later start walks them again. Returns the
+ * checkouts it could not repair, or `undefined` when there was nothing to do.
+ */
+async function repairMigratedHome(
+  home: string,
+  legacy: string,
+  lockWaitMs: number,
+): Promise<ReadonlyArray<string> | undefined> {
+  const outdated = async () => {
+    const record = await readMigrationRecord(home);
+    return record !== undefined && (record.checkoutRepair ?? 0) < CHECKOUT_REPAIR
+      ? record
+      : undefined;
+  };
+  if ((await outdated()) === undefined) return undefined;
+  const lock = await tryAcquireSqliteLock(NodePath.join(home, MIGRATION_LOCK_FILE), lockWaitMs);
+  if (lock === undefined) return undefined;
+  try {
+    const record = await outdated();
+    if (record === undefined) return undefined;
+    const skippedWorktrees = await repairMovedWorktrees(home, legacy);
+    await recordMigrated(home, skippedWorktrees, record.claudeProjectClashes);
+    return skippedWorktrees;
+  } finally {
+    lock.close();
+  }
+}
+
+/**
+ * On a home an earlier version migrated, repairs the moved checkouts it missed, once. A server
+ * started on `~/.ahrena-code` by name runs this, since it never runs the migration itself.
+ */
+export async function repairMigratedCheckouts(
+  userHome: string,
+): Promise<ReadonlyArray<string> | undefined> {
+  const { home, legacy } = homeDirectoriesOf(userHome);
+  return repairMigratedHome(home, legacy, MIGRATION_LOCK_WAIT_MS);
 }
 
 /** The folder name Claude Code keeps a cwd's transcripts under, in `<config dir>/projects`. */
@@ -493,7 +625,11 @@ export async function migrateLegacyHome(
 ): Promise<LegacyHomeMigration> {
   const { home, legacy } = homeDirectoriesOf(options.userHome);
   const journalPath = NodePath.join(home, LEGACY_HOME_JOURNAL_FILE);
-  const outcome = (status: LegacyHomeMigrationStatus) => ({ status, home, legacy });
+  const lockWaitMs = options.lockWaitMs ?? MIGRATION_LOCK_WAIT_MS;
+  const outcome = (
+    status: LegacyHomeMigrationStatus,
+    skippedWorktrees: ReadonlyArray<string> = [],
+  ): LegacyHomeMigration => ({ status, home, legacy, skippedWorktrees });
   const finish = async (
     status: LegacyHomeMigrationStatus,
     skippedWorktrees: ReadonlyArray<string> = [],
@@ -501,12 +637,14 @@ export async function migrateLegacyHome(
   ) => {
     await recordMigrated(home, skippedWorktrees, claudeProjectClashes);
     await NodeFSP.rm(journalPath, { force: true });
-    return outcome(status);
+    return outcome(status, skippedWorktrees);
   };
-  const pending = async () => {
+  // Under the migration lock a marker is final: the repair of an outdated one takes that lock.
+  const pending = async (underLock: boolean) => {
     if ((await lstatOrUndefined(NodePath.join(home, LEGACY_HOME_MIGRATED_FILE))) !== undefined) {
       await NodeFSP.rm(journalPath, { force: true });
-      return outcome("already-migrated");
+      const skipped = underLock ? undefined : await repairMigratedHome(home, legacy, lockWaitMs);
+      return outcome("already-migrated", skipped);
     }
     if ((await lstatOrUndefined(journalPath)) === undefined && !NodeFS.existsSync(legacy)) {
       const link = await lstatOrUndefined(legacy);
@@ -516,12 +654,12 @@ export async function migrateLegacyHome(
     return undefined;
   };
 
-  const settled = await pending();
+  const settled = await pending(false);
   if (settled !== undefined) return settled;
   await NodeFSP.mkdir(home, { recursive: true });
   const migrationLock = await tryAcquireSqliteLock(
     NodePath.join(home, MIGRATION_LOCK_FILE),
-    options.lockWaitMs ?? MIGRATION_LOCK_WAIT_MS,
+    lockWaitMs,
   );
   if (migrationLock === undefined) return outcome("legacy-held");
   // Runs after the move and before any server opens state; a resumed run repeats it harmlessly.
@@ -539,7 +677,7 @@ export async function migrateLegacyHome(
   };
   try {
     // Another start may have finished the migration while this one waited for the lock.
-    const finished = await pending();
+    const finished = await pending(true);
     if (finished !== undefined) return finished;
     const link = await lstatOrUndefined(legacy);
     if (link === undefined) return await rehomeMoved();

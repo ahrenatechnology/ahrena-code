@@ -56,6 +56,8 @@ const tree = (directory: string): Record<string, string> => {
 
 const notHeld = () => Promise.resolve(false);
 
+const MIGRATED_RECORD = `${JSON.stringify({ checkoutRepair: 1 })}\n`;
+
 const absent = (path: string) => NodeFS.lstatSync(path, { throwIfNoEntry: false }) === undefined;
 
 it("#1051/AC-1 moves every entry of ~/.t3 into ~/.ahrena-code and leaves no ~/.t3", async () => {
@@ -74,7 +76,7 @@ it("#1051/AC-1 moves every entry of ~/.t3 into ~/.ahrena-code and leaves no ~/.t
     "userdata/settings.json": "{}",
     "runtime/versions/0.12.1/t3": "binary",
     "secrets/key": "secret",
-    [LEGACY_HOME_MIGRATED_FILE]: "",
+    [LEGACY_HOME_MIGRATED_FILE]: MIGRATED_RECORD,
   });
   assert.isTrue(absent(homes.legacy));
 });
@@ -103,7 +105,7 @@ it("#1051/AC-2 merges both homes into ~/.ahrena-code, keeps the replaced files a
     ".pre-migration/userdata/statev2.sqlite": "home-db",
     ".pre-migration/runtime/service-state.json": "home-state",
     ".pre-migration/ssh-launch/key/port": "5999",
-    [LEGACY_HOME_MIGRATED_FILE]: "",
+    [LEGACY_HOME_MIGRATED_FILE]: MIGRATED_RECORD,
   });
   assert.isTrue(absent(homes.legacy));
 });
@@ -152,7 +154,7 @@ it("#1051/AC-3 removes the ~/.t3 link an earlier migration left and touches noth
   assert.isTrue(absent(homes.legacy));
   assert.deepEqual(tree(homes.home), {
     "userdata/statev2.sqlite": "home-db",
-    [LEGACY_HOME_MIGRATED_FILE]: "",
+    [LEGACY_HOME_MIGRATED_FILE]: MIGRATED_RECORD,
   });
 });
 
@@ -225,7 +227,7 @@ it("#1051/AC-5 resumes an interrupted migration from its journal and removes ~/.
     "runtime/service-state.json": "legacy-state",
     "runtime/versions/0.13.0/t3": "new-binary",
     "secrets/key": "secret",
-    [LEGACY_HOME_MIGRATED_FILE]: "",
+    [LEGACY_HOME_MIGRATED_FILE]: MIGRATED_RECORD,
   });
   assert.isTrue(absent(homes.legacy));
 });
@@ -778,4 +780,164 @@ it("#1146/AC-5 a resume after a crash mid-step, and a rerun, end as one clean ru
   };
   assert.equal(stateOf(crashed), stateOf(clean));
   assert.isTrue(absent(NodePath.join(crashed.home, LEGACY_HOME_JOURNAL_FILE)));
+});
+
+/** A checkout of `~/Workspace/<repository>` at `~/.t3/worktrees/<project>/<session>/<repository>`. */
+const withLegacySessionCheckout = (userHome: string, session: string, name: string) => {
+  const repository = NodePath.join(userHome, "Workspace", name);
+  NodeFS.mkdirSync(repository, { recursive: true });
+  git(repository, "init", "-q");
+  git(repository, "commit", "-q", "--allow-empty", "-m", "init");
+  const worktree = NodePath.join(userHome, ".t3", "worktrees", "platform", session, name);
+  git(repository, "worktree", "add", "-q", "-b", `wt-${session}-${name}`, worktree);
+  return { repository, worktree };
+};
+
+/** A legacy worktree whose repository has the submodule `vendor/framework`, checked out in it. */
+const withLegacySubmoduleWorktree = (userHome: string, name: string) => {
+  const library = NodePath.join(userHome, "Workspace", `${name}-framework`);
+  NodeFS.mkdirSync(library, { recursive: true });
+  git(library, "init", "-q");
+  git(library, "commit", "-q", "--allow-empty", "-m", "init");
+  const repository = NodePath.join(userHome, "Workspace", name);
+  NodeFS.mkdirSync(repository, { recursive: true });
+  git(repository, "init", "-q");
+  git(repository, "commit", "-q", "--allow-empty", "-m", "init");
+  git(
+    repository,
+    "-c",
+    "protocol.file.allow=always",
+    "submodule",
+    "add",
+    "-q",
+    library,
+    "vendor/framework",
+  );
+  git(repository, "commit", "-q", "-m", "framework");
+  const worktree = NodePath.join(userHome, ".t3", "worktrees", name, `t3-${name}`);
+  git(repository, "worktree", "add", "-q", "-b", `wt-${name}`, worktree);
+  git(worktree, "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init");
+  const submoduleConfig = NodePath.join(
+    repository,
+    ".git",
+    "worktrees",
+    `t3-${name}`,
+    "modules",
+    "vendor",
+    "framework",
+    "config",
+  );
+  return { repository, worktree, submoduleConfig };
+};
+
+const coreWorktreeOf = (config: string) => {
+  const gitDir = NodePath.dirname(config);
+  // Outside the submodule's git dir, whose stale core.worktree would stop git before it reads.
+  const value = git(NodeOS.tmpdir(), "config", "--file", config, "--get", "core.worktree").trim();
+  return { value, resolved: NodePath.resolve(gitDir, value) };
+};
+
+const movedPath = (homes: ReturnType<typeof makeUserHome>, path: string) =>
+  NodePath.join(homes.home, NodePath.relative(homes.legacy, path));
+
+it("#1361/AC-1 repairs a session's checkouts three levels down, so git lists each at its new path and none prunable", async () => {
+  using homes = makeUserHome();
+  const checkouts = [
+    withLegacySessionCheckout(homes.userHome, "t3-session", "backstage"),
+    withLegacySessionCheckout(homes.userHome, "t3-session", "agents"),
+  ];
+
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  for (const { repository, worktree } of checkouts) {
+    const listed = git(repository, "worktree", "list", "--porcelain");
+    assert.include(listed, `worktree ${movedPath(homes, worktree)}\n`);
+    assert.notInclude(listed, "prunable");
+    assert.notInclude(listed, homes.legacy);
+  }
+});
+
+it("#1361/AC-2 points a moved checkout's submodule at the same place under the new home, and git status succeeds", async () => {
+  using homes = makeUserHome();
+  const { worktree, submoduleConfig } = withLegacySubmoduleWorktree(homes.userHome, "agents");
+  assert.equal(
+    coreWorktreeOf(submoduleConfig).resolved,
+    NodePath.join(worktree, "vendor", "framework"),
+  );
+
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  const { value, resolved } = coreWorktreeOf(submoduleConfig);
+  assert.equal(resolved, NodePath.join(movedPath(homes, worktree), "vendor", "framework"));
+  assert.isFalse(NodePath.isAbsolute(value));
+  git(movedPath(homes, worktree), "status", "--porcelain=2");
+});
+
+it("#1361/AC-3 repairs a machine migrated before this fix on its next start, moves no home again, and a rerun changes nothing", async () => {
+  using homes = makeUserHome();
+  const session = withLegacySessionCheckout(homes.userHome, "t3-session", "backstage");
+  const submodule = withLegacySubmoduleWorktree(homes.userHome, "agents");
+  // The state an older migration left: the home moved, the two-level worktree repaired, the rest not.
+  NodeFS.renameSync(homes.legacy, homes.home);
+  git(movedPath(homes, submodule.worktree), "worktree", "repair");
+  const clash = { from: "/a", to: "/b" };
+  write(
+    NodePath.join(homes.home, LEGACY_HOME_MIGRATED_FILE),
+    `${JSON.stringify({ claudeProjectClashes: [clash] })}\n`,
+  );
+  withServerState(homes.legacy, "t3-code-db");
+
+  const result = await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.equal(result.status, "already-migrated");
+  assert.deepEqual(tree(homes.legacy), { "userdata/statev2.sqlite": "t3-code-db" });
+  const listed = git(session.repository, "worktree", "list", "--porcelain");
+  assert.include(listed, `worktree ${movedPath(homes, session.worktree)}\n`);
+  assert.notInclude(listed, "prunable");
+  git(movedPath(homes, submodule.worktree), "status", "--porcelain=2");
+  assert.deepEqual(claudeClashes(homes.home), [clash]);
+
+  const stateOf = () => ({
+    record: read(NodePath.join(homes.home, LEGACY_HOME_MIGRATED_FILE)),
+    submodule: read(submodule.submoduleConfig),
+    worktrees: [session, submodule].map(({ repository }) =>
+      git(repository, "worktree", "list", "--porcelain"),
+    ),
+    home: tree(homes.home),
+  });
+  const repaired = stateOf();
+  const again = await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+  assert.equal(again.status, "already-migrated");
+  assert.deepEqual(again.skippedWorktrees ?? [], []);
+  assert.deepEqual(stateOf(), repaired);
+});
+
+it("#1361/AC-4 returns each checkout it cannot repair, so the launcher can warn about it", async () => {
+  using homes = makeUserHome();
+  const gone = withLegacySessionCheckout(homes.userHome, "t3-session", "gone");
+  withLegacySessionCheckout(homes.userHome, "t3-session", "kept");
+  NodeFS.rmSync(gone.repository, { recursive: true, force: true });
+
+  const result = await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.deepEqual(result.skippedWorktrees, [movedPath(homes, gone.worktree)]);
+  assert.deepEqual(migrationRecord(homes.home).skippedWorktrees, [movedPath(homes, gone.worktree)]);
+});
+
+it("#1361/AC-5 leaves a submodule whose worktree never was in the legacy home byte-for-byte unchanged", async () => {
+  using homes = makeUserHome();
+  const { submoduleConfig } = withLegacySubmoduleWorktree(homes.userHome, "agents");
+  git(
+    homes.userHome,
+    "config",
+    "--file",
+    submoduleConfig,
+    "core.worktree",
+    NodePath.join(homes.userHome, ".t3-other", "framework"),
+  );
+  const before = read(submoduleConfig);
+
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.equal(read(submoduleConfig), before);
 });

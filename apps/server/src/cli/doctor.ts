@@ -4,10 +4,14 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 
 import * as BootService from "../cloud/bootService.ts";
 import * as ServerConfig from "../config.ts";
+import { LEGACY_HOME_MIGRATED_FILE } from "../legacyHome.ts";
 import * as DatabaseMaintenance from "../persistence/DatabaseMaintenance.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
@@ -62,6 +66,31 @@ const reportSettingsFile = Effect.fn("runDoctor.reportSettingsFile")(function* (
   if (Option.isNone(failure)) return;
   yield* Console.log(
     `Settings file rejected: ${failure.value.settingsPath}\n  Ahrena Code is using default settings and cannot save changes until this file is fixed:\n  ${failure.value.reason.replaceAll("\n", "\n  ")}`,
+  );
+});
+
+const decodeMigrationRecord = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ skippedWorktrees: Schema.optional(Schema.Array(Schema.String)) }),
+  ),
+);
+
+// The migration only logs these once, at the start that tried to repair them.
+const reportUnrepairedCheckouts = Effect.fn("runDoctor.reportUnrepairedCheckouts")(function* (
+  baseDir: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const record = yield* fs
+    .readFileString(path.join(baseDir, LEGACY_HOME_MIGRATED_FILE))
+    .pipe(Effect.option);
+  const skipped = Option.flatMap(record, decodeMigrationRecord).pipe(
+    Option.flatMap((decoded) => Option.fromUndefinedOr(decoded.skippedWorktrees)),
+    Option.getOrElse(() => []),
+  );
+  if (skipped.length === 0) return;
+  yield* Console.log(
+    `Checkouts the home move could not repair:\n  ${skipped.join("\n  ")}\n  Run \`git worktree repair <checkout>\` from each checkout's repository, or remove the checkout.`,
   );
 });
 
@@ -221,6 +250,7 @@ export const doctorCommand = Command.make("doctor", {
       const config = yield* resolveCliAuthConfig(flags, logLevel, {
         prepareDirectories: !flags.dryRun,
       });
+      yield* reportUnrepairedCheckouts(config.baseDir);
       yield* reportSettingsFile().pipe(
         Effect.provide(ManagedPolicy.layer.pipe(Layer.provideMerge(ServerConfig.layer(config)))),
       );
