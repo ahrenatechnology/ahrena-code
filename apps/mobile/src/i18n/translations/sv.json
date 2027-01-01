@@ -1652,6 +1652,7 @@
   "1ce483a90af73eba": "Läser in aktivitet…",
   "d7035804eab40896": "Ingen aktivitet matchar de här filtren.",
   "cbe632ee7db74b5b": "Mer aktivitet finns hos leverantören.",
+  "4aa549a5d5d1abf0": "Starta granskning",
   "9cafaac53d033b63": "Tillåt ändringar från underhållare",
   "30eb15110eddb5cc": ["Öppna på ", ["provider"]],
   "8a1f9bbe21d7c3c8": "Föregående",
@@ -1865,6 +1866,7 @@
     ]
   ],
   "293787b26fcef422": "Väntande granskning · Tryck för att redigera",
+  "2b28f45376f05f99": "Det gick inte att starta granskningen",
   "98addeb0484faed6": [
     "Öppna ",
     [

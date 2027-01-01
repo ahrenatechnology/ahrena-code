@@ -2192,6 +2192,17 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     reviewerCandidates,
     /** The host's search for reviewers past the first page, keyed by what was typed. */
     reviewerSearch,
+    // Not routed: the review thread belongs to the server that was asked.
+    startReview: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pull-requests:start-review",
+      tag: WS_METHODS.pullRequestsStartReview,
+      scheduler: commandScheduler,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.projectId, input.url]),
+      },
+    }),
     requestReviewers: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:pull-requests:request-reviewers",
       tag: WS_METHODS.pullRequestsRequestReviewers,

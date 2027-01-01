@@ -1,4 +1,9 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import {
+  environmentAllowsPullRequestReview,
+  type PullRequestReviewSubject,
+  startPullRequestReview,
+} from "@t3tools/client-runtime/state/pull-request-review";
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
@@ -11,6 +16,7 @@ import { openUrl } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { commandError, forgeEnvironmentsAtom, pullRequests } from "../../state/forge.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import type { MenuEntry } from "../../ui/ContextMenu.tsx";
 import { confirmAlert, copyText, shareUrl, showAlert } from "../../ui/uikit.ts";
 import {
@@ -20,6 +26,10 @@ import {
 } from "./pullRequestActions.ts";
 import { pullRequestTarget } from "./pullRequestDiff.ts";
 import type { EnvironmentPullRequestListEntry } from "./pullRequestList.ts";
+import {
+  pullRequestReviewMenuEntries,
+  selectPullRequestReviewAction,
+} from "./pullRequestReviewMenu.ts";
 import { canPerformPullRequestAction } from "./pullRequestPresentation.ts";
 
 function entryParams(entry: EnvironmentPullRequestListEntry): DetailRoutes["PullRequest"] {
@@ -45,10 +55,54 @@ export const pullRequestRowsWritableAtom = Atom.family((environmentId: Environme
   ),
 );
 
+export const pullRequestReviewAllowedAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      environmentAllowsPullRequestReview(
+        get(pullRequests.startReview.permissionAtom(environmentId)),
+        get(environmentServerConfigsAtom).get(environmentId)?.settings,
+      ) &&
+      get(forgeEnvironmentsAtom).some(
+        (environment) => environment.environmentId === environmentId && environment.connected,
+      ),
+  ),
+);
+
+let reviewPending = false;
+
+/** Starts the server's review of a pull request and opens its thread, one at a time. */
+export async function startPullRequestRowReview(
+  navigation: StackNavigationProp<DetailRoutes>,
+  review: PullRequestReviewSubject & { readonly title: string },
+  splitRole: SplitRole | null = null,
+): Promise<void> {
+  if (reviewPending) return;
+  reviewPending = true;
+  const { environmentId, projectId, url, title } = review;
+  await startPullRequestReview(
+    { environmentId, projectId, url, creationSource: "mobile" },
+    {
+      start: (target) =>
+        runAtomCommand(appAtomRegistry, pullRequests.startReview, target, { reportFailure: false }),
+      openThread: ({ threadId }) =>
+        selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
+          environmentId,
+          threadId,
+          title,
+          subtitle: "",
+        }),
+      showError: () =>
+        void showAlert(mNow(msg("Could not start the review")), mNow(msg("Try again."))),
+    },
+  ).finally(() => {
+    reviewPending = false;
+  });
+}
+
 /** apps/mobile's PR row long-press menu; `writable` when this session may act on the PR. */
 export function pullRequestRowMenu(
   entry: EnvironmentPullRequestListEntry,
-  writable: boolean,
+  { writable, reviewable }: { readonly writable: boolean; readonly reviewable: boolean },
   resolve: MessageResolver,
 ): ReadonlyArray<MenuEntry> {
   const term = changeRequestTerm(entry.provider);
@@ -60,6 +114,7 @@ export function pullRequestRowMenu(
       ),
       systemImage: "arrow.up.right",
     },
+    ...pullRequestReviewMenuEntries(entry.state, reviewable, resolve),
     ...(writable && entry.state === "open"
       ? [
           {
@@ -171,6 +226,8 @@ export function selectPullRequestRowAction(
   id: string,
   splitRole: SplitRole | null = null,
 ) {
+  const start = () => void startPullRequestRowReview(navigation, entry, splitRole);
+  if (selectPullRequestReviewAction(id, start)) return;
   switch (id) {
     case "open":
       selectSplitDetail<DetailRoutes, "PullRequest">(

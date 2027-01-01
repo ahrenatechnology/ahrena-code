@@ -260,7 +260,6 @@ function PullRequestRowImpl({
                   source: contextMenuSourceOf(event),
                   review: {
                     state: entry.state,
-                    title: entry.title,
                     environmentId: entry.environmentId,
                     projectId: entry.projectId,
                     openThread: (ref) =>

@@ -65,6 +65,7 @@ import {
 } from "./pullRequestList.ts";
 import { PullRequestListFilters, usePullRequestListFilters } from "./PullRequestListFilters.tsx";
 import {
+  pullRequestReviewAllowedAtom,
   pullRequestRowMenu,
   pullRequestRowsWritableAtom,
   selectPullRequestRowAction,
@@ -100,7 +101,10 @@ const PullRequestRow = memo(function PullRequestRow(props: Rows["pullRequest"]) 
   const menuItems = () =>
     pullRequestRowMenu(
       entry,
-      appAtomRegistry.get(pullRequestRowsWritableAtom(entry.environmentId)),
+      {
+        writable: appAtomRegistry.get(pullRequestRowsWritableAtom(entry.environmentId)),
+        reviewable: appAtomRegistry.get(pullRequestReviewAllowedAtom(entry.environmentId)),
+      },
       m,
     );
   return (

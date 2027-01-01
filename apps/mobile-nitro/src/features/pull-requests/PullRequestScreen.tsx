@@ -110,6 +110,11 @@ import {
   usePullRequestAction,
 } from "./pullRequestActions.ts";
 import {
+  pullRequestReviewAllowedAtom,
+  startPullRequestRowReview,
+} from "./pullRequestListActions.ts";
+import { offersPullRequestReview } from "@t3tools/client-runtime/state/pull-request-review";
+import {
   pullRequestTarget,
   usePullRequestDiff,
   usePullRequestFilesViewed,
@@ -856,6 +861,7 @@ export function PullRequestScreen() {
   const permissions = usePullRequestPermissions(params.environmentId, pr);
   const connected = permissions.connected;
   const action = usePullRequestAction(params, pr, permissions);
+  const reviewAllowed = useAtomValue(pullRequestReviewAllowedAtom(params.environmentId));
   const maintainerEdits = useMaintainerEdits(params, pr, permissions.canEditMaintainerEdits);
   const [chosenSection, setSection] = useState<Section>("overview");
   const guidesEnabled = useReviewGuidesEnabled(params);
@@ -1212,6 +1218,22 @@ export function PullRequestScreen() {
   const showsDeleteBranch = pr !== null && canPerformPullRequestAction(pr, "delete-branch");
   const definition = sourceControlClients.get(link?.provider);
   const menuItems: MenuItem[] = [
+    ...(pr && offersPullRequestReview(pr.state, reviewAllowed)
+      ? [
+          {
+            id: "start-review",
+            title: m(msg("Start review")),
+            icon: "eye",
+            onPress: () =>
+              void startPullRequestRowReview(navigation, {
+                environmentId: params.environmentId,
+                projectId: params.projectId,
+                url: pr.url,
+                title: pr.title,
+              }),
+          },
+        ]
+      : []),
     ...(permissions.verdicts.length > 0
       ? [
           {

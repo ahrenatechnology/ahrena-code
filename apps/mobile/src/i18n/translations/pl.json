@@ -1754,6 +1754,7 @@
   "1ce483a90af73eba": "Loading activity…",
   "d7035804eab40896": "Żadna aktywność nie pasuje do tych filtrów.",
   "cbe632ee7db74b5b": "Więcej aktywności jest dostępnych u dostawcy.",
+  "4aa549a5d5d1abf0": "Rozpocznij recenzję",
   "9cafaac53d033b63": "Zezwól na edycje od maintainerów",
   "30eb15110eddb5cc": ["Otwórz na ", ["provider"]],
   "8a1f9bbe21d7c3c8": "Wstecz",
@@ -1974,6 +1975,7 @@
     ]
   ],
   "293787b26fcef422": "Oczekujący przegląd · Dotknij, aby edytować",
+  "2b28f45376f05f99": "Nie udało się rozpocząć recenzji",
   "98addeb0484faed6": [
     "Otwórz ",
     [
