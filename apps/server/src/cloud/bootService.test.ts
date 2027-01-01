@@ -16,6 +16,7 @@ import { HttpClient } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { updateLegacyService } from "../cli/sshHelper.ts";
 import { migrateLegacyHome } from "../legacyHome.ts";
 import { restoreMarkerPath, serviceLauncherLockPath } from "../serviceLauncher.ts";
 import * as BootService from "./bootService.ts";
@@ -1624,6 +1625,103 @@ it.layer(NodeServices.layer)("boot service names", (it) => {
         expect(yield* fs.readFileString(path.join(ahrenaHome, "userdata", "notes.txt"))).toBe(
           "kept",
         );
+      }),
+  );
+
+  it.effect(
+    "#1304/AC-3 #1304/AC-4 walks an SSH update of a 0.15.0 server under a pre-0.15 launcher to its end state",
+    () =>
+      Effect.gen(function* () {
+        const { makeService, fs, home, commands } = yield* makeHarness("linux");
+        const path = yield* Path.Path;
+        const legacyHome = path.join(home, ".t3");
+        const { ahrenaHome, legacyPath } = yield* writeLegacyUnit({ platform: "linux", home });
+        yield* fs.writeFileString(
+          legacyPath,
+          (yield* fs.readFileString(legacyPath)).replaceAll("AHRENA_CODE_", "T3CODE_"),
+        );
+        // What the 0.15.0 server left in its own home: a runtime and a clashing identity.
+        const source = path.join(ahrenaHome, "runtime", "versions", "1.2.3");
+        yield* fs.makeDirectory(source, { recursive: true });
+        yield* fs.writeFileString(path.join(source, "t3"), "#!/bin/sh\n");
+        yield* fs.writeFileString(path.join(source, ".install-complete"), "1.2.3");
+        yield* fs.makeDirectory(path.join(ahrenaHome, "userdata"), { recursive: true });
+        yield* fs.writeFileString(path.join(ahrenaHome, "userdata", "environment-id"), "env-new");
+        yield* fs.makeDirectory(path.join(legacyHome, "userdata"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(legacyHome, "userdata", "environment-id"),
+          "env-legacy",
+        );
+        yield* fs.writeFileString(path.join(legacyHome, "userdata", "notes.txt"), "kept");
+        yield* fs.writeFileString(path.join(legacyHome, SERVICE_ENV_FILE), "T3CODE_LAN=false\n");
+        yield* Effect.sync(() => {
+          const db = new NodeSqlite.DatabaseSync(
+            path.join(legacyHome, "userdata", "statev2.sqlite"),
+          );
+          db.exec("CREATE TABLE notes (body TEXT); INSERT INTO notes VALUES ('kept');");
+          db.close();
+        });
+
+        const handoffs: Array<ReadonlyArray<string>> = [];
+        const handedOff = yield* Effect.promise(() =>
+          updateLegacyService({
+            userHome: home,
+            baseDir: legacyHome,
+            version: "1.2.3",
+            platform: "linux",
+            legacyServiceUnits: [{ path: legacyPath }],
+            logPath: path.join(home, "service.log"),
+            run: async (command, args) => {
+              handoffs.push([command, ...args]);
+              return 0;
+            },
+          }),
+        );
+        expect(handoffs).toHaveLength(1);
+        expect(handoffs[0]?.slice(-4)).toEqual([
+          "service",
+          "install",
+          "--base-dir",
+          yield* fs.realPath(legacyHome),
+        ]);
+        expect(handedOff?.home).toBe(ahrenaHome);
+        const backupPath = handedOff?.backupPath ?? "";
+        expect(backupPath.startsWith(yield* fs.realPath(home))).toBe(true);
+
+        // The transient unit's `service install` migrates the home it names, then installs.
+        yield* Effect.promise(() =>
+          migrateLegacyHome({ userHome: home, legacyHeld: async () => false, environment: {} }),
+        );
+        const plan = yield* (yield* makeService(undefined, "1.2.3", ahrenaHome)).install();
+
+        expect(yield* fs.exists(legacyPath)).toBe(false);
+        expect(commands).toContain(legacyRetirement.linux);
+        const unitDir = path.dirname(plan.unitPath);
+        for (const entry of yield* fs.readDirectory(unitDir)) {
+          expect(entry).not.toMatch(/t3code/);
+          expect(yield* fs.readFileString(path.join(unitDir, entry))).not.toMatch(/T3CODE_|3773/);
+        }
+        expect(yield* fs.readFileString(path.join(ahrenaHome, SERVICE_ENV_FILE))).toBe(
+          "AHRENA_CODE_LAN=false\n",
+        );
+        expect(yield* fs.readFileString(path.join(ahrenaHome, "userdata", "environment-id"))).toBe(
+          "env-legacy",
+        );
+        expect(yield* fs.readFileString(path.join(ahrenaHome, "userdata", "notes.txt"))).toBe(
+          "kept",
+        );
+        // The clashing identity is kept aside, and the backup outlives the move.
+        const kept = (yield* fs.readDirectory(ahrenaHome, { recursive: true })).filter(
+          (entry) => entry.includes(".pre-migration") && entry.endsWith("environment-id"),
+        );
+        expect(kept).toHaveLength(1);
+        expect(yield* fs.readFileString(path.join(ahrenaHome, kept[0] ?? ""))).toBe("env-new");
+        const copy = new NodeSqlite.DatabaseSync(backupPath, { readOnly: true });
+        try {
+          expect(copy.prepare("SELECT body FROM notes").get()).toEqual({ body: "kept" });
+        } finally {
+          copy.close();
+        }
       }),
   );
 

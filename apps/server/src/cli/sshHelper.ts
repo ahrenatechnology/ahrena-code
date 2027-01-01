@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- port probes are Promise helpers over raw node:net sockets and a node:http request
 // oxlint-disable effecttsgo/global-timers -- wait-ready polls in a plain async loop that sleeps between probes
 // oxlint-disable effecttsgo/global-date-in-effect -- the wait-ready deadline is tracked inside a plain async loop wrapped in Effect.promise
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
@@ -19,6 +20,7 @@ import {
   decodeServiceUnit,
   isExactServiceVersion,
   SERVICE_STATE_FILE,
+  SERVICE_UNIT_ENV,
   serviceStateActiveVersion,
   serviceUnitBaseDirOf,
 } from "../cloud/serviceProtocol.ts";
@@ -230,7 +232,7 @@ export async function serviceOwnerOf(input: {
   /** Units an older Ahrena installed under T3 Code's names: `service install` moves them. */
   readonly legacyServiceUnits?: ReadonlyArray<{ readonly path: string }>;
   readonly version: string;
-}): Promise<"update" | "current" | undefined> {
+}): Promise<"update" | "current" | "legacy" | undefined> {
   const home = await realPath(input.baseDir);
   const servesHome = async (unit: { readonly path: string }) => {
     const contents = await NodeFSP.readFile(unit.path).then(decodeServiceUnit, () => undefined);
@@ -249,12 +251,155 @@ export async function serviceOwnerOf(input: {
       : "update";
   }
   for (const unit of input.legacyServiceUnits ?? []) {
-    if (await servesHome(unit)) return "update";
+    if (await servesHome(unit)) return "legacy";
   }
   return undefined;
 }
 
-/** Prints `update` or `current` for a boot service that serves this home, or exits 1. */
+const runtimeReady = async (versionDir: string, version: string) => {
+  const [entry, sentinel] = await Promise.all([
+    NodeFSP.stat(NodePath.join(versionDir, "t3")).catch(() => undefined),
+    NodeFSP.readFile(NodePath.join(versionDir, ".install-complete"), "utf8").catch(() => ""),
+  ]);
+  return entry?.isFile() === true && sentinel.trim() === version;
+};
+
+// VACUUM INTO writes a consistent copy from a read transaction; integrity_check proves it before
+// the copy takes its final name. The copy is never removed, so it outlives the home's move.
+async function backupLegacyDatabase(dbPath: string, backupDir: string, backupName: string) {
+  const { DatabaseSync } = await import("node:sqlite");
+  await NodeFSP.mkdir(backupDir, { recursive: true, mode: 0o700 });
+  const backupPath = NodePath.join(backupDir, backupName);
+  const partialPath = `${backupPath}.partial`;
+  const source = new DatabaseSync(dbPath, { readOnly: true, timeout: 5_000 });
+  try {
+    source.prepare("VACUUM INTO ?").run(partialPath);
+  } finally {
+    source.close();
+  }
+  const copy = new DatabaseSync(partialPath, { readOnly: true });
+  try {
+    const check = copy.prepare("PRAGMA integrity_check").get()?.integrity_check;
+    if (check !== "ok")
+      throw new Error(`The database backup failed its integrity check: ${String(check)}`);
+  } finally {
+    copy.close();
+  }
+  await NodeFSP.chmod(partialPath, 0o600);
+  await NodeFSP.rename(partialPath, backupPath);
+  return backupPath;
+}
+
+/**
+ * A launcher from before 0.15 accepts only a runtime staged in its own home, so this stages one
+ * there, backs the database up beside the home, and hands `service install` to a transient unit
+ * that outlives the legacy unit it stops. Undefined when no such service holds `baseDir`.
+ */
+export async function updateLegacyService(input: {
+  readonly userHome: string;
+  readonly baseDir: string;
+  readonly version: string;
+  readonly platform: NodeJS.Platform;
+  readonly legacyServiceUnits: ReadonlyArray<{ readonly path: string }>;
+  readonly logPath: string;
+  readonly run: (command: string, args: ReadonlyArray<string>) => Promise<number>;
+  readonly now?: () => Date;
+}): Promise<{ readonly home: string; readonly backupPath?: string } | undefined> {
+  const home = defaultHomeOf(input.userHome);
+  const baseDir = await realPath(input.baseDir);
+  if (input.platform !== "linux" || baseDir === (await realPath(home))) return undefined;
+  const held = await serviceOwnerOf({
+    baseDir,
+    serviceUnits: [],
+    legacyServiceUnits: input.legacyServiceUnits,
+    version: input.version,
+  });
+  if (held !== "legacy") return undefined;
+
+  const source = NodePath.join(home, "runtime", "versions", input.version);
+  const target = NodePath.join(baseDir, "runtime", "versions", input.version);
+  if (!(await runtimeReady(target, input.version))) {
+    if (!(await runtimeReady(source, input.version))) {
+      throw new Error(`The t3@${input.version} runtime is not unpacked in ${home}.`);
+    }
+    await NodeFSP.cp(source, target, {
+      recursive: true,
+      force: true,
+      filter: (path) => NodePath.basename(path) !== ".install-complete",
+    });
+    await NodeFSP.writeFile(NodePath.join(target, ".install-complete"), input.version);
+  }
+
+  const dbPath = NodePath.join(baseDir, "userdata", "statev2.sqlite");
+  // oxlint-disable-next-line effecttsgo/global-date -- a plain async helper names its backup outside Effect.
+  const stamp = (input.now?.() ?? new Date()).toISOString().replaceAll(":", "-");
+  const backupPath = NodeFS.existsSync(dbPath)
+    ? await backupLegacyDatabase(
+        dbPath,
+        NodePath.join(NodePath.dirname(baseDir), `${NodePath.basename(baseDir)}-backups`),
+        `statev2-before-${input.version}-${stamp}.sqlite`,
+      )
+    : undefined;
+
+  const exitCode = await input.run("systemd-run", [
+    "--user",
+    "--collect",
+    "--quiet",
+    `--property=StandardOutput=append:${input.logPath}`,
+    `--property=StandardError=append:${input.logPath}`,
+    `--setenv=${SERVICE_UNIT_ENV}=`,
+    NodePath.join(target, "t3"),
+    "service",
+    "install",
+    "--base-dir",
+    // systemd expands $VAR in arguments (not in the executable path).
+    baseDir.replaceAll("$", () => "$$"),
+  ]);
+  if (exitCode !== 0) throw new Error(`systemd-run exited with code ${exitCode}.`);
+  return backupPath === undefined ? { home } : { home, backupPath };
+}
+
+const runCommand = (command: string, args: ReadonlyArray<string>) =>
+  new Promise<number>((resolve) => {
+    const child = NodeChildProcess.spawn(command, args, { stdio: ["ignore", "ignore", "inherit"] });
+    child.once("error", () => resolve(127));
+    child.once("exit", (code) => resolve(code ?? 1));
+  });
+
+/**
+ * Prints the home the service moves to after handing a legacy service's update to a transient
+ * unit. Exits 1 when no legacy service holds the home, and 2 when the update could not start.
+ */
+const updateLegacyServiceCommand = Command.make("update-legacy-service", {
+  baseDir: Argument.String("base-dir"),
+  logFile: Argument.String("log-file"),
+}).pipe(
+  Command.withHandler(({ baseDir, logFile }) =>
+    Effect.promise(async () => {
+      try {
+        const result = await updateLegacyService({
+          userHome: NodeOS.homedir(),
+          baseDir,
+          version: packageJson.version,
+          // oxlint-disable-next-line t3code/no-global-process-runtime -- the SSH helper runs outside the Effect runtime's platform services.
+          platform: process.platform,
+          legacyServiceUnits: await defaultServiceUnits(undefined, true),
+          logPath: logFile,
+          run: runCommand,
+        });
+        if (result === undefined) process.exitCode = 1;
+        else process.stdout.write(result.home);
+      } catch (cause) {
+        process.stderr.write(
+          `Could not update the legacy Ahrena Code service: ${cause instanceof Error ? cause.message : String(cause)}\n`,
+        );
+        process.exitCode = 2;
+      }
+    }),
+  ),
+);
+
+/** Prints `update`, `current` or `legacy` (an older Ahrena unit name) for a boot service that serves this home, or exits 1. */
 const serviceOwner = Command.make("service-owner", {
   baseDir: Argument.String("base-dir"),
 }).pipe(
@@ -303,5 +448,6 @@ export const sshHelperCommand = Command.make("__ssh-helper").pipe(
     keepServer,
     resolveHome,
     serviceOwner,
+    updateLegacyServiceCommand,
   ]),
 );
