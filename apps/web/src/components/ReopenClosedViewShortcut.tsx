@@ -39,6 +39,7 @@ import {
   selectSelectedRightPanelSurface,
   selectThreadRightPanelState,
   useRightPanelStore,
+  threadSurfaceRef,
 } from "../rightPanelStore";
 import { blockConfirmationShortcut } from "../shortcuts/dispatcher";
 import { serverEnvironment } from "../state/server";
@@ -207,7 +208,7 @@ export function ReopenClosedViewShortcut() {
         sideChatExists:
           entry.kind !== "panel-tab" ||
           entry.surface.kind !== "thread" ||
-          readThreadShell(scopeThreadRef(ref.environmentId, entry.surface.threadId)) !== null ||
+          readThreadShell(threadSurfaceRef(ref.environmentId, entry.surface)) !== null ||
           // The shell leaves idle subagents out, so one it does not list may still exist.
           appAtomRegistry.get(serverEnvironment.configValueAtom(ref.environmentId))
             ?.shellThreadFamilies === true,

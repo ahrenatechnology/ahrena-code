@@ -9,6 +9,7 @@ import {
   selectThreadRightPanelState,
   type ThreadRightPanelState,
   useRightPanelStore,
+  threadSurfaceRef,
 } from "./rightPanelStore";
 
 export interface ReopenOwnerState {
@@ -158,7 +159,7 @@ export async function reopenClosedView(
       panels.openIssue(ref, surface);
       break;
     case "thread":
-      panels.openThread(ref, surface.threadId);
+      panels.openThread(ref, threadSurfaceRef(ref.environmentId, surface));
       break;
     case "linked-thread":
       panels.openLinkedThread(ref, surface);

@@ -47,11 +47,19 @@ it("opens a side thread beside the thread the click was in, or in its place", ()
   expect(open({ threadRef: sideChatRef, panelRef: mainRef, intent: "alternate" })).toBe("main");
   expect(navigated).toEqual([sideChatRef]);
 
-  // No panel shows a thread beside itself, of another environment, or where there is none.
+  // A thread of another, directly connected environment opens beside too, as its own tab.
   const elsewhere = scopeThreadRef(EnvironmentId.make("environment:other"), sideChatRef.threadId);
+  expect(open({ threadRef: elsewhere, panelRef: mainRef, intent: "primary" })).toBe("panel");
+  expect(surfaces().at(-1)).toMatchObject({
+    kind: "thread",
+    threadId: elsewhere.threadId,
+    environmentId: elsewhere.environmentId,
+  });
+  expect(surfaces()).toHaveLength(2);
+
+  // No panel shows a thread beside itself, or where there is none.
   expect(open({ threadRef: mainRef, panelRef: mainRef, intent: "panel" })).toBe("main");
-  expect(open({ threadRef: elsewhere, panelRef: mainRef, intent: "panel" })).toBe("main");
   expect(open({ threadRef: sideChatRef, panelRef: null, intent: "panel" })).toBe("main");
-  expect(navigated).toEqual([sideChatRef, mainRef, elsewhere, sideChatRef]);
-  expect(surfaces()).toHaveLength(1);
+  expect(navigated).toEqual([sideChatRef, mainRef, sideChatRef]);
+  expect(surfaces()).toHaveLength(2);
 });

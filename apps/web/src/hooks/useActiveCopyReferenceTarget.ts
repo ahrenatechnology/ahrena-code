@@ -1,5 +1,4 @@
 import { RegistryContext } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   EnvironmentId,
   type IssueTrackerKind,
@@ -28,6 +27,7 @@ import {
   PULL_REQUESTS_PANEL_REF,
   selectActiveRightPanelSurface,
   useRightPanelStore,
+  threadSurfaceRef,
 } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useQuietThreadShell, useServerConfigs } from "../state/entities";
@@ -118,7 +118,7 @@ function readActiveCopyReferenceTarget(
     activeSurface?.kind === "thread" && panelEnvironmentId !== null
       ? (registry.get(
           environmentThreadShells.threadShellAtom(
-            scopeThreadRef(panelEnvironmentId, activeSurface.threadId),
+            threadSurfaceRef(panelEnvironmentId, activeSurface),
           ),
         )?.title ?? null)
       : null;
@@ -209,7 +209,7 @@ export function useActiveCopyReferenceTarget(
       : (fallbackEnvironmentId ?? null);
   const sideThreadRef =
     activeSurface?.kind === "thread" && panelEnvironmentId !== null
-      ? scopeThreadRef(panelEnvironmentId, activeSurface.threadId)
+      ? threadSurfaceRef(panelEnvironmentId, activeSurface)
       : null;
   const sideThreadShell = useQuietThreadShell(sideThreadRef);
 

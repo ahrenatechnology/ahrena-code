@@ -78,7 +78,7 @@ import {
 import { isElectron } from "~/env";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import { linkedThreadTitle } from "~/linkedThreadSurface";
-import { isPreviewFileSurface, type RightPanelSurface } from "~/rightPanelStore";
+import { isPreviewFileSurface, type RightPanelSurface, threadSurfaceRef } from "~/rightPanelStore";
 import { cn } from "~/lib/utils";
 import { issueStatePresentation } from "~/components/issue/issuePresentation";
 import { issueEnvironment } from "~/state/issues";
@@ -803,7 +803,12 @@ function SurfaceIcon({
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
-      return <SideChatTabIcon environmentId={environmentId} threadId={surface.threadId} />;
+      return (
+        <SideChatTabIcon
+          environmentId={surface.environmentId ?? environmentId}
+          threadId={surface.threadId}
+        />
+      );
     case "linked-thread":
       return <MessagesSquare className="size-3 shrink-0" />;
     case "workflow-run":
@@ -1117,9 +1122,7 @@ function RightPanelTab(
   }, [groupTranslation, tabListRef]);
   const sideChatShellAtom =
     surface.kind === "thread" && props.environmentId !== null
-      ? environmentThreadShells.quietThreadShellAtom(
-          scopeThreadRef(props.environmentId, surface.threadId),
-        )
+      ? environmentThreadShells.quietThreadShellAtom(threadSurfaceRef(props.environmentId, surface))
       : NO_THREAD_SHELL;
   const sideChatTitle = useAtomValue(sideChatShellAtom, selectSideChatTabTitle);
   const title = sideChatTitle ?? props.title;

@@ -4,7 +4,6 @@ import {
   AuthTerminalOperateScope,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.logic";
 import { useClosedViewStore } from "../closedViewStore";
@@ -22,6 +21,7 @@ import {
   selectThreadRightPanelState,
   useRightPanelStore,
   type RightPanelSurface,
+  threadSurfaceRef,
 } from "../rightPanelStore";
 import { readThreadShell, waitForThreadShellRemoval } from "../state/entities";
 import { previewEnvironment } from "../state/preview";
@@ -73,19 +73,20 @@ export function useRightPanelSurfaceClose(input: {
         terminalActions.closeTerminalSession(terminalId, ref);
       }
     }
+    const sideChatRef =
+      surface.kind === "thread" ? threadSurfaceRef(ref.environmentId, surface) : null;
     if (
       surface.kind === "thread" &&
+      sideChatRef !== null &&
       // Only a side chat the shell still lists is thrown away with its tab; a subagent belongs to
       // its parent's work, and an unlisted side chat is already deleted.
-      readThreadShell(scopeThreadRef(ref.environmentId, surface.threadId))?.lineage.sideChat ===
-        true &&
-      readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
+      readThreadShell(sideChatRef)?.lineage.sideChat === true &&
+      readEnvironmentScope(sideChatRef.environmentId, AuthOrchestrationOperateScope)
     ) {
-      const sideChatRef = scopeThreadRef(ref.environmentId, surface.threadId);
       // The server keeps a side chat with a run or message. Reopen cannot tell one it deleted from
       // an idle subagent the shell leaves out, so forget the tab once the server has removed it.
       void deleteThread({
-        environmentId: ref.environmentId,
+        environmentId: sideChatRef.environmentId,
         input: { threadId: surface.threadId, onlyIfUnused: true },
       }).then(async (result) => {
         if (result._tag !== "Success" || !(await waitForThreadShellRemoval(sideChatRef))) return;
