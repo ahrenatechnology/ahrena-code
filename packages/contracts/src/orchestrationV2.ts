@@ -1424,6 +1424,11 @@ export const OrchestrationV2Subagent = Schema.Struct({
   remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
   /** The specialist a remote task runs as; a task here has it on its child thread. */
   agentSelection: Schema.optional(StoredFrameworkSpecialistSelection),
+  /**
+   * The agent a provider-native subagent was started as, verbatim (Claude's `subagent_type`,
+   * such as `ahrena-engineering-frontend:iris`). Absent when the provider reports none.
+   */
+  subagentType: Schema.optional(Schema.String),
   /** The operator's message that ordered this task for its parent's own role. */
   authorizedByMessageId: Schema.optional(MessageId),
   noCanonicalFit: Schema.optional(NoCanonicalFit),

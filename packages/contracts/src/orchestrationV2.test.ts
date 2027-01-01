@@ -816,3 +816,37 @@ describe("#844/AC-5 guard hold records", () => {
     expect(decode(record)).toEqual(record);
   });
 });
+
+describe("#B3/AC-2 the subagent type a provider reports", () => {
+  const decode = Schema.decodeUnknownSync(Schema.toCodecJson(OrchestrationV2Subagent));
+  const subagent = {
+    id: "task-1",
+    threadId: "thread-1",
+    runId: "run-1",
+    parentNodeId: "node-1",
+    origin: "provider_native",
+    createdBy: "agent",
+    driver: "claudeAgent",
+    providerInstanceId: "claudeAgent",
+    providerThreadId: null,
+    childThreadId: "thread-2",
+    nativeTaskRef: null,
+    prompt: "Build the screen.",
+    title: null,
+    model: null,
+    status: "running",
+    result: null,
+    startedAt: null,
+    completedAt: null,
+    updatedAt: "2027-01-01T00:00:00.000Z",
+  };
+
+  it("decodes a subagent written before the field, with no type", () => {
+    expect(decode(subagent)).not.toHaveProperty("subagentType");
+  });
+
+  it("keeps the type a provider reported", () => {
+    const subagentType = "ahrena-engineering-frontend:iris";
+    expect(decode({ ...subagent, subagentType })).toMatchObject({ subagentType });
+  });
+});

@@ -10317,6 +10317,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           readonly effort?: string;
           readonly owner?: ActiveClaudeSubagent;
           readonly nativeTaskType?: string;
+          readonly subagentType?: string;
           readonly progress?: string;
           readonly workflowFrame?: unknown;
           readonly workflowName?: string;
@@ -10466,6 +10467,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(movesToCurrentRun ? { runId: input.context.input.runId } : {}),
             ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
             ...(input.title === undefined ? {} : { title: input.title }),
+            ...(input.subagentType === undefined ? {} : { subagentType: input.subagentType }),
             model,
             ...(existingSubagent === undefined || existingSubagent.task.modelSelection !== undefined
               ? {
@@ -14383,6 +14385,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 context,
                 taskId: message.task_id,
                 ...(message.task_type === undefined ? {} : { nativeTaskType: message.task_type }),
+                ...(message.subagent_type === undefined || message.subagent_type === ""
+                  ? {}
+                  : { subagentType: message.subagent_type }),
                 ...(message.tool_use_id === undefined ? {} : { toolUseId: message.tool_use_id }),
                 ...(message.prompt === undefined ? {} : { prompt: message.prompt }),
                 ...(model === undefined ? {} : { model }),

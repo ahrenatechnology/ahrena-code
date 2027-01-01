@@ -10587,12 +10587,13 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
     readonly runId?: string;
     readonly skipTranscript?: boolean;
     readonly ambient?: boolean;
+    readonly subagentType?: string;
   }) =>
     F.taskStarted({
       taskId: input.taskId,
       ...(input.toolUseId === undefined ? {} : { toolUseId: input.toolUseId }),
       description: input.description ?? "Audit recent commits",
-      subagentType: "general-purpose",
+      subagentType: input.subagentType ?? "general-purpose",
       isBackgrounded: input.isBackgrounded ?? true,
       taskType: "local_agent",
       prompt: input.prompt ?? "Audit the last five commits.",
@@ -10825,6 +10826,19 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
         );
       }
       assert.equal(h.harness.eventsOf("subagent.updated").at(-1)?.subagent.status, "completed");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("#B3/AC-1 publishes the agent type a Claude Agent subagent was started as", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Delegate the screen.");
+      const subagentType = "ahrena-engineering-frontend:iris";
+      yield* h.claude.emitAndWait(
+        subagentStarted({ taskId: "a1b2c3", toolUseId: "toolu_iris", subagentType }),
+      );
+      const published = yield* h.harness.awaitEventOf("subagent.updated");
+      assert.equal(published.subagent.subagentType, subagentType);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
