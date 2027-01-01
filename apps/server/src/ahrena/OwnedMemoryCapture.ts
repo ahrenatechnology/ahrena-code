@@ -12,7 +12,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { EventStoreV2 } from "../orchestration-v2/EventStore.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../serverActivation.ts";
-import { allowsAutoMemory } from "./autoMemory.ts";
+import { allowsAutoMemory, typedByPerson } from "./autoMemory.ts";
 import * as ServerConfig from "../config.ts";
 import { OwnedMemory, type HookBatchItem, type HookOutcome } from "./OwnedMemory.ts";
 import { ownedMemoryScope } from "./ownedMemoryScope.ts";
@@ -98,7 +98,9 @@ function captureOf(stored: OrchestrationV2StoredEvent): Capture | undefined {
     case "turn-item.updated": {
       const item = event.payload;
       if (item.type === "user_message")
-        return { event: "user-prompt-submit", identity: item.id, data: { prompt: item.text } };
+        return typedByPerson(item)
+          ? { event: "user-prompt-submit", identity: item.id, data: { prompt: item.text } }
+          : undefined;
       if (!settled.has(item.status)) return undefined;
       const tool = toolUse(item);
       if (!tool) return undefined;

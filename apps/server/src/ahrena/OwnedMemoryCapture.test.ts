@@ -46,6 +46,8 @@ function turn(threadId: string, driver: string, offset: number) {
         messageId: `${threadId}-m1`,
         text: "Fix the checkout total",
         attachments: [],
+        createdBy: "user",
+        creationSource: "web",
       }),
     },
     {
@@ -317,5 +319,78 @@ it.effect("starts from the newest event when no cursor was saved", () =>
     yield* drain;
     expect(sent).toEqual([]);
     expect(cursor.value).toBe(events.at(-1)?.sequence);
+  }),
+);
+
+const typed = { createdBy: "user", creationSource: "web" } as const;
+
+function prompt(threadId: string, sequence: number, origin: Record<string, unknown>) {
+  return {
+    sequence,
+    commandId: null,
+    event: {
+      ...base(threadId, "claudeAgent"),
+      id: `${threadId}-e1`,
+      type: "turn-item.updated",
+      payload: item(threadId, {
+        id: `${threadId}-prompt`,
+        type: "user_message",
+        status: "completed",
+        messageId: `${threadId}-m1`,
+        text: `PROMPT-OF-${threadId}`,
+        attachments: [],
+        ...origin,
+      }),
+    },
+  } as unknown as OrchestrationV2StoredEvent;
+}
+
+const otherOrigins = {
+  senderThreadId: { ...typed, senderThreadId: "thread-sender" },
+  linkedSender: {
+    ...typed,
+    linkedSender: { environmentId: "env-linked", threadId: "thread-linked", title: "Linked" },
+  },
+  scheduledTaskId: { ...typed, scheduledTaskId: "task-1" },
+  delegatedCompletion: {
+    ...typed,
+    delegatedCompletion: { parentRunId: "run-0", generation: 1, taskIds: ["node-1"] },
+  },
+  workflowScript: { ...typed, workflowScript: true },
+  agent: { createdBy: "agent", creationSource: "server" },
+  mcp: { createdBy: "agent", creationSource: "mcp" },
+} as const;
+
+it.effect("#1346/AC-1 #1346/AC-3 leaves out each prompt the person did not type", () =>
+  Effect.gen(function* () {
+    const origins = Object.entries(otherOrigins);
+    const { sent, drain, observations } = yield* harness({
+      directory: "/fixture/capture-1346-ac-1",
+      events: origins.map(([name, origin], index) => prompt(`thread-${name}`, index + 1, origin)),
+    });
+    yield* drain;
+    const wire = JSON.stringify(sent);
+    for (const [name] of origins) {
+      expect(wire).not.toContain(`PROMPT-OF-thread-${name}`);
+      expect(yield* observations(`thread-${name}`)).toEqual([]);
+    }
+  }),
+);
+
+it.effect("#1346/AC-2 #1346/AC-3 captures the prompt the person typed on web or mobile", () =>
+  Effect.gen(function* () {
+    const { drain, observations } = yield* harness({
+      directory: "/fixture/capture-1346-ac-2",
+      events: [
+        prompt("thread-web", 1, typed),
+        prompt("thread-mobile", 2, { ...typed, creationSource: "mobile" }),
+      ],
+    });
+    yield* drain;
+    for (const thread of ["thread-web", "thread-mobile"]) {
+      const stored = yield* observations(thread);
+      expect(stored.map((observation) => observation.source_event)).toEqual(["user-prompt-submit"]);
+      expect(stored[0]?.body).toBe(`PROMPT-OF-${thread}`);
+    }
   }),
 );

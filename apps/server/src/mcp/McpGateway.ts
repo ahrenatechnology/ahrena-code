@@ -42,6 +42,7 @@ import {
   learningAction,
   learningLayer,
   recordRetrieval,
+  typedByPerson,
 } from "../ahrena/autoMemory.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
@@ -863,14 +864,8 @@ function directUser(
   return (
     !!message &&
     message.threadId === threadId &&
-    message.createdBy === "user" &&
     message.role === "user" &&
-    (message.creationSource === "web" || message.creationSource === "mobile") &&
-    !message.senderThreadId &&
-    !message.linkedSender &&
-    !message.scheduledTaskId &&
-    !message.delegatedCompletion &&
-    !message.workflowScript &&
+    typedByPerson(message) &&
     !message.streaming
   );
 }
