@@ -26,7 +26,8 @@ import type { DiffPanelSelection } from "../diffPanelStore";
 import { type ClipboardTarget, writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import type { MessageResolver } from "../i18n/messages";
 import { linkedThreadTitle } from "../linkedThreadSurface";
-import { type RightPanelSurface, threadSurfaceRef } from "../rightPanelStore";
+import type { RightPanelSurface } from "../rightPanelStore";
+import { threadSurfaceRef } from "../threadSurface";
 
 const COPY_FEEDBACK_TOAST_TIMEOUT_MS = 2_500;
 let activeCopyFeedbackToastId: ReturnType<typeof toastManager.add> | null = null;

@@ -17,7 +17,10 @@ import {
   type LinkedThreadSurface,
 } from "./linkedThreadSurface";
 import type { ThreadPanelPresentation } from "./rightPanelLayout";
+import { decodeThreadSurface, threadSurface, type ThreadSurface } from "./threadSurface";
 import type { ChatFileAttachment } from "./types";
+
+export { decodeThreadSurface, threadSurfaceRef, type ThreadSurface } from "./threadSurface";
 
 const RIGHT_PANEL_KINDS = [
   "diff",
@@ -123,46 +126,6 @@ export type RightPanelSurface =
       runId: string;
       title: string;
     };
-
-export type ThreadSurface = {
-  id: `thread:${string}`;
-  kind: "thread";
-  threadId: ThreadId;
-  /** Set only for a thread of another environment this client is connected to directly. */
-  environmentId?: EnvironmentId;
-};
-
-const threadSurface = (threadId: ThreadId, environmentId?: EnvironmentId): ThreadSurface =>
-  environmentId === undefined
-    ? { id: `thread:${threadId}`, kind: "thread", threadId }
-    : {
-        id: `thread:${encodeURIComponent(environmentId)}:${threadId}`,
-        kind: "thread",
-        threadId,
-        environmentId,
-      };
-
-/** The thread a tab in the panel of a thread on `panelEnvironmentId` shows. */
-export const threadSurfaceRef = (
-  panelEnvironmentId: EnvironmentId,
-  surface: Pick<ThreadSurface, "threadId" | "environmentId">,
-): ScopedThreadRef => scopeThreadRef(surface.environmentId ?? panelEnvironmentId, surface.threadId);
-
-/**
- * A saved thread surface with its id rebuilt, or null when it names no thread. Builds before
- * subagents opened here saved it as `side-chat`.
- */
-export function decodeThreadSurface(surface: object): ThreadSurface | null {
-  const { kind, threadId, environmentId } = surface as Record<string, unknown>;
-  if ((kind !== "thread" && kind !== "side-chat") || typeof threadId !== "string") return null;
-  if (threadId === "") return null;
-  return threadSurface(
-    ThreadId.make(threadId),
-    typeof environmentId === "string" && environmentId !== ""
-      ? EnvironmentId.make(environmentId)
-      : undefined,
-  );
-}
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
 const RIGHT_PANEL_STORAGE_VERSION = 17;
