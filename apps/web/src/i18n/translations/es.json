@@ -2878,6 +2878,15 @@
     ["host"],
     " para conectarte."
   ],
+  "395ce50de3e45ec7": [["host"], " refused the connection on port ", ["port"]],
+  "eb4913ab441654ac": [["host"], " refused the connection"],
+  "eae2dcef1ea29edd": [["host"], " is unreachable from this device"],
+  "c6063d29bb963450": [
+    "The SSH tunnel to ",
+    ["host"],
+    " is not running: nothing answers on port ",
+    ["port"]
+  ],
   "061db4286660c980": "Este dispositivo no tiene conexión",
   "3e15db7a9b1ef26c": "Este dispositivo aún está cargando su inicio de sesión de Ahrena Connect",
   "bc1e9f13486ec3a5": [["host"], " está esperando a que alguien apruebe este dispositivo"],

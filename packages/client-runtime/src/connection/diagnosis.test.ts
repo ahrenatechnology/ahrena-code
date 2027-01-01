@@ -14,6 +14,7 @@ import {
 import {
   AVAILABLE_CONNECTION_STATE,
   type ConnectionAttemptError,
+  ConnectionTransientError,
   type SupervisorConnectionState,
 } from "./model.ts";
 import { ManagedRelayRequestFailedError } from "../relay/managedRelay.ts";
@@ -263,5 +264,41 @@ describe("presentConnectionDiagnosis", () => {
     );
     expect(legacy?.headline).toBe("Ahrena Code on Mac mini did not accept this device");
     expect(legacy?.steps.join(" ")).toContain("expired or was revoked");
+  });
+
+  describe("#1305/AC-3 names the cause of an unreachable direct route", () => {
+    const direct = (
+      detail: string,
+      reason: "network" | "remote-unavailable" = "remote-unavailable",
+      directLoopbackPort: number | null = null,
+    ) =>
+      presentConnectionDiagnosis({
+        hostLabel: "workstation",
+        state: backoff(new ConnectionTransientError({ reason, detail })),
+        via: "direct",
+        directLoopbackPort,
+      })?.headline;
+
+    it("says the SSH tunnel is not running when nothing answers on its local port", () => {
+      expect(direct("Failed to fetch", "network", 3773)).toBe(
+        "The SSH tunnel to workstation is not running: nothing answers on port 3773",
+      );
+    });
+
+    it("says the port refused the connection", () => {
+      expect(
+        direct(
+          "Could not prepare the SSH environment: ssh: connect to host workstation port 22: Connection refused",
+        ),
+      ).toBe("workstation refused the connection on port 22");
+    });
+
+    it("says the host is unreachable", () => {
+      expect(
+        direct(
+          "Could not prepare the SSH environment: ssh: connect to host workstation port 22: No route to host",
+        ),
+      ).toBe("workstation is unreachable from this device");
+    });
   });
 });

@@ -21,6 +21,7 @@ import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { auditAccessibility } from "../../../test/axe";
 import { prepareDesktopSshEnvironment } from "~/connection/platform";
+import { discardSshRemoteUpdate } from "~/connection/sshRemoteUpdate";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { act, render } from "../../../test/render";
 import { ConnectionsSettings } from "./ConnectionsSettings";
@@ -277,4 +278,41 @@ it("#940/AC-6 has no accessibility violation in the update-failed state", async 
   await expect.element(screen.getByText(FAILED)).toBeVisible();
 
   expect(await auditAccessibility(screen.container)).toEqual([]);
+});
+
+it("#1305/AC-1 offers Retry and Dismiss beside a failed update", async () => {
+  const box = machine("ac1305-retry");
+  using desktop = installDesktop([box]);
+  listEnvironment(box, "connected");
+  await desktop.connect(box);
+  await using screen = await render(<ConnectionsSettings view="environments" />);
+
+  await expect.element(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Dismiss" })).toBeVisible();
+});
+
+it("#1305/AC-2 dismissing a failed update clears it", async () => {
+  const box = machine("ac1305-dismiss");
+  using desktop = installDesktop([box]);
+  listEnvironment(box, "connected");
+  await desktop.connect(box);
+  await using screen = await render(<ConnectionsSettings view="environments" />);
+  await expect.element(screen.getByText(FAILED)).toBeVisible();
+
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+  await expect.element(screen.getByText(FAILED)).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+});
+
+it("#1305/AC-2 discards a failure kept for an environment that is no longer saved", async () => {
+  const box = machine("ac1305-relinked");
+  using desktop = installDesktop([box]);
+  listEnvironment(box, "connected");
+  await desktop.connect(box);
+  discardSshRemoteUpdate(box.environmentId);
+  await using screen = await render(<ConnectionsSettings view="environments" />);
+
+  await expect.element(screen.getByText(box.label)).toBeVisible();
+  await expect.element(screen.getByText(FAILED)).not.toBeInTheDocument();
 });

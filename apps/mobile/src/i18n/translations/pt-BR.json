@@ -7404,6 +7404,15 @@
     ["host"],
     " para se conectar."
   ],
+  "395ce50de3e45ec7": [["host"], " recusou a conexão na porta ", ["port"]],
+  "eb4913ab441654ac": [["host"], " recusou a conexão"],
+  "eae2dcef1ea29edd": [["host"], " está inacessível a partir deste dispositivo"],
+  "c6063d29bb963450": [
+    "O túnel SSH para ",
+    ["host"],
+    " não está rodando: nada responde na porta ",
+    ["port"]
+  ],
   "061db4286660c980": "Este dispositivo está offline",
   "3e15db7a9b1ef26c": "Este dispositivo ainda está carregando o login do Ahrena Connect",
   "bc1e9f13486ec3a5": [["host"], " está aguardando alguém aprovar este dispositivo"],

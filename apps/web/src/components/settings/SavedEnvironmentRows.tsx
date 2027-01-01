@@ -68,6 +68,7 @@ import { useT3ConnectAccountPage } from "../clerk/T3ConnectAccountPages";
 import { TunnelLimitAlert, TunnelUsageMeter, TunnelUsageMeterSkeleton } from "../cloud/TunnelUsage";
 import { environmentCatalog } from "~/connection/catalog";
 import {
+  discardSshRemoteUpdate,
   retrySshRemoteUpdate,
   type SshRemoteUpdateState,
   useSshRemoteUpdate,
@@ -273,10 +274,14 @@ export function SavedBackendListRow({
     .filter((value): value is string => value !== null)
     .join(" · ");
 
+  const canRetryRemoteUpdate =
+    remoteUpdate.status === "failed" && sshTarget !== null && window.desktopBridge !== undefined;
+  // Without a way to retry the SSH update, the server's own update is the way forward.
   const showUpdateAction =
     enabled &&
     isConnected &&
-    !remoteUpdateFailed &&
+    remoteUpdate.status !== "retrying" &&
+    !canRetryRemoteUpdate &&
     versionMismatch !== null &&
     (serverUpdateState.status === "idle" || serverUpdateState.status === "failed");
 
@@ -438,7 +443,7 @@ export function SavedBackendListRow({
           label={serverUpdateState.status === "failed" ? gt`Retry update` : gt`Update`}
         />
       ) : null}
-      {remoteUpdate.status === "failed" && sshTarget && window.desktopBridge ? (
+      {canRetryRemoteUpdate && sshTarget ? (
         <Button
           type="button"
           size="xs"
@@ -449,6 +454,16 @@ export function SavedBackendListRow({
           }}
         >
           <T>Try again</T>
+        </Button>
+      ) : null}
+      {remoteUpdate.status === "failed" ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          onClick={() => discardSshRemoteUpdate(environmentId)}
+        >
+          <T>Dismiss</T>
         </Button>
       ) : null}
       {showUpdateAction ? (
