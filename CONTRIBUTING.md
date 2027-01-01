@@ -21,7 +21,11 @@ Argos's approval is a required status check, not a required approving review. Ar
 
 Describe focused tests and their actual results, including any limitations. For visible changes, attach before-and-after evidence to the pull request rather than committing review-only assets. Follow `AGENTS.md` for repository development commands and checks. If an agent assisted, identify the model and harness used.
 
-Ahrena Code is an independent fork of T3 Code. See the README, LICENSE, and upstream trademark notices for attribution and redistribution terms.
+Ahrena Code is an independent fork of T3 Code. See the [NOTICE](NOTICE), [upstream MIT license](LICENSE), [Apache 2.0 license](LICENSE-APACHE-2.0), and [upstream trademark policy](TRADEMARK.md) for attribution and redistribution terms.
+
+## Contribution licensing
+
+By submitting original material for inclusion, you agree to license that material under Apache-2.0, unless explicitly agreed otherwise with the maintainer. Submit only material you have the right to contribute. Preserve the original licensing and attribution of inherited T3 Code (MIT) and third-party material. If your contribution includes code or assets under other terms, identify their sources and licenses before merge. Previously granted licenses are not revoked.
 
 ## Automated review and merge
 

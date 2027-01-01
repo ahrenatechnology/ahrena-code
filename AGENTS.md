@@ -10,7 +10,7 @@ Ahrena Code is an independent fork of T3 Code. It's important we maintain the th
 
 ### 1. Open at the core
 
-Ahrena inherits the open-source foundation built by T3 Tools, Inc. and the T3 Code contributors. Preserve their copyright, license and authorship history. The MIT license covers the source code, not T3 Code's trademarks or branding; see [TRADEMARK.md](TRADEMARK.md). Distinguish inherited functionality from Ahrena's own changes.
+Ahrena inherits the open-source foundation built by T3 Tools, Inc. and the T3 Code contributors. Preserve their copyright, license and authorship history. The inherited T3 Code source remains MIT; original contributions Ahrena has the rights to license are Apache-2.0, as described in [NOTICE](NOTICE). Preserve both license texts and third-party notices; neither license grants T3 Code's trademarks or branding; see [TRADEMARK.md](TRADEMARK.md). Distinguish inherited functionality from Ahrena's own changes.
 
 ### 2. Performance without compromise
 

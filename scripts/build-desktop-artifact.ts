@@ -3162,6 +3162,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         }),
     extraResources: [
       { from: (yield* Path.Path).join(yield* RepoRoot, "LICENSE"), to: "LICENSE-T3.txt" },
+      {
+        from: (yield* Path.Path).join(yield* RepoRoot, "LICENSE-APACHE-2.0"),
+        to: "LICENSE-APACHE-2.0",
+      },
+      { from: (yield* Path.Path).join(yield* RepoRoot, "NOTICE"), to: "NOTICE" },
       { from: (yield* Path.Path).join(yield* RepoRoot, "TRADEMARK.md"), to: "TRADEMARK-T3.md" },
       ...DESKTOP_EXTRA_RESOURCES,
       ...(memoryResources.length
@@ -3326,6 +3331,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       fpm: [
         `${path.join(repoRoot, "apps/desktop/resources/linux/technology.ahrena.code.metainfo.xml")}=/usr/share/metainfo/technology.ahrena.code.metainfo.xml`,
         `${path.join(repoRoot, "LICENSE")}=/usr/share/doc/ahrena-code/copyright`,
+        `${path.join(repoRoot, "LICENSE-APACHE-2.0")}=/usr/share/doc/ahrena-code/LICENSE-APACHE-2.0`,
+        `${path.join(repoRoot, "NOTICE")}=/usr/share/doc/ahrena-code/NOTICE`,
       ],
       // Debian 13 and Ubuntu 24.04 use 64-bit-time names; retain old-name fallbacks.
       depends: [
@@ -4485,7 +4492,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     packageManager: rootPackageJson.packageManager,
     description:
       "Ahrena Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
-    license: "MIT",
+    license: "(MIT AND Apache-2.0)",
     homepage: "https://t3.codes",
     author: "T3 Tools",
     main: "apps/desktop/dist-electron/boot.cjs",

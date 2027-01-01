@@ -1,7 +1,7 @@
 {
   "name": "ahrena-code",
   "version": "0.1.15",
-  "license": "MIT",
+  "license": "(MIT AND Apache-2.0)",
   "repository": {
     "type": "git",
     "url": "https://github.com/ahrenatechnology/ahrena-code",

@@ -11,7 +11,7 @@ Bring your own: Claude Code, Codex, Grok Build, OpenCode, Google Antigravity, Ki
 - **Bring your own subscription**: Use Claude, Codex, and every other agent you already have installed in one place.
 - **Remote-first**: Run `ahrena up` on any box and drive it from anywhere.
 - **Native mobile app**: Approve steps, review PRs, and steer threads from iOS and Android.
-- **Open source (MIT)**: Fork the source code under your own branding if you ever want something different.
+- **Open source (Apache-2.0 and MIT)**: Fork the source code under your own branding if you ever want something different.
 
 ## Can I use Ahrena Code with my Claude Code subscription?
 
@@ -23,7 +23,7 @@ Nothing. You pay your own model/agent providers. Ahrena Connect is free for up t
 
 ## Can I fork or redistribute Ahrena Code?
 
-Yes, for the source code. The [MIT License](https://github.com/pingdotgg/t3code/blob/main/LICENSE) covers source code only—not T3 Code's trademarks, name, wordmark, logos, or icons. Any public fork or build must use its own branding and clearly state that it is unofficial and not affiliated with T3 Tools, Inc. See [TRADEMARK.md](https://github.com/pingdotgg/t3code/blob/main/TRADEMARK.md).
+Yes, for the source code. The [MIT License](https://github.com/pingdotgg/t3code/blob/main/LICENSE) governs inherited T3 source, and [Apache-2.0](https://github.com/ahrenatechnology/ahrena-code/blob/main/LICENSE-APACHE-2.0) governs the original contributions Ahrena has the rights to license; see [license scope and attribution](https://github.com/ahrenatechnology/ahrena-code/blob/main/NOTICE). Neither license grants T3 Code's trademarks, name, wordmark, logos, or icons. Any public fork or build must use its own branding and clearly state that it is unofficial and not affiliated with T3 Tools, Inc. See [TRADEMARK.md](https://github.com/pingdotgg/t3code/blob/main/TRADEMARK.md).
 
 ## Can I connect more than 3 machines with Ahrena Connect?
 
