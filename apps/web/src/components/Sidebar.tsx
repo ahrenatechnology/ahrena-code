@@ -417,12 +417,16 @@ function SidebarSortableContext({
   routeThreadKey,
   snoozedThreadCount,
   ids,
+  groupHeaderIds,
 }: Required<
   Omit<Parameters<typeof createSidebarSortingStrategy>[0], "cardHeight" | "slimHeight">
 > & {
   dragging: boolean;
   /** Sortable ids when they are not the list items', such as search results. */
   ids?: string[] | undefined;
+  /** dnd-kit stops moving the dragged row over a droppable that isn't sortable. Newline-joined,
+   * because the groups are a new array on most renders. */
+  groupHeaderIds: string;
   children: ReactNode;
 }) {
   const strategy = dragging
@@ -437,7 +441,12 @@ function SidebarSortableContext({
       })
     : IDLE_SORTING_STRATEGY;
   return (
-    <SortableContext items={ids ?? items.map(sidebarListItemId)} strategy={strategy}>
+    <SortableContext
+      items={
+        ids ?? [...items.map(sidebarListItemId), ...groupHeaderIds.split("\n").filter(Boolean)]
+      }
+      strategy={strategy}
+    >
       {children}
     </SortableContext>
   );
@@ -4273,6 +4282,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               <SidebarSortableContext
                 items={sidebarListItems}
                 ids={isSearchingThreads ? [...threadSearchResultKeys] : undefined}
+                groupHeaderIds={(visibleChatOrganization ?? [])
+                  .map((entry) => `chat-group:${entry.group.id}`)
+                  .join("\n")}
                 dragging={dragState !== null}
                 enabled={!isContextDrag && !chatGroupsEnabled}
                 settledOrder={draggedSettledOrder}
@@ -4405,12 +4417,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           multiplePullRequestsSupported={serverConfigs.has(thread.environmentId)}
                           isPinned={thread.pinnedAt != null}
                           dropVerb={
-                            dragState?.activeKey === threadKey
+                            dragState?.activeKey === threadKey && !chatGroupsEnabled
                               ? resolveSidebarDropVerb(dragState.activeSection, dragTargetSection)
                               : null
                           }
                           dragOverPinned={
-                            dragState?.activeKey === threadKey && dragTargetSection === "pinned"
+                            dragState?.activeKey === threadKey &&
+                            (chatGroupsEnabled || dragTargetSection === "pinned")
                           }
                           sweepAction={actionSweep?.keys.has(threadKey) ? actionSweep.action : null}
                           snoozedUntil={

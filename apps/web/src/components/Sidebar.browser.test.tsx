@@ -58,6 +58,7 @@ import {
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { useEnvironmentIdentities } from "../state/environments";
+import * as SessionState from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -1698,6 +1699,97 @@ describe("Ahrena chat groups", () => {
     await ungroupedHeader.click();
     await expect.element(screen.getByText(ungrouped.title, { exact: true })).toBeVisible();
     expect(getClientSettings().sidebarChatGroups[0]?.threadKeys).toHaveLength(2);
+  });
+  it("keeps a dragged card under the pointer over another group, without a Pin badge", async () => {
+    using cleanup = new DisposableStack();
+    cleanup.use(fakeTimers());
+    const previousSettings = getClientSettings();
+    cleanup.defer(() => __setClientSettingsForTests(previousSettings));
+    const proj = project("platform");
+    const [moving, target, pinned] = [1, 2, 3].map((index) => ({
+      ...threadShell(proj.id, index),
+      title: `Card ${index}`,
+      ...(index === 3 ? { pinnedAt: "2026-12-10T00:00:00.000Z" } : {}),
+    })) as [EnvironmentThreadShell, EnvironmentThreadShell, EnvironmentThreadShell];
+    const keyOf = (thread: EnvironmentThreadShell) =>
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    __setClientSettingsForTests({
+      ...BASE_CLIENT_SETTINGS,
+      sidebarChatGroups: [
+        { id: "platform", name: "Platform", collapsed: false, threadKeys: [keyOf(moving)] },
+        { id: "infra", name: "Infra", collapsed: false, threadKeys: [keyOf(target)] },
+      ],
+    });
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([moving, target, pinned]);
+    vi.mocked(SessionState.useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [proj.environmentId, { environment: { capabilities: {} } } as EnvironmentServerConfig],
+      ]),
+    );
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(proj.environmentId, proj.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    await page.viewport(400, 700);
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    cleanup.defer(() => style.remove());
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    await expect.element(screen.getByText("Card 1", { exact: true })).toBeVisible();
+    const row = (id: string) =>
+      screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${id}"]`)!;
+    const middle = (element: HTMLElement) => {
+      const rect = element.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    };
+    const send = (receiver: EventTarget, type: string, y: number, buttons: number) =>
+      receiver.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          isPrimary: true,
+          button: 0,
+          buttons,
+          clientX: 60,
+          clientY: y,
+        }),
+      );
+    let y = middle(row(keyOf(moving)));
+    const dragTo = async (id: string) => {
+      const end = middle(row(id));
+      for (let step = 1; step <= 8; step += 1) {
+        y += (end - y) / (9 - step);
+        send(document, "pointermove", y, 1);
+        await act(() => vi.advanceTimersByTimeAsync(16));
+      }
+    };
+    send(row(keyOf(moving)), "pointerdown", y, 1);
+    await dragTo(keyOf(pinned));
+    const card = row(keyOf(moving)).closest("li")!;
+    expect(card.querySelector('[role="status"]')).toBeNull();
+    await dragTo("chat-group:infra");
+    expect(Math.abs(middle(card) - y)).toBeLessThan(4);
+    send(document, "pointerup", y, 0);
+    await act(() => vi.advanceTimersByTimeAsync(16));
+    expect(getClientSettings().sidebarChatGroups.map((group) => group.threadKeys)).toEqual([
+      [],
+      [keyOf(target), keyOf(moving)],
+    ]);
   });
 });
 
