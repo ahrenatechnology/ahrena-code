@@ -9,6 +9,7 @@ import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import type { AsyncResult } from "effect/reactivity";
 import { environmentSession } from "~/state/session";
 import type {
+  DesktopSshEnvironmentTarget,
   DesktopUpdateChannel,
   EnvironmentId,
   ServerInstallation,
@@ -35,6 +36,7 @@ import { serverEnvironment, updateOutdatedServer } from "~/state/server";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useServerConfigs } from "~/state/entities";
+import { refusedByLegacyLauncher, updateOverSsh } from "~/connection/sshRemoteUpdate";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
 import { ManagedControl } from "./ManagedPolicy";
@@ -109,6 +111,8 @@ export interface ServerUpdateTarget {
   readonly targetDatabaseMigration?: number;
   /** The host already runs its track's newest build and only saves the track. */
   readonly trackOnly?: boolean;
+  /** Where the desktop app reaches the host over SSH, to update it there when its launcher refuses. */
+  readonly sshTarget?: DesktopSshEnvironmentTarget | null | undefined;
 }
 
 type UpdateButtonProps = Pick<ComponentProps<typeof Button>, "variant" | "size" | "className"> & {
@@ -159,7 +163,24 @@ export function useServerUpdate() {
     pendingUpdateEnvironmentIds.delete(environmentId);
     if (result._tag === "Failure") {
       if (isAtomCommandInterrupted(result)) return { status: "skipped" };
-      const message = updateFailureMessage(squashAtomCommandFailure(result), m);
+      const failure = squashAtomCommandFailure(result);
+      const bridge = window.desktopBridge;
+      if (
+        target.sshTarget &&
+        bridge &&
+        refusedByLegacyLauncher(failure) &&
+        (await updateOverSsh(bridge, environmentId, target.sshTarget))
+      ) {
+        if (!quiet) {
+          toastManager.add({
+            type: "success",
+            title: m(msg`${{ serverLabel }} updated`),
+            description: m(msg`Reconnected on ahrena-code@${{ version: targetVersion }}.`),
+          });
+        }
+        return { status: "updated" };
+      }
+      const message = updateFailureMessage(failure, m);
       if (!quiet) {
         toastManager.add({
           type: "error",
@@ -284,6 +305,7 @@ export function ServerUpdateAction({
   desktopAppUpdate = false,
   targetVersion,
   channel,
+  sshTarget,
   label,
   variant = "outline",
   size = "xs",
@@ -354,6 +376,7 @@ export function ServerUpdateAction({
       selfUpdate,
       desktopAppUpdate,
       targetVersion,
+      sshTarget,
     });
   };
 

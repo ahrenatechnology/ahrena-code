@@ -98,8 +98,10 @@ export function runLauncher(
     // A boot service serves the home: on an older version than the runner (`update`) or not.
     // Its server answers on 4888 once a service command started it, or from the start with readyAt.
     readonly bootService?: {
-      readonly owner: "update" | "current";
+      readonly owner: "update" | "current" | "legacy";
       readonly installFails?: boolean;
+      /** Whether `update-legacy-service` finds a pre-0.15 launcher on the home. */
+      readonly legacyLauncher?: boolean;
     };
     // Pre-existing launch locks to test recovery lock handling.
     readonly launchLocks?: {
@@ -280,6 +282,12 @@ fi
 [ "$1" = __ssh-helper ]
 case "$2" in
   service-owner) [ -n "$TEST_SERVICE_OWNER" ] || exit 1; printf '%s' "$TEST_SERVICE_OWNER" ;;
+  update-legacy-service)
+    printf 'legacy-update %s\\n' "$3" >> "$HOME/events"
+    [ "$TEST_LEGACY_LAUNCHER" = 1 ] || exit 1
+    mkdir -p "$HOME/.ahrena-code/userdata"
+    printf '{}' > "$HOME/.ahrena-code/userdata/server-runtime.json"
+    printf '%s' "$HOME/.ahrena-code" ;;
   update-remaining) printf 'marker %s\\n' "$(cat "$HOME/clock")" >> "$HOME/events"; exec "$TEST_REAL_NODE" --require "$HOME/clock.cjs" "$HOME/helper.ts" "$2" "$3" ;;
   home-owned) exec "$TEST_REAL_NODE" "$HOME/helper.ts" "$2" "$3" ;;
   resolve-home) [ "$TEST_WITHOUT_RESOLVE_HOME" = 1 ] && exit 1; exec "$TEST_REAL_NODE" "$HOME/helper.ts" "$2" ;;
@@ -329,6 +337,7 @@ ${script}`,
         TEST_LOCK_WRITES_FAIL_UNTIL: String(options.lockWritesFailUntil ?? 0),
         TEST_WITHOUT_RESOLVE_HOME: options.withoutResolveHome ? "1" : "0",
         TEST_SERVICE_OWNER: options.bootService?.owner ?? "",
+        TEST_LEGACY_LAUNCHER: options.bootService?.legacyLauncher ? "1" : "0",
         TEST_SERVICE_INSTALL_FAILS: options.bootService?.installFails ? "1" : "0",
         TEST_RELEASE_LOCKS_AT:
           options.launchLocks?.releaseAt === undefined ? "" : String(options.launchLocks.releaseAt),
