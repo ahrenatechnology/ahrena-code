@@ -50,10 +50,15 @@ describe("delegationAvatarName", () => {
     expect(delegationAvatarName(null, undefined, "Explore", "apollo")).toBe("apollo");
   });
 
-  it("#B2/AC-5 falls back to Ahrena Auto for an unknown or missing agent", () => {
-    expect(delegationAvatarName("Explore")).toBe("auto");
-    expect(delegationAvatarName("general-purpose")).toBe("auto");
-    expect(delegationAvatarName(null, undefined, "")).toBe("auto");
-    expect(delegationAvatarName()).toBe("auto");
+  it("#B2/AC-5 resolves Ahrena Auto only when the delegation is Ahrena Auto", () => {
+    expect(delegationAvatarName("auto")).toBe("auto");
+    expect(delegationAvatarName(null, "Auto")).toBe("auto");
+  });
+
+  it("#B2/AC-5 resolves nothing for an unknown or missing agent, so the provider icon stays", () => {
+    expect(delegationAvatarName("Explore")).toBeNull();
+    expect(delegationAvatarName("general-purpose")).toBeNull();
+    expect(delegationAvatarName(null, undefined, "")).toBeNull();
+    expect(delegationAvatarName()).toBeNull();
   });
 });

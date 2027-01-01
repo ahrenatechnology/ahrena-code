@@ -11,6 +11,7 @@ import { tickTextContent } from "~/lib/tickTextContent";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { Button } from "../ui/button";
 import { DelegationAvatar } from "../DelegationAvatar";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import {
   ReadOnlyComposerBar,
   ReadOnlyComposerLead,
@@ -70,6 +71,21 @@ export function ProviderSubagentBar(props: {
           provider={props.provider ?? undefined}
           showBadge={props.showInstanceBadge}
           className="size-4"
+          fallback={
+            props.provider ? (
+              <ProviderInstanceIcon
+                driverKind={props.provider.driverKind}
+                displayName={props.provider.displayName}
+                accentColor={props.provider.accentColor}
+                acpRegistryAgentId={props.provider.acpRegistryAgentId}
+                acpRegistryIconUrl={props.provider.acpRegistryIconUrl}
+                showBadge={props.showInstanceBadge}
+                className="h-4 shrink-0"
+                size="compact"
+                iconClassName="size-4"
+              />
+            ) : null
+          }
         />
         <span className="min-w-0 truncate font-medium text-foreground">{props.modelLabel}</span>
         {props.effortLabel === null ? null : (

@@ -778,12 +778,14 @@ function SubagentRowItem(props: {
               status={status}
             />
           ) : (
-            // A delegation with no agent the app draws is Ahrena Auto's, never its provider's logo.
-            <ThreadRelationshipIcon
-              status={status}
-              agentName="auto"
-              environmentId={ctx.threadRef.environmentId}
-            />
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted">
+              <ThreadRelationshipIcon
+                driver={driver}
+                provider={provider}
+                fallbackIcon={BotIcon}
+                status={status}
+              />
+            </span>
           )
         }
         title={shown.title}

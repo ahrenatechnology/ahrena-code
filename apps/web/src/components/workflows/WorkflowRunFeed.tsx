@@ -32,6 +32,7 @@ import {
   ArrowUpRightIcon,
   ExternalLinkIcon,
   ChevronRightIcon,
+  BotIcon,
   CheckIcon,
   CircleAlertIcon,
   HourglassIcon,
@@ -62,6 +63,7 @@ import { textDirection } from "../../textDirection";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
 import { DelegationAvatar } from "../DelegationAvatar";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -1432,6 +1434,16 @@ function WorkflowBeatRow({
             environmentId={threadEnvironmentId}
             agent={[agentId, beat.name]}
             provider={workflowAgentProvider(provider)}
+            fallback={
+              provider === undefined ? undefined : (
+                <ProviderInstanceIcon
+                  driverKind={provider.driver}
+                  displayName={provider.displayName ?? provider.instanceId}
+                  accentColor={provider.accentColor}
+                  size="compact"
+                />
+              )
+            }
           />
         ) : beat.kind === "run" ? (
           <WorkflowChip name={beat.childRun?.workflow ?? beat.name} />
@@ -1850,6 +1862,21 @@ function WorkflowAgentCard({
             environmentId={threadEnvironmentId}
             agent={[agentId, beat.name]}
             provider={workflowAgentProvider(provider)}
+            fallback={
+              provider === undefined ? (
+                <BotIcon
+                  aria-hidden
+                  className={cn("size-4", under ? "text-info-foreground" : "text-muted-foreground")}
+                />
+              ) : (
+                <ProviderInstanceIcon
+                  driverKind={provider.driver}
+                  displayName={provider.displayName ?? provider.instanceId}
+                  accentColor={provider.accentColor}
+                  size="compact"
+                />
+              )
+            }
           />
         }
         name={beat.name}

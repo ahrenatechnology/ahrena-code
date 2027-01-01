@@ -267,7 +267,7 @@ function isoOrNull(value: DateTime.Utc | null | undefined): string | null {
   return value ? DateTime.formatIso(value) : null;
 }
 
-/** A subagent's mark: its framework agent's avatar when it has one, else its provider's logo. */
+/** A subagent's mark: its agent's avatar when the app draws one, else its provider's logo. */
 export function SubagentAvatar({
   driver,
   displayName,
@@ -290,17 +290,18 @@ export function SubagentAvatar({
   plain?: boolean | undefined;
   /**
    * What the delegation names as its agent (a name, an agent selection id or a provider's subagent
-   * type); its avatar, in the environment's style, takes the logo's place, Ahrena Auto's when the
-   * app draws no such agent.
+   * type); its avatar, in the environment's style, takes the logo's place. One the app draws no
+   * avatar for keeps the provider's logo.
    */
   agentName?: string | null | undefined;
   environmentId?: EnvironmentId | undefined;
 }) {
+  const avatarName = delegationAvatarName(agentName);
   const avatar =
-    environmentId !== undefined ? (
+    environmentId !== undefined && avatarName !== null ? (
       <AgentAvatar
         environmentId={environmentId}
-        name={delegationAvatarName(agentName)}
+        name={avatarName}
         className="size-6 shrink-0 rounded-full object-cover"
       />
     ) : null;
