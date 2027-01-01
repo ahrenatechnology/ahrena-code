@@ -2893,6 +2893,15 @@
     ["host"],
     ", um dich zu verbinden."
   ],
+  "395ce50de3e45ec7": [["host"], " refused the connection on port ", ["port"]],
+  "eb4913ab441654ac": [["host"], " refused the connection"],
+  "eae2dcef1ea29edd": [["host"], " is unreachable from this device"],
+  "c6063d29bb963450": [
+    "The SSH tunnel to ",
+    ["host"],
+    " is not running: nothing answers on port ",
+    ["port"]
+  ],
   "061db4286660c980": "Dieses Gerät ist offline",
   "3e15db7a9b1ef26c": "Dieses Gerät lädt noch seine Ahrena Code-Connect-Anmeldung",
   "bc1e9f13486ec3a5": [["host"], " wartet darauf, dass jemand dieses Gerät genehmigt"],

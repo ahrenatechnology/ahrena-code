@@ -46,6 +46,8 @@ export interface ConnectionDiagnosisInput {
   > | null;
   readonly clientVersion?: string | undefined;
   readonly serverVersion?: string | null | undefined;
+  /** The port of a direct route to this device's loopback, which an SSH forward serves. */
+  readonly directLoopbackPort?: number | null | undefined;
 }
 
 interface Located {
@@ -97,6 +99,44 @@ function locate(input: ConnectionDiagnosisInput): Located | null {
   if (status.offlineReason === "tunnel_released") return { hop: "tunnel", cause: "released" };
   const cause = status.endpointFailure ?? null;
   return { hop: cause !== null && NOT_ANSWERING.has(cause) ? "server" : "tunnel", cause };
+}
+
+const UNREACHABLE_PATTERN =
+  /no route to host|host is down|network is unreachable|ehostunreach|enetunreach|host unreachable/i;
+const REFUSED_PATTERN = /connection refused|econnrefused/i;
+const NOT_ANSWERING_REASONS: ReadonlySet<string> = new Set([
+  "network",
+  "timeout",
+  "transport",
+  "remote-unavailable",
+  "endpoint-unavailable",
+]);
+
+/** What a direct route's failure says about why, when the failure named no cause itself. */
+function directHeadline(
+  input: ConnectionDiagnosisInput,
+  located: Located,
+  failure: ConnectionAttemptError | null,
+  resolve: M,
+): string | null {
+  if (failure === null || located.hop !== "server" || located.cause !== null) return null;
+  if (!NOT_ANSWERING_REASONS.has(failure.reason)) return null;
+  const host = input.hostLabel;
+  const port = Number(/port (\d+)/i.exec(failure.detail)?.[1]) || input.directLoopbackPort;
+  if (REFUSED_PATTERN.test(failure.detail) && input.directLoopbackPort == null) {
+    return port
+      ? resolve(msg`${{ host }} refused the connection on port ${{ port }}`)
+      : resolve(msg`${{ host }} refused the connection`);
+  }
+  if (UNREACHABLE_PATTERN.test(failure.detail)) {
+    return resolve(msg`${{ host }} is unreachable from this device`);
+  }
+  if (input.directLoopbackPort != null) {
+    return resolve(
+      msg`The SSH tunnel to ${{ host }} is not running: nothing answers on port ${{ port: input.directLoopbackPort }}`,
+    );
+  }
+  return null;
 }
 
 function headline(
@@ -493,7 +533,10 @@ export function presentConnectionDiagnosis(
   add(resolve(msg("Trace ID")), failure?.traceId);
 
   return {
-    headline: headline(host, located, failure, resolve),
+    headline: relayPath
+      ? headline(host, located, failure, resolve)
+      : (directHeadline(input, located, failure, resolve) ??
+        headline(host, located, failure, resolve)),
     retryAttempt:
       presentConnectionState(input.state).phase === "reconnecting" ? input.state.attempt : null,
     hops,

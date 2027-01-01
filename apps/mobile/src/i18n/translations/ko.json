@@ -6937,6 +6937,15 @@
     ["host"],
     "의 Ahrena Code를 업데이트하세요."
   ],
+  "395ce50de3e45ec7": [["host"], " refused the connection on port ", ["port"]],
+  "eb4913ab441654ac": [["host"], " refused the connection"],
+  "eae2dcef1ea29edd": [["host"], " is unreachable from this device"],
+  "c6063d29bb963450": [
+    "The SSH tunnel to ",
+    ["host"],
+    " is not running: nothing answers on port ",
+    ["port"]
+  ],
   "061db4286660c980": "이 기기는 오프라인입니다",
   "3e15db7a9b1ef26c": "이 기기에서 아직 Ahrena Connect 로그인을 불러오는 중입니다",
   "bc1e9f13486ec3a5": [["host"], "에서 이 기기의 승인을 기다리는 중입니다"],

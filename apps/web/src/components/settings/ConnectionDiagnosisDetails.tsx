@@ -15,6 +15,7 @@ import { ChevronRightIcon } from "lucide-react";
 
 import { APP_VERSION } from "~/branding";
 import { environmentCatalog } from "~/connection/catalog";
+import { isLoopbackHostname } from "~/environments/primary/target";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
@@ -50,11 +51,21 @@ export function useConnectionDiagnosis(environment: EnvironmentPresentation) {
             relayStatus: relayOnly ? Option.getOrNull(relayStatus ?? Option.none()) : null,
             clientVersion: APP_VERSION,
             serverVersion: environment.serverConfig?.environment.serverVersion,
+            directLoopbackPort: relayOnly ? null : directLoopbackPort(environment),
           },
           m,
         )
       : null;
   return { diagnosis, state, relayOnly };
+}
+
+/** The port of the saved route to this device's loopback, the local end of an SSH forward. */
+function directLoopbackPort(environment: EnvironmentPresentation): number | null {
+  const profile = environment.entry.profile;
+  if (profile._tag !== "Some" || profile.value._tag !== "BearerConnectionProfile") return null;
+  const url = URL.parse(profile.value.httpBaseUrl);
+  if (url === null || !isLoopbackHostname(url.hostname)) return null;
+  return Number(url.port) || (url.protocol === "https:" ? 443 : 80);
 }
 
 /** The failure headline alone, for banners outside Settings. */

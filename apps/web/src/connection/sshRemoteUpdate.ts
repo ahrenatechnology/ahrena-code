@@ -72,6 +72,11 @@ export async function retrySshRemoteUpdate(
   ).catch(() => undefined);
 }
 
+/** Forgets the environment's failed update: the person dismissed it, or the environment was removed. */
+export function discardSshRemoteUpdate(environmentId: EnvironmentId): void {
+  if (states.has(environmentId)) setState(environmentId, IDLE);
+}
+
 export function useSshRemoteUpdate(environmentId: EnvironmentId): SshRemoteUpdateState {
   return useSyncExternalStore(subscribe, () => states.get(environmentId) ?? IDLE);
 }
