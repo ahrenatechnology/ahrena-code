@@ -3,6 +3,7 @@ import {
   AGENT_AVATAR_NAMES,
   type AgentAvatarName,
   type EnvironmentId,
+  type ServerConfig,
   type ServerSettings,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
@@ -12,6 +13,8 @@ export type AvatarSlot = "auto" | AgentAvatarName;
 
 export interface AvatarSyncEnvironment {
   readonly environmentId: EnvironmentId;
+  /** `1` when the server stamps `agentAvatarsUpdatedAt`; any other value keeps it out of the sync. */
+  readonly agentAvatarSyncVersion: ServerConfig["agentAvatarSyncVersion"] | undefined;
   readonly settings: Pick<
     ServerSettings,
     "agentAvatarStyle" | "agentAvatarRevisions" | "autoIconRevision" | "agentAvatarsUpdatedAt"
@@ -36,23 +39,27 @@ const SLOTS: ReadonlyArray<AvatarSlot> = ["auto", ...AGENT_AVATAR_NAMES];
 const revisionOf = (settings: AvatarSyncEnvironment["settings"], slot: AvatarSlot) =>
   slot === "auto" ? settings.autoIconRevision : (settings.agentAvatarRevisions[slot] ?? "");
 
-/** The stamp as an instant; `null` when the server never stamped or predates the field. */
-const instantOf = (environment: AvatarSyncEnvironment): number | null => {
-  const stamp = environment.settings.agentAvatarsUpdatedAt;
-  if (stamp === "") return null;
-  const instant = Date.parse(stamp);
-  return Number.isNaN(instant) ? null : instant;
+/**
+ * The stamp as an instant. An empty stamp is a capable server that never changed its avatars, so it
+ * is the oldest possible: never newer than any set stamp.
+ */
+const instantOf = (environment: AvatarSyncEnvironment): number => {
+  const instant = Date.parse(environment.settings.agentAvatarsUpdatedAt);
+  return Number.isNaN(instant) ? Number.NEGATIVE_INFINITY : instant;
 };
 
-/** The newest stamped environment and every older one it should be copied to; `null` when all agree. */
+/**
+ * The newest environment among those whose server advertises the avatar sync, and every older one it
+ * should be copied to; `null` when they agree or none has ever changed its avatars.
+ */
 export function planAgentAvatarSync(environments: readonly AvatarSyncEnvironment[]) {
-  const stamped = environments.flatMap((environment) => {
-    const instant = instantOf(environment);
-    return instant === null ? [] : [{ environment, instant }];
-  });
-  if (stamped.length < 2) return null;
-  const newest = stamped.reduce((best, next) => (next.instant > best.instant ? next : best));
-  const targets = stamped
+  const participants = environments
+    .filter((environment) => environment.agentAvatarSyncVersion === 1)
+    .map((environment) => ({ environment, instant: instantOf(environment) }));
+  if (participants.length < 2) return null;
+  const newest = participants.reduce((best, next) => (next.instant > best.instant ? next : best));
+  if (newest.instant === Number.NEGATIVE_INFINITY) return null;
+  const targets = participants
     .filter(({ instant }) => instant < newest.instant)
     .map(({ environment }) => environment);
   return targets.length === 0 ? null : { source: newest.environment, targets };
@@ -93,7 +100,8 @@ async function copyAvatars(
 
 /**
  * Keeps the avatar state the same on every connected environment, newest stamp wins. It runs on
- * each change `subscribe` reports and does nothing while the stamps agree.
+ * each change `subscribe` reports, including the settings change a local avatar write causes on its
+ * own environment, so that write reaches the others at once; it does nothing while the stamps agree.
  */
 export function startAgentAvatarSync(deps: {
   readonly readEnvironments: () => readonly AvatarSyncEnvironment[];

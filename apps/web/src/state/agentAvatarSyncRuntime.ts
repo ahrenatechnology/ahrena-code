@@ -10,7 +10,10 @@ import { type AvatarSyncPorts, startAgentAvatarSync } from "./agentAvatarSync";
 import { serverEnvironment } from "./server";
 import { environmentSession, readEnvironmentScope, readPreparedConnection } from "./session";
 
-/** Connected environments with their settings; it changes on connect and on any settings push. */
+/**
+ * Connected environments with their settings and sync capability. It changes on connect, on a config
+ * push and on any settings push, which includes the stamp a local avatar write moves.
+ */
 const avatarSyncEnvironmentsAtom = Atom.make((get) =>
   [...get(environmentCatalog.catalogValueAtom).entries.keys()].flatMap((environmentId) => {
     const connected = Option.match(
@@ -20,7 +23,13 @@ const avatarSyncEnvironmentsAtom = Atom.make((get) =>
     // The session carries the connection's scopes, read below.
     get(environmentSession.sessionStateAtom(environmentId));
     const settings = get(serverEnvironment.settingsValueAtom(environmentId));
-    return connected && settings !== null ? [{ environmentId, settings }] : [];
+    // Only servers that advertise the sync stamp their writes; the others are left alone.
+    const agentAvatarSyncVersion = get(
+      serverEnvironment.configValueAtom(environmentId),
+    )?.agentAvatarSyncVersion;
+    return connected && settings !== null
+      ? [{ environmentId, agentAvatarSyncVersion, settings }]
+      : [];
   }),
 ).pipe(Atom.withLabel("web-agent-avatar-sync-environments"));
 

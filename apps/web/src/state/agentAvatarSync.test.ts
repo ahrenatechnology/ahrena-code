@@ -16,7 +16,7 @@ const LAPTOP = EnvironmentId.make("laptop");
 type FakeServer = {
   settings: AvatarSyncEnvironment["settings"];
   images: Map<AvatarSlot, Uint8Array>;
-  /** `false` plays an older server: it drops the stamp and never reports one. */
+  /** `false` plays an older server: it drops the stamp, never reports one, lacks the capability. */
   readonly stamps: boolean;
 };
 
@@ -96,6 +96,7 @@ function fakeEnvironments() {
       options: {
         readonly stamps?: boolean;
         readonly style?: FakeServer["settings"]["agentAvatarStyle"];
+        /** The stamp the server starts with; `""` is a server that never changed its avatars. */
         readonly updatedAt?: string;
         readonly images?: ReadonlyArray<readonly [AvatarSlot, Uint8Array]>;
       } = {},
@@ -127,7 +128,11 @@ function fakeEnvironments() {
       await ports.accept(id, slot, previewId);
     },
     readEnvironments: (): AvatarSyncEnvironment[] =>
-      [...servers.entries()].map(([environmentId, s]) => ({ environmentId, settings: s.settings })),
+      [...servers.entries()].map(([environmentId, s]) => ({
+        environmentId,
+        agentAvatarSyncVersion: s.stamps ? (1 as const) : undefined,
+        settings: s.settings,
+      })),
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -185,6 +190,44 @@ describe("agent avatar sync", () => {
     sync.dispose();
   });
 
+  it("#S2/AC-1 a workstation that never changed its avatars receives Animais picked on the Mac", async () => {
+    const fake = fakeEnvironments();
+    fake.add(MAC, { updatedAt: "" });
+    fake.add(WORKSTATION, { updatedAt: "" });
+    const sync = start(fake);
+    await fake.pickStyle(MAC, "animals");
+    await sync.settled();
+    expect(fake.server(WORKSTATION).settings.agentAvatarStyle).toBe("animals");
+    expect(fake.server(WORKSTATION).settings.agentAvatarsUpdatedAt).toBe(
+      fake.server(MAC).settings.agentAvatarsUpdatedAt,
+    );
+    sync.dispose();
+  });
+
+  it("#S2/AC-1 the local write starts a pass by itself, with no other event", async () => {
+    const fake = fakeEnvironments();
+    fake.add(MAC);
+    fake.add(WORKSTATION);
+    const sync = start(fake);
+    await sync.settled();
+    // Only the Mac's own settings change is reported; nothing else calls sync.
+    await fake.uploadImage(MAC, "athena", PNG_A);
+    await sync.settled();
+    expect(fake.server(WORKSTATION).images.get("athena")).toEqual(PNG_A);
+    sync.dispose();
+  });
+
+  it("does nothing while every capable environment has never changed its avatars", async () => {
+    const fake = fakeEnvironments();
+    fake.add(MAC, { updatedAt: "", style: "animals" });
+    fake.add(WORKSTATION, { updatedAt: "" });
+    const sync = start(fake);
+    await sync.settled();
+    expect(fake.calls).toEqual([]);
+    expect(fake.server(WORKSTATION).settings.agentAvatarStyle).toBe("characters");
+    sync.dispose();
+  });
+
   it("#S2/AC-3 the newest wins, both end on the source's timestamp and a second pass changes nothing", async () => {
     const fake = fakeEnvironments();
     fake.add(MAC);
@@ -211,6 +254,7 @@ describe("agent avatar sync", () => {
     const plan = planAgentAvatarSync([
       {
         environmentId: MAC,
+        agentAvatarSyncVersion: 1,
         settings: {
           agentAvatarStyle: "animals",
           agentAvatarRevisions: {},
@@ -220,6 +264,7 @@ describe("agent avatar sync", () => {
       },
       {
         environmentId: WORKSTATION,
+        agentAvatarSyncVersion: 1,
         settings: {
           agentAvatarStyle: "characters",
           agentAvatarRevisions: {},
@@ -256,7 +301,20 @@ describe("agent avatar sync", () => {
     sync.dispose();
   });
 
-  it("#S2/AC-5 an environment whose server lacks the stamp is left alone and the others still sync", async () => {
+  it("#S2/AC-4 a capable environment connecting with an empty stamp is brought up to date", async () => {
+    const fake = fakeEnvironments();
+    fake.add(MAC);
+    const sync = start(fake);
+    await fake.pickStyle(MAC, "animals");
+    await sync.settled();
+    fake.add(WORKSTATION, { updatedAt: "" });
+    await sync.settled();
+    expect(fake.server(WORKSTATION).settings.agentAvatarStyle).toBe("animals");
+    expect(fake.server(MAC).settings.agentAvatarStyle).toBe("animals");
+    sync.dispose();
+  });
+
+  it("#S2/AC-5 an environment whose server lacks the capability is left alone and the others still sync", async () => {
     const fake = fakeEnvironments();
     fake.add(MAC);
     fake.add(WORKSTATION);
