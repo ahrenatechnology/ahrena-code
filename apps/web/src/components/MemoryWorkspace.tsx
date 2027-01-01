@@ -33,6 +33,7 @@ import {
   LayoutDashboardIcon,
   NetworkIcon,
   PlugIcon,
+  SearchIcon,
   Settings2Icon,
 } from "lucide-react";
 import {
@@ -177,6 +178,15 @@ function MemoryFrame({
         <SidebarContent className="overflow-x-hidden">
           <SidebarGroup>
             <div className="flex flex-col gap-4">
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton onClick={() => go("pages")}>
+                    <SearchIcon />
+                    <span className="grow truncate max-md:sr-only">{gt`Search`}</span>
+                    <kbd className="text-xs text-sidebar-muted-foreground max-md:hidden">/</kbd>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
               {navGroups.map((group, index) => (
                 <div key={group.heading ?? index} className="flex flex-col gap-1">
                   {group.heading && (
@@ -369,6 +379,35 @@ function MemorySession({ request, ...view }: View & { request: Request }) {
   return <Workspace key={attempt} request={request} denied={deny} {...view} />;
 }
 
+/** A titled group of rows, as the wireframe's sections are drawn. */
+function MemoryBlock({
+  title,
+  description,
+  action,
+  children,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="space-y-2">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="min-w-0">
+          <h2 id={id} className="text-base font-semibold">
+            {title}
+          </h2>
+          {description && <p className="text-muted-foreground">{description}</p>}
+        </div>
+        {action}
+      </div>
+      <div className="divide-y rounded-xl border">{children}</div>
+    </section>
+  );
+}
+
 function LayerBadge({ layer }: { layer: OwnedMemoryLayer | undefined }) {
   const gt = useGT();
   if (!layer) return null;
@@ -427,6 +466,8 @@ function Workspace({
     if (layer !== shownLayer) show(null);
   }
   const listed = section === "overview" || section === "pages" || section === "graph";
+  const searchable = section === "pages" || section === "graph";
+  const [focusSearch, requestSearchFocus] = useState(false);
   const generation = refresh + overviewRetry;
   const overview = counts?.generation === generation ? counts.data : undefined;
   const resultKey = JSON.stringify([section, layer, anchor, query, searchLayer, refresh]);
@@ -451,11 +492,15 @@ function Workspace({
       )
         return;
       event.preventDefault();
-      input.current?.focus();
+      if (input.current) input.current.focus();
+      else {
+        requestSearchFocus(true);
+        go("pages");
+      }
     };
     view?.addEventListener("keydown", focusSearch);
     return () => view?.removeEventListener("keydown", focusSearch);
-  }, [editor, listed]);
+  }, [editor, listed, go]);
   const unavailable = gt`The memory service is unavailable.`;
   async function review(revision: string, decision: "accept" | "reject") {
     setReview("pending");
@@ -605,11 +650,12 @@ function Workspace({
   return (
     <>
       {listed && scopeTitle}
-      {listed && (
+      {searchable && (
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             <Input
               ref={input}
+              autoFocus={focusSearch}
               type="search"
               aria-label={gt`Search memory`}
               placeholder={gt`Search memory`}
@@ -658,35 +704,45 @@ function Workspace({
         </div>
       )}
       {section === "overview" && (
-        <section className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          <div className="col-span-2 flex items-start justify-between gap-2 rounded-xl border p-4 md:col-span-1">
-            <div>
-              <h2 className="font-medium">{gt`Memory health`}</h2>
-              <p role="status" className="text-muted-foreground">
+        <>
+          <div className="flex items-center gap-3 rounded-xl border p-3">
+            <Badge variant={ready ? "success" : result === undefined ? "outline" : "error"}>
+              <span role="status">
                 {ready ? gt`Running` : result === undefined ? gt`Loading…` : unavailable}
-              </p>
-            </div>
+              </span>
+            </Badge>
+            <span className="grow" />
             <Button size="sm" variant="ghost" onClick={() => go("settings")}>
               {gt({ context: "Memory section" })`Settings`}
             </Button>
           </div>
           {counts?.generation === generation && !overview && (
-            <div role="alert" className="col-span-2 rounded-xl border p-4">
-              {gt`Could not load page counts.`}{" "}
-              <Button onClick={() => retryOverview((n) => n + 1)}>{gt`Retry`}</Button>
+            <div role="alert" className="flex items-center gap-2 rounded-xl border p-3">
+              <span className="grow">{gt`Could not load page counts.`}</span>
+              <Button size="sm" onClick={() => retryOverview((n) => n + 1)}>{gt`Retry`}</Button>
             </div>
           )}
-          {overview &&
-            [
-              [gt`Page count`, overview.pages],
-              [gt`Versions`, overview.versions],
-            ].map(([name, count]) => (
-              <div key={name} className="rounded-xl border p-4">
-                <h2>{name}</h2>
-                <div className="text-xl font-semibold">{count}</div>
-              </div>
-            ))}
-        </section>
+          {overview && (
+            <div className="grid grid-cols-2 gap-3">
+              {(
+                [
+                  [gt`Page count`, overview.pages, "pages"],
+                  [gt`Versions`, overview.versions, null],
+                ] as const
+              ).map(([name, count, to]) => (
+                <div key={name} className="flex flex-col items-start gap-1 rounded-xl border p-4">
+                  <span className="text-muted-foreground">{name}</span>
+                  <strong className="text-xl font-semibold">{count}</strong>
+                  {to && (
+                    <Button size="sm" variant="ghost" className="-ms-2.5" onClick={() => go(to)}>
+                      {gt({ context: "verb, opens a section" })`Open`}
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
       )}
       {error && <p role="alert">{error}</p>}
       <section aria-live="polite" className="space-y-3">
@@ -697,14 +753,11 @@ function Workspace({
               gt`Ahrena reads the connections you already have. It never asks for a token in the chat.`,
               <Button size="sm" onClick={startImport}>{gt`Import knowledge`}</Button>,
             )}
-            <ul className="divide-y rounded-xl border">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {Object.entries(sourceLabels).map(([source, label]) => (
-                <li key={source} className="flex items-center gap-3 p-3">
-                  <PlugIcon className="size-4 shrink-0 text-muted-foreground" />
-                  <span>{label}</span>
-                </li>
+                <SourceCard key={source} label={label} start={startImport} />
               ))}
-            </ul>
+            </div>
           </>
         ) : section === "activity" ? (
           <>
@@ -756,39 +809,107 @@ function Workspace({
           <p>{gt`Loading…`}</p>
         ) : result?.status === "hits" ? (
           <>
-            {section === "overview" && result.hits[0] && (
-              <div className="rounded-xl border p-3">
-                <Button
-                  variant="ghost"
-                  disabled={busy}
-                  aria-expanded={expanded}
-                  onClick={() => expand(!expanded)}
-                >{gt`Graph preview`}</Button>
-                {expanded && (
-                  <GraphPreview
-                    key={result.hits[0].path}
-                    path={result.hits[0].path}
-                    layer={result.hits[0].layer}
-                    request={request}
-                    denied={denied}
-                    busy={busy}
-                    read={read}
-                    navigate={(path) => {
-                      focusNode(path);
-                      setAnchorLayer(undefined);
-                      go("graph");
-                    }}
-                  />
-                )}
-              </div>
-            )}
             {!result.hits.length && !query ? (
               <div className="flex flex-col items-center gap-3 rounded-xl border p-8 text-center">
                 <BrainIcon className="size-6 text-muted-foreground" />
                 <h2 className="font-medium">{gt`No pages yet`}</h2>
                 <p className="text-muted-foreground">{gt`Import what you already know, or write the first page.`}</p>
-                <Button size="sm" onClick={startImport}>{gt`Import knowledge`}</Button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button size="sm" onClick={startImport}>{gt`Import knowledge`}</Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => open({ mode: "create" })}
+                  >
+                    {gt`New page`}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => open({ mode: "import" })}
+                  >
+                    {gt`Import Markdown`}
+                  </Button>
+                </div>
               </div>
+            ) : section === "overview" ? (
+              <>
+                <MemoryBlock
+                  title={gt`Recent`}
+                  action={
+                    <Button size="sm" variant="ghost" onClick={() => go("pages")}>
+                      {gt`View all`}
+                    </Button>
+                  }
+                >
+                  {result.hits.slice(0, 3).map((hit) => (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="flex w-full items-center gap-3 p-3 text-left hover:bg-muted focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring"
+                      key={JSON.stringify([hit.layer, hit.path])}
+                      onClick={() => void read(hit.path, hit.layer)}
+                    >
+                      <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 grow wrap-anywhere">{hit.title || hit.path}</span>
+                      <LayerBadge layer={hit.layer} />
+                    </button>
+                  ))}
+                </MemoryBlock>
+                {result.hits[0] && (
+                  <MemoryBlock
+                    title={gt`Neighborhood of the most recent page`}
+                    description={gt`The direct links, without opening the Graph.`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2 p-3">
+                      <span className="min-w-0 grow wrap-anywhere">
+                        {result.hits[0].title || result.hits[0].path}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        aria-expanded={expanded}
+                        onClick={() => expand(!expanded)}
+                      >{gt`Graph preview`}</Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => {
+                          const first = result.hits[0];
+                          focusNode(first?.path ?? "");
+                          setAnchorLayer(first?.layer);
+                          go("graph");
+                        }}
+                      >
+                        <NetworkIcon />
+                        {gt`Explore`}
+                      </Button>
+                    </div>
+                    {expanded && (
+                      <div className="p-3">
+                        <GraphPreview
+                          key={result.hits[0].path}
+                          path={result.hits[0].path}
+                          layer={result.hits[0].layer}
+                          request={request}
+                          denied={denied}
+                          busy={busy}
+                          read={read}
+                          navigate={(path) => {
+                            focusNode(path);
+                            setAnchorLayer(undefined);
+                            go("graph");
+                          }}
+                        />
+                      </div>
+                    )}
+                  </MemoryBlock>
+                )}
+              </>
             ) : (
               <div
                 className={cn(
@@ -888,6 +1009,31 @@ function Workspace({
         />
       )}
     </>
+  );
+}
+
+function SourceCard({ label, start }: { label: string; start: () => void }) {
+  const gt = useGT();
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3 rounded-xl border p-4">
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden
+          className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-xs font-medium"
+        >
+          {label.slice(0, 2)}
+        </span>
+        <h3 id={id} className="min-w-0 grow font-medium wrap-anywhere">
+          {label}
+        </h3>
+      </div>
+      <div className="mt-auto">
+        <Button size="sm" variant="outline" onClick={start}>
+          {gt({ context: "verb, starts a knowledge import" })`Import`}
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -1349,28 +1495,32 @@ function Activity(props: ResourceProps & { kind: "retrieval" | "delivery" }) {
   const { result, retry } = useResource(props, props.kind);
   const retrieved = props.kind === "retrieval";
   return (
-    <section className="space-y-2 rounded-xl border p-4">
-      <h2 className="font-medium">{retrieved ? gt`Retrieved pages` : gt`Accepted by adapter`}</h2>
+    <MemoryBlock
+      title={retrieved ? gt`Retrieved pages` : gt`Accepted by adapter`}
+      description={
+        retrieved ? gt`What agents looked up in memory.` : gt`What reached the provider.`
+      }
+    >
       {result?.status === "activity" &&
       result.stage === (retrieved ? "retrieval" : "adapterAccepted") ? (
         result.events.length ? (
-          <ul className="divide-y">
-            {result.events.map((event) => (
-              <li key={event.lookupId} className="flex flex-wrap justify-between gap-2 py-2">
-                <time>{new Date(event.at).toLocaleString(locale)}</time>
-                <span>
-                  {gt`Page count`} · {event.pageCount}
-                </span>
-              </li>
-            ))}
-          </ul>
+          result.events.map((event) => (
+            <div key={event.lookupId} className="flex flex-wrap justify-between gap-2 p-3">
+              <time className="font-mono">{new Date(event.at).toLocaleString(locale)}</time>
+              <span className="text-muted-foreground">
+                {gt`Page count`} · {event.pageCount}
+              </span>
+            </div>
+          ))
         ) : (
-          <p>{gt`No activity yet`}</p>
+          <p className="p-3 text-muted-foreground">{gt`No activity yet`}</p>
         )
       ) : (
-        <ResourceStatus loading={result === undefined} retry={retry} />
+        <div className="p-3">
+          <ResourceStatus loading={result === undefined} retry={retry} />
+        </div>
       )}
-    </section>
+    </MemoryBlock>
   );
 }
 
