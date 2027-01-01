@@ -80,7 +80,7 @@ it.each([
     const { root, home, serviceUnits } = serviceHome(activeVersion);
     try {
       assert.equal(
-        await serviceOwnerOf({ baseDir: home, serviceUnits, version: "1.2.3" }),
+        await serviceOwnerOf({ baseDir: home, serviceUnits, version: "1.2.3", now: 0 }),
         expected,
       );
     } finally {
@@ -92,12 +92,15 @@ it.each([
 it("#939/AC-6 finds no boot service for a home without a unit or with another home's unit", async () => {
   const { root, home, serviceUnits } = serviceHome("1.0.0", "/elsewhere/.ahrena-code");
   try {
-    assert.isUndefined(await serviceOwnerOf({ baseDir: home, serviceUnits, version: "1.2.3" }));
+    assert.isUndefined(
+      await serviceOwnerOf({ baseDir: home, serviceUnits, version: "1.2.3", now: 0 }),
+    );
     assert.isUndefined(
       await serviceOwnerOf({
         baseDir: home,
         serviceUnits: [{ path: NodePath.join(root, "missing.service") }],
         version: "1.2.3",
+        now: 0,
       }),
     );
   } finally {
@@ -108,13 +111,16 @@ it("#939/AC-6 finds no boot service for a home without a unit or with another ho
 it("#1052/AC-4 sends an SSH launch to install over an Ahrena service still under the old name", async () => {
   const { root, home, serviceUnits } = serviceHome("1.2.3");
   try {
-    assert.isUndefined(await serviceOwnerOf({ baseDir: home, serviceUnits: [], version: "1.2.3" }));
+    assert.isUndefined(
+      await serviceOwnerOf({ baseDir: home, serviceUnits: [], version: "1.2.3", now: 0 }),
+    );
     assert.equal(
       await serviceOwnerOf({
         baseDir: home,
         serviceUnits: [],
         legacyServiceUnits: serviceUnits,
         version: "1.2.3",
+        now: 0,
       }),
       "legacy",
     );
@@ -247,5 +253,34 @@ it("leaves a home no legacy service holds to the plain install", async () => {
     assert.isFalse(NodeFS.existsSync(NodePath.join(legacyHome, "runtime")));
   } finally {
     NodeFS.rmSync(userHome, { recursive: true, force: true });
+  }
+});
+
+it("#1314/AC-2 names a boot service being installed for the home before its unit is written", async () => {
+  const { root, home } = serviceHome("1.2.3");
+  try {
+    const restartPending = NodePath.join(home, "runtime", ".restart-pending");
+    NodeFS.writeFileSync(restartPending, "1.2.3\n");
+    const markedAt = NodeFS.statSync(restartPending).mtimeMs;
+    assert.equal(
+      await serviceOwnerOf({
+        baseDir: home,
+        serviceUnits: [],
+        version: "1.2.3",
+        now: markedAt + 1_000,
+      }),
+      "installing",
+    );
+    // A mark an install left long ago, with no unit since, no longer holds the home.
+    assert.isUndefined(
+      await serviceOwnerOf({
+        baseDir: home,
+        serviceUnits: [],
+        version: "1.2.3",
+        now: markedAt + 60 * 60 * 1000,
+      }),
+    );
+  } finally {
+    NodeFS.rmSync(root, { recursive: true, force: true });
   }
 });

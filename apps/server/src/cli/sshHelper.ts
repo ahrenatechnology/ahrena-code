@@ -19,6 +19,7 @@ import {
   compareExactServiceVersions,
   decodeServiceUnit,
   isExactServiceVersion,
+  SERVICE_RESTART_PENDING_FILE,
   SERVICE_STATE_FILE,
   SERVICE_UNIT_ENV,
   serviceStateActiveVersion,
@@ -222,9 +223,14 @@ const homeOwned = Command.make("home-owned", {
 
 const realPath = (path: string) => NodeFSP.realpath(path).catch(() => NodePath.resolve(path));
 
+// `service install` marks the restart pending before it writes the unit and clears the mark once
+// the service started, so a fresh mark with no unit yet is an install still writing it.
+const INSTALL_IN_PROGRESS_MS = 5 * 60 * 1000;
+
 /**
  * Whether a boot service serves `baseDir`, and whether it runs a version older than `version`
- * (`update`) or not (`current`). An SSH launch never starts a server beside one.
+ * (`update`) or not (`current`), or is still being installed for it (`installing`). An SSH launch
+ * never starts a server beside one.
  */
 export async function serviceOwnerOf(input: {
   readonly baseDir: string;
@@ -232,7 +238,9 @@ export async function serviceOwnerOf(input: {
   /** Units an older Ahrena installed under T3 Code's names: `service install` moves them. */
   readonly legacyServiceUnits?: ReadonlyArray<{ readonly path: string }>;
   readonly version: string;
-}): Promise<"update" | "current" | "legacy" | undefined> {
+  /** Epoch milliseconds, to tell an install in progress from a mark an old one left. */
+  readonly now: number;
+}): Promise<"update" | "current" | "legacy" | "installing" | undefined> {
   const home = await realPath(input.baseDir);
   const servesHome = async (unit: { readonly path: string }) => {
     const contents = await NodeFSP.readFile(unit.path).then(decodeServiceUnit, () => undefined);
@@ -253,7 +261,12 @@ export async function serviceOwnerOf(input: {
   for (const unit of input.legacyServiceUnits ?? []) {
     if (await servesHome(unit)) return "legacy";
   }
-  return undefined;
+  const restartPending = await NodeFSP.stat(
+    NodePath.join(input.baseDir, "runtime", SERVICE_RESTART_PENDING_FILE),
+  ).catch(() => undefined);
+  return restartPending !== undefined && input.now - restartPending.mtimeMs < INSTALL_IN_PROGRESS_MS
+    ? "installing"
+    : undefined;
 }
 
 const runtimeReady = async (versionDir: string, version: string) => {
@@ -313,6 +326,8 @@ export async function updateLegacyService(input: {
     serviceUnits: [],
     legacyServiceUnits: input.legacyServiceUnits,
     version: input.version,
+    // Only a legacy unit matters here, which the install mark never names.
+    now: 0,
   });
   if (held !== "legacy") return undefined;
 
@@ -399,7 +414,7 @@ const updateLegacyServiceCommand = Command.make("update-legacy-service", {
   ),
 );
 
-/** Prints `update`, `current` or `legacy` (an older Ahrena unit name) for a boot service that serves this home, or exits 1. */
+/** Prints `update`, `current`, `legacy` (an older Ahrena unit name) or `installing` for a boot service that serves this home, or exits 1. */
 const serviceOwner = Command.make("service-owner", {
   baseDir: Argument.String("base-dir"),
 }).pipe(
@@ -410,6 +425,7 @@ const serviceOwner = Command.make("service-owner", {
         serviceUnits: await defaultServiceUnits(),
         legacyServiceUnits: await defaultServiceUnits(undefined, true),
         version: packageJson.version,
+        now: Date.now(),
       });
       if (owner === undefined) process.exitCode = 1;
       else process.stdout.write(owner);

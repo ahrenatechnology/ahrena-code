@@ -2012,6 +2012,20 @@ describe("SSH launch on a home a boot service owns", () => {
   );
 
   it.effect(
+    "#1314/AC-2 waits for a boot service still being installed instead of serving the home itself",
+    () =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
+          archive: true,
+          bootService: { owner: "installing" },
+        });
+        assert.deepEqual(served(result), []);
+        assert.deepEqual(serviceCommands(result), []);
+        assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+      }),
+  );
+
+  it.effect(
     "#1304/AC-1 hands a reachable server's pre-0.15 launcher to the SSH helper's update",
     () =>
       Effect.gen(function* () {
