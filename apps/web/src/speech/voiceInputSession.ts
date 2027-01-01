@@ -73,6 +73,8 @@ export type VoiceInputTarget = {
   readonly open: (() => void) | null;
   readonly waitForDraft?: VoiceInputControllerDependencies["waitForDraft"];
   readonly waitForSubmission?: VoiceInputControllerDependencies["waitForDraft"];
+  /** Sends the draft as its editor's own Send would, even while that editor is off screen. */
+  readonly submit?: ((text: string) => void | false | Promise<unknown>) | null | undefined;
   readonly readDraft: () => DraftInput | null;
   readonly commitDraft: (text: string, selection: DraftInput["selection"]) => void;
   readonly readContext: () => VoiceRecordingContext;
@@ -406,6 +408,28 @@ export class VoiceInputSession {
     return true;
   }
 
+  /** Finishes the dictation, then sends the draft it landed in; false when this target cannot send. */
+  finishAndSend(): boolean {
+    const target = this.target;
+    const submit = target?.submit;
+    if (!target || !submit) return false;
+    return this.queueSubmission(target.ownerKey, (text) => {
+      void Promise.resolve()
+        .then(() => submit(text))
+        .then((sent) => {
+          if (sent === false) throw new Error("not sent");
+        })
+        .catch(async () => {
+          const m = await getMessages();
+          toastManager.add({
+            type: "error",
+            title: m(msg("Could not send the message")),
+            description: m(msg("The dictated text is still in the draft.")),
+          });
+        });
+    });
+  }
+
   stop(): Promise<void> {
     return this.controller.stop();
   }
@@ -636,4 +660,44 @@ export function hasPresentedActiveVoiceInput(): boolean {
     }
   }
   return false;
+}
+
+function isRecordingInto(ownerKey: string): boolean {
+  for (const session of sessions.keys()) {
+    const { state, target } = session.getSnapshot();
+    if (state.phase === "recording" && target?.ownerKey === ownerKey) return true;
+  }
+  return false;
+}
+
+function subscribeSessionStates(listener: () => void): () => void {
+  const subscriptions = new Map<VoiceInputSession, () => void>();
+  const sync = () => {
+    for (const session of sessions.keys()) {
+      if (!subscriptions.has(session)) subscriptions.set(session, session.subscribe(listener));
+    }
+    for (const [session, unsubscribe] of subscriptions) {
+      if (sessions.has(session)) continue;
+      unsubscribe();
+      subscriptions.delete(session);
+    }
+  };
+  const unsubscribeRegistry = subscribeRegistry(() => {
+    sync();
+    listener();
+  });
+  sync();
+  return () => {
+    unsubscribeRegistry();
+    for (const unsubscribe of subscriptions.values()) unsubscribe();
+  };
+}
+
+const subscribeNothing = () => () => {};
+
+/** True while a recording runs into this draft; a null key watches nothing. Level and preview changes never reach it. */
+export function useVoiceRecordingInto(ownerKey: string | null): boolean {
+  return useSyncExternalStore(ownerKey === null ? subscribeNothing : subscribeSessionStates, () =>
+    ownerKey === null ? false : isRecordingInto(ownerKey),
+  );
 }

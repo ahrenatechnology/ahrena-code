@@ -33,6 +33,7 @@ In **Settings → Voice → Transcription**, filter by language, download a mode
 - Press the microphone button or `mod+shift+d` to start/stop (`Esc` discards; max recording length: **5 minutes**).
 - Configure tap vs. hold behavior in **Settings → Voice → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
 - Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically.
+- Turn on **Settings → Voice → Finish and send from anywhere** to send a dictation after you open another chat. The chat you are dictating into is marked **Recording** in the sidebar, and **Finish and send** on the floating pill sends the message there. If it cannot be sent, the text stays in that chat's draft.
 
 ## Improve recognition and cleanup
 

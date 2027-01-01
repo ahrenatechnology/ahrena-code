@@ -808,6 +808,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("speech voice keyboard hotkey hold toggle auto")],
   },
   {
+    id: "voice-finish-and-send",
+    title: msg("Finish and send from anywhere"),
+    to: "/settings/voice",
+    searchTerms: [
+      msg("dictation voice recording mark sidebar floating pill finish send submit other thread"),
+    ],
+  },
+  {
     id: "speech-language",
     title: msg("Transcription language"),
     to: "/settings/voice",

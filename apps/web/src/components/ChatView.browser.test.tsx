@@ -32,16 +32,18 @@ import "~/components/ChatView";
 import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { chooseAudioDestination } from "~/speech/voiceConsent";
 import { getRouter } from "~/router";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
 import {
+  CODEX_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
-  CODEX_PROVIDER,
   answerRpc,
   dispatchedCommands,
+  emitThreadEvent,
   installFakeEnvironment,
   rejectPendingCommand,
   threadWithHistory,
@@ -101,7 +103,7 @@ function holdRpc<Input>(method: string, end: Effect.Effect<never, Error>) {
   return { calls, release, [Symbol.dispose]: () => answer[Symbol.dispose]() };
 }
 
-// The socket is the only fake layer.
+// The socket and the on-device speech platform are the only fake layers.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
@@ -110,6 +112,25 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   ]);
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
+vi.mock("~/speech/appleSpeech", () => ({ useAppleSpeechLocales: () => ["en-US"] }));
+vi.mock("~/speech/browserVoiceInput", () => ({
+  createAppleSpeechVoiceInputPlatform: () => ({
+    recorder: {
+      uri: "blob:dictation",
+      prepareToRecordAsync: async () => {},
+      record() {},
+      stop: async () => {},
+    },
+    transcriber: {
+      prepare: async () => ({ locale: "en", transcribe: async () => "dictated words" }),
+    },
+    cancelRecording() {},
+    deleteRecording() {},
+  }),
+  createBrowserVoiceInputPlatform: () => {
+    throw new Error("only on-device dictation is used here");
+  },
+}));
 
 // Null runs the real compression; a test sets it to hold an image in preparation.
 const compression = vi.hoisted(() => ({ gate: null as Promise<void> | null }));
@@ -121,6 +142,18 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
       await compression.gate;
       return actual.prepareImageForAttachment(...args);
     },
+  };
+});
+
+// Lets a test take the operate scope away at one moment, so a live composer declines to send.
+const operateScope = { denied: false };
+
+vi.mock(import("~/state/session"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    readEnvironmentScope: (...args) =>
+      operateScope.denied ? false : actual.readEnvironmentScope(...args),
   };
 });
 
@@ -1484,3 +1517,118 @@ it.each([
     await expect.element(fullAccess).toHaveAccessibleDescription(reason);
   },
 );
+it("sends dictated text to the thread it was recorded in, as that thread stands when the view moves on", async () => {
+  const first = threadWithHistory("first", 1);
+  using _environment = installFakeEnvironment([first, threadWithHistory("second", 1)], {
+    acceptCommands: true,
+    providers: [CODEX_PROVIDER],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    voiceFinishAndSendEnabled: true,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  chooseAudioDestination({ kind: "device" });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/first`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText("Answer 0 for first.")).toBeVisible();
+  const lastRun = first.runs[0]!;
+  await act(() =>
+    emitThreadEvent(first.id, {
+      type: "run.updated",
+      payload: { ...lastRun, status: "running", completedAt: null },
+    }),
+  );
+
+  await userEvent.click(page.getByRole("button", { name: "Start voice input" }));
+  await expect.element(page.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+  await act(() => emitThreadEvent(first.id, { type: "run.updated", payload: lastRun }));
+  await router.navigate({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: ENVIRONMENT_ID, threadId: "second" },
+  });
+  const firstRow = document.querySelector(`[data-sidebar-row="${ENVIRONMENT_ID}:first"]`);
+  expect(firstRow?.closest("li")?.textContent).toContain("Recording");
+  await userEvent.click(page.getByRole("button", { name: "Finish and send" }));
+
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "message.dispatch", threadId: "first" }),
+    ),
+  );
+  const sent = dispatchedCommands().find((command) => command.type === "message.dispatch");
+  // The run that was live when dictation started has finished by now, so this is a plain turn.
+  expect(sent).toMatchObject({ dispatchMode: { type: "start_immediately" } });
+  expect(sent).not.toHaveProperty("deliveryIntent", "steer");
+});
+
+it("reports a send the recorded thread's composer declines while Settings hides it, and sends nothing", async () => {
+  using _environment = installFakeEnvironment(
+    [threadWithHistory("first", 1), threadWithHistory("second", 1)],
+    { acceptCommands: true, providers: [CODEX_PROVIDER] },
+  );
+  using _scope = {
+    [Symbol.dispose]: () => {
+      operateScope.denied = false;
+    },
+  };
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    voiceFinishAndSendEnabled: true,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  chooseAudioDestination({ kind: "device" });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/first`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText("Answer 0 for first.")).toBeVisible();
+
+  await userEvent.click(page.getByRole("button", { name: "Start voice input" }));
+  await expect.element(page.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+  // Settings keeps the thread, and its composer, mounted out of sight under the modal.
+  await router.navigate({ to: "/settings/chat" });
+  await expect.element(page.getByRole("button", { name: "Finish and send" })).toBeVisible();
+  operateScope.denied = true;
+  // Without the app's CSS the modal's pill is not fixed in view, so it is clicked where it lies.
+  page
+    .getByRole("button", { name: "Finish and send" })
+    .element()
+    .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+  await expect.element(page.getByText("Could not send the message")).toBeVisible();
+  expect(dispatchedCommands()).not.toContainEqual(
+    expect.objectContaining({ type: "message.dispatch", threadId: "first" }),
+  );
+});
+
+it("keeps the floating pill and the sidebar row as before while Finish and send from anywhere is off", async () => {
+  using _environment = installFakeEnvironment(
+    [threadWithHistory("first", 1), threadWithHistory("second", 1)],
+    { acceptCommands: true, providers: [CODEX_PROVIDER] },
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  chooseAudioDestination({ kind: "device" });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/first`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText("Answer 0 for first.")).toBeVisible();
+
+  await userEvent.click(page.getByRole("button", { name: "Start voice input" }));
+  await expect.element(page.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+  await router.navigate({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: ENVIRONMENT_ID, threadId: "second" },
+  });
+  await expect.element(page.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Finish and send" }))
+    .not.toBeInTheDocument();
+  const firstRow = document.querySelector(`[data-sidebar-row="${ENVIRONMENT_ID}:first"]`);
+  expect(firstRow).not.toBeNull();
+  expect(firstRow?.closest("li")?.textContent).not.toContain("Recording");
+  await userEvent.click(page.getByRole("button", { name: "Stop voice input" }));
+});

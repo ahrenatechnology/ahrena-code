@@ -539,6 +539,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
+    ...(settings.voiceFinishAndSendEnabled !== DEFAULT_UNIFIED_SETTINGS.voiceFinishAndSendEnabled
+      ? [gt`Finish and send from anywhere`]
+      : []),
     ...(settings.sidebarSubagentTreeEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarSubagentTreeEnabled
       ? [gt`Subagents under sessions`]
       : []),
@@ -760,6 +763,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarSubagentTreeEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarSubagentTreeEnabled,
+      voiceFinishAndSendEnabled: DEFAULT_UNIFIED_SETTINGS.voiceFinishAndSendEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
