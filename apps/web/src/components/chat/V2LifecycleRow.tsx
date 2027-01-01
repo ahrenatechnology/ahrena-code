@@ -712,8 +712,9 @@ function SubagentTimelineLink(props: {
         driver={props.driver}
         remote={remote}
         agentName={delegationAvatarName(
+          childAgentId ?? remoteShell?.agentSelection?.id,
           agent?.subagentType,
-          frameworkAgent?.name ?? childAgentId ?? remoteShell?.agentSelection?.id,
+          frameworkAgent?.name,
         )}
         plain
       />

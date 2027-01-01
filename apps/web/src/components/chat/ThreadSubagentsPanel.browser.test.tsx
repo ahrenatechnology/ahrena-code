@@ -428,3 +428,19 @@ it("#B4/AC-2 resolves a row without a drawn subagent type as before", async () =
   expect(portrait(row(screen, "explore").element())).toBeNull();
   expect(portrait(row(screen, "athena").element())).toMatch(/agents\/cartoon\/athena\.jpg$/);
 });
+
+it("#B4/AC-1 an explicit agent selection wins over the provider's subagent type", async () => {
+  await using screen = await renderPanel([
+    {
+      id: "athena",
+      title: "Link the AWS account",
+      agent: ATHENA,
+      provider: AHRENA_ULTRA,
+      subagentType: "ahrena-engineering-frontend:iris",
+    },
+  ]);
+  await expect.element(screen.getByRole("list", { name: "Subagents" })).toBeVisible();
+  const athena = row(screen, "athena");
+  await expect.element(athena.getByText("Athena", { exact: true })).toBeVisible();
+  expect(portrait(athena.element())).toMatch(/agents\/cartoon\/athena\.jpg$/);
+});

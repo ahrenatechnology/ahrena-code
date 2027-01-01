@@ -456,8 +456,11 @@ function RemoteSubagentRow(props: {
     gt`Subagent`;
   const title = formatSubagentDisplayTitle(rawTitle);
   const shown = resolveRowAgent(rawTitle, childShell?.agentSelection?.id ?? null);
-  // The agent its provider says it started as comes first, drawn with its account badge.
-  const typedAgent = delegationAvatarName(subagent.subagentType);
+  // An agent selection names the row, so it draws the face; the provider's subagent type comes
+  // next, drawn with its account badge, and the title's agent last.
+  const typedAgent = frameworkAgentOf(childShell?.agentSelection?.id ?? null)
+    ? null
+    : delegationAvatarName(subagent.subagentType);
   const opener = useLinkedThreadOpener(ctx.threadRef, remoteChild, title);
   const remoteProviders = ctx.providersByEnvironment.get(remoteChild.environmentId) ?? [];
   const provider = remoteProviders.find(
@@ -589,8 +592,11 @@ function SubagentRowItem(props: {
     workflowGroup !== null
       ? { title, agent: null }
       : resolveRowAgent(rawTitle, childShell?.agentSelection?.id ?? null);
-  // The agent its provider says it started as comes first, drawn with its account badge.
-  const typedAgent = delegationAvatarName(subagent?.subagentType);
+  // An agent selection names the row, so it draws the face; the provider's subagent type comes
+  // next, drawn with its account badge, and the title's agent last.
+  const typedAgent = frameworkAgentOf(childShell?.agentSelection?.id ?? null)
+    ? null
+    : delegationAvatarName(subagent?.subagentType);
   const childSelection =
     subagent?.origin === "app_owned" ? childShell?.modelSelection : subagent?.modelSelection;
   const providerInstanceId =

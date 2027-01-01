@@ -2237,11 +2237,12 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  // Who the subagent is: the agent type its provider started it as, else its agent selection,
+  // Who the subagent is: its agent selection, else the agent type its provider started it as,
   // else the agent its "Agent: title" names.
   const providerSubagentAgent = delegationAvatarName(
+    serverThread?.agentSelection?.id,
     providerSubagentType,
-    serverThread?.agentSelection?.id ?? splitAgentTitle(serverThread?.title ?? "", null).agentId,
+    splitAgentTitle(serverThread?.title ?? "", null).agentId,
   );
   const composerMounted = !showProviderSubagentBar;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
