@@ -1699,6 +1699,81 @@ describe("Ahrena chat groups", () => {
     await expect.element(screen.getByText(ungrouped.title, { exact: true })).toBeVisible();
     expect(getClientSettings().sidebarChatGroups[0]?.threadKeys).toHaveLength(2);
   });
+  it.each([null, '"sideways"'])(
+    "#1054 sorts by group until Most recent is picked, and keeps groups (saved: %s)",
+    async (saved) => {
+      using cleanup = new DisposableStack();
+      const previousSettings = getClientSettings();
+      cleanup.defer(() => __setClientSettingsForTests(previousSettings));
+      const sortKey = "t3code:sidebar:chat-sort";
+      cleanup.defer(() => localStorage.removeItem(sortKey));
+      if (saved !== null) localStorage.setItem(sortKey, saved);
+      const proj = project("platform");
+      const [older, newer, loose] = [1, 2, 3].map((index) => ({
+        ...threadShell(proj.id, index),
+        title: `Card ${index}`,
+        updatedAt: `2026-12-0${index}T00:00:00.000Z`,
+      })) as [EnvironmentThreadShell, EnvironmentThreadShell, EnvironmentThreadShell];
+      const keyOf = (thread: EnvironmentThreadShell) =>
+        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+      const groups = [
+        { id: "platform", name: "Platform", collapsed: false, threadKeys: [keyOf(older)] },
+        { id: "infra", name: "Infra", collapsed: true, threadKeys: [keyOf(newer)] },
+      ];
+      __setClientSettingsForTests({ ...BASE_CLIENT_SETTINGS, sidebarChatGroups: groups });
+      vi.mocked(useProjects).mockReturnValue([proj]);
+      vi.mocked(useQuietThreadShells).mockReturnValue([older, newer, loose]);
+      vi.mocked(useServerConfigs).mockReturnValue(
+        new Map([
+          [proj.environmentId, { environment: { capabilities: {} } } as EnvironmentServerConfig],
+        ]),
+      );
+      vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+      vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+      vi.mocked(useHandleNewThread).mockReturnValue({
+        activeDraftThread: null,
+        activeThread: null,
+        defaultProjectRef: scopeProjectRef(proj.environmentId, proj.id),
+        defaultProjectFallbackReady: true,
+        handleNewThread: vi.fn().mockResolvedValue(null),
+        routeDraftId: null,
+        routeThreadRef: null,
+      });
+      await using screen = await render(
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>,
+      );
+      const rows = () =>
+        [...screen.container.querySelectorAll<HTMLElement>("[data-sidebar-row]")].map(
+          (row) => row.dataset.sidebarRow,
+        );
+      const groupNames = () =>
+        [...screen.container.querySelectorAll('[data-testid="sidebar-row-group"]')].map(
+          (line) => line.textContent,
+        );
+      const byGroup = [
+        "chat-group:platform",
+        keyOf(older),
+        "chat-group:infra",
+        "chat-group:",
+        keyOf(loose),
+      ];
+      await vi.waitFor(() => expect(rows()).toEqual(byGroup));
+      expect(groupNames()).toEqual([]);
+
+      await userEvent.click(page.getByRole("button", { name: "Sort" }));
+      await userEvent.click(page.getByRole("menuitemradio", { name: "Most recent" }));
+      await vi.waitFor(() => expect(rows()).toEqual([loose, newer, older].map(keyOf)));
+      expect(groupNames()).toEqual(["Infra", "Platform"]);
+      expect(localStorage.getItem(sortKey)).toBe('"recent"');
+      expect(getClientSettings().sidebarChatGroups).toEqual(groups);
+
+      await userEvent.click(page.getByRole("button", { name: "Sort" }));
+      await userEvent.click(page.getByRole("menuitemradio", { name: "By group" }));
+      await vi.waitFor(() => expect(rows()).toEqual(byGroup));
+    },
+  );
 });
 
 describe("sidebar thread group collapse", () => {

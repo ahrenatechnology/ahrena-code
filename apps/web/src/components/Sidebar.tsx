@@ -13,7 +13,10 @@ import {
   groupChats,
   moveChatsToGroup,
   PINNED_CHAT_GROUP_ID,
+  RECENT_CHAT_GROUP_ID,
+  recentChats,
   selectStatusTabThreads,
+  type ChatListSort,
   type ChatStatusFilter,
 } from "../sidebarChatGroups";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -450,6 +453,8 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
+const ChatListSortSchema = Schema.Literals(["group", "recent"]);
+const CHAT_SORT_KEY = "t3code:sidebar:chat-sort";
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
@@ -565,6 +570,7 @@ function routeThreadOnly(
 function useSidebarThreads(input: {
   readonly agentFilters: AgentFilterState;
   readonly chatStatusFilter: ChatStatusFilter;
+  readonly chatSort: ChatListSort;
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
@@ -731,16 +737,18 @@ function useSidebarThreads(input: {
   ];
   const chatGroupsNow = `${nowMinute}:00.000Z`;
   const unfilteredChatOrganization = chatGroupsEnabled
-    ? groupChats(
-        chatGroups,
-        ungroupedOrder,
-        input.chatStatusFilter,
-        chatGroupsNow,
-        ungroupedCollapsed,
-        pinnedCollapsed,
-        pinnedGroupIds,
-        pinnedInStrip,
-      )
+    ? input.chatSort === "recent"
+      ? recentChats(ungroupedOrder, input.chatStatusFilter, chatGroupsNow, pinnedInStrip)
+      : groupChats(
+          chatGroups,
+          ungroupedOrder,
+          input.chatStatusFilter,
+          chatGroupsNow,
+          ungroupedCollapsed,
+          pinnedCollapsed,
+          pinnedGroupIds,
+          pinnedInStrip,
+        )
     : null;
   const chatOrganization = agentFiltering
     ? (unfilteredChatOrganization?.map((entry) => ({
@@ -1188,6 +1196,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const chatGroups = useClientSettings((settings) => settings.sidebarChatGroups);
   const pinnedGroupIds = useClientSettings((settings) => settings.sidebarPinnedGroupIds);
   const [chatStatusFilter, setChatStatusFilter] = useState<ChatStatusFilter>("all");
+  const [chatSort, setChatSort] = useLocalStorage<ChatListSort, ChatListSort>(
+    CHAT_SORT_KEY,
+    "group",
+    ChatListSortSchema,
+  );
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const manualProjectOrder = useClientSettings(
     (settings) => settings.sidebarProjectSortOrder === "manual",
@@ -1594,6 +1607,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = useSidebarThreads({
     agentFilters: effectiveAgentFilters,
     chatStatusFilter,
+    chatSort,
     projectScopeKey,
     scopedProjectKeys,
     serverConfigs,
@@ -1765,6 +1779,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }))
           .filter((entry) => agentFiltersEnabled || entry.threads.length > 0)
       : chatOrganization;
+  // Search results keep their group headers, whatever the order.
+  const listsRecentChats = chatGroupsEnabled && chatSort === "recent" && !isSearchingThreads;
+  const groupLabelByKey = listsRecentChats
+    ? new Map(chatGroups.flatMap((group) => group.threadKeys.map((key) => [key, group.name])))
+    : null;
   const threadSearchResultKeys = threadSearchResults.map((thread) =>
     scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
   );
@@ -2911,6 +2930,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         });
   const handleThreadDragEnd = (event: DragEndEvent) => {
     if (chatGroupsEnabled && !isContextDrag) {
+      // Without group headers a drop on another card would regroup the chat unseen.
+      if (listsRecentChats) return;
       const target = String(event.collisions?.[0]?.id ?? event.over?.id ?? "");
       if (!target) return;
       const groupId = target.startsWith("chat-group:")
@@ -4030,6 +4051,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   threads={statusTabs.threads}
                   settledCount={statusTabs.settledCount}
                   now={chatGroupsNow}
+                  sort={chatSort}
+                  onSortChange={setChatSort}
                 />
                 <NewChatGroupButton />
               </>
@@ -4347,6 +4370,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           organizationStatus={chatGroupsEnabled}
+                          groupLabel={groupLabelByKey?.get(threadKey) ?? null}
                           onSelectTag={selectTag}
                           search={
                             isSearchingThreads
@@ -4493,45 +4517,47 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         )
                           continue;
                         const expanded = !entry.group.collapsed;
-                        items.push(
-                          <ChatGroupHeader
-                            key={`chat-group:${entry.group.id}`}
-                            group={entry.group}
-                            members={entry.members}
-                            expanded={expanded}
-                            now={chatGroupsNow}
-                            projects={projects
-                              .filter((project) => !project.archivedAt)
-                              .map((project) => ({
-                                ref: scopeProjectRef(project.environmentId, project.id),
-                                label: project.title,
-                              }))}
-                            onNewThread={(project) => {
-                              void handleNewThread(project).then((opened) => {
-                                if (opened)
-                                  return persistClientSettingsUpdate((current) => ({
-                                    ...current,
-                                    sidebarChatGroups: moveChatsToGroup(
-                                      current.sidebarChatGroups,
-                                      [
-                                        scopedThreadKey(
-                                          scopeThreadRef(project.environmentId, opened.threadId),
-                                        ),
-                                      ],
-                                      entry.group.id || null,
-                                    ),
-                                  }));
-                              });
-                            }}
-                          />,
-                        );
+                        const singleList = entry.group.id === RECENT_CHAT_GROUP_ID;
+                        if (!singleList)
+                          items.push(
+                            <ChatGroupHeader
+                              key={`chat-group:${entry.group.id}`}
+                              group={entry.group}
+                              members={entry.members}
+                              expanded={expanded}
+                              now={chatGroupsNow}
+                              projects={projects
+                                .filter((project) => !project.archivedAt)
+                                .map((project) => ({
+                                  ref: scopeProjectRef(project.environmentId, project.id),
+                                  label: project.title,
+                                }))}
+                              onNewThread={(project) => {
+                                void handleNewThread(project).then((opened) => {
+                                  if (opened)
+                                    return persistClientSettingsUpdate((current) => ({
+                                      ...current,
+                                      sidebarChatGroups: moveChatsToGroup(
+                                        current.sidebarChatGroups,
+                                        [
+                                          scopedThreadKey(
+                                            scopeThreadRef(project.environmentId, opened.threadId),
+                                          ),
+                                        ],
+                                        entry.group.id || null,
+                                      ),
+                                    }));
+                                });
+                              }}
+                            />,
+                          );
                         if (expanded)
                           for (const thread of entry.threads)
                             items.push(
                               renderThreadRow(
                                 thread,
                                 sectionByThreadKey.get(threadShellKey(thread)) ?? "active",
-                                `chat-group:${entry.group.id}`,
+                                singleList ? undefined : `chat-group:${entry.group.id}`,
                               ),
                             );
                       }

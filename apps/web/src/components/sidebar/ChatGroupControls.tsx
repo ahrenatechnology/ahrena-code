@@ -4,6 +4,7 @@ import { useDroppable } from "@dnd-kit/core";
 import { useGT } from "gt-react";
 import {
   AlarmClockIcon,
+  ArrowUpDownIcon,
   CheckIcon,
   ChevronDownIcon,
   CircleAlertIcon,
@@ -21,6 +22,7 @@ import {
   chatStatus,
   PINNED_CHAT_GROUP_ID,
   type ChatGroup,
+  type ChatListSort,
   type ChatStatus,
   type ChatStatusFilter,
 } from "../../sidebarChatGroups";
@@ -57,12 +59,56 @@ function useChatStatusLabels() {
     problem: gt`Issues`,
   };
 }
+function ChatSortMenu(props: { value: ChatListSort; onChange: (value: ChatListSort) => void }) {
+  const gt = useGT();
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={gt({ context: "chat list order" })`Sort`}
+            className="relative"
+          />
+        }
+      >
+        <ArrowUpDownIcon aria-hidden />
+        {props.value === "recent" ? (
+          <span
+            data-sort-changed
+            aria-hidden
+            className="absolute top-1 right-1 size-1 rounded-full bg-primary"
+          />
+        ) : null}
+      </MenuTrigger>
+      <MenuPopup align="end" width="content">
+        <MenuRadioGroup
+          value={props.value}
+          onValueChange={(value) => {
+            if (value === "group" || value === "recent") props.onChange(value);
+          }}
+        >
+          <MenuRadioItem value="group" closeOnClick>
+            {gt({ context: "chat list order" })`By group`}
+          </MenuRadioItem>
+          <MenuRadioItem value="recent" closeOnClick>
+            {gt({ context: "chat list order" })`Most recent`}
+          </MenuRadioItem>
+        </MenuRadioGroup>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 export function ChatStatusTabs(props: {
   value: ChatStatusFilter;
   onChange: (value: ChatStatusFilter) => void;
   threads: readonly EnvironmentThreadShell[];
   settledCount: number;
   now: string;
+  sort: ChatListSort;
+  onSortChange: (value: ChatListSort) => void;
 }) {
   const gt = useGT();
   const labels = useChatStatusLabels();
@@ -162,6 +208,7 @@ export function ChatStatusTabs(props: {
             </MenuPopup>
           </Menu>
         </div>
+        <ChatSortMenu value={props.sort} onChange={props.onSortChange} />
       </div>
       {moreSelected ? (
         <div className="flex items-center gap-1 pt-1 text-xs text-muted-foreground" role="status">
