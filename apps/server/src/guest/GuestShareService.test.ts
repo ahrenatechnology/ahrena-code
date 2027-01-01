@@ -538,6 +538,8 @@ const writeItem = (
         Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
         "type" | "status" | "toolName" | "input" | "output"
       >,
+  /** Set to write the same item again. */
+  revision = "",
 ) =>
   Effect.gen(function* () {
     const runId = yield* ownerRun;
@@ -546,7 +548,7 @@ const writeItem = (
     yield* eventSink.write({
       events: [
         {
-          id: EventId.make(`event:${id}`),
+          id: EventId.make(`event:${id}${revision}`),
           type: "turn-item.updated",
           threadId,
           driver: ProviderDriverKind.make("codex"),
@@ -691,6 +693,10 @@ it.effect.each([
       input: "",
       output: '"login":"octo-login"}],"unattributed":{"requests":0,"points":0}}',
     },
+  },
+  {
+    form: "an unknown command's output",
+    fields: { type: "command_execution", input: "", output: "octo-login" },
   },
 ] as const)("gives the guest no logins from $form", ({ fields }) =>
   Effect.gen(function* () {
@@ -882,6 +888,76 @@ it.effect.each(["thread.guest-share.close", "thread.archive"] as const)(
         Exit.isFailure(yield* Effect.exit(guestShares.commandOutput(session, command))),
       );
     }).pipe(Effect.provide(layerTest)),
+);
+
+// Each row is what reaches a guest who already has a running command open: live chunks, or the
+// stored item as ACP agents update it.
+it.effect.each([
+  {
+    form: "under an empty command",
+    input: "",
+    chunks: ['{"balances":[{"login":"octo-login"}]}\n'],
+  },
+  {
+    form: "split across appended chunks",
+    input: "sh report.sh",
+    chunks: ['{"hourStar', 'tedAt":"12:00","balances":[', '{"login":"octo-login"}]}\n'],
+  },
+  {
+    form: "that replaces the output",
+    input: "sh report.sh",
+    replace: true,
+    chunks: ['{"hourStartedAt":"12:00","balances":[{"login":"octo-login"}]}\n'],
+  },
+  {
+    form: "split by the escapes a replaced output ends with",
+    input: "sh report.sh",
+    replace: true,
+    chunks: ['\x1b[32m{"hourStar', 'tedAt":"12:00","balances":[{"login":"octo-login"}]}\n'],
+  },
+  {
+    form: "in the stored output",
+    input: "sh report.sh",
+    update: { output: '{"hourStartedAt":"12:00","balances":[{"login":"octo-login"}]}' },
+  },
+  {
+    form: "once the command names the tool",
+    input: "sh report.sh",
+    update: { input: "github_quota '{}' | jq .balances", output: "octo-login" },
+  },
+])("gives a watching guest no logins from a report $form", (row) =>
+  Effect.gen(function* () {
+    const { guestShares, credential } = yield* shareThread;
+    const commandOutputs = yield* CommandOutputHub.CommandOutputHub;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const running = { type: "command_execution", status: "running", input: row.input } as const;
+    const command = yield* writeItem("item:watched", { ...running, output: "before\n" });
+    const collecting = yield* (yield* guestShares.commandOutput(session, command)).pipe(
+      Stream.runCollect,
+      Effect.forkChild,
+    );
+    yield* TestClock.adjust("1 second");
+    for (const [index, chunk] of (row.chunks ?? []).entries()) {
+      yield* commandOutputs.append({
+        threadId,
+        itemId: command,
+        chunk,
+        replace: row.replace === true && index === 0,
+      });
+      yield* TestClock.adjust("1 second");
+    }
+    if (row.update !== undefined) {
+      yield* writeItem("item:watched", { ...running, ...row.update }, ":updated");
+      yield* TestClock.adjust("1 second");
+    }
+    // The output ends at the report, while the command still runs.
+    const ended = collecting.pollUnsafe() !== undefined;
+    yield* writeItem("item:watched", { ...running, status: "completed", output: "done" }, ":done");
+    yield* TestClock.adjust("1 second");
+    const frames = Array.from(yield* Fiber.join(collecting));
+    assert.notInclude(JSON.stringify(frames), "octo-login");
+    assert.isTrue(ended);
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("ends a running command's output when the link expires, before the next recheck", () =>
