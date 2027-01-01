@@ -1116,6 +1116,8 @@ export type ServerFeatureFlags = typeof ServerFeatureFlags.Type;
 
 export const ServerConfig = Schema.Struct({
   chatGroupsVersion: Schema.optionalKey(Schema.Literal(1)),
+  /** Set by servers that stamp `agentAvatarsUpdatedAt`, so an absent stamp means "never changed". */
+  agentAvatarSyncVersion: Schema.optionalKey(Schema.Literal(1)),
   frameworkCatalogRevision: Schema.optionalKey(Schema.String),
   frameworkAutoVersion: Schema.optionalKey(Schema.Literal(1)),
   frameworkUniversalVersion: Schema.optionalKey(Schema.Literal(1)),

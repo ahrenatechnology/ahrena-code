@@ -2420,6 +2420,7 @@ export const layerServerConfigWsRpc = (options: {
           frameworkAutoVersion: 1 as const,
           frameworkUniversalVersion: 1 as const,
           chatGroupsVersion: 1 as const,
+          agentAvatarSyncVersion: 1 as const,
           homeDirectory: yield* HostProcess.HomeDirectory,
           keybindingsConfigPath: config.keybindingsConfigPath,
           keybindings: keybindingsConfig.keybindings,
