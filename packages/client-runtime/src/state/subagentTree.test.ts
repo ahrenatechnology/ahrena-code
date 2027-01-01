@@ -46,7 +46,7 @@ const deriveSubagentTreeRows = (
 ) => derive(parent, children, subagentRequest);
 
 describe("deriveSubagentTreeRows", () => {
-  it("shows live and asking children always, finished ones only for the current request", () => {
+  it("#1384/AC-6 shows live, asking and finished children, finished ones from any request", () => {
     const parent = { ...v2ThreadShell, latestUserAuthoredMessageAt: at(10) };
     const rows = deriveSubagentTreeRows(parent, [
       child("old", 1, { status: "completed", latestRunCompletedAt: at(5) }),
@@ -89,6 +89,7 @@ describe("deriveSubagentTreeRows", () => {
       child("cancelled", 16, { status: "cancelled", latestRunCompletedAt: at(16) }),
     ]);
     expect(rows.map((row) => [row.threadId, row.status, row.since])).toEqual([
+      ["old", "done", "2026-06-20T00:05:00.000Z"],
       ["question", "input", null],
       ["asks", "approval", null],
       ["background", "waiting", "2026-06-20T00:05:00.000Z"],
@@ -168,10 +169,11 @@ describe("deriveSubagentTreeRows", () => {
       ["plan", "input"],
       ["login", "input"],
       ["refresh", "working"],
+      ["left-over", "done"],
     ]);
   });
 
-  it("#334/AC-2 keeps a finished child only for the work that holds its completion", () => {
+  it("#334/AC-2 keeps a finished child in play only for the work that holds its completion", () => {
     const parent = { ...v2ThreadShell, latestUserAuthoredMessageAt: at(10) };
     const finished = { status: "completed", latestRunCompletedAt: at(5) } as const;
     const rows = deriveSubagentTreeRows(parent, [
@@ -200,12 +202,30 @@ describe("deriveSubagentTreeRows", () => {
       }),
     ]);
     expect(rows.map((row) => [row.threadId, row.status])).toEqual([
+      ["dev-server", "done"],
       ["awaited", "waiting"],
       ["blocked", "waiting"],
       ["busy", "working"],
       ["failed-awaiting", "failed"],
       ["queued-awaiting", "waiting"],
     ]);
+  });
+});
+
+describe("#1384/AC-6 deriveSubagentTreeRows keeps the thread's whole finished history", () => {
+  it("#1384/AC-6 keeps children that finished before the latest user message", () => {
+    const parent = { ...v2ThreadShell, latestUserAuthoredMessageAt: at(10) };
+    const rows = deriveSubagentTreeRows(parent, [
+      child("earlier-done", 1, { status: "completed", latestRunCompletedAt: at(5) }),
+      child("earlier-failed", 2, { status: "failed", latestRunCompletedAt: at(6) }),
+      child("never-ran", 3, { status: "idle", latestRunCompletedAt: null }),
+    ]);
+    expect(rows.map((row) => [row.threadId, row.status])).toEqual([
+      ["earlier-done", "done"],
+      ["earlier-failed", "failed"],
+      ["never-ran", "done"],
+    ]);
+    expect(splitSubagentTreeRows(rows).previous).toHaveLength(3);
   });
 });
 

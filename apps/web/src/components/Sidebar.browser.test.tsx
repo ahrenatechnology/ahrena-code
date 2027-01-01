@@ -1571,7 +1571,7 @@ describe("sidebar thread card layout", () => {
       .toHaveAccessibleName("Audit the telemetry, Working");
   });
 
-  it("#1384/AC-1 #1384/AC-2 #1384/AC-3 #1384/AC-5 folds finished subagents into Previous agents", async () => {
+  it("#1384/AC-1 #1384/AC-2 #1384/AC-3 #1384/AC-5 #1384/AC-6 folds finished subagents into Previous agents", async () => {
     await using _viewport = await useDesktopViewport();
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
@@ -1613,6 +1613,8 @@ describe("sidebar thread card layout", () => {
           treeRow("child-input", "input"),
           treeRow("child-failed", "failed"),
           treeRow("child-done-2", "done"),
+          // AC-6: finished before the person's latest message, still counted and listed.
+          treeRow("child-before-request", "done"),
         ],
       ],
       [nested.id, [treeRow("nested-done", "done"), treeRow("nested-failed", "failed")]],
@@ -1652,7 +1654,7 @@ describe("sidebar thread card layout", () => {
       const toggle = previousToggle(row)!;
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
       expect(toggle.textContent).toContain("Previous agents");
-      expect(toggle.textContent).toContain("3");
+      expect(toggle.textContent).toContain("4");
       // AC-3: the badge counts the visible active children, not the server's running count.
       const badge = row.querySelector('[role="img"][aria-label*="subagent"]');
       expect(badge?.textContent).toBe("2");
@@ -1663,7 +1665,8 @@ describe("sidebar thread card layout", () => {
       expect(nestedRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
       // AC-2: the line shows and hides the finished children.
       await userEvent.click(toggle);
-      await expect.poll(() => childNames(row)).toHaveLength(5);
+      await expect.poll(() => childNames(row)).toHaveLength(6);
+      expect(childNames(row)).toContain("child-before-request, Done");
       expect(previousToggle(row)!.getAttribute("aria-expanded")).toBe("true");
       expect(childNames(nestedRow)).toEqual([]);
     }
@@ -1672,7 +1675,7 @@ describe("sidebar thread card layout", () => {
       await using screen = await renderSidebar();
       await expect.element(screen.getByText(coordinator.title)).toBeVisible();
       const row = rowOf(screen.container, coordinator.id);
-      expect(childNames(row)).toHaveLength(5);
+      expect(childNames(row)).toHaveLength(6);
       await userEvent.click(previousToggle(row)!);
       await expect.poll(() => childNames(row)).toHaveLength(2);
     }
