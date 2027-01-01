@@ -5315,6 +5315,7 @@ it.effect.each([
   "planner-unroutable",
   "planner-disabled",
   "queued-intake",
+  "queued-compact",
   "steer-restart",
   "steer-compact",
   "delegate-next",
@@ -5415,7 +5416,7 @@ it.effect.each([
             : "runtime:first",
       ),
       text:
-        scenario === "steer-compact"
+        scenario === "steer-compact" || scenario === "queued-compact"
           ? "/compact"
           : scenario === "consult-empty-topics"
             ? CONTINUE_TOPICS_MESSAGE
@@ -5441,7 +5442,7 @@ it.effect.each([
                             : scenario === "planner-no-go-signal"
                               ? "Investigate an API failure"
                               : "Investigate an API failure, pode seguir.",
-      attachments: scenario === "steer-compact" ? [] : attachments,
+      attachments: scenario === "steer-compact" || scenario === "queued-compact" ? [] : attachments,
       createdBy: scenario === "answer-agent-requested-thread-send" ? "agent" : "user",
       creationSource: "web",
       dispatchMode: { type: "start_immediately" },
@@ -6125,7 +6126,7 @@ it.effect.each([
       );
       return;
     }
-    if (scenario === "queued-intake") {
+    if (scenario === "queued-intake" || scenario === "queued-compact") {
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make("runtime:steer"),
@@ -6142,19 +6143,48 @@ it.effect.each([
       )!;
       assert.equal(queued.status, "queued");
       assert.isUndefined(queued.autoSpecialistInteraction);
+      const promote = {
+        type: "queued-message.promote-to-steer" as const,
+        threadId,
+        queuedRunId: queued.id,
+        targetRunId: first.id,
+      };
       assert.isTrue(
         Exit.isFailure(
           yield* Effect.exit(
             orchestrator.dispatch({
-              type: "queued-message.promote-to-steer",
-              commandId: CommandId.make("runtime:promote"),
-              threadId,
-              queuedRunId: queued.id,
-              targetRunId: first.id,
+              ...promote,
+              commandId: CommandId.make("runtime:promote-unattended"),
+              unattended: true,
             }),
           ),
         ),
+        "#1358/AC-2 a scheduled promotion never stops an Auto run",
       );
+      yield* orchestrator.dispatch({
+        ...promote,
+        commandId: CommandId.make("runtime:promote"),
+      });
+      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+      const sent = runs.find((item) => item.id === queued.id)!;
+      if (scenario === "queued-compact") {
+        assert.notEqual(
+          runs.find((item) => item.id === first.id)!.status,
+          "interrupted",
+          "#1358/AC-2 Send now does not stop a native maintenance command",
+        );
+        assert.equal(sent.queuePosition, 1, "#1358/AC-2 the message runs next");
+        return;
+      }
+      assert.equal(
+        runs.find((item) => item.id === first.id)!.status,
+        "interrupted",
+        "#1358/AC-1 Send now stops the active run",
+      );
+      assert.notEqual(sent.status, "cancelled", "#1358/AC-1 the message starts its own run");
+      assert.equal(sent.queuePosition, 1, "#1358/AC-1 the message goes first");
+      assert.isNotTrue(sent.queueHeld, "#1358/AC-1 nothing holds the message");
+      assert.isUndefined(sent.steerWhenReadyRunId, "#1358/AC-1 the message is not parked");
       return;
     }
 

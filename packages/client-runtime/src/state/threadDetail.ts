@@ -143,6 +143,7 @@ function queueWorkflowStatesEqual(
     left.canPromoteToSteer === right.canPromoteToSteer &&
     left.canSteerFromComposer === right.canSteerFromComposer &&
     left.promoteSkipsCompaction === right.promoteSkipsCompaction &&
+    left.promoteRestartsRun === right.promoteRestartsRun &&
     left.queuedRuns.length === right.queuedRuns.length &&
     left.queuedRuns.every(
       (queued, index) =>

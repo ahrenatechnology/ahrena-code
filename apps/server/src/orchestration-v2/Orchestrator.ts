@@ -14915,7 +14915,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} is not active.`,
       });
     }
-    if (projection.thread.agentSelection?.id === AHRENA_AUTO_ID)
+    const isAutoThread = projection.thread.agentSelection?.id === AHRENA_AUTO_ID;
+    if (isAutoThread && command.unattended === true)
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
@@ -14976,6 +14977,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const targetMessage = projection.messages.find(
       (message) => message.id === target?.userMessageId,
     );
+    // Auto decides each request on its own, so Send now restarts the run instead of steering it.
+    if (isAutoThread) {
+      const { queueHeld: _held, ...released } = queuedRun;
+      yield* emitEvent({
+        type: "run.updated",
+        threadId: command.threadId,
+        runId: queuedRun.id,
+        nodeId: queuedRootNode.id,
+        providerInstanceId: queuedRun.providerInstanceId,
+        occurredAt: now,
+        payload: { ...released, queuePosition: 1 },
+      });
+      const stops =
+        target !== undefined &&
+        isLiveRun(target) &&
+        (targetMessage === undefined || !isNativeMaintenanceCommand(targetMessage)) &&
+        !(yield* stopReachedRun(command, command.threadId, target.id));
+      return yield* stopRunForQueuedCommand({
+        command,
+        events,
+        effects,
+        projection,
+        queuedRunId: queuedRun.id,
+        targetRunId: stops ? target.id : undefined,
+        reason: "Stopped to send a queued message",
+        now,
+      });
+    }
     const unattendedRefusal = new OrchestratorDispatchError({
       commandId: command.commandId,
       commandType: command.type,
