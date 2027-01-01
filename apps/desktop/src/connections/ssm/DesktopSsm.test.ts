@@ -47,6 +47,8 @@ const FAKE_PLUGIN = `#!${process.execPath}
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+// A one-shot command after \`--\` is the host's 3780 check: this host answers on 3780.
+if (process.argv.includes("--")) process.exit(0);
 const grandchild = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
 const record = path.join(__dirname, "record.json");
 const partial = record + "." + process.pid + ".tmp";
@@ -1021,6 +1023,40 @@ const killQuietly = (...pids: ReadonlyArray<number>) =>
       }
     }
   });
+
+describe("#1309 a remote that moved from 3773 to 3780, reached ssh-over-ssm", () => {
+  const legacy: DesktopSsmConnectionConfig = {
+    ...sshOverSsm,
+    forwards: [{ localPort: 13773, remotePort: 3773 }],
+  };
+
+  it.live(
+    "#1306/AC-1 #1306/AC-2 an unanswered 3773 on a host serving 3780 moves the saved profile on the next connect",
+    () =>
+      run({ initial: [legacy] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          yield* ssm.control(act({ action: "start", id: "workstation" }));
+          yield* until(is("workstation", "up"));
+          assert.include(h.record().argv, "127.0.0.1:13773:localhost:3773");
+          h.setProbe("unanswered");
+          yield* ssm.refresh;
+          assert.deepEqual(h.saved(), [legacy]);
+          h.setProbe("responding");
+          h.clearRecord();
+          yield* ssm.control(act({ action: "reconnect", id: "workstation" }));
+          yield* until(
+            (state) => h.recordExists() && is("workstation", "up")(state) && h.saved() !== null,
+          );
+          yield* until(() => h.saveCalls() > 0);
+          assert.include(h.record().argv, "127.0.0.1:13773:localhost:3780");
+          assert.deepEqual(h.saved(), [
+            { ...legacy, forwards: [{ localPort: 13773, remotePort: 3780 }] },
+          ]);
+        }),
+      ),
+  );
+});
 
 describe("#445/AC-2 a tunnel whose process lives but whose far side stopped answering", () => {
   it.live("is down with a process that stop still ends", () =>
