@@ -301,4 +301,58 @@ describe("presentConnectionDiagnosis", () => {
       ).toBe("workstation is unreachable from this device");
     });
   });
+
+  describe("a direct route through the person's own forward to the old server port", () => {
+    const forwarded = (
+      directLoopbackPort: number,
+      detail = "Failed to fetch",
+      reason: "network" | "remote-unavailable" = "network",
+    ) =>
+      presentConnectionDiagnosis({
+        hostLabel: "workstation",
+        state: backoff(new ConnectionTransientError({ reason, detail })),
+        via: "direct",
+        directLoopbackPort,
+      });
+
+    it("#1306/AC-1 a refused loopback 3773 shows the port-moved notice in place of the plain refusal", () => {
+      const diagnosis = forwarded(
+        3773,
+        "connect ECONNREFUSED 127.0.0.1:3773 Connection refused",
+        "remote-unavailable",
+      );
+      expect(diagnosis?.headline).toBe("The server moved from port 3773 to 3780");
+      expect(diagnosis?.steps).toContain("Point the forward at port 3780.");
+    });
+
+    it("#1306/AC-1 a local port that ends in 3773 is read as a forward to 3773", () => {
+      const diagnosis = forwarded(23773, "connect ECONNREFUSED 127.0.0.1:23773");
+      expect(diagnosis?.headline).toBe("The server moved from port 3773 to 3780");
+      expect(diagnosis?.steps).toContain("Point the forward at port 3780.");
+    });
+
+    it("#1306/AC-1 a silent loopback 3773 keeps the tunnel headline and adds the forward step", () => {
+      const diagnosis = forwarded(23773);
+      expect(diagnosis?.headline).toBe(
+        "The SSH tunnel to workstation is not running: nothing answers on port 23773",
+      );
+      expect(diagnosis?.steps.at(-1)).toBe("Point the forward at port 3780.");
+    });
+
+    it("keeps the tunnel headline for a forward to any other port", () => {
+      expect(forwarded(23780)?.steps).not.toContain("Point the forward at port 3780.");
+      expect(forwarded(23780)?.headline).toBe(
+        "The SSH tunnel to workstation is not running: nothing answers on port 23780",
+      );
+      expect(forwarded(3774)?.headline).toBe(
+        "The SSH tunnel to workstation is not running: nothing answers on port 3774",
+      );
+    });
+
+    it("keeps the unreachable headline, which no forward explains", () => {
+      expect(forwarded(23773, "No route to host")?.headline).toBe(
+        "workstation is unreachable from this device",
+      );
+    });
+  });
 });

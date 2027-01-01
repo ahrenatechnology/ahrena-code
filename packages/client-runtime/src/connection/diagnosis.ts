@@ -139,6 +139,37 @@ function directHeadline(
   return null;
 }
 
+/** The port servers listened on before 0.15, and the one they listen on since. */
+const LEGACY_SERVER_PORT = 3773;
+const SERVER_PORT = 3780;
+
+/**
+ * Whether a loopback port reads as a forward to the old server port. The app never reads the SSH
+ * config, so the local port stands in for the far one: 3773, or 3773 behind one leading digit
+ * (23773). A forward on another local port goes unrecognised.
+ */
+function forwardsToLegacyServerPort(port: number | null | undefined): boolean {
+  return port != null && port % 10_000 === LEGACY_SERVER_PORT;
+}
+
+/**
+ * How a direct route's failure reads behind a forward still aimed at the port the server left:
+ * `refused` when the failure names a refusal, which a forward to a port nobody serves gives;
+ * `silent` when nothing answered, which a tunnel that is not running gives as well.
+ */
+function legacyForwardFailure(
+  input: ConnectionDiagnosisInput,
+  located: Located,
+  failure: ConnectionAttemptError | null,
+): "refused" | "silent" | null {
+  if (failure === null || located.hop !== "server" || located.cause !== null) return null;
+  if (!NOT_ANSWERING_REASONS.has(failure.reason) || UNREACHABLE_PATTERN.test(failure.detail)) {
+    return null;
+  }
+  if (!forwardsToLegacyServerPort(input.directLoopbackPort)) return null;
+  return REFUSED_PATTERN.test(failure.detail) ? "refused" : "silent";
+}
+
 function headline(
   host: string,
   located: Located,
@@ -532,15 +563,30 @@ export function presentConnectionDiagnosis(
   add(resolve(msg({ context: "diagnostics field label" })`Error`), failure?.detail);
   add(resolve(msg("Trace ID")), failure?.traceId);
 
+  const portMoved = relayPath ? null : legacyForwardFailure(input, located, failure);
+  const from = LEGACY_SERVER_PORT;
+  const to = SERVER_PORT;
+  const pointForward = resolve(msg`Point the forward at port ${{ to: String(to) }}.`);
+  const failureSteps = steps(host, located, failure, relayPath, resolve);
+
   return {
     headline: relayPath
       ? headline(host, located, failure, resolve)
-      : (directHeadline(input, located, failure, resolve) ??
-        headline(host, located, failure, resolve)),
+      : portMoved === "refused"
+        ? resolve(
+            msg`The server moved from port ${{ from: String(from) }} to ${{ to: String(to) }}`,
+          )
+        : (directHeadline(input, located, failure, resolve) ??
+          headline(host, located, failure, resolve)),
     retryAttempt:
       presentConnectionState(input.state).phase === "reconnecting" ? input.state.attempt : null,
     hops,
-    steps: steps(host, located, failure, relayPath, resolve),
+    steps:
+      portMoved === "refused"
+        ? [pointForward]
+        : portMoved === "silent"
+          ? [...failureSteps, pointForward]
+          : failureSteps,
     facts,
     moreInfoUrl:
       relayPath || located.cause === "session_pending"
