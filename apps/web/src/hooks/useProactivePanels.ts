@@ -1,5 +1,5 @@
 import type { RunId, ScopedThreadRef, ThreadLinkedPullRequest } from "@t3tools/contracts";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useEffect, useRef } from "react";
 import { useDiffPanelStore } from "../diffPanelStore";
@@ -8,6 +8,7 @@ import {
   pullRequestSurface,
   useRightPanelStore,
   withPullRequestUrlHost,
+  threadSurfaceRef,
 } from "../rightPanelStore";
 import { readThreadShell } from "../state/entities";
 import { isThreadPoppedOut } from "../threadPopoutStore";
@@ -170,7 +171,7 @@ export function useProactivePanels(input: {
       });
       const activeChildRef =
         openSurface?.kind === "thread"
-          ? scopeThreadRef(threadRef.environmentId, openSurface.threadId)
+          ? threadSurfaceRef(threadRef.environmentId, openSurface)
           : null;
       const activeThreadKind =
         activeChildRef === null

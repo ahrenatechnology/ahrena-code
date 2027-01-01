@@ -39,11 +39,18 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
 }));
 
 import { render } from "../../../test/render";
+import {
+  selectActiveRightPanelSurface,
+  threadSurfaceRef,
+  type ThreadSurface,
+  useRightPanelStore,
+} from "../../rightPanelStore";
 import { useThreadLifecycle } from "./useThreadLifecycle";
 
 const environmentId = EnvironmentId.make("environment:test");
 
 function setup() {
+  useRightPanelStore.setState(useRightPanelStore.getInitialState());
   state.childThreadInputs = [];
   state.switchRef = async () => undefined;
   state.threadActions = {};
@@ -67,37 +74,48 @@ type ThreadInput = ReturnType<typeof threadInput>;
 type Shortcuts = ReturnType<typeof useThreadLifecycle>["shortcuts"];
 
 it.each([
+  { remote: false, approval: false, link: "Open question" },
   { remote: true, approval: false, link: "Open question" },
   { remote: true, approval: true, link: "Open approval" },
-])("opens the child in its environment ($remote, $link)", async ({ remote, approval, link }) => {
-  setup();
-  const parent = threadInput("parent", "main");
-  const childEnvironmentId = remote ? EnvironmentId.make("remote") : environmentId;
-  state.childThreadInputs = [
-    {
-      id: ThreadId.make("child"),
-      environmentId: childEnvironmentId,
-      title: "Child",
-      hasPendingApprovals: approval,
-      lineage: { sideChat: false },
-    } as EnvironmentThreadShell,
-  ];
-  await using screen = await render(
-    <RestoreBranchHarness
-      thread={parent}
-      currentRouteThreadKeyRef={{ current: parent.routeThreadKey }}
-      refreshGitStatus={() => undefined}
-      focusComposer={() => undefined}
-    />,
-    { router: "/environment:test/parent" },
-  );
-  await screen.getByRole("button", { name: link, exact: true }).click();
-  await vi.waitFor(() =>
-    expect(screen.router?.state.location.pathname).toBe(
-      `/${encodeURIComponent(childEnvironmentId)}/child`,
-    ),
-  );
-});
+])(
+  "opens the child beside, in its environment ($remote, $link)",
+  async ({ remote, approval, link }) => {
+    setup();
+    const parent = threadInput("parent", "main");
+    const childEnvironmentId = remote ? EnvironmentId.make("remote") : environmentId;
+    state.childThreadInputs = [
+      {
+        id: ThreadId.make("child"),
+        environmentId: childEnvironmentId,
+        title: "Child",
+        hasPendingApprovals: approval,
+        lineage: { sideChat: false },
+      } as EnvironmentThreadShell,
+    ];
+    await using screen = await render(
+      <RestoreBranchHarness
+        thread={parent}
+        currentRouteThreadKeyRef={{ current: parent.routeThreadKey }}
+        refreshGitStatus={() => undefined}
+        focusComposer={() => undefined}
+      />,
+      { router: "/environment:test/parent" },
+    );
+    await screen.getByRole("button", { name: link, exact: true }).click();
+    // A plain click opens a remote child where it opens a local one: as a tab beside the parent.
+    await vi.waitFor(() => {
+      const surface = selectActiveRightPanelSurface(
+        useRightPanelStore.getState().byThreadKey,
+        parent.activeThreadRef,
+      );
+      expect(surface?.kind).toBe("thread");
+      expect(threadSurfaceRef(environmentId, surface as ThreadSurface)).toEqual(
+        scopeThreadRef(childEnvironmentId, ThreadId.make("child")),
+      );
+    });
+    expect(screen.router?.state.location.pathname).toBe("/environment:test/parent");
+  },
+);
 
 function RestoreBranchHarness(props: {
   readonly thread: ThreadInput;

@@ -17,7 +17,10 @@ import {
   type LinkedThreadSurface,
 } from "./linkedThreadSurface";
 import type { ThreadPanelPresentation } from "./rightPanelLayout";
+import { decodeThreadSurface, threadSurface, type ThreadSurface } from "./threadSurface";
 import type { ChatFileAttachment } from "./types";
+
+export { decodeThreadSurface, threadSurfaceRef, type ThreadSurface } from "./threadSurface";
 
 const RIGHT_PANEL_KINDS = [
   "diff",
@@ -109,8 +112,8 @@ export type RightPanelSurface =
       url?: string;
     }
   /**
-   * A thread of the panel's environment shown beside it: a side chat or a subagent. Which one is
-   * the thread's own lineage, so the surface only names it.
+   * A thread shown beside the panel's own: a side chat or a subagent. Which one is the thread's
+   * own lineage, so the surface only names it, and its environment when that is not the panel's.
    */
   | ThreadSurface
   /** A linked environment's thread, read through `viaEnvironmentId`; it has no thread here. */
@@ -123,24 +126,6 @@ export type RightPanelSurface =
       runId: string;
       title: string;
     };
-
-export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
-
-const threadSurface = (threadId: ThreadId): ThreadSurface => ({
-  id: `thread:${threadId}`,
-  kind: "thread",
-  threadId,
-});
-
-/**
- * A saved thread surface with its id rebuilt, or null when it names no thread. Builds before
- * subagents opened here saved it as `side-chat`.
- */
-export function decodeThreadSurface(surface: object): ThreadSurface | null {
-  const { kind, threadId } = surface as Record<string, unknown>;
-  if ((kind !== "thread" && kind !== "side-chat") || typeof threadId !== "string") return null;
-  return threadId === "" ? null : threadSurface(ThreadId.make(threadId));
-}
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
 const RIGHT_PANEL_STORAGE_VERSION = 17;
@@ -216,8 +201,11 @@ interface RightPanelStoreState {
       "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
     >,
   ) => void;
-  /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
-  openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
+  /**
+   * Opens a side chat or subagent as a tab; `ref` itself has no tab. A bare thread id is of
+   * `ref`'s environment; a thread of another environment opens over this client's connection to it.
+   */
+  openThread: (ref: ScopedThreadRef, threadRef: ScopedThreadRef | ThreadId) => void;
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
@@ -1150,14 +1138,22 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             );
           }),
         ),
-      openThread: (ref, threadId) =>
-        set((state) =>
-          rightPanelHostRef(ref).threadId === threadId
-            ? state
-            : userAction(state, scopedThreadKey(ref), (current) =>
-                upsertSurface(current, threadSurface(threadId)),
-              ),
-        ),
+      openThread: (ref, thread) =>
+        set((state) => {
+          const host = rightPanelHostRef(ref);
+          const target =
+            typeof thread === "string" ? scopeThreadRef(ref.environmentId, thread) : thread;
+          if (target.environmentId === host.environmentId && target.threadId === host.threadId) {
+            return state;
+          }
+          const surface = threadSurface(
+            target.threadId,
+            target.environmentId === host.environmentId ? undefined : target.environmentId,
+          );
+          return userAction(state, scopedThreadKey(ref), (current) =>
+            upsertSurface(current, surface),
+          );
+        }),
       openLinkedThread: (ref, target) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {

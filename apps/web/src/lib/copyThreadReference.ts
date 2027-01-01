@@ -27,6 +27,7 @@ import { type ClipboardTarget, writeTextToClipboard } from "../hooks/useCopyToCl
 import type { MessageResolver } from "../i18n/messages";
 import { linkedThreadTitle } from "../linkedThreadSurface";
 import type { RightPanelSurface } from "../rightPanelStore";
+import { threadSurfaceRef } from "../threadSurface";
 
 const COPY_FEEDBACK_TOAST_TIMEOUT_MS = 2_500;
 let activeCopyFeedbackToastId: ReturnType<typeof toastManager.add> | null = null;
@@ -298,7 +299,7 @@ export function resolveActiveReferenceCopyTarget(
       }
       case "thread": {
         if (input.panelEnvironmentId) {
-          const ref = scopeThreadRef(input.panelEnvironmentId, activeSurface.threadId);
+          const ref = threadSurfaceRef(input.panelEnvironmentId, activeSurface);
           return threadCopyTarget(
             threadChipCopyTarget(ref, input.sideThreadTitle ?? "", input.hostedAppUrl, resolve),
             resolve,
