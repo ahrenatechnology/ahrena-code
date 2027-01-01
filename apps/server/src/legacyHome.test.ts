@@ -8,6 +8,7 @@ import * as NodeSqlite from "node:sqlite";
 import { assert, it } from "@effect/vitest";
 
 import {
+  closePreMigration,
   defaultHomeOf,
   LEGACY_HOME_JOURNAL_FILE,
   LEGACY_HOME_MIGRATED_FILE,
@@ -778,4 +779,95 @@ it("#1146/AC-5 a resume after a crash mid-step, and a rerun, end as one clean ru
   };
   assert.equal(stateOf(crashed), stateOf(clean));
   assert.isTrue(absent(NodePath.join(crashed.home, LEGACY_HOME_JOURNAL_FILE)));
+});
+
+const permissions = (path: string) => NodeFS.statSync(path).mode & 0o777;
+
+const withOwnedMemory = (directory: string, marker: string) => {
+  const memory = NodePath.join(directory, "userdata", "owned-memory");
+  write(NodePath.join(memory, "db", "memory.sqlite"), `${marker}-db`);
+  write(NodePath.join(memory, "wiki", ".git", "logs", "HEAD"), `${marker}-log`);
+  write(NodePath.join(memory, "wiki", `${marker}.md`), marker);
+  return memory;
+};
+
+it("#1345/AC-1 creates .pre-migration closed to other users", async () => {
+  using homes = makeUserHome();
+  withServerState(homes.legacy, "legacy-db");
+  withServerState(homes.home, "home-db");
+
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.equal(permissions(NodePath.join(homes.home, ".pre-migration")), 0o700);
+});
+
+it("#1345/AC-1 closes an open .pre-migration an earlier migration left, and a rerun changes nothing", async () => {
+  using homes = makeUserHome();
+  const aside = NodePath.join(homes.home, ".pre-migration");
+  write(NodePath.join(aside, "userdata", "statev2.sqlite"), "home-db");
+  NodeFS.chmodSync(aside, 0o755);
+
+  await closePreMigration(homes.home);
+  await closePreMigration(homes.home);
+
+  assert.equal(permissions(aside), 0o700);
+  assert.deepEqual(tree(aside), { "userdata/statev2.sqlite": "home-db" });
+});
+
+it("#1345/AC-2 moves owned-memory as one unit into a home without one", async () => {
+  using homes = makeUserHome();
+  const legacyMemory = withOwnedMemory(homes.legacy, "legacy");
+  const unit = NodeFS.statSync(legacyMemory).ino;
+  withServerState(homes.home, "home-db");
+
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  const memory = NodePath.join(homes.home, "userdata", "owned-memory");
+  assert.equal(NodeFS.statSync(memory).ino, unit);
+  assert.deepEqual(tree(memory), {
+    "db/memory.sqlite": "legacy-db",
+    "wiki/.git/logs/HEAD": "legacy-log",
+    "wiki/legacy.md": "legacy",
+  });
+});
+
+it("#1345/AC-2 never merges a legacy file into the home's own owned-memory", async () => {
+  using homes = makeUserHome();
+  withOwnedMemory(homes.legacy, "legacy");
+  withOwnedMemory(homes.home, "home");
+
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.deepEqual(tree(NodePath.join(homes.home, "userdata", "owned-memory")), {
+    "db/memory.sqlite": "home-db",
+    "wiki/.git/logs/HEAD": "home-log",
+    "wiki/home.md": "home",
+  });
+});
+
+it("#1345/AC-3 keeps the legacy owned-memory whole in .pre-migration when the home already has one", async () => {
+  using homes = makeUserHome();
+  withOwnedMemory(homes.legacy, "legacy");
+  withOwnedMemory(homes.home, "home");
+
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.deepEqual(tree(NodePath.join(homes.home, ".pre-migration", "userdata", "owned-memory")), {
+    "db/memory.sqlite": "legacy-db",
+    "wiki/.git/logs/HEAD": "legacy-log",
+    "wiki/legacy.md": "legacy",
+  });
+  assert.isTrue(absent(homes.legacy));
+});
+
+it("#1345/AC-4 names the owned-memory copies left in .pre-migration so they can be recovered", async () => {
+  using homes = makeUserHome();
+  assert.deepEqual(await closePreMigration(homes.home), []);
+  withOwnedMemory(homes.legacy, "legacy");
+  withOwnedMemory(homes.home, "home");
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+
+  assert.deepEqual(await closePreMigration(homes.home), [
+    NodePath.join(homes.home, ".pre-migration", "userdata", "owned-memory"),
+  ]);
 });

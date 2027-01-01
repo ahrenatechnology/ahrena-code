@@ -177,10 +177,29 @@ async function moveEntry(source: string, destination: string): Promise<void> {
   await NodeFSP.rm(source, { recursive: true, force: true });
 }
 
+// A store whose files only make sense together: it moves whole or stays whole, never merged.
+const OWNED_MEMORY_ENTRY = NodePath.join("userdata", "owned-memory");
+const isOwnedMemoryCopy = (name: string) => /^owned-memory(?:-\d+)?$/.test(name);
+
+// `.pre-migration` holds copies of the user's state, so only its owner may open it.
+async function makeAsideDirectory(aside: string, directory: string): Promise<void> {
+  await NodeFSP.mkdir(aside, { recursive: true, mode: 0o700 });
+  await NodeFSP.mkdir(directory, { recursive: true });
+}
+
+/** `kept`, or the first `kept-<n>` no earlier run took. */
+async function freeAsideName(kept: string): Promise<string> {
+  for (let copy = 1; ; copy++) {
+    const candidate = copy === 1 ? kept : `${kept}-${copy}`;
+    if ((await lstatOrUndefined(candidate)) === undefined) return candidate;
+  }
+}
+
 /**
  * Moves every entry of `source` into `destination`. Directories on both sides merge; on any other
- * clash the legacy entry wins and the destination's goes under `.pre-migration`. Each step reads
- * the disk rather than the journal, so an interrupted run resumes by running again.
+ * clash the legacy entry wins and the destination's goes under `.pre-migration`. Owned memory is
+ * never merged: when the home has its own, the legacy one goes whole under `.pre-migration`. Each
+ * step reads the disk rather than the journal, so an interrupted run resumes by running again.
  */
 async function mergeInto(
   source: string,
@@ -196,6 +215,11 @@ async function mergeInto(
       await moveEntry(from, to);
       continue;
     }
+    if (NodePath.join(relative, name) === OWNED_MEMORY_ENTRY) {
+      await makeAsideDirectory(aside, NodePath.join(aside, relative));
+      await moveEntry(from, await freeAsideName(NodePath.join(aside, relative, name)));
+      continue;
+    }
     const incoming = await NodeFSP.lstat(from);
     if (incoming.isDirectory() && existing.isDirectory()) {
       await mergeInto(from, to, aside, NodePath.join(relative, name));
@@ -204,7 +228,7 @@ async function mergeInto(
     }
     const kept = NodePath.join(aside, relative, name);
     if ((await lstatOrUndefined(kept)) === undefined) {
-      await NodeFSP.mkdir(NodePath.dirname(kept), { recursive: true });
+      await makeAsideDirectory(aside, NodePath.dirname(kept));
       await NodeFSP.rename(to, kept);
     } else {
       // The destination's own entry is already aside, so this one is an earlier run's copy.
@@ -573,4 +597,25 @@ export async function migrateLegacyHome(
   } finally {
     migrationLock.close();
   }
+}
+
+/**
+ * Closes the home's `.pre-migration` to other users, which closes everything under it, and names
+ * the owned-memory copies kept there so they can be recovered. Cheap and idempotent: it runs on
+ * every start, so an install that migrated before `.pre-migration` was private gets it closed.
+ */
+export async function closePreMigration(home: string): Promise<ReadonlyArray<string>> {
+  const aside = NodePath.join(home, PRE_MIGRATION_DIRECTORY);
+  const found = await lstatOrUndefined(aside);
+  if (found === undefined || !found.isDirectory()) return [];
+  if ((found.mode & 0o077) !== 0) await NodeFSP.chmod(aside, 0o700);
+  const userdata = NodePath.join(aside, "userdata");
+  const names = await NodeFSP.readdir(userdata).catch((cause: unknown) => {
+    if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") return [];
+    throw cause;
+  });
+  return names
+    .filter(isOwnedMemoryCopy)
+    .toSorted()
+    .map((name) => NodePath.join(userdata, name));
 }

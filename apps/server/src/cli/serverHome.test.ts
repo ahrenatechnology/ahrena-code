@@ -85,4 +85,22 @@ it.layer(NodeServices.layer)("server home migration", (it) => {
         );
       }),
   );
+  it.effect(
+    "#1345/AC-1 closes an open .pre-migration at startup, whether the home is named or not",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        for (const named of [undefined, "~/.ahrena-code"]) {
+          const homes = yield* legacyHomeWithState;
+          yield* migrateDefaultServerHome(undefined).pipe(inHome(homes.userHome));
+          const aside = `${homes.home}/.pre-migration`;
+          yield* fileSystem.makeDirectory(aside, { mode: 0o755 });
+          yield* fileSystem.chmod(aside, 0o755);
+
+          yield* migrateDefaultServerHome(named).pipe(inHome(homes.userHome));
+
+          assert.equal((yield* fileSystem.stat(aside)).mode & 0o777, 0o700);
+        }
+      }),
+  );
 });
