@@ -12,6 +12,7 @@ import {
   type WorkflowQuestion,
   type WorkflowRun,
   type WorkflowRunReference,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
@@ -61,6 +62,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
+import { DelegationAvatar } from "../DelegationAvatar";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -1270,6 +1272,21 @@ const selectWorkflowAgentLiveStatus = (shell: EnvironmentThreadShell | null) => 
   return "working";
 };
 
+/** The agent a workflow step's thread runs as, when it was given one. */
+const selectShellAgentId = (shell: EnvironmentThreadShell | null) =>
+  shell?.agentSelection?.id ?? null;
+
+/** The provider a step ran on, for the account tab over its agent's avatar. */
+function workflowAgentProvider(provider: ServerProvider | undefined) {
+  return provider === undefined
+    ? undefined
+    : {
+        driverKind: provider.driver,
+        displayName: provider.displayName ?? provider.instanceId,
+        accentColor: provider.accentColor,
+      };
+}
+
 function WorkflowBeatRow({
   environmentId,
   beat,
@@ -1309,6 +1326,7 @@ function WorkflowBeatRow({
       ? scopeThreadRef(threadEnvironmentId, ThreadId.make(beat.thread.threadId))
       : null;
   const modelInstanceId = useQuietThreadShellSelector(threadRef, selectShellModelInstanceId);
+  const agentId = useQuietThreadShellSelector(threadRef, selectShellAgentId);
   const modelSlug = useQuietThreadShellSelector(
     under || said === null ? threadRef : null,
     selectShellModel,
@@ -1411,12 +1429,21 @@ function WorkflowBeatRow({
       enters={beat.startMs > openedAtMs}
       draw={!under && beat.endMs > openedAtMs}
       lead={
-        beat.kind === "agent" && provider !== undefined ? (
-          <ProviderInstanceIcon
-            driverKind={provider.driver}
-            displayName={provider.displayName ?? provider.instanceId}
-            accentColor={provider.accentColor}
-            size="compact"
+        beat.kind === "agent" ? (
+          <DelegationAvatar
+            environmentId={threadEnvironmentId}
+            agent={[agentId, beat.name]}
+            provider={workflowAgentProvider(provider)}
+            fallback={
+              provider === undefined ? undefined : (
+                <ProviderInstanceIcon
+                  driverKind={provider.driver}
+                  displayName={provider.displayName ?? provider.instanceId}
+                  accentColor={provider.accentColor}
+                  size="compact"
+                />
+              )
+            }
           />
         ) : beat.kind === "run" ? (
           <WorkflowChip name={beat.childRun?.workflow ?? beat.name} />
@@ -1795,6 +1822,7 @@ function WorkflowAgentCard({
       ? null
       : scopeThreadRef(threadEnvironmentId, ThreadId.make(beat.thread.threadId));
   const modelInstanceId = useQuietThreadShellSelector(threadRef, selectShellModelInstanceId);
+  const agentId = useQuietThreadShellSelector(threadRef, selectShellAgentId);
   const modelSlug = useQuietThreadShellSelector(threadRef, selectShellModel);
   const liveStatus = useQuietThreadShellSelector(
     under ? threadRef : null,
@@ -1830,19 +1858,26 @@ function WorkflowAgentCard({
     <FeedCard label={beat.name}>
       <CardHead
         mark={
-          provider === undefined ? (
-            <BotIcon
-              aria-hidden
-              className={cn("size-4", under ? "text-info-foreground" : "text-muted-foreground")}
-            />
-          ) : (
-            <ProviderInstanceIcon
-              driverKind={provider.driver}
-              displayName={provider.displayName ?? provider.instanceId}
-              accentColor={provider.accentColor}
-              size="compact"
-            />
-          )
+          <DelegationAvatar
+            environmentId={threadEnvironmentId}
+            agent={[agentId, beat.name]}
+            provider={workflowAgentProvider(provider)}
+            fallback={
+              provider === undefined ? (
+                <BotIcon
+                  aria-hidden
+                  className={cn("size-4", under ? "text-info-foreground" : "text-muted-foreground")}
+                />
+              ) : (
+                <ProviderInstanceIcon
+                  driverKind={provider.driver}
+                  displayName={provider.displayName ?? provider.instanceId}
+                  accentColor={provider.accentColor}
+                  size="compact"
+                />
+              )
+            }
+          />
         }
         name={beat.name}
         sub={sub}

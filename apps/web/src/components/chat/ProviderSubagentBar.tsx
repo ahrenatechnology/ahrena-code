@@ -2,7 +2,7 @@ import {
   formatProviderSubagentStatus,
   type ProviderSubagentStatus,
 } from "@t3tools/client-runtime/state/thread-execution";
-import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
+import { type EnvironmentId, isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowUpLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import { tickTextContent } from "~/lib/tickTextContent";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { Button } from "../ui/button";
+import { DelegationAvatar } from "../DelegationAvatar";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import {
   ReadOnlyComposerBar,
@@ -25,6 +26,9 @@ export function ProviderSubagentBar(props: {
   readonly status: ProviderSubagentStatus | null;
   readonly onOpenParent: (() => void) | null;
   readonly actions?: ReactNode;
+  readonly environmentId: EnvironmentId;
+  /** The agent the subagent runs as: its selection id or the subagent type its provider reports. */
+  readonly agentName: string | null;
 }) {
   const { status } = props;
   const gt = useGT();
@@ -61,19 +65,28 @@ export function ProviderSubagentBar(props: {
       }
     >
       <ReadOnlyComposerLead>
-        {props.provider ? (
-          <ProviderInstanceIcon
-            driverKind={props.provider.driverKind}
-            displayName={props.provider.displayName}
-            accentColor={props.provider.accentColor}
-            acpRegistryAgentId={props.provider.acpRegistryAgentId}
-            acpRegistryIconUrl={props.provider.acpRegistryIconUrl}
-            showBadge={props.showInstanceBadge}
-            className="h-4 shrink-0"
-            size="compact"
-            iconClassName="size-4"
-          />
-        ) : null}
+        <DelegationAvatar
+          environmentId={props.environmentId}
+          agent={[props.agentName]}
+          provider={props.provider ?? undefined}
+          showBadge={props.showInstanceBadge}
+          className="size-4"
+          fallback={
+            props.provider ? (
+              <ProviderInstanceIcon
+                driverKind={props.provider.driverKind}
+                displayName={props.provider.displayName}
+                accentColor={props.provider.accentColor}
+                acpRegistryAgentId={props.provider.acpRegistryAgentId}
+                acpRegistryIconUrl={props.provider.acpRegistryIconUrl}
+                showBadge={props.showInstanceBadge}
+                className="h-4 shrink-0"
+                size="compact"
+                iconClassName="size-4"
+              />
+            ) : null
+          }
+        />
         <span className="min-w-0 truncate font-medium text-foreground">{props.modelLabel}</span>
         {props.effortLabel === null ? null : (
           <span className="shrink-0 text-muted-foreground">{props.effortLabel}</span>

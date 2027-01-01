@@ -1,5 +1,7 @@
 import { T, useGT, useMessages } from "gt-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { frameworkAgentOf, splitAgentTitle } from "@t3tools/client-runtime/state/subagentTree";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -9,16 +11,18 @@ import {
   type RuntimeSubagent,
   type WorkflowOpening,
 } from "@t3tools/client-runtime/state/subagentRuntime";
-import type {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ServerProvider,
+import {
+  type EnvironmentId,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+  type ServerProvider,
+  ThreadId,
 } from "@t3tools/contracts";
 import { ChevronRightIcon, WorkflowIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { useQuietThreadShellSelector } from "../../state/entities";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import ChatMarkdown from "../ChatMarkdown";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
@@ -121,6 +125,12 @@ function WorkflowMemberRow(props: {
   const trigger = useSideThreadTrigger();
   const { member } = props;
   const threadId = member.childThreadId;
+  // A member that runs a framework agent shows its avatar, as the timeline row does.
+  const childAgentId = useQuietThreadShellSelector(
+    threadId === null ? null : scopeThreadRef(props.environmentId, ThreadId.make(threadId)),
+    (shell) => shell?.agentSelection?.id ?? null,
+  );
+  const frameworkAgent = frameworkAgentOf(splitAgentTitle(member.title, childAgentId).agentId);
   const failed = member.status === "failed";
   const detail = (
     isTerminalSubagentStatus(member.status)
@@ -159,6 +169,7 @@ function WorkflowMemberRow(props: {
             providerInstanceId={props.providerInstanceId}
             driver={props.driver}
             status={member.status}
+            agentName={frameworkAgent?.name}
           />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-xs font-medium text-foreground">

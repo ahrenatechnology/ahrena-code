@@ -1,4 +1,4 @@
-import { type CSSProperties, memo } from "react";
+import { type CSSProperties, memo, type ReactNode } from "react";
 
 import {
   normalizeProviderAccentColor,
@@ -112,6 +112,8 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   iconClassName?: string;
   badgeClassName?: string;
   indicatorBackground?: string;
+  /** Drawn in the logo's place, keeping the account tab: an agent's avatar on its own work. */
+  logo?: ReactNode;
 }) {
   const Icon = PROVIDER_ICON_BY_PROVIDER[props.driverKind] ?? null;
   const packageIcon = providerClients.get(props.driverKind)?.icon;
@@ -143,8 +145,10 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   const placement = props.badgePlacement ?? (compact ? "inline" : "overlap");
   const corner = placement === "corner";
   const inline = placement === "inline";
+  // A custom endpoint's tile carries its own mark; an avatar in its place takes the tab instead.
+  const tabbed = !isCustomEndpoint || props.logo !== undefined;
   const initialsTab =
-    !isCustomEndpoint && props.showBadge && badgeContent === "initials" ? (
+    tabbed && props.showBadge && badgeContent === "initials" ? (
       <span
         className={cn(
           "pointer-events-none z-30 flex shrink-0 items-center justify-center font-bold leading-none tracking-wide whitespace-nowrap",
@@ -188,7 +192,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       style={accentStyle}
       data-provider-accent-color={accentColor}
     >
-      {isAcpRegistry ? (
+      {props.logo !== undefined ? (
+        props.logo
+      ) : isAcpRegistry ? (
         <AcpRegistryAgentIcon
           className={cn("size-5 rounded-none bg-transparent", iconClassName)}
           fallbackClassName="size-full"
@@ -234,7 +240,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
         </span>
       )}
       {initialsTab}
-      {!isCustomEndpoint && props.showBadge && badgeContent === "none" ? (
+      {tabbed && props.showBadge && badgeContent === "none" ? (
         <span
           className={cn(
             "pointer-events-none absolute right-0 bottom-0 z-10 flex h-3.5 min-w-3.5 rounded-full border shadow-sm",
