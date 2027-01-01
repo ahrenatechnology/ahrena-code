@@ -17,7 +17,11 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { updateLegacyService } from "../cli/sshHelper.ts";
-import { migrateLegacyHome } from "../legacyHome.ts";
+import {
+  migrateLegacyHome,
+  renameServiceUnitVariables,
+  rewriteServiceUnitHome,
+} from "../legacyHome.ts";
 import { restoreMarkerPath, serviceLauncherLockPath } from "../serviceLauncher.ts";
 import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
@@ -130,6 +134,8 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
 
   const markersAtStop: boolean[] = [];
   const markersAtPreparation: boolean[] = [];
+  /** Whether `runtime/.restart-pending` was on disk when the runtime download started. */
+  const restartPendingAtDownload: boolean[] = [];
   const commands: string[] = [];
   const invocations: ProcessRunner.ProcessRunInput[] = [];
   const timeouts = new Map<string, unknown>();
@@ -326,7 +332,13 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
           Layer.succeed(HostProcess.ExecutablePath, hostExecPath),
           Layer.succeed(
             HttpClient.HttpClient,
-            HttpClient.make(() => Effect.die("no release download expected")),
+            HttpClient.make(() =>
+              fs.exists(path.join(serviceBaseDir, "runtime", SERVICE_RESTART_PENDING_FILE)).pipe(
+                Effect.orElseSucceed(() => false),
+                Effect.tap((pending) => Effect.sync(() => restartPendingAtDownload.push(pending))),
+                Effect.andThen(Effect.die("no release download expected")),
+              ),
+            ),
           ),
           ConfigProvider.layer(
             ConfigProvider.fromEnv({
@@ -372,6 +384,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     timeouts,
     markersAtStop,
     markersAtPreparation,
+    restartPendingAtDownload,
     control,
     runtime,
   };
@@ -1465,6 +1478,27 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
   );
 });
 
+it.layer(NodeServices.layer)("boot service download window", (it) => {
+  it.effect(
+    "#1314/AC-2 install marks the restart pending before it downloads the runtime, and clears the mark when the download fails",
+    () =>
+      Effect.gen(function* () {
+        const { makeService, fs, baseDir, restartPendingAtDownload } = yield* makeHarness("linux");
+        const path = yield* Path.Path;
+        const service = yield* makeService(undefined, "1.2.4");
+        yield* fs.remove(pinnedRuntimePaths(path, baseDir, "1.2.4", "linux").sentinelPath);
+
+        const exit = yield* service.install().pipe(Effect.exit);
+
+        expect(exit._tag).toBe("Failure");
+        expect(restartPendingAtDownload).toEqual([true]);
+        expect(yield* fs.exists(path.join(baseDir, "runtime", SERVICE_RESTART_PENDING_FILE))).toBe(
+          false,
+        );
+      }),
+  );
+});
+
 const LEGACY_NAMES = [
   ["ahrena-code.service", "t3code.service"],
   ["technology.ahrena.code.service", "com.t3tools.t3code.service"],
@@ -1619,6 +1653,34 @@ it.layer(NodeServices.layer)("boot service names", (it) => {
 
         expect(yield* fs.exists(legacyPath)).toBe(false);
         expect(commands).toContain(legacyRetirement[platform]);
+      }),
+  );
+
+  it.effect.each(["linux", "darwin"] as const)(
+    "#1314/AC-1 install retires a legacy %s unit the home move already rewrote to the new home",
+    (platform) =>
+      Effect.gen(function* () {
+        const { makeService, fs, home, commands } = yield* makeHarness(platform);
+        const path = yield* Path.Path;
+        const { ahrenaHome, legacyPath, unit } = yield* writeLegacyUnit({ platform, home });
+        // What the launcher's home move leaves: the legacy unit, now naming ~/.ahrena-code.
+        yield* fs.writeFileString(
+          legacyPath,
+          renameServiceUnitVariables(
+            rewriteServiceUnitHome(unit, path.join(home, ".t3"), ahrenaHome),
+          ),
+        );
+        yield* fs.writeFileString(path.join(ahrenaHome, ".legacy-home-migrated"), "");
+        const service = yield* makeService(undefined, "1.2.3", ahrenaHome);
+        commands.length = 0;
+
+        const plan = yield* service.install();
+
+        expect(yield* fs.exists(legacyPath)).toBe(false);
+        expect(commands).toContain(legacyRetirement[platform]);
+        expect(
+          BootService.bootServiceBaseDirOf(decodeServiceUnit(yield* fs.readFile(plan.unitPath))),
+        ).toBe(ahrenaHome);
       }),
   );
 

@@ -2050,6 +2050,71 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
       }),
   );
 
+  it.effect.each(["unit", "plist"] as const)(
+    "#1314/AC-1 leaves no legacy t3code unit (%s) pointing into the moved ~/.t3, whichever unit started the move",
+    (render) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const userHome = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-legacy-home-" }),
+        );
+        const { legacy, home, unit } = yield* legacyService(userHome, render);
+        const legacyUnitPath = path.join(
+          userHome,
+          "legacy-unit",
+          render === "unit" ? "t3code.service" : "legacy.plist",
+        );
+        yield* fs.makeDirectory(path.dirname(legacyUnitPath), { recursive: true });
+        const legacyContents = yield* fs.readFileString(unit.path);
+        yield* fs.writeFileString(legacyUnitPath, legacyContents);
+        const legacyUnit = {
+          path: legacyUnitPath,
+          reloads: 0,
+          retires: 0,
+          reload: async () => void (legacyUnit.reloads += 1),
+          retire: async () => void (legacyUnit.retires += 1),
+        };
+        yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
+        vi.stubEnv("T3_BOOT_SERVICE_UNIT", "ahrena-code.service");
+
+        const migration = yield* Effect.promise(() =>
+          migrateServiceHome({ userHome, serviceUnits: [unit], legacyServiceUnits: [legacyUnit] }),
+        );
+
+        assert.equal(migration.status, "migrated");
+        assert.isFalse(yield* fs.exists(legacy));
+        const contents = yield* fs.readFileString(unit.path);
+        assert.notInclude(contents, `${legacy}/`);
+        assert.notInclude(contents, `${legacy}<`);
+        assert.include(contents, `${home}/userdata/logs/boot-service.log`);
+        assert.equal(unit.reloads, 1);
+        // The Ahrena unit serves the home, so the legacy one is disabled and removed, not rewritten.
+        assert.equal(legacyUnit.retires, 1);
+        assert.isFalse(yield* fs.exists(legacyUnitPath));
+
+        // Without an Ahrena unit, a legacy unit the move left behind is rewritten by the next start.
+        yield* fs.writeFileString(legacyUnitPath, legacyContents);
+        const alone = yield* Effect.promise(() =>
+          migrateServiceHome({ userHome, serviceUnits: [], legacyServiceUnits: [legacyUnit] }),
+        );
+        assert.equal(alone.status, "already-migrated");
+        assert.notInclude(yield* fs.readFileString(legacyUnitPath), `${legacy}/`);
+        assert.include(yield* fs.readFileString(legacyUnitPath), `${home}/userdata/logs/`);
+        assert.equal(legacyUnit.retires, 1);
+
+        // A launcher running inside the legacy unit never disables the unit it runs in.
+        yield* fs.writeFileString(legacyUnitPath, legacyContents);
+        vi.stubEnv("T3_BOOT_SERVICE_UNIT", path.basename(legacyUnitPath));
+        const inside = yield* Effect.promise(() =>
+          migrateServiceHome({ userHome, serviceUnits: [unit], legacyServiceUnits: [legacyUnit] }),
+        );
+        assert.equal(inside.status, "already-migrated");
+        assert.notInclude(yield* fs.readFileString(legacyUnitPath), `${legacy}/`);
+        assert.equal(legacyUnit.retires, 1);
+      }),
+  );
+
   it.effect(
     "#1051/AC-4 #1298/AC-1 moves nothing while ~/.t3 is held, keeps a unit that names ~/.t3 on it, and resolves the SSH default home to the service's ~/.t3",
     () =>

@@ -244,6 +244,38 @@ it("#1298/AC-5 renames the T3CODE_ entries of the moved service.env to AHRENA_CO
   );
 });
 
+it("#1314/AC-3 moves a legacy port 3773 in the moved service.env to 3780 and keeps any other port", async () => {
+  using homes = makeUserHome();
+  write(NodePath.join(homes.legacy, "runtime", "service-state.json"), "{}");
+  write(NodePath.join(homes.legacy, "service.env"), "T3CODE_PORT=3773\nOTHER_PORT=3773\n");
+  await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
+  assert.equal(
+    read(NodePath.join(homes.home, "service.env")),
+    "AHRENA_CODE_PORT=3780\nOTHER_PORT=3773\n",
+  );
+
+  using kept = makeUserHome();
+  write(NodePath.join(kept.legacy, "runtime", "service-state.json"), "{}");
+  write(
+    NodePath.join(kept.legacy, "service.env"),
+    "T3CODE_PORT=4000\nAHRENA_CODE_PORT= 37730\nAHRENA_CODE_HOST=127.0.0.1\n",
+  );
+  await migrateLegacyHome({ userHome: kept.userHome, legacyHeld: notHeld });
+  assert.equal(
+    read(NodePath.join(kept.home, "service.env")),
+    "T3CODE_PORT=4000\nAHRENA_CODE_PORT= 37730\nAHRENA_CODE_HOST=127.0.0.1\n",
+  );
+
+  using both = makeUserHome();
+  write(NodePath.join(both.legacy, "runtime", "service-state.json"), "{}");
+  write(NodePath.join(both.legacy, "service.env"), "T3CODE_PORT=3773\nAHRENA_CODE_PORT=3773\n");
+  await migrateLegacyHome({ userHome: both.userHome, legacyHeld: notHeld });
+  assert.equal(
+    read(NodePath.join(both.home, "service.env")),
+    "T3CODE_PORT=3780\nAHRENA_CODE_PORT=3780\n",
+  );
+});
+
 it("#1298/AC-6 brings back the ~/.t3 identity over the fresh one an orphan server left in ~/.ahrena-code", async () => {
   using homes = makeUserHome();
   for (const [directory, marker] of [

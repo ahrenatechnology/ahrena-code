@@ -32,6 +32,7 @@ import type {
 import {
   BOOT_SERVICE_NAME,
   BOOT_SERVICE_PLIST_FILE,
+  BOOT_SERVICE_TASK_FILE,
   BOOT_SERVICE_UNIT_FILE,
   LEGACY_BOOT_SERVICE_NAME,
   LEGACY_BOOT_SERVICE_PLIST_FILE,
@@ -166,6 +167,8 @@ export interface ServiceUnit {
    * a unit's start rate limit on every daemon-reload, so a reload on each start defeats it.
    */
   readonly needsReload?: () => Promise<boolean>;
+  /** Stops and disables the unit so its manager no longer starts it; absent where nothing can. */
+  readonly retire?: () => Promise<void>;
 }
 
 const SCHTASKS = () => windowsSystem32Path(process.env, "schtasks.exe");
@@ -260,6 +263,15 @@ async function serviceUnitFromEnvironment(
     );
   return {
     path: NodePath.join(unitDir, unitName),
+    retire: () =>
+      new Promise<void>((resolve) => {
+        NodeChildProcess.execFile(
+          "systemctl",
+          ["--user", "disable", "--now", unitName],
+          { timeout: 30_000 },
+          () => resolve(),
+        );
+      }),
     needsReload: () =>
       new Promise<boolean>((resolve) => {
         NodeChildProcess.execFile(
@@ -2280,7 +2292,7 @@ const homeHeld = async (baseDir: string): Promise<boolean> =>
   (await serviceLauncherIsServing(baseDir)) || (await stateDirOwned(baseDir));
 
 /**
- * The units `ahrena service install` writes on this platform, wherever the manager reads them,
+ * The unit, launch agent or task `ahrena service install` writes on this platform, wherever the manager reads it,
  * or with `legacy` the ones an older Ahrena wrote under T3 Code's names.
  */
 export async function defaultServiceUnits(
@@ -2298,7 +2310,11 @@ export async function defaultServiceUnits(
         ? legacy
           ? LEGACY_BOOT_SERVICE_PLIST_FILE
           : BOOT_SERVICE_PLIST_FILE
-        : undefined;
+        : platform === "win32"
+          ? legacy
+            ? LEGACY_BOOT_SERVICE_TASK_FILE
+            : BOOT_SERVICE_TASK_FILE
+          : undefined;
   if (unitName === undefined) return [];
   const unit = await serviceUnitFromEnvironment({ ...env, [SERVICE_UNIT_ENV]: unitName });
   return unit === undefined ? [] : [unit];
@@ -2341,13 +2357,40 @@ const moveServiceUnitHome = (unit: ServiceUnit, legacy: string, home: string) =>
     return renameServiceUnitVariables(rewriteServiceUnitHome(contents, legacy, home));
   });
 
+const unitServesHome = async (unit: ServiceUnit, home: string) => {
+  const contents = await NodeFSP.readFile(unit.path).then(decodeServiceUnit, () => undefined);
+  const baseDir = contents === undefined ? undefined : serviceUnitBaseDirOf(contents);
+  return baseDir !== undefined && NodePath.resolve(baseDir) === home;
+};
+
+/** Best effort: disables a legacy unit that points into `~/.t3` or its new home, then removes it. */
+async function retireLegacyServiceUnit(unit: ServiceUnit, legacy: string, home: string) {
+  if (!(await unitServesHome(unit, legacy)) && !(await unitServesHome(unit, home))) return;
+  try {
+    const release = await acquireServiceSelectionLock(unit.path);
+    try {
+      await unit.retire?.();
+      await NodeFSP.rm(unit.path, { force: true });
+      await unit.reload();
+    } finally {
+      release();
+    }
+  } catch (error) {
+    process.stderr.write(
+      `[service-launcher] Could not retire ${unit.path}: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+  }
+}
+
 /**
- * Moves `~/.t3` into `~/.ahrena-code` unless something holds it, and points the given units that
- * named `~/.t3` at the new home. The server, the SSH helper and the launcher all migrate here.
+ * Moves `~/.t3` into `~/.ahrena-code` unless held, and points units that named `~/.t3` at the new
+ * home so none fails at the next boot. A legacy `t3code` unit beside an Ahrena unit serving the
+ * home is disabled and removed instead, unless this launcher runs inside it.
  */
 export async function migrateServiceHome(input: {
   readonly userHome: string;
   readonly serviceUnits: ReadonlyArray<ServiceUnit>;
+  readonly legacyServiceUnits?: ReadonlyArray<ServiceUnit>;
 }): Promise<LegacyHomeMigration> {
   const migration = await migrateLegacyHome({
     userHome: input.userHome,
@@ -2355,8 +2398,24 @@ export async function migrateServiceHome(input: {
     environment: process.env,
   });
   if (migration.status !== "legacy-held") {
+    const seen = new Set<string>();
     for (const unit of input.serviceUnits) {
+      if (seen.has(unit.path)) continue;
+      seen.add(unit.path);
       await moveServiceUnitHome(unit, migration.legacy, migration.home);
+    }
+    let ahrenaServesHome = false;
+    for (const unit of input.serviceUnits) {
+      if (await unitServesHome(unit, migration.home)) ahrenaServesHome = true;
+    }
+    const startingUnit = process.env[SERVICE_UNIT_ENV]?.trim() ?? "";
+    for (const unit of input.legacyServiceUnits ?? []) {
+      if (seen.has(unit.path)) continue;
+      seen.add(unit.path);
+      const runningInside = startingUnit !== "" && NodePath.basename(unit.path) === startingUnit;
+      await (ahrenaServesHome && unit.retire !== undefined && !runningInside
+        ? retireLegacyServiceUnit(unit, migration.legacy, migration.home)
+        : moveServiceUnitHome(unit, migration.legacy, migration.home));
     }
   }
   return migration;
@@ -2370,6 +2429,7 @@ export async function prepareServiceHome(input: {
   readonly baseDir: string;
   readonly userHome: string;
   readonly serviceUnits: ReadonlyArray<ServiceUnit>;
+  readonly legacyServiceUnits?: ReadonlyArray<ServiceUnit>;
 }): Promise<string> {
   if (!isLegacyHome(input.userHome, input.baseDir)) return input.baseDir;
   const migration = await migrateServiceHome(input);
@@ -2406,6 +2466,7 @@ export async function resolveLauncherHome(input: {
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly userHome: string;
   readonly serviceUnits: ReadonlyArray<ServiceUnit>;
+  readonly legacyServiceUnits?: ReadonlyArray<ServiceUnit>;
 }): Promise<string> {
   const named = input.baseDir ?? brandEnvironmentValue(input.environment, "AHRENA_CODE_HOME");
   const legacyNamed = named === undefined || named.trim() === "";
@@ -2448,6 +2509,11 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
       environment: unitEnvironment,
       userHome: NodeOS.homedir(),
       serviceUnits: startingUnit === undefined ? [] : [startingUnit],
+      // A launcher under either name also moves the other unit off a ~/.t3 it moves away.
+      legacyServiceUnits: [
+        ...(await defaultServiceUnits(unitEnvironment)),
+        ...(await defaultServiceUnits(unitEnvironment, true)),
+      ],
     });
     // What the service manager started the launcher with. It locates the unit; service.env
     // changes only what the server gets.
