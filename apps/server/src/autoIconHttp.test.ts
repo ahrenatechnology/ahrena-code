@@ -237,6 +237,19 @@ describe("Agent avatar API", () => {
 
           assert.equal((await call(avatar("athena", "remove"), { method: "POST" })).status, 204);
           assert.equal((await call(avatar("athena", "image"))).status, 404);
+
+          // An agent outside the catalog that still has an avatar in the app takes an upload too.
+          const atlas = decodePreview(
+            await (await call(avatar("atlas", "upload"), bytes(PNG))).json(),
+          );
+          assert.equal(
+            (await call(avatar("atlas", "accept"), json({ previewId: atlas.previewId }))).status,
+            204,
+          );
+          assert.deepStrictEqual(
+            new Uint8Array(await (await call(avatar("atlas", "image"))).arrayBuffer()),
+            PNG,
+          );
         }),
       ),
   );

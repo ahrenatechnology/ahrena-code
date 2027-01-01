@@ -1,5 +1,7 @@
 import {
+  AGENT_AVATAR_NAMES,
   AUTO_ICON_MAX_BYTES,
+  FRAMEWORK_AGENTS,
   AutoIconError,
   type ImageGenerationModel,
   type ImageModelFailure,
@@ -8,6 +10,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
@@ -308,5 +311,24 @@ describe("Agent avatars", () => {
         assert.equal(yield* revision, "");
       }),
     ),
+  );
+});
+
+describe("Agent avatar names", () => {
+  it.effect(
+    "#P1/AC-4 are exactly the agents with a cartoon avatar in the app, the catalog included",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const files = yield* fs.readDirectory(
+          new URL("../../web/public/agents/cartoon/", import.meta.url).pathname,
+        );
+        const cartoon = files
+          .filter((file) => file.endsWith(".jpg"))
+          .map((file) => file.slice(0, -".jpg".length))
+          .toSorted();
+        assert.deepStrictEqual([...AGENT_AVATAR_NAMES].toSorted(), cartoon);
+        for (const agent of FRAMEWORK_AGENTS) assert.include(AGENT_AVATAR_NAMES, agent.name);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

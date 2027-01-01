@@ -116,9 +116,10 @@ describe("Agent avatar style setting", () => {
     );
   });
 
-  it("#P1/AC-4 names only a catalog agent, never Auto or a path", () => {
+  it("#P1/AC-4 names only an agent the app has an avatar for, never Auto or a path", () => {
     const decodeName = Schema.decodeUnknownSync(AgentAvatarName);
     expect(decodeName("athena")).toBe("athena");
+    expect(decodeName("atlas")).toBe("atlas");
     for (const name of ["auto", "nobody", "../athena", "athena/../../x", "", "ATHENA"]) {
       expect(() => decodeName(name)).toThrow();
     }

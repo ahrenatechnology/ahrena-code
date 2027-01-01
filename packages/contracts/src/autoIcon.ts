@@ -1,7 +1,6 @@
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { FRAMEWORK_AGENTS } from "./frameworkAgents.ts";
 
 /** A configured cloud key that can generate images. Each one lists its own models at runtime. */
 export const ImageModelSource = Schema.Literals(["openai", "xai", "openrouter"]);
@@ -57,8 +56,38 @@ export type AutoIconPreview = typeof AutoIconPreview.Type;
 export const AutoIconAcceptRequest = Schema.Struct({ previewId: AutoIconPreview.fields.previewId });
 export type AutoIconAcceptRequest = typeof AutoIconAcceptRequest.Type;
 
-/** The agents that can carry a custom avatar: the catalog's names. Auto keeps its own icon. */
-export const AgentAvatarName = Schema.Literals(FRAMEWORK_AGENTS.map((agent) => agent.name));
+/**
+ * Every agent the app draws an avatar for: the names of `apps/web/public/agents/cartoon/*.jpg`,
+ * retired agents included. Auto keeps its own icon.
+ */
+export const AGENT_AVATAR_NAMES = [
+  "aglaia",
+  "apollo",
+  "argos",
+  "ariadne",
+  "athena",
+  "atlas",
+  "chronos",
+  "claudionor",
+  "clio",
+  "daedalus",
+  "erodos",
+  "gaia",
+  "helios",
+  "hephaestus",
+  "hyperion",
+  "iris",
+  "janus",
+  "mnemosyne",
+  "ouranos",
+  "proteus",
+  "pythia",
+  "talos",
+  "themis",
+] as const;
+
+/** The agents that can carry a custom avatar; a name outside the list never reaches storage. */
+export const AgentAvatarName = Schema.Literals(AGENT_AVATAR_NAMES);
 export type AgentAvatarName = typeof AgentAvatarName.Type;
 
 export const AgentAvatarStyle = Schema.Literals(["characters", "animals", "custom"]);
