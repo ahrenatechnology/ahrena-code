@@ -97,8 +97,10 @@ export function runLauncher(
     readonly withoutResolveHome?: boolean;
     // A boot service serves the home: on an older version than the runner (`update`) or not.
     // Its server answers on 4888 once a service command started it, or from the start with readyAt.
+    // With `installing`, no unit is written yet and the real helper decides the owner, as right
+    // after `service install` starts; the service's server comes up at the launch's first wait.
     readonly bootService?: {
-      readonly owner: "update" | "current" | "legacy";
+      readonly owner: "update" | "current" | "legacy" | "installing";
       readonly installFails?: boolean;
       /** Whether `update-legacy-service` finds a pre-0.15 launcher on the home. */
       readonly legacyLauncher?: boolean;
@@ -118,6 +120,9 @@ export function runLauncher(
     const runtime = NodePath.join(home, ".ahrena-code/runtime");
     NodeFS.mkdirSync(bin);
     NodeFS.mkdirSync(runtime, { recursive: true });
+    // `service install` marks the restart pending before it writes the unit.
+    if (options.bootService?.owner === "installing")
+      NodeFS.writeFileSync(NodePath.join(runtime, ".restart-pending"), "1.2.3\n");
     const markerPath = NodePath.join(runtime, "desktop-update-in-progress");
     if (options.marker)
       NodeFS.writeFileSync(
@@ -183,6 +188,10 @@ esac`,
 mv "$HOME/clock.next" "$HOME/clock"
 if [ "$TEST_CLEAR_MARKER" = 1 ] && [ "$(cat "$HOME/clock")" -ge "$TEST_READY_AT" ]; then
   rm -f "$HOME/.ahrena-code/runtime/desktop-update-in-progress"
+fi
+if [ "$TEST_SERVICE_OWNER" = installing ]; then
+  mkdir -p "$HOME/.ahrena-code/userdata"
+  printf '{}' > "$HOME/.ahrena-code/userdata/server-runtime.json"
 fi
 if [ -n "$TEST_CLOCK_JUMP" ] && [ ! -e "$HOME/jumped" ]; then
   printf '%s' "$TEST_CLOCK_JUMP" > "$HOME/clock"
@@ -281,7 +290,9 @@ if [ "$1" = service ]; then
 fi
 [ "$1" = __ssh-helper ]
 case "$2" in
-  service-owner) [ -n "$TEST_SERVICE_OWNER" ] || exit 1; printf '%s' "$TEST_SERVICE_OWNER" ;;
+  service-owner)
+    [ "$TEST_SERVICE_OWNER" = installing ] && exec "$TEST_REAL_NODE" "$HOME/helper.ts" "$2" "$3"
+    [ -n "$TEST_SERVICE_OWNER" ] || exit 1; printf '%s' "$TEST_SERVICE_OWNER" ;;
   update-legacy-service)
     printf 'legacy-update %s\\n' "$3" >> "$HOME/events"
     [ "$TEST_LEGACY_LAUNCHER" = 1 ] || exit 1

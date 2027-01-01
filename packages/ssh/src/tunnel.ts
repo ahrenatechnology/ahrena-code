@@ -964,7 +964,8 @@ try {
 NODE
 }
 # A boot service that serves this home starts its server itself, so a launch never starts one
-# beside it. It prints update when the service runs an older version than this runner.
+# beside it. It prints update when the service runs an older version than this runner, and
+# installing while a service install has not written its unit yet: the launch waits for it.
 service_owner() {
   [ "$AHRENA_ARCHIVE_MODE" = "1" ] &&
     "$RUNNER_FILE" __ssh-helper service-owner "$DEFAULT_SERVER_HOME" 2>/dev/null
@@ -988,6 +989,8 @@ run_service() {
     else
       SERVICE_UPDATE=failed
     fi
+  elif [ "$1" = installing ]; then
+    :
   elif [ "$1" = update ]; then
     "$RUNNER_FILE" service install --base-dir "$DEFAULT_SERVER_HOME" >>"$SERVICE_LOG_FILE" 2>&1 </dev/null || SERVICE_UPDATE=failed
   else
