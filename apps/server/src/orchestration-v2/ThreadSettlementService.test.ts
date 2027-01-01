@@ -1,14 +1,34 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   RuntimeRequestId,
   ThreadId,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
-import type * as ProjectionStore from "./ProjectionStore.ts";
+import * as GitManager from "../git/GitManager.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import { ServerActivation } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as PendingSettleScripts from "./PendingSettleScripts.ts";
+import * as ProjectStore from "./ProjectStore.ts";
+
+import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadSettlementService from "./ThreadSettlementService.ts";
 
 const NOW_MS = Date.parse("2026-06-10T12:00:00.000Z");
@@ -485,4 +505,108 @@ describe("worktreeUsedByOtherThread", () => {
     const archivedParent = sibling("archived-parent", { archivedAt: at(-1) });
     expect(used([childOf(archivedParent.id)], [archivedParent])).toBe(false);
   });
+});
+
+function serviceDouble<Service>(members: object): Service {
+  // These doubles implement only what ThreadSettlementService.make and the test call, a fact
+  // the compiler cannot see, so it refuses a single assertion to the whole service (TS2352).
+  return members as unknown as Service;
+}
+
+describe("delegated work settlement", () => {
+  it.effect("settles finished child threads with automatic settlement off (#745/AC-7)", () =>
+    Effect.gen(function* () {
+      const settled: ThreadId[] = [];
+      const bothSettled = yield* Deferred.make<void>();
+      const candidates = [
+        shell({ id: ThreadId.make("own") }),
+        shell({
+          id: ThreadId.make("subagent"),
+          lineage: {
+            rootThreadId: ThreadId.make("own"),
+            parentThreadId: ThreadId.make("own"),
+            relationshipToParent: "subagent",
+          },
+        }),
+        shell({
+          id: ThreadId.make("linked"),
+          delegatedFrom: {
+            environmentId: EnvironmentId.make("linked-environment"),
+            threadId: ThreadId.make("remote-parent"),
+            title: "Parent",
+          },
+        }),
+      ];
+      const service = yield* ThreadSettlementService.make.pipe(
+        Effect.provideService(
+          Orchestrator.OrchestratorV2,
+          serviceDouble<Orchestrator.OrchestratorV2["Service"]>({
+            streamDomainEvents: Stream.empty,
+            dispatch: (command: OrchestrationV2ServerCommand) =>
+              Effect.suspend(() => {
+                if (command.type === "thread.auto-settle") settled.push(command.threadId);
+                return settled.length === 2
+                  ? Deferred.succeed(bothSettled, undefined)
+                  : Effect.void;
+              }),
+          }),
+        ),
+        Effect.provideService(
+          ProjectionStore.ProjectionStoreV2,
+          serviceDouble<ProjectionStore.ProjectionStoreV2["Service"]>({
+            getSettlementCandidates: () => Effect.succeed(candidates),
+          }),
+        ),
+        Effect.provideService(
+          ProjectStore.ProjectStoreV2,
+          serviceDouble<ProjectStore.ProjectStoreV2["Service"]>({
+            listShells: () => Effect.succeed([]),
+          }),
+        ),
+        Effect.provideService(
+          ServerSettings.ServerSettingsService,
+          serviceDouble<ServerSettings.ServerSettingsService["Service"]>({
+            getSettings: Effect.succeed({
+              ...DEFAULT_SERVER_SETTINGS,
+              sidebarAutoSettleAfterDays: null,
+              sidebarAutoSettleOnMerge: false,
+            }),
+            subscribeChanges: Effect.succeed(Stream.empty),
+          }),
+        ),
+        Effect.provideService(
+          PullRequestService.PullRequestService,
+          serviceDouble<PullRequestService.PullRequestService["Service"]>({
+            subscribeMerges: Effect.succeed(Stream.empty),
+            subscribeRefreshes: Stream.empty,
+          }),
+        ),
+        Effect.provideService(
+          TerminalManager.TerminalManager,
+          serviceDouble<TerminalManager.TerminalManager["Service"]>({
+            hasActiveSubprocess: () => Effect.succeed(false),
+          }),
+        ),
+        Effect.provideService(
+          PendingSettleScripts.PendingSettleScripts,
+          serviceDouble<PendingSettleScripts.PendingSettleScripts["Service"]>({
+            unstarted: [],
+          }),
+        ),
+        Effect.provideService(GitManager.GitManager, {} as GitManager.GitManager["Service"]),
+        Effect.provideService(
+          RepositoryIdentityResolver.RepositoryIdentityResolver,
+          {} as RepositoryIdentityResolver.RepositoryIdentityResolver["Service"],
+        ),
+        Effect.provideService(
+          ProjectSetupScriptRunner.ProjectSetupScriptRunner,
+          {} as ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"],
+        ),
+      );
+      yield* service.start().pipe(Effect.provideService(ServerActivation, Effect.void));
+      yield* Deferred.await(bothSettled);
+      yield* service.drain;
+      expect(settled.toSorted()).toEqual(["linked", "subagent"]);
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
 });

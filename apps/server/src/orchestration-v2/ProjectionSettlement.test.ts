@@ -528,6 +528,22 @@ it.effect("sql: a subagent thread becomes a candidate once its parent is done", 
   }).pipe(Effect.provide(layerSql)),
 );
 
+it.effect("sql: a finished task delegated from a linked environment can settle (#745/AC-7)", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const child = yield* createThread("delegated-from-linked", {
+      delegatedFrom: {
+        environmentId: EnvironmentId.make("linked-environment"),
+        threadId: ThreadId.make("remote-parent"),
+        title: "Parent",
+      },
+    });
+    const [candidate] = yield* store.getSettlementCandidates();
+    assert.equal(candidate?.id, child);
+    assert.isDefined((yield* store.getThread(child)).delegatedFrom);
+  }).pipe(Effect.provide(layerSql)),
+);
+
 it.effect("sql: a finished subagent waits for its active parent to hold the result", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
