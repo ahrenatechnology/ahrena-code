@@ -38,6 +38,7 @@ import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
 import { startThemeBackground } from "./themeBackground";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
+import { startAppAgentAvatarSync } from "./state/agentAvatarSyncRuntime";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
   getClientSettings,
@@ -305,6 +306,7 @@ export function startAppServices(): AppRouter {
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
   startChatGroupSynchronization();
+  startAppAgentAvatarSync();
   startGitHubStarPromptSync();
   startMessageResolver();
   startDesktopUpdatePrompt();

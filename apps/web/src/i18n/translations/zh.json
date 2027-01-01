@@ -17510,7 +17510,7 @@
   "e26a62933beacca9": ["Remove image for ", ["title"]],
   "f1044302960decc6": "Remove image",
   "0a700a0036a2625b": "The same Auto icon; it shows only in Custom. Without one, Mentor shows.",
-  "f31aac44fa694100": "How the agents look. Applies to every agent and every client of this server. In Custom, upload a PNG, JPEG or WebP up to 2 MB per agent.",
+  "3631a149b3d2a30c": "How the agents look. Applies to every agent and to all your connected environments. In Custom, upload a PNG, JPEG or WebP up to 2 MB per agent.",
   "bb7eb171a942295d": "Avatar style",
   "47c9b0e8048ab70d": "Generating…",
   "31d2c07c6bd441ec": "Generate",
