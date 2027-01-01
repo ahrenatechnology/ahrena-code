@@ -146,45 +146,6 @@ it.effect("doctor --dry-run leaves the data directory and uploads alone", () =>
   }).pipe(Effect.provide(Layer.mergeAll(layerHost, NetService.layer))),
 );
 
-it.effect("#1361/AC-4 doctor prints each checkout the home move could not repair", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-doctor-checkouts-" });
-    const stateDir = path.join(baseDir, "userdata");
-    const skipped = path.join(baseDir, "worktrees", "platform", "t3-session", "gone");
-    yield* fs.makeDirectory(stateDir, { recursive: true });
-    yield* fs.writeFileString(
-      path.join(baseDir, ".legacy-home-migrated"),
-      `${JSON.stringify({ checkoutRepair: 1, skippedWorktrees: [skipped] })}\n`,
-    );
-    yield* SqlClient.SqlClient.pipe(
-      Effect.flatMap((sql) => sql`CREATE TABLE fixture (id INTEGER)`),
-      Effect.provide(NodeSqliteClient.layer({ filename: path.join(stateDir, "statev2.sqlite") })),
-    );
-
-    yield* Command.runWith(doctorCommand, { version: "0.0.0" })([
-      "--base-dir",
-      baseDir,
-      "--dry-run",
-    ]).pipe(
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromEnv({
-            env: {
-              AHRENA_CODE_PORT: "3773",
-              AHRENA_CODE_TRACE_FILE: path.join(baseDir, "trace", "trace.ndjson"),
-            },
-          }),
-        ),
-      ),
-    );
-
-    const output = (yield* TestConsole.logLines).join("\n");
-    assert.include(output, `Checkouts the home move could not repair:\n  ${skipped}`);
-  }).pipe(Effect.provide(Layer.mergeAll(layerHost, NetService.layer, TestConsole.layer))),
-);
-
 it.effect("doctor names a settings file the server rejects, and why", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

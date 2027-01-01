@@ -518,9 +518,9 @@ it("#1099/AC-5 skips a worktree whose repository is gone, names it in the record
   const result = await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
 
   assert.equal(result.status, "migrated");
-  assert.deepEqual(migrationRecord(homes.home).skippedWorktrees, [
-    NodePath.join(homes.home, NodePath.relative(homes.legacy, gone.worktree)),
-  ]);
+  const skipped = [NodePath.join(homes.home, NodePath.relative(homes.legacy, gone.worktree))];
+  assert.deepEqual(migrationRecord(homes.home).skippedWorktrees, skipped);
+  assert.deepEqual(result.skippedWorktrees, skipped);
   assert.notInclude(
     git(NodePath.join(homes.userHome, "Workspace", "kept"), "worktree", "list", "--porcelain"),
     "prunable",
@@ -910,18 +910,6 @@ it("#1361/AC-3 repairs a machine migrated before this fix on its next start, mov
   assert.equal(again.status, "already-migrated");
   assert.deepEqual(again.skippedWorktrees ?? [], []);
   assert.deepEqual(stateOf(), repaired);
-});
-
-it("#1361/AC-4 returns each checkout it cannot repair, so the launcher can warn about it", async () => {
-  using homes = makeUserHome();
-  const gone = withLegacySessionCheckout(homes.userHome, "t3-session", "gone");
-  withLegacySessionCheckout(homes.userHome, "t3-session", "kept");
-  NodeFS.rmSync(gone.repository, { recursive: true, force: true });
-
-  const result = await migrateLegacyHome({ userHome: homes.userHome, legacyHeld: notHeld });
-
-  assert.deepEqual(result.skippedWorktrees, [movedPath(homes, gone.worktree)]);
-  assert.deepEqual(migrationRecord(homes.home).skippedWorktrees, [movedPath(homes, gone.worktree)]);
 });
 
 it("#1361/AC-5 leaves a submodule whose worktree never was in the legacy home byte-for-byte unchanged", async () => {
