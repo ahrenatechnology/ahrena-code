@@ -1579,6 +1579,11 @@ export const ServerSettings = Schema.Struct({
   agentAvatarRevisions: Schema.Record(Schema.String, Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  /**
+   * Server-maintained ISO-8601 time of the last change to the avatar state (style, agent avatars
+   * and Auto icon); empty when it never changed. A patch may set it to align a stale environment.
+   */
+  agentAvatarsUpdatedAt: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   explicitHandoffEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 
   chatGroupSync: ChatGroupSyncState.pipe(
@@ -2470,6 +2475,7 @@ export const ServerSettingsPatch = Schema.Struct({
       Schema.String.check(Schema.isMaxLength(64)),
     ),
   ),
+  agentAvatarsUpdatedAt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
   explicitHandoffEnabled: Schema.optionalKey(Schema.Boolean),
 
   frameworkAgentDefaults: Schema.optionalKey(

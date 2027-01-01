@@ -411,6 +411,35 @@ export function setProjectMcpServer(
   };
 }
 
+const avatarStateChanged = (before: ServerSettings, after: ServerSettings): boolean => {
+  if (before.agentAvatarStyle !== after.agentAvatarStyle) return true;
+  if (before.autoIconRevision !== after.autoIconRevision) return true;
+  // A removed avatar is stored as "", so an absent entry and "" are the same state.
+  const agents = new Set([
+    ...Object.keys(before.agentAvatarRevisions),
+    ...Object.keys(after.agentAvatarRevisions),
+  ]);
+  return [...agents].some(
+    (agent) =>
+      (before.agentAvatarRevisions[agent] ?? "") !== (after.agentAvatarRevisions[agent] ?? ""),
+  );
+};
+
+/**
+ * `next` with `agentAvatarsUpdatedAt` moved to `now` when the write changed the avatar state. An
+ * explicit stamp in `patch` wins, so a syncing client can align a copy to its source.
+ */
+export function stampAgentAvatarsUpdatedAt(
+  current: ServerSettings,
+  next: ServerSettings,
+  patch: ServerSettingsPatch,
+  now: string,
+): ServerSettings {
+  if (patch.agentAvatarsUpdatedAt !== undefined) return next;
+  if (!avatarStateChanged(current, next)) return next;
+  return { ...next, agentAvatarsUpdatedAt: now };
+}
+
 export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,

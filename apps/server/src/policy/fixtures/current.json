@@ -5,6 +5,7 @@
   "settings": {
     "agentAvatarRevisions": { "value": {}, "locked": true },
     "agentAvatarStyle": { "value": "characters", "locked": true },
+    "agentAvatarsUpdatedAt": { "value": "", "locked": true },
     "autoDisplayName": { "value": "", "locked": true },
     "autoIconRevision": { "value": "", "locked": true },
     "autoPersona": { "value": "neutral", "locked": true },

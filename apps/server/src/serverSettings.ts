@@ -32,6 +32,7 @@ import {
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
@@ -62,6 +63,7 @@ import {
   applyServerSettingsPatch,
   setProjectMcpServer,
   deriveLegacyProjectOverrides,
+  stampAgentAvatarsUpdatedAt,
   fallbackTextGenerationModelSelection,
   isModelSelectionProviderEnabled,
 } from "@t3tools/shared/serverSettings";
@@ -403,6 +405,17 @@ export class ServerSettingsService extends Context.Service<
   ) => layerTest(overrides, managedPolicy);
 }
 
+/** The patch applied, with the avatar state's timestamp moved to now when the write changed it. */
+const applyStampedPatch = (current: ServerSettings, patch: ServerSettingsPatch) =>
+  Effect.map(DateTime.now, (now) =>
+    stampAgentAvatarsUpdatedAt(
+      current,
+      applyServerSettingsPatch(current, patch),
+      patch,
+      DateTime.formatIso(now),
+    ),
+  );
+
 const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   overrides: DeepPartial<ServerSettings> = {},
   managedPolicy?: ManagedPolicySummary,
@@ -444,9 +457,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     ready: Effect.void,
     getSettings,
     updateSettings: (patch) =>
-      updateTestSettings((currentSettings) =>
-        Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
-      ),
+      updateTestSettings((currentSettings) => applyStampedPatch(currentSettings, patch)),
     updateChatGroups: Effect.fn("ServerSettings.updateChatGroups")(function* (change) {
       const actor = yield* random.uuidV4();
       return (yield* updateTestSettings((current) =>
@@ -1787,7 +1798,7 @@ const make = Effect.gen(function* () {
     updateSettings: (patch) =>
       updateAndPersistSettings(patch, (current) =>
         ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
-          Effect.as(applyServerSettingsPatch(current, patch)),
+          Effect.andThen(applyStampedPatch(current, patch)),
         ),
       ),
     updateChatGroups: Effect.fn("ServerSettings.updateChatGroups")(function* (change) {
