@@ -5,7 +5,12 @@ import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
 import { use, type ReactNode } from "react";
-import { useThreadShell, useProject, useQuietThreadShell } from "../../state/entities";
+import {
+  useThreadShell,
+  useProject,
+  useQuietThreadShell,
+  useQuietThreadShellSelector,
+} from "../../state/entities";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useLinkedThreadOpener } from "../../state/linkedThreadView";
@@ -39,6 +44,7 @@ import {
   formatSubagentDisplayTitle,
   subagentCardDetail,
 } from "@t3tools/client-runtime/state/subagent-display";
+import { frameworkAgentOf, splitAgentTitle } from "@t3tools/client-runtime/state/subagentTree";
 import {
   ProviderDriverKind,
   type ModelSelection,
@@ -86,6 +92,7 @@ import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";
 import { AhrenaWordmark } from "../AhrenaWordmark";
+import { AgentAvatar } from "../AgentAvatar";
 
 export type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
 
@@ -259,7 +266,8 @@ function isoOrNull(value: DateTime.Utc | null | undefined): string | null {
   return value ? DateTime.formatIso(value) : null;
 }
 
-function SubagentAvatar({
+/** A subagent's mark: its framework agent's avatar when it has one, else its provider's logo. */
+export function SubagentAvatar({
   driver,
   displayName,
   iconUrl,
@@ -268,6 +276,8 @@ function SubagentAvatar({
   anyInstanceBadge,
   status,
   plain,
+  agentName,
+  environmentId,
 }: {
   driver?: ProviderDriverKind | undefined;
   displayName?: string | undefined;
@@ -277,17 +287,30 @@ function SubagentAvatar({
   anyInstanceBadge: boolean;
   status?: OrchestrationV2TurnItem["status"] | undefined;
   plain?: boolean | undefined;
+  /** A framework agent's name; its avatar, in the environment's style, takes the logo's place. */
+  agentName?: string | undefined;
+  environmentId?: EnvironmentId | undefined;
 }) {
+  const avatar =
+    agentName !== undefined && environmentId !== undefined ? (
+      <AgentAvatar
+        environmentId={environmentId}
+        name={agentName}
+        className="size-6 shrink-0 rounded-full object-cover"
+      />
+    ) : null;
   return (
     <span
       aria-hidden
       className={cn(
         "relative inline-flex shrink-0 items-center justify-center",
         // The inset keeps the logo where a centered 16px icon sits in the 24px timeline column.
-        plain && showBadge ? "h-6 min-w-6 pl-1" : "size-6",
-        !plain && "rounded-full border border-border/70 bg-muted ring-2 ring-background",
+        plain && showBadge && avatar === null ? "h-6 min-w-6 pl-1" : "size-6",
+        !plain &&
+          avatar === null &&
+          "rounded-full border border-border/70 bg-muted ring-2 ring-background",
         // Room for the account tab, so the next stacked avatar does not cover it.
-        driver && showBadge && !plain && "mr-5",
+        driver && showBadge && !plain && avatar === null && "mr-5",
       )}
     >
       {driver ? (
@@ -297,14 +320,20 @@ function SubagentAvatar({
           accentColor={accentColor}
           acpRegistryIconUrl={iconUrl}
           showBadge={showBadge}
-          badgePlacement={plain ? "inline" : "corner"}
+          // Over an avatar the tab sits small on its corner; beside a logo it keeps its own room.
+          badgePlacement={avatar !== null ? "overlap" : plain ? "inline" : "corner"}
           size="compact"
           className="z-auto"
           iconClassName={plain ? "size-4" : "size-3.5"}
           indicatorBackground={plain ? "var(--background)" : "var(--card)"}
+          logo={avatar ?? undefined}
         />
       ) : (
-        <BotIcon className={plain ? "size-4 text-icon-muted" : "size-3.5 text-muted-foreground"} />
+        (avatar ?? (
+          <BotIcon
+            className={plain ? "size-4 text-icon-muted" : "size-3.5 text-muted-foreground"}
+          />
+        ))
       )}
       {status ? (
         <span
@@ -334,6 +363,7 @@ export function EnvironmentSubagentAvatar({
   remote?: OrchestrationV2RemoteTaskChild | undefined;
   status?: OrchestrationV2TurnItem["status"] | undefined;
   plain?: boolean | undefined;
+  agentName?: string | undefined;
 }) {
   const providerEnvironmentId = remote?.environmentId ?? environmentId;
   const providersAtom = providersIgnoringCheckedAtAtom(providerEnvironmentId);
@@ -372,6 +402,7 @@ export function EnvironmentSubagentAvatar({
   return (
     <SubagentAvatar
       {...props}
+      environmentId={environmentId}
       driver={providerDriver ?? (remote === undefined ? driver : undefined)}
       displayName={displayName}
       iconUrl={iconUrl}
@@ -559,6 +590,14 @@ function SubagentTimelineLink(props: {
   const remoteShell = useQuietThreadShell(
     remote ? scopeThreadRef(remote.environmentId, remote.threadId) : null,
   );
+  // The framework agent the child runs (Athena, Apollo...), as the subagents panel names it.
+  const childAgentId = useQuietThreadShellSelector(
+    threadId === null ? null : scopeThreadRef(props.parentRef.environmentId, threadId),
+    (shell) => shell?.agentSelection?.id ?? null,
+  );
+  const frameworkAgent = frameworkAgentOf(
+    splitAgentTitle(props.title, childAgentId ?? remoteShell?.agentSelection?.id ?? null).agentId,
+  );
   // An event row records what happened; only the live row says what the task waits for now.
   const queue = props.event
     ? null
@@ -666,6 +705,7 @@ function SubagentTimelineLink(props: {
         providerInstanceId={props.providerInstanceId}
         driver={props.driver}
         remote={remote}
+        agentName={frameworkAgent?.name}
         plain
       />
     ),
