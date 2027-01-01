@@ -7,8 +7,7 @@ test(
   "#1348/AC-1 #1348/AC-2 Memory sections follow the approved wireframe",
   WEB,
   async ({ t3, app, screen }) => {
-    const project = await t3.project("demo");
-    await t3.thread({ project, title: "First work", messages: ["First start"] });
+    await t3.project("demo");
     const memory = screen.getByRole("dialog", "Memory", { exact: true });
     const button = (name: string) => memory.getByRole("button", name, { exact: true });
 
