@@ -1573,6 +1573,19 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       }
     }
 
+    // An SSH launch during the download waits for this service rather than serve the home itself.
+    // A failed download clears a mark only this install wrote; serviceOwnerOf expires any other.
+    const markedBefore = yield* fs
+      .exists(restartPendingPath)
+      .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
+    if (!markedBefore) {
+      yield* fs.makeDirectory(path.dirname(restartPendingPath), { recursive: true }).pipe(
+        Effect.andThen(
+          fs.writeFileString(restartPendingPath, `${input.cliVersion}\n`, { mode: 0o600 }),
+        ),
+        Effect.mapError((cause) => new BootServiceInstallError({ cause })),
+      );
+    }
     yield* ensurePinnedRuntimeInstalled({
       ...(options?.onProgress === undefined ? {} : { onProgress: options.onProgress }),
       baseDir: input.baseDir,
@@ -1602,6 +1615,11 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
               cause: error,
             })
           : error,
+      ),
+      Effect.onError(() =>
+        markedBefore
+          ? Effect.void
+          : fs.remove(restartPendingPath, { force: true }).pipe(Effect.ignore),
       ),
     );
     const installed = yield* fs
