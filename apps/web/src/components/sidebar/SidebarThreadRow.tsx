@@ -6,7 +6,7 @@ import { ThreadTagChips } from "./ThreadTagChips";
 import { chatStatus } from "../../sidebarChatGroups";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
-import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
@@ -54,6 +54,7 @@ import {
   ArrowRightLeftIcon,
   BotIcon,
   CheckIcon,
+  ChevronDownIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
@@ -152,9 +153,11 @@ import {
 import { useQuietThreadShell, useSubagentTree } from "../../state/entities";
 import {
   frameworkAgentOf,
+  splitSubagentTreeRows,
   type SubagentTreeRow,
   type SubagentTreeStatus,
 } from "@t3tools/client-runtime/state/subagentTree";
+import { Atom } from "effect/reactivity";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
 import { HighlightedSearchText, ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
@@ -895,10 +898,26 @@ export function ThreadTopStatusLabel(props: {
   );
 }
 
+/** Threads whose "Previous agents" line is open, kept for the session. */
+const expandedPreviousSubagentsAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("sidebar:expanded-previous-subagents"),
+);
+
+const toggleKey = (keys: ReadonlySet<string>, key: string): ReadonlySet<string> => {
+  const next = new Set(keys);
+  if (!next.delete(key)) next.add(key);
+  return next;
+};
+
 // Each child shows its agent and status above the task title, with the card's own status words.
+// Finished children fold into one "Previous agents" line, as Lineage folds them.
 function SidebarSubagentTree(props: {
   environmentId: EnvironmentId;
   rows: ReadonlyArray<SubagentTreeRow>;
+  previousRows: ReadonlyArray<SubagentTreeRow>;
+  previousExpanded: boolean;
+  onTogglePrevious: () => void;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
 }) {
@@ -944,7 +963,7 @@ function SidebarSubagentTree(props: {
       aria-label={gt`Subagents`}
       className="mt-0.5 ml-(--sidebar-row-content-inset) border-l border-sidebar-border pl-0"
     >
-      {props.rows.map((row) => {
+      {[...props.rows, ...(props.previousExpanded ? props.previousRows : [])].map((row) => {
         const entry =
           row.providerInstanceId === null
             ? null
@@ -1013,6 +1032,29 @@ function SidebarSubagentTree(props: {
           </li>
         );
       })}
+      {props.previousRows.length > 0 ? (
+        <li className="list-none">
+          <button
+            type="button"
+            data-testid="sidebar-subagent-previous"
+            aria-expanded={props.previousExpanded}
+            onClick={props.onTogglePrevious}
+            className="flex h-10 w-full min-w-0 cursor-pointer items-center gap-2 rounded-r-md pr-2 text-left text-xs text-secondary-label outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <span aria-hidden className="w-2.5 shrink-0 border-t border-sidebar-border" />
+            <BotIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+            <span className="min-w-0 flex-1 truncate font-medium">{gt`Previous agents`}</span>
+            <span className="shrink-0 tabular-nums">{props.previousRows.length}</span>
+            <ChevronDownIcon
+              aria-hidden
+              className={cn(
+                "size-3.5 shrink-0 transition-transform",
+                !props.previousExpanded && "-rotate-90",
+              )}
+            />
+          </button>
+        </li>
+      ) : null}
     </ul>
   );
 }
@@ -1205,6 +1247,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const threadKey = scopedThreadKey(threadRef);
   const subagentTreeEnabled = useClientSettings((s) => s.sidebarSubagentTreeEnabled);
   const subagentRows = useSubagentTree(subagentTreeEnabled ? threadRef : null);
+  const { active: activeSubagentRows, previous: previousSubagentRows } =
+    splitSubagentTreeRows(subagentRows);
+  const previousSubagentsExpanded = useAtomValue(expandedPreviousSubagentsAtom, (keys) =>
+    keys.has(threadKey),
+  );
+  const setExpandedPreviousSubagents = useAtomSet(expandedPreviousSubagentsAtom);
+  const showsSubagentTree =
+    subagentRows.length > 0 && props.search === undefined && props.preview !== true;
+  const visibleSubagentRowCount =
+    activeSubagentRows.length +
+    (previousSubagentRows.length > 0 ? 1 : 0) +
+    (previousSubagentsExpanded ? previousSubagentRows.length : 0);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
     thread.environmentId,
@@ -1793,7 +1847,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     />
   );
   const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
-  const runningSubagents = thread.runningSubagentCount ?? 0;
+  // With the tree shown, the badge counts the children it shows as active.
+  const runningSubagents = showsSubagentTree
+    ? activeSubagentRows.length
+    : (thread.runningSubagentCount ?? 0);
   const subagentsLabel = gt`${plural(
     { count: runningSubagents },
     {
@@ -2063,9 +2120,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     reservesWrappedTitle: titleWraps && !titleGrows,
   })}rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
-  const showsSubagentTree =
-    subagentRows.length > 0 && props.search === undefined && props.preview !== true;
-
   if (variant !== "card") {
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
@@ -2389,7 +2443,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       style={{
         ...sortableRootProps.style,
         containIntrinsicSize: showsSubagentTree
-          ? `auto calc(${cardHeight} + ${subagentRows.length * 2.5 + 0.125}rem)`
+          ? `auto calc(${cardHeight} + ${visibleSubagentRowCount * 2.5 + 0.125}rem)`
           : `auto ${cardHeight}`,
       }}
     >
@@ -2613,7 +2667,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       {showsSubagentTree ? (
         <SidebarSubagentTree
           environmentId={thread.environmentId}
-          rows={subagentRows}
+          rows={activeSubagentRows}
+          previousRows={previousSubagentRows}
+          previousExpanded={previousSubagentsExpanded}
+          onTogglePrevious={() =>
+            setExpandedPreviousSubagents((keys) => toggleKey(keys, threadKey))
+          }
           providerEntryByInstanceId={props.providerEntryByInstanceId}
           onThreadClick={onThreadClick}
         />

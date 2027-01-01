@@ -25,10 +25,7 @@ export interface SubagentTreeRow {
   readonly since: string | null;
 }
 
-type ParentShell = Pick<
-  OrchestrationV2ThreadShell,
-  "latestUserAuthoredMessageAt" | "latestUserMessageAt" | "pendingBackgroundTasks"
->;
+type ParentShell = Pick<OrchestrationV2ThreadShell, "pendingBackgroundTasks">;
 
 type ChildShell = Pick<
   OrchestrationV2ThreadShell,
@@ -111,16 +108,14 @@ function childStatus(
 }
 
 /**
- * A parent's subagent children for its sidebar row, in launch order. Children at work or waiting
- * on the user always show; finished ones only when they finished after the user's latest message,
- * so the tree shows the current request rather than the thread's whole history.
+ * A parent's subagent children for its sidebar row, in launch order: every child the client holds,
+ * at work, waiting on the user or finished. The row folds the finished ones under "Previous agents".
  */
 export function deriveSubagentTreeRows<Child extends ChildShell>(
   parent: ParentShell,
   children: ReadonlyArray<Child>,
   requestOf: (child: Child) => PendingSubagentRequest | null,
 ): ReadonlyArray<SubagentTreeRow> {
-  const requestAt = parent.latestUserAuthoredMessageAt ?? parent.latestUserMessageAt ?? null;
   const parentTasks = (parent.pendingBackgroundTasks ?? []).flatMap((task) =>
     task.kind === "subagent" ? [task] : [],
   );
@@ -129,15 +124,6 @@ export function deriveSubagentTreeRows<Child extends ChildShell>(
   for (const child of children) {
     const status = childStatus(child, requestOf(child), listedIds.has(child.id));
     const completedAt = child.latestRunCompletedAt ?? null;
-    // A failed child with work it will wake for is still in play.
-    if (
-      (status === "done" || status === "failed") &&
-      !holdsWork(child) &&
-      (requestAt === null ||
-        completedAt === null ||
-        DateTime.toEpochMillis(completedAt) < DateTime.toEpochMillis(requestAt))
-    )
-      continue;
     rows.push({
       key: child.id,
       threadId: child.id,
@@ -165,6 +151,32 @@ export function deriveSubagentTreeRows<Child extends ChildShell>(
   return rows
     .sort((left, right) => left.order - right.order)
     .map(({ order: _order, ...row }) => row);
+}
+
+const FINISHED_AGENT_STATUSES: ReadonlySet<string> = new Set([
+  "completed",
+  "failed",
+  "error",
+  "cancelled",
+  "interrupted",
+  "idle",
+  // The sidebar tree's word for a completed or idle child.
+  "done",
+]);
+
+/** Whether a subagent sits under "Previous agents": its run ended or it is idle. */
+export const isFinishedAgentStatus = (status: string | null | undefined) =>
+  FINISHED_AGENT_STATUSES.has(status ?? "");
+
+/** A row's children still in play, and the finished ones a "Previous agents" line folds. */
+export function splitSubagentTreeRows(rows: ReadonlyArray<SubagentTreeRow>): {
+  readonly active: ReadonlyArray<SubagentTreeRow>;
+  readonly previous: ReadonlyArray<SubagentTreeRow>;
+} {
+  const active: Array<SubagentTreeRow> = [];
+  const previous: Array<SubagentTreeRow> = [];
+  for (const row of rows) (isFinishedAgentStatus(row.status) ? previous : active).push(row);
+  return { active, previous };
 }
 
 export function subagentTreeRowsEqual(

@@ -11,7 +11,11 @@ import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   deriveSubagentTreeRows as derive,
   frameworkAgentOf,
+  isFinishedAgentStatus,
   splitAgentTitle,
+  splitSubagentTreeRows,
+  type SubagentTreeRow,
+  type SubagentTreeStatus,
 } from "./subagentTree.ts";
 import { subagentRequest } from "./threadShell.ts";
 
@@ -42,7 +46,7 @@ const deriveSubagentTreeRows = (
 ) => derive(parent, children, subagentRequest);
 
 describe("deriveSubagentTreeRows", () => {
-  it("shows live and asking children always, finished ones only for the current request", () => {
+  it("#1384/AC-6 shows live, asking and finished children, finished ones from any request", () => {
     const parent = { ...v2ThreadShell, latestUserAuthoredMessageAt: at(10) };
     const rows = deriveSubagentTreeRows(parent, [
       child("old", 1, { status: "completed", latestRunCompletedAt: at(5) }),
@@ -85,6 +89,7 @@ describe("deriveSubagentTreeRows", () => {
       child("cancelled", 16, { status: "cancelled", latestRunCompletedAt: at(16) }),
     ]);
     expect(rows.map((row) => [row.threadId, row.status, row.since])).toEqual([
+      ["old", "done", "2026-06-20T00:05:00.000Z"],
       ["question", "input", null],
       ["asks", "approval", null],
       ["background", "waiting", "2026-06-20T00:05:00.000Z"],
@@ -164,10 +169,11 @@ describe("deriveSubagentTreeRows", () => {
       ["plan", "input"],
       ["login", "input"],
       ["refresh", "working"],
+      ["left-over", "done"],
     ]);
   });
 
-  it("#334/AC-2 keeps a finished child only for the work that holds its completion", () => {
+  it("#334/AC-2 keeps a finished child in play only for the work that holds its completion", () => {
     const parent = { ...v2ThreadShell, latestUserAuthoredMessageAt: at(10) };
     const finished = { status: "completed", latestRunCompletedAt: at(5) } as const;
     const rows = deriveSubagentTreeRows(parent, [
@@ -196,12 +202,83 @@ describe("deriveSubagentTreeRows", () => {
       }),
     ]);
     expect(rows.map((row) => [row.threadId, row.status])).toEqual([
+      ["dev-server", "done"],
       ["awaited", "waiting"],
       ["blocked", "waiting"],
       ["busy", "working"],
       ["failed-awaiting", "failed"],
       ["queued-awaiting", "waiting"],
     ]);
+  });
+});
+
+describe("#1384/AC-6 deriveSubagentTreeRows keeps the thread's whole finished history", () => {
+  it("#1384/AC-6 keeps children that finished before the latest user message", () => {
+    const parent = { ...v2ThreadShell, latestUserAuthoredMessageAt: at(10) };
+    const rows = deriveSubagentTreeRows(parent, [
+      child("earlier-done", 1, { status: "completed", latestRunCompletedAt: at(5) }),
+      child("earlier-failed", 2, { status: "failed", latestRunCompletedAt: at(6) }),
+      child("never-ran", 3, { status: "idle", latestRunCompletedAt: null }),
+    ]);
+    expect(rows.map((row) => [row.threadId, row.status])).toEqual([
+      ["earlier-done", "done"],
+      ["earlier-failed", "failed"],
+      ["never-ran", "done"],
+    ]);
+    expect(splitSubagentTreeRows(rows).previous).toHaveLength(3);
+  });
+});
+
+describe("splitSubagentTreeRows", () => {
+  const row = (key: string, status: SubagentTreeStatus): SubagentTreeRow => ({
+    key,
+    threadId: ThreadId.make(key),
+    title: key,
+    agentId: null,
+    providerInstanceId: null,
+    status,
+    since: null,
+  });
+
+  it("#1384/AC-1 keeps working and waiting-on-person children active and folds finished ones", () => {
+    const rows = [
+      row("working", "working"),
+      row("done", "done"),
+      row("waiting", "waiting"),
+      row("failed", "failed"),
+      row("approval", "approval"),
+      row("input", "input"),
+    ];
+    const { active, previous } = splitSubagentTreeRows(rows);
+    expect(active.map((entry) => entry.key)).toEqual(["working", "waiting", "approval", "input"]);
+    expect(previous.map((entry) => entry.key)).toEqual(["done", "failed"]);
+  });
+
+  it("#1384/AC-5 leaves nothing active when every child has finished", () => {
+    const { active, previous } = splitSubagentTreeRows([row("a", "done"), row("b", "failed")]);
+    expect(active).toEqual([]);
+    expect(previous).toHaveLength(2);
+  });
+
+  it("#1384/AC-4 splits by Lineage's finished rule", () => {
+    for (const status of ["completed", "failed", "error", "cancelled", "interrupted", "idle"]) {
+      expect(isFinishedAgentStatus(status), status).toBe(true);
+    }
+    for (const status of ["running", "pending", "waiting", null, undefined]) {
+      expect(isFinishedAgentStatus(status), String(status)).toBe(false);
+    }
+    const statuses: ReadonlyArray<SubagentTreeStatus> = [
+      "working",
+      "waiting",
+      "approval",
+      "input",
+      "failed",
+      "done",
+    ];
+    for (const status of statuses) {
+      const { previous } = splitSubagentTreeRows([row(status, status)]);
+      expect(previous.length === 1, status).toBe(isFinishedAgentStatus(status));
+    }
   });
 });
 
