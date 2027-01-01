@@ -7479,6 +7479,8 @@
   "575601234743a0b1": "Värdversion",
   "7ce5c72d71db3d27": "Fel",
   "66185fb44d236449": "Spårnings-ID",
+  "369e0e2b7705b072": ["Point the forward at port ", ["to"], "."],
+  "056bd95760595f35": ["The server moved from port ", ["from"], " to ", ["to"]],
   "1a0b465bc6ae14a6": [["host"], " svarade inte på någon sparad rutt."],
   "f5ab5f07f6647836": ["Anslutningsprofilen ", ["connectionId"], " är inte tillgänglig."],
   "1b71a62f4551088c": [
