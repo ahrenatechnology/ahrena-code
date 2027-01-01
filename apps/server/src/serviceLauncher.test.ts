@@ -2066,12 +2066,17 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
           render === "unit" ? "t3code.service" : "legacy.plist",
         );
         yield* fs.makeDirectory(path.dirname(legacyUnitPath), { recursive: true });
-        yield* fs.writeFileString(legacyUnitPath, yield* fs.readFileString(unit.path));
+        const legacyContents = yield* fs.readFileString(unit.path);
+        yield* fs.writeFileString(legacyUnitPath, legacyContents);
         const legacyUnit = {
           path: legacyUnitPath,
           reloads: 0,
+          retires: 0,
           reload: async () => void (legacyUnit.reloads += 1),
+          retire: async () => void (legacyUnit.retires += 1),
         };
+        yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
+        vi.stubEnv("T3_BOOT_SERVICE_UNIT", "ahrena-code.service");
 
         const migration = yield* Effect.promise(() =>
           migrateServiceHome({ userHome, serviceUnits: [unit], legacyServiceUnits: [legacyUnit] }),
@@ -2079,24 +2084,34 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
 
         assert.equal(migration.status, "migrated");
         assert.isFalse(yield* fs.exists(legacy));
-        for (const written of [unit, legacyUnit]) {
-          const contents = yield* fs.readFileString(written.path);
-          assert.notInclude(contents, `${legacy}/`);
-          assert.notInclude(contents, `${legacy}<`);
-          assert.include(contents, `${home}/userdata/logs/boot-service.log`);
-          assert.equal(written.reloads, 1);
-        }
+        const contents = yield* fs.readFileString(unit.path);
+        assert.notInclude(contents, `${legacy}/`);
+        assert.notInclude(contents, `${legacy}<`);
+        assert.include(contents, `${home}/userdata/logs/boot-service.log`);
+        assert.equal(unit.reloads, 1);
+        // The Ahrena unit serves the home, so the legacy one is disabled and removed, not rewritten.
+        assert.equal(legacyUnit.retires, 1);
+        assert.isFalse(yield* fs.exists(legacyUnitPath));
 
-        // A unit the move left behind is rewritten by the next start, which finds ~/.t3 gone.
-        yield* fs.writeFileString(
-          legacyUnitPath,
-          (yield* fs.readFileString(legacyUnitPath)).replaceAll(home, legacy),
-        );
-        const after = yield* Effect.promise(() =>
+        // Without an Ahrena unit, a legacy unit the move left behind is rewritten by the next start.
+        yield* fs.writeFileString(legacyUnitPath, legacyContents);
+        const alone = yield* Effect.promise(() =>
           migrateServiceHome({ userHome, serviceUnits: [], legacyServiceUnits: [legacyUnit] }),
         );
-        assert.equal(after.status, "already-migrated");
+        assert.equal(alone.status, "already-migrated");
         assert.notInclude(yield* fs.readFileString(legacyUnitPath), `${legacy}/`);
+        assert.include(yield* fs.readFileString(legacyUnitPath), `${home}/userdata/logs/`);
+        assert.equal(legacyUnit.retires, 1);
+
+        // A launcher running inside the legacy unit never disables the unit it runs in.
+        yield* fs.writeFileString(legacyUnitPath, legacyContents);
+        vi.stubEnv("T3_BOOT_SERVICE_UNIT", path.basename(legacyUnitPath));
+        const inside = yield* Effect.promise(() =>
+          migrateServiceHome({ userHome, serviceUnits: [unit], legacyServiceUnits: [legacyUnit] }),
+        );
+        assert.equal(inside.status, "already-migrated");
+        assert.notInclude(yield* fs.readFileString(legacyUnitPath), `${legacy}/`);
+        assert.equal(legacyUnit.retires, 1);
       }),
   );
 
