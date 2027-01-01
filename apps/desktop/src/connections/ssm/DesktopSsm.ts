@@ -60,6 +60,7 @@ import {
   movedPortProbeSpec,
   runMovedPortProbe,
   savedWithMovedPort,
+  serverPortMoveOf,
 } from "./SsmServerPortCheck.ts";
 import { retargetMovedServerPort } from "./SsmServerPortMove.ts";
 import { knownNames, makeMachines } from "./SsmMachines.ts";
@@ -340,6 +341,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       cloud: lookup,
       now,
       memo: runtime.memo,
+      serverPortMove: serverPortMoveOf(runtime.portCheck),
     });
     runtime.memo = memo;
     return view;

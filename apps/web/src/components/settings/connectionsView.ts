@@ -287,6 +287,8 @@ export interface SsmConnectionView {
   };
   /** State 38: the line to paste, shown until dismissed. */
   readonly proxyCommandLine: string | null;
+  /** The port the server moved from and the one it serves on now, while the desktop records it. */
+  readonly serverPortMove: { readonly from: number; readonly to: number } | null;
   readonly machine: string;
   readonly region: string;
   readonly user: string | null;

@@ -306,6 +306,7 @@ function connectionView(
           }
         : { forwards: [], remotePort: config.remotePort },
     proxyCommandLine: context.proxyLines[config.id] ?? null,
+    serverPortMove: view.serverPortMove ?? null,
     machine: config.targetId,
     region: config.region,
     user: config.kind === "ssh-over-ssm" ? config.sshUser : null,
@@ -341,6 +342,7 @@ function machineView(
     stopBlockedBy: view.sourceUnreadable ? view.source : null,
     saved: { forwards: [], remotePort: null },
     proxyCommandLine: null,
+    serverPortMove: null,
     machine: "",
     region: "",
     user: null,

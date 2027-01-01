@@ -21311,6 +21311,8 @@
   "b4a80cdcf6ad2a04": "Porta encaminhada",
   "32a96e32b58f5aba": ["A sessão AWS expira em ", ["span"]],
   "7321e5ec77513b1c": ["Túnel parado por você às ", ["time"], "."],
+  "056bd95760595f35": ["O servidor mudou da porta ", ["from"], " para a ", ["to"]],
+  "369e0e2b7705b072": ["Aponte o encaminhamento para a porta ", ["to"], "."],
   "89c998505f1ce239": [
     "A sessão da AWS ",
     ["session"],

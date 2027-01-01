@@ -147,6 +147,7 @@ describe("draftFromConnection", () => {
     signInNotFinished: false,
     actions: { start: true, stop: false, reconnect: false, loginAndStart: false },
     proxyCommandLine: null,
+    serverPortMove: null,
     machine: "i-0a1b2c3d4e5f67890",
     region: "sa-east-1",
     user: "ubuntu",
