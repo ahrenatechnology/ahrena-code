@@ -49,6 +49,8 @@ export interface ThreadQueueWorkflowState {
   readonly canSteerFromComposer: boolean;
   /** The active run is a compaction, so promoting a queued message stops it instead of steering. */
   readonly promoteSkipsCompaction: boolean;
+  /** On Auto, promoting stops the run and starts the message as its own turn. */
+  readonly promoteRestartsRun: boolean;
   readonly canSendNow: boolean;
 }
 
@@ -212,8 +214,7 @@ export function deriveThreadQueueWorkflowState(
       (turn) => turn.runAttemptId === activeRun.activeAttemptId && turn.status === "running",
     );
   const stopRequested = runStopRequested(projection, activeRun?.id) && !promoteSkipsCompaction;
-  // The server leaves a queued message on an Auto thread queued; promoting it always fails.
-  // A fresh send is different: it restarts the run and gets its own decision.
+  // On Auto, Send now stops the run and starts the queued message as its own request.
   const isAutoThread = projection.thread.agentSelection?.id === AHRENA_AUTO_ID;
   const queuedRuns = copySorted(
     getUserQueuedThreadRuns(projection),
@@ -248,7 +249,10 @@ export function deriveThreadQueueWorkflowState(
       activeRun === null &&
       projection.thread.archivedAt == null &&
       projection.thread.deletedAt == null,
-    canPromoteToSteer: !isAutoThread && (promoteSkipsCompaction || canSteerLiveTurn),
+    canPromoteToSteer: isAutoThread
+      ? !promoteSkipsCompaction && canSteerLiveTurn
+      : promoteSkipsCompaction || canSteerLiveTurn,
+    promoteRestartsRun: isAutoThread && !promoteSkipsCompaction && canSteerLiveTurn,
     // A running /compact or /logout takes no steer, so the composer queues behind it.
     canSteerFromComposer: !promoteSkipsCompaction && canSteerLiveTurn,
     promoteSkipsCompaction,

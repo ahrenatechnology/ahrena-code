@@ -178,13 +178,13 @@ describe("thread workflows", () => {
   });
 
   it.each([
-    ["a steerable run", "First", { id: "ahrena:auto" }, false],
+    ["a steerable run", "First", { id: "ahrena:auto" }, true],
     ["a steerable run on a specialist thread", "First", { id: "ahrena:specialist" }, true],
     ["a steerable run with no agent selection", "First", null, true],
     ["a compaction run", "/compact", { id: "ahrena:auto" }, false],
     ["a compaction run with no agent selection", "/compact", null, true],
   ] as const)(
-    "#213/AC-1 hides promotion to steer on Auto for %s",
+    "#1358/AC-1 #1358/AC-2 offers Send now on a queued message for %s",
     (_, activeText, agentSelection, expected) => {
       const state = deriveThreadQueueWorkflowState({
         thread: { id: "thread", activeProviderThreadId: "provider-thread", agentSelection },
@@ -213,6 +213,8 @@ describe("thread workflows", () => {
       } as never);
 
       expect(state.canPromoteToSteer).toBe(expected);
+      const isAuto = agentSelection?.id === "ahrena:auto";
+      expect(state.promoteRestartsRun).toBe(isAuto && expected);
     },
   );
 
@@ -220,7 +222,7 @@ describe("thread workflows", () => {
     ["Steer", "steer", "steer", "queue"],
     ["Queue", "queue", "queue", "steer"],
   ] as const)(
-    "#429/AC-1 #429/AC-2 an Auto composer follows the %s setting while queued messages stay unpromotable",
+    "#429/AC-1 #429/AC-2 an Auto composer follows the %s setting and Send now restarts the run",
     (_, activeTurnDefault, plain, alternate) => {
       const state = deriveThreadQueueWorkflowState({
         thread: {
@@ -248,7 +250,8 @@ describe("thread workflows", () => {
         ],
       } as never);
 
-      expect(state.canPromoteToSteer).toBe(false);
+      expect(state.canPromoteToSteer).toBe(true);
+      expect(state.promoteRestartsRun).toBe(true);
       expect(state.canSteerFromComposer).toBe(true);
       expect(
         resolveComposerDispatchMode({
