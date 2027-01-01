@@ -80,11 +80,24 @@ describe("the timeline subagent header avatar", () => {
     expect(screen.container.textContent).toBe("BU");
   });
 
-  it("#B2/AC-3 keeps the provider icon and badge when no agent answered", async () => {
-    current.set({ ...DEFAULT_SERVER_SETTINGS });
-    await using screen = await render(header(undefined));
-    expect(portraits(screen.container)).toEqual([]);
-    expect(screen.container.querySelector("svg")).not.toBeNull();
+  it("#B2/AC-5 resolves a provider-native subagent from its plugin-prefixed type", async () => {
+    current.set({ ...DEFAULT_SERVER_SETTINGS, agentAvatarStyle: "characters" });
+    await using screen = await render(header("ahrena-engineering-frontend:iris"));
+    expect(portraits(screen.container)).toEqual([
+      expect.stringMatching(/agents\/cartoon\/iris\.jpg$/),
+    ]);
     expect(screen.container.textContent).toBe("BU");
+  });
+
+  it("#B2/AC-5 draws Ahrena Auto, never the provider icon, for an unknown or missing agent", async () => {
+    current.set({ ...DEFAULT_SERVER_SETTINGS, agentAvatarStyle: "animals" });
+    for (const agentName of [undefined, "Explore", "general-purpose"]) {
+      await using screen = await render(header(agentName));
+      expect(portraits(screen.container)).toEqual([
+        expect.stringMatching(/agents\/animal\/auto-animal\.jpg$/),
+      ]);
+      expect(screen.container.querySelector("svg")).toBeNull();
+      expect(screen.container.textContent).toBe("BU");
+    }
   });
 });

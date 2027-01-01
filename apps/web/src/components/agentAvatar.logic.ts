@@ -19,3 +19,24 @@ export function agentAvatarSrc(
     return asset(style === "animals" ? "animal/auto-animal" : "cartoon/auto-character");
   return asset(style === "animals" && ANIMALS.has(name) ? `animal/${name}` : `cartoon/${name}`);
 }
+
+const DRAWN: ReadonlySet<string> = new Set(AGENT_AVATAR_NAMES);
+
+/**
+ * The avatar a delegation is drawn with: the first candidate (an agent selection id, a provider's
+ * subagent type such as `ahrena-engineering-frontend:iris`, a bare name or label) naming an agent
+ * the app draws, with any plugin prefix stripped; else Ahrena Auto, never the provider's logo.
+ */
+export function delegationAvatarName(
+  ...candidates: ReadonlyArray<string | null | undefined>
+): string {
+  for (const candidate of candidates) {
+    if (candidate == null) continue;
+    const name = candidate
+      .slice(candidate.lastIndexOf(":") + 1)
+      .trim()
+      .toLowerCase();
+    if (DRAWN.has(name)) return name;
+  }
+  return "auto";
+}

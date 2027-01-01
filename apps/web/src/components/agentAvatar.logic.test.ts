@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { agentAvatarSrc } from "./agentAvatar.logic";
+import { agentAvatarSrc, delegationAvatarName } from "./agentAvatar.logic";
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -32,5 +32,28 @@ describe("agentAvatarSrc", () => {
     );
     expect(agentAvatarSrc("custom", "auto", "blob:auto")).toBe("blob:auto");
     expect(agentAvatarSrc("custom", "auto", null)).toBe(`${BASE}agents/cartoon/auto-character.jpg`);
+  });
+});
+
+describe("delegationAvatarName", () => {
+  it("#B2/AC-5 resolves a provider subagent type with its plugin prefix", () => {
+    expect(delegationAvatarName("ahrena-engineering-frontend:iris")).toBe("iris");
+    expect(delegationAvatarName("ahrena-engineering-code-review:Argos")).toBe("argos");
+  });
+
+  it("#B2/AC-5 resolves a bare agent name or label", () => {
+    expect(delegationAvatarName("athena")).toBe("athena");
+    expect(delegationAvatarName(" Daedalus ")).toBe("daedalus");
+  });
+
+  it("#B2/AC-5 takes the first candidate that names a drawn agent", () => {
+    expect(delegationAvatarName(null, undefined, "Explore", "apollo")).toBe("apollo");
+  });
+
+  it("#B2/AC-5 falls back to Ahrena Auto for an unknown or missing agent", () => {
+    expect(delegationAvatarName("Explore")).toBe("auto");
+    expect(delegationAvatarName("general-purpose")).toBe("auto");
+    expect(delegationAvatarName(null, undefined, "")).toBe("auto");
+    expect(delegationAvatarName()).toBe("auto");
   });
 });

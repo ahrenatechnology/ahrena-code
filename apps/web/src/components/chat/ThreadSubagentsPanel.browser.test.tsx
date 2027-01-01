@@ -222,7 +222,8 @@ it("leaves an unresolved row unchanged and names a resolved agent over another p
 
   const plain = row(screen, "plain");
   await expect.element(plain.getByText("Fix: the login redirect", { exact: true })).toBeVisible();
-  expect(portrait(plain.element())).toBeNull();
+  // #B2/AC-5: a delegation naming no agent the app draws is Ahrena Auto's, not its provider's.
+  expect(portrait(plain.element())).toMatch(/agents\/cartoon\/auto-character\.jpg$/);
   for (const agent of ["Athena", "Apollo", "Fix"]) {
     expect(plain.getByText(agent, { exact: true }).all()).toHaveLength(0);
   }

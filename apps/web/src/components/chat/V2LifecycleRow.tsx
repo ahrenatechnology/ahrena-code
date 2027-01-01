@@ -93,6 +93,7 @@ import { subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";
 import { AhrenaWordmark } from "../AhrenaWordmark";
 import { AgentAvatar } from "../AgentAvatar";
+import { delegationAvatarName } from "../agentAvatar.logic";
 
 export type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
 
@@ -287,15 +288,19 @@ export function SubagentAvatar({
   anyInstanceBadge: boolean;
   status?: OrchestrationV2TurnItem["status"] | undefined;
   plain?: boolean | undefined;
-  /** A framework agent's name; its avatar, in the environment's style, takes the logo's place. */
-  agentName?: string | undefined;
+  /**
+   * What the delegation names as its agent (a name, an agent selection id or a provider's subagent
+   * type); its avatar, in the environment's style, takes the logo's place, Ahrena Auto's when the
+   * app draws no such agent.
+   */
+  agentName?: string | null | undefined;
   environmentId?: EnvironmentId | undefined;
 }) {
   const avatar =
-    agentName !== undefined && environmentId !== undefined ? (
+    environmentId !== undefined ? (
       <AgentAvatar
         environmentId={environmentId}
-        name={agentName}
+        name={delegationAvatarName(agentName)}
         className="size-6 shrink-0 rounded-full object-cover"
       />
     ) : null;
@@ -363,7 +368,7 @@ export function EnvironmentSubagentAvatar({
   remote?: OrchestrationV2RemoteTaskChild | undefined;
   status?: OrchestrationV2TurnItem["status"] | undefined;
   plain?: boolean | undefined;
-  agentName?: string | undefined;
+  agentName?: string | null | undefined;
 }) {
   const providerEnvironmentId = remote?.environmentId ?? environmentId;
   const providersAtom = providersIgnoringCheckedAtAtom(providerEnvironmentId);
@@ -705,7 +710,7 @@ function SubagentTimelineLink(props: {
         providerInstanceId={props.providerInstanceId}
         driver={props.driver}
         remote={remote}
-        agentName={frameworkAgent?.name}
+        agentName={frameworkAgent?.name ?? childAgentId ?? remoteShell?.agentSelection?.id}
         plain
       />
     ),

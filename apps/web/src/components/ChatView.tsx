@@ -1,4 +1,5 @@
 import { useExplicitHandoffBannerItem } from "./chat/ExplicitHandoffBanner";
+import { splitAgentTitle } from "@t3tools/client-runtime/state/subagentTree";
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -2227,6 +2228,9 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
+  // Who the subagent is: its agent selection, else the agent its "Agent: title" names.
+  const providerSubagentAgent =
+    serverThread?.agentSelection?.id ?? splitAgentTitle(serverThread?.title ?? "", null).agentId;
   const composerMounted = !showProviderSubagentBar;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
@@ -4509,6 +4513,8 @@ export default function ChatView(props: ChatViewProps) {
                                 effortLabel={providerSubagentEffortLabel}
                                 status={providerSubagentStatus}
                                 onOpenParent={parentThreadLink?.open ?? null}
+                                environmentId={environmentId}
+                                agentName={providerSubagentAgent}
                                 actions={
                                   selectedProviderEntry?.driverKind === "antigravity" ? (
                                     <NativeChildWorkDialog
