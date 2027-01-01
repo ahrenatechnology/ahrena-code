@@ -7547,6 +7547,8 @@
   "575601234743a0b1": "Version de l’hôte",
   "7ce5c72d71db3d27": "Erreur",
   "66185fb44d236449": "ID de trace",
+  "369e0e2b7705b072": ["Point the forward at port ", ["to"], "."],
+  "056bd95760595f35": ["The server moved from port ", ["from"], " to ", ["to"]],
   "1a0b465bc6ae14a6": [["host"], " n’a répondu sur aucune route enregistrée."],
   "f5ab5f07f6647836": ["Le profil de connexion ", ["connectionId"], " n’est pas disponible."],
   "1b71a62f4551088c": [

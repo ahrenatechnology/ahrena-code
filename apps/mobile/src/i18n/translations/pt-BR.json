@@ -7508,6 +7508,8 @@
   "575601234743a0b1": "Versão do host",
   "7ce5c72d71db3d27": "Erro",
   "66185fb44d236449": "ID de rastreamento",
+  "369e0e2b7705b072": ["Aponte o encaminhamento para a porta ", ["to"], "."],
+  "056bd95760595f35": ["O servidor mudou da porta ", ["from"], " para a ", ["to"]],
   "1a0b465bc6ae14a6": [["host"], " não respondeu em nenhuma rota salva."],
   "f5ab5f07f6647836": ["O perfil de conexão ", ["connectionId"], " não está disponível."],
   "1b71a62f4551088c": ["A credencial de conexão ", ["connectionId"], " não está disponível."],
