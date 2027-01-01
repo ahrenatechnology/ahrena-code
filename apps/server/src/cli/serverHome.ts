@@ -31,7 +31,11 @@ export const migrateDefaultServerHome = Effect.fn("ServerHome.migrateDefaultServ
   const migration = yield* Effect.tryPromise({
     try: async () => {
       const { defaultServiceUnits, migrateServiceHome } = await import("../serviceLauncher.ts");
-      return migrateServiceHome({ userHome, serviceUnits: await defaultServiceUnits(env) });
+      return migrateServiceHome({
+        userHome,
+        serviceUnits: await defaultServiceUnits(env),
+        legacyServiceUnits: await defaultServiceUnits(env, true),
+      });
     },
     catch: (cause) => new ServerHomeMigrationError({ legacy, home, cause }),
   });

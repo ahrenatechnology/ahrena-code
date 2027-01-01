@@ -2050,6 +2050,56 @@ it.layer(NodeServices.layer)("legacy home migration", (it) => {
       }),
   );
 
+  it.effect.each(["unit", "plist"] as const)(
+    "#1314/AC-1 leaves no legacy t3code unit (%s) pointing into the moved ~/.t3, whichever unit started the move",
+    (render) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const userHome = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-legacy-home-" }),
+        );
+        const { legacy, home, unit } = yield* legacyService(userHome, render);
+        const legacyUnitPath = path.join(
+          userHome,
+          "legacy-unit",
+          render === "unit" ? "t3code.service" : "legacy.plist",
+        );
+        yield* fs.makeDirectory(path.dirname(legacyUnitPath), { recursive: true });
+        yield* fs.writeFileString(legacyUnitPath, yield* fs.readFileString(unit.path));
+        const legacyUnit = {
+          path: legacyUnitPath,
+          reloads: 0,
+          reload: async () => void (legacyUnit.reloads += 1),
+        };
+
+        const migration = yield* Effect.promise(() =>
+          migrateServiceHome({ userHome, serviceUnits: [unit], legacyServiceUnits: [legacyUnit] }),
+        );
+
+        assert.equal(migration.status, "migrated");
+        assert.isFalse(yield* fs.exists(legacy));
+        for (const written of [unit, legacyUnit]) {
+          const contents = yield* fs.readFileString(written.path);
+          assert.notInclude(contents, `${legacy}/`);
+          assert.notInclude(contents, `${legacy}<`);
+          assert.include(contents, `${home}/userdata/logs/boot-service.log`);
+          assert.equal(written.reloads, 1);
+        }
+
+        // A unit the move left behind is rewritten by the next start, which finds ~/.t3 gone.
+        yield* fs.writeFileString(
+          legacyUnitPath,
+          (yield* fs.readFileString(legacyUnitPath)).replaceAll(home, legacy),
+        );
+        const after = yield* Effect.promise(() =>
+          migrateServiceHome({ userHome, serviceUnits: [], legacyServiceUnits: [legacyUnit] }),
+        );
+        assert.equal(after.status, "already-migrated");
+        assert.notInclude(yield* fs.readFileString(legacyUnitPath), `${legacy}/`);
+      }),
+  );
+
   it.effect(
     "#1051/AC-4 #1298/AC-1 moves nothing while ~/.t3 is held, keeps a unit that names ~/.t3 on it, and resolves the SSH default home to the service's ~/.t3",
     () =>
