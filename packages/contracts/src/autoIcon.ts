@@ -56,6 +56,43 @@ export type AutoIconPreview = typeof AutoIconPreview.Type;
 export const AutoIconAcceptRequest = Schema.Struct({ previewId: AutoIconPreview.fields.previewId });
 export type AutoIconAcceptRequest = typeof AutoIconAcceptRequest.Type;
 
+/**
+ * Every agent the app draws an avatar for: the names of `apps/web/public/agents/cartoon/*.jpg`,
+ * retired agents included. Auto keeps its own icon.
+ */
+export const AGENT_AVATAR_NAMES = [
+  "aglaia",
+  "apollo",
+  "argos",
+  "ariadne",
+  "athena",
+  "atlas",
+  "chronos",
+  "claudionor",
+  "clio",
+  "daedalus",
+  "erodos",
+  "gaia",
+  "helios",
+  "hephaestus",
+  "hyperion",
+  "iris",
+  "janus",
+  "mnemosyne",
+  "ouranos",
+  "proteus",
+  "pythia",
+  "talos",
+  "themis",
+] as const;
+
+/** The agents that can carry a custom avatar; a name outside the list never reaches storage. */
+export const AgentAvatarName = Schema.Literals(AGENT_AVATAR_NAMES);
+export type AgentAvatarName = typeof AgentAvatarName.Type;
+
+export const AgentAvatarStyle = Schema.Literals(["characters", "animals", "custom"]);
+export type AgentAvatarStyle = typeof AgentAvatarStyle.Type;
+
 export const AutoIconErrorReason = Schema.Literals([
   "no-model",
   "unavailable",

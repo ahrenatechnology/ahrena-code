@@ -1,5 +1,7 @@
 import {
+  AGENT_AVATAR_NAMES,
   AUTO_ICON_MAX_BYTES,
+  FRAMEWORK_AGENTS,
   AutoIconError,
   type ImageGenerationModel,
   type ImageModelFailure,
@@ -8,6 +10,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
@@ -211,4 +214,121 @@ describe("Ahrena Auto icon", () => {
       }),
     );
   });
+});
+
+const agentRevisions = Effect.gen(function* () {
+  const settings = yield* ServerSettingsService;
+  return (yield* settings.getSettings).agentAvatarRevisions;
+});
+
+describe("Agent avatars", () => {
+  it.effect(
+    "#P1/AC-2 previews an agent's upload, applies it on accept with that agent's revision, keeps it on discard and clears it on remove",
+    () =>
+      withAutoIcon(
+        {},
+        newFake(),
+        Effect.gen(function* () {
+          const icons = yield* AutoIcon.AutoIconService;
+          const preview = yield* icons.upload(PNG);
+          assert.equal(preview.dataBase64, Buffer.from(PNG).toString("base64"));
+          assert.equal(yield* icons.agentAvatar("athena"), null);
+
+          yield* icons.acceptAgentAvatar("athena", preview.previewId);
+          const first = (yield* agentRevisions).athena;
+          assert.isString(first);
+          assert.notEqual(first, "");
+          assert.equal((yield* agentRevisions).argos, undefined);
+          assert.deepStrictEqual((yield* icons.agentAvatar("athena"))?.bytes, PNG);
+          assert.equal(yield* icons.agentAvatar("argos"), null);
+
+          yield* icons.upload(JPEG);
+          assert.equal((yield* agentRevisions).athena, first);
+          assert.equal((yield* icons.agentAvatar("athena"))?.mimeType, "image/png");
+
+          const next = yield* icons.upload(WEBP);
+          yield* icons.acceptAgentAvatar("athena", next.previewId);
+          assert.notEqual((yield* agentRevisions).athena, first);
+          assert.equal((yield* icons.agentAvatar("athena"))?.mimeType, "image/webp");
+
+          yield* icons.removeAgentAvatar("athena");
+          assert.equal((yield* agentRevisions).athena, "");
+          assert.equal(yield* icons.agentAvatar("athena"), null);
+          assert.equal(
+            yield* reasonOf(icons.acceptAgentAvatar("athena", next.previewId)),
+            "preview-expired",
+          );
+        }),
+      ),
+  );
+
+  it.effect(
+    "#P1/AC-3 rejects a wrong type or an oversized upload and keeps the agent's avatar",
+    () =>
+      withAutoIcon(
+        {},
+        newFake(),
+        Effect.gen(function* () {
+          const icons = yield* AutoIcon.AutoIconService;
+          const applied = yield* icons.upload(JPEG);
+          yield* icons.acceptAgentAvatar("iris", applied.previewId);
+          const before = yield* agentRevisions;
+
+          assert.equal(
+            yield* reasonOf(icons.upload(new TextEncoder().encode("%PDF-1.7"))),
+            "invalid-type",
+          );
+          const huge = new Uint8Array(AUTO_ICON_MAX_BYTES + 1);
+          huge.set(PNG);
+          assert.equal(yield* reasonOf(icons.upload(huge)), "too-large");
+
+          assert.deepStrictEqual(yield* agentRevisions, before);
+          assert.equal((yield* icons.agentAvatar("iris"))?.mimeType, "image/jpeg");
+        }),
+      ),
+  );
+
+  it.effect("#P1/AC-5 keeps the Auto icon and an agent's avatar apart", () =>
+    withAutoIcon(
+      {},
+      newFake(),
+      Effect.gen(function* () {
+        const icons = yield* AutoIcon.AutoIconService;
+        const auto = yield* icons.upload(PNG);
+        yield* icons.accept(auto.previewId);
+        const autoRevision = yield* revision;
+
+        const athena = yield* icons.upload(JPEG);
+        yield* icons.acceptAgentAvatar("athena", athena.previewId);
+        assert.equal(yield* revision, autoRevision);
+        assert.equal((yield* icons.current)?.mimeType, "image/png");
+
+        yield* icons.remove;
+        assert.equal((yield* icons.agentAvatar("athena"))?.mimeType, "image/jpeg");
+        assert.notEqual((yield* agentRevisions).athena, "");
+
+        yield* icons.removeAgentAvatar("athena");
+        assert.equal(yield* revision, "");
+      }),
+    ),
+  );
+});
+
+describe("Agent avatar names", () => {
+  it.effect(
+    "#P1/AC-4 are exactly the agents with a cartoon avatar in the app, the catalog included",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const files = yield* fs.readDirectory(
+          new URL("../../web/public/agents/cartoon/", import.meta.url).pathname,
+        );
+        const cartoon = files
+          .filter((file) => file.endsWith(".jpg"))
+          .map((file) => file.slice(0, -".jpg".length))
+          .toSorted();
+        assert.deepStrictEqual([...AGENT_AVATAR_NAMES].toSorted(), cartoon);
+        for (const agent of FRAMEWORK_AGENTS) assert.include(AGENT_AVATAR_NAMES, agent.name);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

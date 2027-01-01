@@ -1,4 +1,5 @@
 import {
+  type AgentAvatarName,
   AutoIconError,
   type AutoIconGenerateRequest,
   type AutoIconMimeType,
@@ -8,6 +9,7 @@ import {
   ImageModelFailure,
   resolveAutoDisplayName,
   type ServerSettingsFailure,
+  type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -72,12 +74,22 @@ export class AutoIconService extends Context.Service<
     /** Restores the default icon. */
     readonly remove: Effect.Effect<void, ServerSettingsFailure | PlatformError.PlatformError>;
     readonly current: Effect.Effect<AutoIconImage | null>;
+    /** Applies a preview as a catalog agent's avatar and publishes its new revision. */
+    readonly acceptAgentAvatar: (
+      agent: AgentAvatarName,
+      previewId: string,
+    ) => Effect.Effect<void, AutoIconWriteError>;
+    readonly removeAgentAvatar: (
+      agent: AgentAvatarName,
+    ) => Effect.Effect<void, ServerSettingsFailure | PlatformError.PlatformError>;
+    readonly agentAvatar: (agent: AgentAvatarName) => Effect.Effect<AutoIconImage | null>;
   }
 >()("ahrena-code/autoIcon/AutoIconService") {}
 
 // Only the latest few previews can be accepted; each holds up to 2 MB in memory.
 const MAX_PREVIEWS = 4;
 const ICON_FILE_NAME = "auto-icon";
+const AGENT_AVATARS_DIR = "agent-avatars";
 
 const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -88,12 +100,6 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const previews = yield* Ref.make<ReadonlyMap<string, AutoIconImage>>(new Map());
   const writes = yield* Semaphore.make(1);
-
-  const iconPath = (mimeType: AutoIconMimeType) =>
-    path.join(stateDir, `${ICON_FILE_NAME}.${AUTO_ICON_EXTENSIONS[mimeType]}`);
-  const iconPaths = Object.keys(AUTO_ICON_EXTENSIONS).map((mimeType) =>
-    iconPath(mimeType as AutoIconMimeType),
-  );
 
   const remember = Effect.fn("AutoIconService.remember")(function* (image: AutoIconImage) {
     const previewId = yield* random.uuidV4();
@@ -136,18 +142,22 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const removeFiles = Effect.forEach(iconPaths, (file) => fs.remove(file, { force: true }), {
-    discard: true,
-  });
+  /** One stored image: its files under `stateDir` and the revision that publishes it. */
+  const slot = (fileBase: string, publish: (revision: string) => ServerSettingsPatch) => {
+    const iconPath = (mimeType: AutoIconMimeType) =>
+      path.join(stateDir, `${fileBase}.${AUTO_ICON_EXTENSIONS[mimeType]}`);
+    const iconPaths = Object.keys(AUTO_ICON_EXTENSIONS).map((mimeType) =>
+      iconPath(mimeType as AutoIconMimeType),
+    );
 
-  const accept: AutoIconService["Service"]["accept"] = Effect.fn("AutoIconService.accept")(
-    function* (previewId) {
+    const accept = Effect.fnUntraced(function* (previewId: string) {
       const image = (yield* Ref.get(previews)).get(previewId);
       if (image === undefined) return yield* new AutoIconError({ reason: "preview-expired" });
       const destination = iconPath(image.mimeType);
       const staging = `${destination}.staging-${process.pid}`;
       yield* writes.withPermits(1)(
         Effect.gen(function* () {
+          yield* fs.makeDirectory(path.dirname(destination), { recursive: true });
           yield* fs.remove(staging, { force: true });
           yield* fs.writeFile(staging, image.bytes, { flag: "wx" });
           yield* Effect.forEach(
@@ -156,7 +166,7 @@ const make = Effect.gen(function* () {
             { discard: true },
           );
           yield* fs.rename(staging, destination);
-          yield* settings.updateSettings({ autoIconRevision: yield* random.uuidV4() });
+          yield* settings.updateSettings(publish(yield* random.uuidV4()));
         }),
       );
       yield* Ref.update(previews, (current) => {
@@ -164,35 +174,55 @@ const make = Effect.gen(function* () {
         next.delete(previewId);
         return next;
       });
-    },
-  );
+    });
 
-  const remove: AutoIconService["Service"]["remove"] = writes
-    .withPermits(1)(
+    const remove = writes.withPermits(1)(
       Effect.gen(function* () {
-        yield* removeFiles;
-        yield* settings.updateSettings({ autoIconRevision: "" });
+        yield* Effect.forEach(iconPaths, (file) => fs.remove(file, { force: true }), {
+          discard: true,
+        });
+        yield* settings.updateSettings(publish(""));
       }),
-    )
-    .pipe(Effect.withSpan("AutoIconService.remove"));
+    );
 
-  const current: AutoIconService["Service"]["current"] = Effect.gen(function* () {
-    for (const file of iconPaths) {
-      const bytes = yield* fs.readFile(file).pipe(Effect.orElseSucceed(() => null));
-      if (bytes === null) continue;
-      const mimeType = sniffIconImage(bytes);
-      if (mimeType !== null) return { mimeType, bytes };
-    }
-    return null;
-  });
+    const current = Effect.gen(function* () {
+      for (const file of iconPaths) {
+        const bytes = yield* fs.readFile(file).pipe(Effect.orElseSucceed(() => null));
+        if (bytes === null) continue;
+        const mimeType = sniffIconImage(bytes);
+        if (mimeType !== null) return { mimeType, bytes } satisfies AutoIconImage;
+      }
+      return null;
+    });
+
+    return { accept, remove, current };
+  };
+
+  const auto = slot(ICON_FILE_NAME, (autoIconRevision) => ({ autoIconRevision }));
+  // `agent` is a catalog name (a closed literal set), so it cannot leave the avatars folder.
+  const agentSlot = (agent: AgentAvatarName) =>
+    slot(path.join(AGENT_AVATARS_DIR, agent), (revision) => ({
+      agentAvatarRevisions: { [agent]: revision },
+    }));
 
   return AutoIconService.of({
     catalog: Effect.suspend(() => models.catalog).pipe(Effect.withSpan("AutoIconService.catalog")),
     generate,
     upload,
-    accept,
-    remove,
-    current,
+    accept: Effect.fn("AutoIconService.accept")(function* (previewId) {
+      return yield* auto.accept(previewId);
+    }),
+    remove: auto.remove.pipe(Effect.withSpan("AutoIconService.remove")),
+    current: auto.current,
+    acceptAgentAvatar: Effect.fn("AutoIconService.acceptAgentAvatar")(function* (agent, previewId) {
+      return yield* agentSlot(agent).accept(previewId);
+    }),
+    removeAgentAvatar: Effect.fn("AutoIconService.removeAgentAvatar")(function* (agent) {
+      return yield* agentSlot(agent).remove;
+    }),
+    agentAvatar: Effect.fn("AutoIconService.agentAvatar")(function* (agent) {
+      return yield* agentSlot(agent).current;
+    }),
   });
 });
 

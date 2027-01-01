@@ -27,7 +27,7 @@ import {
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
-import { ImageGenerationModel } from "./autoIcon.ts";
+import { AgentAvatarStyle, ImageGenerationModel } from "./autoIcon.ts";
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
@@ -1572,6 +1572,13 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Server-maintained: changes when an Auto icon is accepted or removed; empty is the default icon. */
   autoIconRevision: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  agentAvatarStyle: AgentAvatarStyle.pipe(
+    Schema.withDecodingDefault(Effect.succeed("characters" as const)),
+  ),
+  /** Server-maintained, per agent name: changes when its custom avatar is accepted or removed. */
+  agentAvatarRevisions: Schema.Record(Schema.String, Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   explicitHandoffEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 
   chatGroupSync: ChatGroupSyncState.pipe(
@@ -2456,6 +2463,13 @@ export const ServerSettingsPatch = Schema.Struct({
   autoDisplayName: Schema.optionalKey(AutoDisplayName),
   imageGenerationModel: Schema.optionalKey(Schema.NullOr(ImageGenerationModel)),
   autoIconRevision: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+  agentAvatarStyle: Schema.optionalKey(AgentAvatarStyle),
+  agentAvatarRevisions: Schema.optionalKey(
+    Schema.Record(
+      TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+      Schema.String.check(Schema.isMaxLength(64)),
+    ),
+  ),
   explicitHandoffEnabled: Schema.optionalKey(Schema.Boolean),
 
   frameworkAgentDefaults: Schema.optionalKey(

@@ -52,6 +52,14 @@ const failSettingsFailure = (failure: ServerSettingsFailure) =>
 const failStorage = (error: PlatformError.PlatformError) =>
   failEnvironmentInternal("internal_error", error);
 
+const imageResponse = (icon: AutoIcon.AutoIconImage | null) =>
+  icon === null
+    ? HttpServerResponse.empty({ status: 404 })
+    : HttpServerResponse.uint8Array(icon.bytes, {
+        contentType: icon.mimeType,
+        headers: { "cache-control": "private, no-cache", "x-content-type-options": "nosniff" },
+      });
+
 const guard = Effect.fnUntraced(function* (endpoint: string, scope: AuthEnvironmentScope) {
   yield* annotateEnvironmentRequest(endpoint);
   yield* requireEnvironmentScope(scope);
@@ -115,12 +123,45 @@ export const autoIconHttpApiLayer = HttpApiBuilder.group(
         Effect.fn("environment.autoIcon.image")(function* (args) {
           // Every client that draws the Auto portrait reads the icon.
           yield* guard(args.endpoint.identifier, AuthOrchestrationOperateScope);
-          const icon = yield* icons.current;
-          if (icon === null) return HttpServerResponse.empty({ status: 404 });
-          return HttpServerResponse.uint8Array(icon.bytes, {
-            contentType: icon.mimeType,
-            headers: { "cache-control": "private, no-cache", "x-content-type-options": "nosniff" },
-          });
+          return imageResponse(yield* icons.current);
+        }),
+      )
+      .handle(
+        "agentUpload",
+        Effect.fn("environment.autoIcon.agentUpload")(function* (args) {
+          yield* guard(args.endpoint.identifier, AuthSettingsWriteScope);
+          return yield* icons.upload(args.payload);
+        }),
+      )
+      .handle(
+        "agentAccept",
+        Effect.fn("environment.autoIcon.agentAccept")(function* (args) {
+          yield* guard(args.endpoint.identifier, AuthSettingsWriteScope);
+          yield* icons.acceptAgentAvatar(args.params.agent, args.payload.previewId).pipe(
+            Effect.catchTags({
+              ServerSettingsFailure: failSettingsFailure,
+              PlatformError: failStorage,
+            }),
+          );
+        }),
+      )
+      .handle(
+        "agentRemove",
+        Effect.fn("environment.autoIcon.agentRemove")(function* (args) {
+          yield* guard(args.endpoint.identifier, AuthSettingsWriteScope);
+          yield* icons.removeAgentAvatar(args.params.agent).pipe(
+            Effect.catchTags({
+              ServerSettingsFailure: failSettingsFailure,
+              PlatformError: failStorage,
+            }),
+          );
+        }),
+      )
+      .handleRaw(
+        "agentImage",
+        Effect.fn("environment.autoIcon.agentImage")(function* (args) {
+          yield* guard(args.endpoint.identifier, AuthOrchestrationOperateScope);
+          return imageResponse(yield* icons.agentAvatar(args.params.agent));
         }),
       );
   }),

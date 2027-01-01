@@ -113,6 +113,33 @@ function strictSecretReferencePaths(
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
+  it.effect("#P1/AC-1 keeps the agent avatar style across a server restart", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-avatar-style-" });
+        const serverAt = ServerSettingsModule.layer.pipe(
+          Layer.provide(ServerSecretStore.layer),
+          Layer.provide(ManagedPolicy.layerTest()),
+          Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
+          Layer.provideMerge(Layer.fresh(ServerConfig.layerTest(process.cwd(), baseDir))),
+        );
+        const style = ServerSettingsModule.ServerSettingsService.pipe(
+          Effect.flatMap((service) => service.getSettings),
+          Effect.map((settings) => settings.agentAvatarStyle),
+        );
+        assert.equal(yield* style.pipe(Effect.provide(Layer.fresh(serverAt))), "characters");
+        for (const next of ["animals", "custom"] as const) {
+          yield* ServerSettingsModule.ServerSettingsService.pipe(
+            Effect.flatMap((service) => service.updateSettings({ agentAvatarStyle: next })),
+            Effect.provide(Layer.fresh(serverAt)),
+          );
+          assert.equal(yield* style.pipe(Effect.provide(Layer.fresh(serverAt))), next);
+        }
+      }),
+    ),
+  );
+
   it.effect(
     "merges chat groups durably without replacing settings or resurrecting removed groups",
     () =>

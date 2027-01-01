@@ -12,6 +12,7 @@ import {
   SpeechSynthesisTimingsRequest,
 } from "./readAloud.ts";
 import {
+  AgentAvatarName,
   AutoIconAcceptRequest,
   AutoIconError,
   AutoIconGenerateRequest,
@@ -1310,6 +1311,8 @@ export class EnvironmentAutoIconBodyLimit extends HttpApiMiddleware.Service<Envi
   { error: AutoIconError },
 ) {}
 
+const AgentAvatarParams = Schema.Struct({ agent: AgentAvatarName });
+
 /**
  * Ahrena Auto's custom icon. Generate and upload return a preview and change nothing; accept
  * applies one and bumps `ServerSettings.autoIconRevision`; `image` serves the applied icon.
@@ -1359,6 +1362,42 @@ export class EnvironmentAutoIconHttpApi extends HttpApiGroup.make("autoIcon")
   .add(
     HttpApiEndpoint.get("image", "/api/auto-icon/image", {
       headers: OptionalBearerHeaders,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  // The same flow for any catalog agent; its revision is `ServerSettings.agentAvatarRevisions`.
+  .add(
+    HttpApiEndpoint.post("agentUpload", "/api/agent-avatars/:agent/upload", {
+      headers: OptionalBearerHeaders,
+      params: AgentAvatarParams,
+      payload: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
+      success: AutoIconPreview,
+      error: [...EnvironmentScopedOperationErrors, AutoIconError],
+    })
+      .middleware(EnvironmentAutoIconBodyLimit)
+      .middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("agentAccept", "/api/agent-avatars/:agent/accept", {
+      headers: OptionalBearerHeaders,
+      params: AgentAvatarParams,
+      payload: AutoIconAcceptRequest,
+      success: HttpApiSchema.NoContent,
+      error: [...EnvironmentScopedOperationErrors, AutoIconError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("agentRemove", "/api/agent-avatars/:agent/remove", {
+      headers: OptionalBearerHeaders,
+      params: AgentAvatarParams,
+      success: HttpApiSchema.NoContent,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("agentImage", "/api/agent-avatars/:agent/image", {
+      headers: OptionalBearerHeaders,
+      params: AgentAvatarParams,
       error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
