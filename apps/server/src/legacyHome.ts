@@ -81,7 +81,14 @@ function renameLegacyVariables(contents: string, pattern: RegExp): string {
 export const renameServiceUnitVariables = (contents: string): string =>
   renameLegacyVariables(contents, /(^Environment=|<key>)([A-Za-z_][A-Za-z0-9_]*)(?==|<\/key>)/gm);
 
-/** Renames the moved `service.env` to Ahrena's variables, so nothing reads `T3CODE_*` again. */
+// Only the old default moves: a port the user chose stays where they put it.
+const LEGACY_DEFAULT_PORT_ENTRY = /^(\s*(?:T3CODE|AHRENA_CODE)_PORT\s*=\s*)3773(?=\s*$)/gm;
+const DEFAULT_PORT = 3780;
+
+/**
+ * Renames the moved `service.env` to Ahrena's variables, so nothing reads `T3CODE_*` again, and
+ * moves a port left at the old default 3773 to 3780.
+ */
 async function rehomeServiceEnvironment(home: string): Promise<void> {
   const file = NodePath.join(home, SERVICE_ENV_FILE);
   const contents = await NodeFSP.readFile(file, "utf8").catch((cause: unknown) => {
@@ -89,7 +96,10 @@ async function rehomeServiceEnvironment(home: string): Promise<void> {
     throw cause;
   });
   if (contents === undefined) return;
-  const next = renameLegacyVariables(contents, /^(\s*)([A-Za-z_][A-Za-z0-9_]*)(?=\s*=)/gm);
+  const next = renameLegacyVariables(contents, /^(\s*)([A-Za-z_][A-Za-z0-9_]*)(?=\s*=)/gm).replace(
+    LEGACY_DEFAULT_PORT_ENTRY,
+    (_match, lead: string) => `${lead}${DEFAULT_PORT}`,
+  );
   if (next !== contents) await NodeFSP.writeFile(file, next);
 }
 
