@@ -141,6 +141,49 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
   );
 
   it.effect(
+    "#S1/AC-2 #S1/AC-3 #S1/AC-4 stamps avatar style changes, keeps an explicit stamp and survives a restart",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-avatar-stamp-" });
+          const serverAt = ServerSettingsModule.layer.pipe(
+            Layer.provide(ServerSecretStore.layer),
+            Layer.provide(ManagedPolicy.layerTest()),
+            Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
+            Layer.provideMerge(Layer.fresh(ServerConfig.layerTest(process.cwd(), baseDir))),
+          );
+          const patch = (value: ServerSettingsPatch) =>
+            ServerSettingsModule.ServerSettingsService.pipe(
+              Effect.flatMap((service) => service.updateSettings(value)),
+              Effect.map((settings) => settings.agentAvatarsUpdatedAt),
+              Effect.provide(Layer.fresh(serverAt)),
+            );
+          const stored = ServerSettingsModule.ServerSettingsService.pipe(
+            Effect.flatMap((service) => service.getSettings),
+            Effect.map((settings) => settings.agentAvatarsUpdatedAt),
+            Effect.provide(Layer.fresh(serverAt)),
+          );
+
+          assert.equal(yield* stored, "");
+          yield* TestClock.adjust("1 hour");
+          const stamped = yield* patch({ agentAvatarStyle: "animals" });
+          assert.isAbove(Date.parse(stamped), 0);
+          yield* TestClock.adjust("1 hour");
+          assert.equal(yield* patch({ agentAvatarStyle: "animals" }), stamped);
+          assert.equal(yield* stored, stamped);
+
+          const source = "2026-06-01T08:30:00.000Z";
+          assert.equal(
+            yield* patch({ agentAvatarStyle: "custom", agentAvatarsUpdatedAt: source }),
+            source,
+          );
+          assert.equal(yield* stored, source);
+        }),
+      ),
+  );
+
+  it.effect(
     "merges chat groups durably without replacing settings or resurrecting removed groups",
     () =>
       Effect.scoped(

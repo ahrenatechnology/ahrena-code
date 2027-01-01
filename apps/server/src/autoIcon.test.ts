@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as AutoIcon from "./autoIcon.ts";
 import * as ServerConfig from "./config.ts";
@@ -311,6 +312,45 @@ describe("Agent avatars", () => {
         assert.equal(yield* revision, "");
       }),
     ),
+  );
+});
+
+const avatarsUpdatedAt = Effect.gen(function* () {
+  const settings = yield* ServerSettingsService;
+  return (yield* settings.getSettings).agentAvatarsUpdatedAt;
+});
+
+describe("Avatar state timestamp", () => {
+  it.effect(
+    "#S1/AC-2 moves forward on accepting or removing an agent avatar and the Auto icon",
+    () =>
+      withAutoIcon(
+        {},
+        newFake(),
+        Effect.gen(function* () {
+          const icons = yield* AutoIcon.AutoIconService;
+          assert.equal(yield* avatarsUpdatedAt, "");
+          let previous = 0;
+          const advanced = Effect.gen(function* () {
+            const next = Date.parse(yield* avatarsUpdatedAt);
+            assert.isAbove(next, previous);
+            previous = next;
+          });
+          const steps = [
+            Effect.flatMap(icons.upload(PNG), (p) =>
+              icons.acceptAgentAvatar("athena", p.previewId),
+            ),
+            icons.removeAgentAvatar("athena"),
+            Effect.flatMap(icons.upload(PNG), (p) => icons.accept(p.previewId)),
+            icons.remove,
+          ];
+          for (const step of steps) {
+            yield* TestClock.adjust("1 second");
+            yield* step;
+            yield* advanced;
+          }
+        }),
+      ),
   );
 });
 

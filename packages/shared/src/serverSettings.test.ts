@@ -28,6 +28,7 @@ import {
   resolveReviewGuideModelSelection,
   resolveSourceControlWriterModelSelection,
   resolveSpeechPostProcessingModelSelection,
+  stampAgentAvatarsUpdatedAt,
 } from "./serverSettings.ts";
 
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
@@ -850,5 +851,40 @@ describe("resolveReviewGuideModelSelection", () => {
         null,
       ),
     ).toBe(openCode);
+  });
+});
+
+describe("stampAgentAvatarsUpdatedAt", () => {
+  const NOW = "2027-01-01T12:00:00.000Z";
+  const BEFORE = "2026-12-31T09:00:00.000Z";
+  const current: ServerSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    agentAvatarsUpdatedAt: BEFORE,
+    agentAvatarRevisions: { athena: "athena-1" },
+    autoIconRevision: "auto-1",
+  };
+  const stampAfter = (patch: ServerSettingsPatch) =>
+    stampAgentAvatarsUpdatedAt(current, applyServerSettingsPatch(current, patch), patch, NOW)
+      .agentAvatarsUpdatedAt;
+
+  it("#S1/AC-2 stamps a new style, an accepted or removed avatar and an accepted or removed Auto icon", () => {
+    expect(stampAfter({ agentAvatarStyle: "animals" })).toBe(NOW);
+    expect(stampAfter({ agentAvatarRevisions: { argos: "argos-1" } })).toBe(NOW);
+    expect(stampAfter({ agentAvatarRevisions: { athena: "athena-2" } })).toBe(NOW);
+    expect(stampAfter({ agentAvatarRevisions: { athena: "" } })).toBe(NOW);
+    expect(stampAfter({ autoIconRevision: "auto-2" })).toBe(NOW);
+    expect(stampAfter({ autoIconRevision: "" })).toBe(NOW);
+  });
+
+  it("#S1/AC-2 keeps the stamp for the current style, an absent avatar removed, or another setting", () => {
+    expect(stampAfter({ agentAvatarStyle: "characters" })).toBe(BEFORE);
+    expect(stampAfter({ agentAvatarRevisions: { argos: "" } })).toBe(BEFORE);
+    expect(stampAfter({ frameworkAutoEnabled: false })).toBe(BEFORE);
+  });
+
+  it("#S1/AC-3 stores an explicit stamp exactly, also with a style change", () => {
+    const source = "2026-06-01T08:30:00.000Z";
+    expect(stampAfter({ agentAvatarsUpdatedAt: source })).toBe(source);
+    expect(stampAfter({ agentAvatarStyle: "animals", agentAvatarsUpdatedAt: source })).toBe(source);
   });
 });

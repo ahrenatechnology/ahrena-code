@@ -116,6 +116,14 @@ describe("Agent avatar style setting", () => {
     );
   });
 
+  it("#S1/AC-1 decodes a fresh settings file with no avatar state timestamp", () => {
+    expect(decodeServerSettings({}).agentAvatarsUpdatedAt).toBe("");
+    const stamp = "2027-01-01T12:00:00.000Z";
+    expect(decodeServerSettingsPatch({ agentAvatarsUpdatedAt: stamp }).agentAvatarsUpdatedAt).toBe(
+      stamp,
+    );
+  });
+
   it("#P1/AC-4 names only an agent the app has an avatar for, never Auto or a path", () => {
     const decodeName = Schema.decodeUnknownSync(AgentAvatarName);
     expect(decodeName("athena")).toBe("athena");
