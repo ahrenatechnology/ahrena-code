@@ -184,6 +184,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { useClientSettings } from "../../hooks/useSettings";
+import { AgentAvatar } from "../AgentAvatar";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -967,9 +968,9 @@ function SidebarSubagentTree(props: {
             >
               <span aria-hidden className="w-2.5 shrink-0 border-t border-sidebar-border" />
               {agent ? (
-                <img
-                  src={`${import.meta.env.BASE_URL}agents/cartoon/${agent.name}.jpg`}
-                  alt=""
+                <AgentAvatar
+                  environmentId={props.environmentId}
+                  name={agent.name}
                   className="size-6 shrink-0 rounded-full object-cover"
                 />
               ) : entry ? (

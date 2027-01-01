@@ -476,7 +476,11 @@ function RemoteSubagentRow(props: {
         depth={row.depth}
         avatar={
           shown.agent ? (
-            <ThreadRelationshipIcon status={row.status} agentName={shown.agent.name} />
+            <ThreadRelationshipIcon
+              status={row.status}
+              agentName={shown.agent.name}
+              environmentId={ctx.threadRef.environmentId}
+            />
           ) : (
             <EnvironmentSubagentAvatar
               environmentId={ctx.threadRef.environmentId}
@@ -676,6 +680,7 @@ function SubagentRowItem(props: {
                     <ThreadRelationshipIcon
                       status={member.status}
                       agentName={memberShown.agent.name}
+                      environmentId={ctx.threadRef.environmentId}
                     />
                   ) : providerInstanceId ? (
                     <EnvironmentSubagentAvatar
@@ -760,7 +765,11 @@ function SubagentRowItem(props: {
         depth={depth}
         avatar={
           shown.agent ? (
-            <ThreadRelationshipIcon status={status} agentName={shown.agent.name} />
+            <ThreadRelationshipIcon
+              status={status}
+              agentName={shown.agent.name}
+              environmentId={ctx.threadRef.environmentId}
+            />
           ) : providerInstanceId ? (
             <EnvironmentSubagentAvatar
               environmentId={ctx.threadRef.environmentId}

@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
 import { Fragment } from "react";
+import { AgentAvatarStyleRow } from "./AgentAvatarStyleRow";
 import { AutoIconRow } from "./AutoIconRow";
 import { DefaultExecutionMachineRow } from "./DefaultExecutionMachineRow";
 import { ImageModelRow } from "./ImageModelRow";
@@ -54,6 +55,7 @@ export function AhrenaLabsSettings() {
           />
         }
       />
+      {key === "frameworkAgentCatalogEnabled" ? <AgentAvatarStyleRow /> : null}
       {key === "frameworkAutoEnabled" ? (
         <>
           <ScopedAutoPersonaRow />

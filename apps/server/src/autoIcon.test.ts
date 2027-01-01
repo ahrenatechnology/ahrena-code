@@ -324,7 +324,8 @@ describe("Agent avatar names", () => {
           new URL("../../web/public/agents/cartoon/", import.meta.url).pathname,
         );
         const cartoon = files
-          .filter((file) => file.endsWith(".jpg"))
+          // Auto's Mentor image lives beside them; Auto keeps its own icon.
+          .filter((file) => file.endsWith(".jpg") && file !== "auto-character.jpg")
           .map((file) => file.slice(0, -".jpg".length))
           .toSorted();
         assert.deepStrictEqual([...AGENT_AVATAR_NAMES].toSorted(), cartoon);
