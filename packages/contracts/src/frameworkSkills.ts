@@ -93,6 +93,8 @@ const PLUGIN_SKILLS = [
     directory: "engineering/fundamentals",
     specialty: { id: "engineering", label: "Engineering" },
     skills: [
+      "checking-intent-drift",
+      "designing-out-mistakes",
       "proving-before-done",
       "provisioning-the-code-graph",
       "querying-the-code-graph",
@@ -141,8 +143,10 @@ const PLUGIN_SKILLS = [
     specialty: { id: "quality", label: "Quality" },
     skills: [
       "applying-fixes",
+      "auditing-test-gaps",
       "detecting-contract-breaks",
       "landing-approved-changes",
+      "leaving-the-machine-in-order",
       "publishing-review-verdicts",
       "refactoring-safely",
       "reviewing-diffs",
@@ -220,12 +224,15 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
       "ahrena-engineering-fundamentals:reading-the-component-map",
     ],
     byWork: [
+      "ahrena-engineering-fundamentals:proving-before-done",
+      "ahrena-engineering-fundamentals:triaging-ci-failures",
       "ahrena-engineering-go:debugging-go",
       "ahrena-engineering-go:reviewing-go",
       "ahrena-engineering-go:writing-go",
       "ahrena-engineering-python:debugging-python",
       "ahrena-engineering-python:reviewing-python",
       "ahrena-engineering-python:writing-python",
+      "ahrena-engineering-quality:leaving-the-machine-in-order",
       "ahrena-engineering-rust:debugging-rust",
       "ahrena-engineering-rust:reviewing-rust",
       "ahrena-engineering-rust:writing-rust",
@@ -246,7 +253,7 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
       "ahrena-engineering-quality:reviewing-prompts",
       "ahrena-foundation:reviewing-artifacts",
     ],
-    byWork: [],
+    byWork: ["ahrena-engineering-fundamentals:proving-before-done"],
   },
   "ahrena-engineering-data:clio": {
     always: [
@@ -257,10 +264,13 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
       "ahrena-engineering-fundamentals:reading-the-component-map",
     ],
     byWork: [
+      "ahrena-engineering-fundamentals:proving-before-done",
+      "ahrena-engineering-fundamentals:triaging-ci-failures",
       "ahrena-engineering-go:reviewing-go",
       "ahrena-engineering-go:writing-go",
       "ahrena-engineering-python:reviewing-python",
       "ahrena-engineering-python:writing-python",
+      "ahrena-engineering-quality:leaving-the-machine-in-order",
       "ahrena-engineering-rust:reviewing-rust",
       "ahrena-engineering-rust:writing-rust",
       "ahrena-engineering-terraform:reviewing-terraform",
@@ -275,10 +285,13 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
       "ahrena-engineering-fundamentals:reading-the-component-map",
     ],
     byWork: [
+      "ahrena-engineering-fundamentals:proving-before-done",
+      "ahrena-engineering-fundamentals:triaging-ci-failures",
       "ahrena-engineering-go:reviewing-go",
       "ahrena-engineering-go:writing-go",
       "ahrena-engineering-python:reviewing-python",
       "ahrena-engineering-python:writing-python",
+      "ahrena-engineering-quality:leaving-the-machine-in-order",
       "ahrena-engineering-rust:reviewing-rust",
       "ahrena-engineering-rust:writing-rust",
       "ahrena-engineering-terraform:reviewing-terraform",
@@ -296,10 +309,13 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
       "ahrena-engineering-fundamentals:reading-the-component-map",
     ],
     byWork: [
+      "ahrena-engineering-fundamentals:proving-before-done",
+      "ahrena-engineering-fundamentals:triaging-ci-failures",
       "ahrena-engineering-go:reviewing-go",
       "ahrena-engineering-go:writing-go",
       "ahrena-engineering-python:reviewing-python",
       "ahrena-engineering-python:writing-python",
+      "ahrena-engineering-quality:leaving-the-machine-in-order",
       "ahrena-engineering-rust:reviewing-rust",
       "ahrena-engineering-rust:writing-rust",
       "ahrena-engineering-terraform:reviewing-terraform",
@@ -315,7 +331,7 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
       "ahrena-engineering-delivery:opening-the-round",
       "ahrena-engineering-delivery:renewing-a-coordinator",
     ],
-    byWork: [],
+    byWork: ["ahrena-engineering-fundamentals:proving-before-done"],
   },
   "ahrena-engineering-development:athena": {
     always: [
@@ -330,7 +346,10 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
       "ahrena-engineering-fundamentals:reading-the-component-map",
       "ahrena-engineering-quality:landing-approved-changes",
     ],
-    byWork: [],
+    byWork: [
+      "ahrena-engineering-fundamentals:proving-before-done",
+      "ahrena-engineering-quality:leaving-the-machine-in-order",
+    ],
   },
   "ahrena-engineering-devops:helios": {
     always: [],
@@ -346,9 +365,12 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
       "ahrena-engineering-devops:planning-deployments",
       "ahrena-engineering-devops:reviewing-pipelines",
       "ahrena-engineering-devops:writing-pipelines",
+      "ahrena-engineering-fundamentals:proving-before-done",
+      "ahrena-engineering-fundamentals:triaging-ci-failures",
       "ahrena-engineering-gcp:designing-on-gcp",
       "ahrena-engineering-gcp:diagnosing-gcp-deployments",
       "ahrena-engineering-gcp:reviewing-gcp",
+      "ahrena-engineering-quality:leaving-the-machine-in-order",
       "ahrena-engineering-terraform:debugging-terraform",
       "ahrena-engineering-terraform:reviewing-terraform",
       "ahrena-engineering-terraform:writing-terraform",
@@ -360,7 +382,11 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
       "ahrena-engineering-frontend:testing-frontend",
       "ahrena-engineering-fundamentals:reading-the-component-map",
     ],
-    byWork: [],
+    byWork: [
+      "ahrena-engineering-fundamentals:proving-before-done",
+      "ahrena-engineering-fundamentals:triaging-ci-failures",
+      "ahrena-engineering-quality:leaving-the-machine-in-order",
+    ],
   },
   "ahrena-engineering-frontend:iris": {
     always: [
@@ -370,10 +396,13 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
       "ahrena-engineering-fundamentals:reading-the-component-map",
     ],
     byWork: [
+      "ahrena-engineering-fundamentals:proving-before-done",
+      "ahrena-engineering-fundamentals:triaging-ci-failures",
       "ahrena-engineering-go:reviewing-go",
       "ahrena-engineering-go:writing-go",
       "ahrena-engineering-python:reviewing-python",
       "ahrena-engineering-python:writing-python",
+      "ahrena-engineering-quality:leaving-the-machine-in-order",
       "ahrena-engineering-rust:reviewing-rust",
       "ahrena-engineering-rust:writing-rust",
       "ahrena-engineering-terraform:reviewing-terraform",
@@ -385,8 +414,10 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
   "ahrena-engineering-quality:erodos": {
     always: ["ahrena-engineering-quality:applying-fixes"],
     byWork: [
+      "ahrena-engineering-fundamentals:proving-before-done",
       "ahrena-engineering-go:writing-go",
       "ahrena-engineering-python:writing-python",
+      "ahrena-engineering-quality:leaving-the-machine-in-order",
       "ahrena-engineering-rust:writing-rust",
       "ahrena-engineering-terraform:writing-terraform",
       "ahrena-engineering-typescript:writing-typescript",
@@ -416,7 +447,10 @@ export const FRAMEWORK_AGENT_SKILLS: Record<FrameworkAgentId, SkillLoad<string>>
       "ahrena-foundation:writing-hooks",
       "ahrena-foundation:writing-system-prompts",
     ],
-    byWork: [],
+    byWork: [
+      "ahrena-engineering-fundamentals:proving-before-done",
+      "ahrena-engineering-quality:leaving-the-machine-in-order",
+    ],
   },
 };
 

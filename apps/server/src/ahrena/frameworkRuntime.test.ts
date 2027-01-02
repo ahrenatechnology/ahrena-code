@@ -68,7 +68,7 @@ const frontmatter = (path: string, key: string) =>
 
 describe("bundled framework and catalogs", () => {
   it("#703/AC-1 pins and bundles the framework commit with the new roster", () => {
-    expect(FRAMEWORK_REVISION).toBe("46626846256dffd1dd2e3337668e1b24380c7e05");
+    expect(FRAMEWORK_REVISION).toBe("447e523f096636d9e4dbde5fe936cb6401019e85");
     expect(FRAMEWORK_AGENTS.map((agent) => agent.source).toSorted()).toEqual(
       bundledPaths(/(^|\/)agents\/[^/]+\.md$/),
     );
